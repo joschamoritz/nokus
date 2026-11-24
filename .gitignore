@@ -1,0 +1,62 @@
+# --- Planung bleibt lokal (Entscheidung 24.11.2026) ---------------------
+# Online liegt nur die Anwendungsstruktur (core/, apps/, testdata/, .github/).
+/CLAUDE.md
+/README.md
+/DESIGN.md
+/backlog.md
+/Backlog.md
+/00 Entscheidungen.md
+/01 Offene Fragen.md
+/10 Recherche/
+/20 Konzept/
+/30 Design/
+/40 Planung/
+/.claude/
+
+# --- Echte Schuldaten: NIE ins Repository -------------------------------
+# Noten42 / Kurs42
+*.not
+*.znot
+# Exporte und Listen mit echten Namen
+**/echt/
+**/private/
+*.nokus-backup
+*.enm
+*.enz
+# Schülerlisten-Exporte (nur erfundene Testdaten liegen in testdata/)
+*schuelerliste*
+*Schuelerliste*
+*klassenliste*
+*Klassenliste*
+
+# --- Rust ---------------------------------------------------------------
+/target/
+**/target/
+**/*.rs.bk
+
+# --- Xcode / Swift ------------------------------------------------------
+xcuserdata/
+DerivedData/
+*.xcuserstate
+.build/
+.swiftpm/
+/apps/ios/Generated/
+*.xcframework/
+
+# --- Tauri / Node -------------------------------------------------------
+node_modules/
+dist/
+apps/desktop/src-tauri/target/
+
+# --- Secrets ------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision
+
+# --- System -------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
