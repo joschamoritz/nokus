@@ -1,0 +1,211 @@
+//! Verschlüsselter Speicher (SQLite + SQLCipher) mit Migrationen und Änderungsprotokoll.
+//!
+//! Grundsätze (siehe 20 Konzept/Architektur.md):
+//! - Eine Datenbankdatei je Gerät, verschlüsselt mit einem 256-Bit-Datenschlüssel.
+//! - Der Schlüssel kommt von der Plattform (Schlüsselbund bzw. DPAPI), nie aus dem Kern.
+//! - Jede Schreiboperation wird ab v0.1 im Änderungsprotokoll `ops` festgehalten.
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension};
+
+use crate::CoreError;
+
+/// Länge des Datenschlüssels in Byte (256 Bit).
+pub const KEY_LEN: usize = 32;
+
+/// Migrationen in fester Reihenfolge. Index + 1 = Schema-Version.
+/// Bestehende Einträge nie ändern, nur neue anhängen.
+const MIGRATIONS: &[&str] = &[
+    // 1: Änderungsprotokoll (Grundlage für Rückgängig, Papierkorb, Versionsverlauf, Sync ab v0.2)
+    "CREATE TABLE ops (
+        op_id      TEXT PRIMARY KEY,   -- UUIDv7
+        hlc        TEXT NOT NULL,      -- hybride logische Uhr
+        device_id  TEXT NOT NULL,
+        entity     TEXT NOT NULL,
+        entity_id  TEXT NOT NULL,
+        field      TEXT NOT NULL,
+        value      TEXT,               -- JSON, NULL = gelöscht
+        created_at TEXT NOT NULL
+     );
+     CREATE INDEX ops_by_entity ON ops(entity, entity_id);
+     CREATE INDEX ops_by_hlc ON ops(hlc);",
+];
+
+/// Höchste Schema-Version, die dieser Kern kennt.
+pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
+/// Zustand des Speichers für Anzeige und Diagnose (ohne Personendaten).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreStatus {
+    pub schema_version: u32,
+    pub cipher_version: String,
+    pub op_count: u64,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Öffnet (oder erzeugt) die verschlüsselte Datenbank und bringt das Schema auf den aktuellen Stand.
+    pub fn open(path: &Path, key: &[u8]) -> Result<Self, CoreError> {
+        if key.len() != KEY_LEN {
+            return Err(CoreError::InvalidKeyLength {
+                expected: KEY_LEN,
+                actual: key.len(),
+            });
+        }
+
+        let conn = Connection::open(path)?;
+        // Rohschlüssel als Blob-Literal: SQLCipher überspringt dann die Schlüsselableitung (PBKDF2),
+        // weil der Schlüssel bereits zufällig und 256 Bit lang ist.
+        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", to_hex(key)))?;
+
+        // Erst ein Lesezugriff zeigt, ob der Schlüssel passt.
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(|_| CoreError::WrongKeyOrCorrupt)?;
+
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
+
+        let mut store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn schema_version(&self) -> Result<u32, CoreError> {
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'schema_version'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.and_then(|s| s.parse().ok()).unwrap_or(0))
+    }
+
+    fn migrate(&mut self) -> Result<(), CoreError> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )?;
+        let current = self.schema_version()?;
+        if current > SCHEMA_VERSION {
+            return Err(CoreError::SchemaTooNew {
+                found: current,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+            let version = (i + 1) as u32;
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.execute(
+                "INSERT INTO meta(key, value) VALUES ('schema_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [version.to_string()],
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Zustand für die Diagnoseanzeige.
+    pub fn status(&self) -> Result<StoreStatus, CoreError> {
+        let cipher_version: String = self
+            .conn
+            .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+            .optional()?
+            .unwrap_or_default();
+        let op_count: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM ops", [], |r| r.get(0))?;
+        Ok(StoreStatus {
+            schema_version: self.schema_version()?,
+            cipher_version,
+            op_count: op_count as u64,
+        })
+    }
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(byte: u8) -> Vec<u8> {
+        vec![byte; KEY_LEN]
+    }
+
+    #[test]
+    fn neue_datenbank_hat_aktuelles_schema_und_ist_verschluesselt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        let store = Store::open(&path, &key(7)).unwrap();
+        let status = store.status().unwrap();
+        assert_eq!(status.schema_version, SCHEMA_VERSION);
+        assert!(
+            !status.cipher_version.is_empty(),
+            "SQLCipher ist nicht aktiv"
+        );
+        assert_eq!(status.op_count, 0);
+        drop(store);
+
+        // Eine unverschlüsselte SQLite-Datei beginnt mit „SQLite format 3\0“.
+        let header = std::fs::read(&path).unwrap();
+        assert!(
+            !header.starts_with(b"SQLite format 3"),
+            "Datei liegt im Klartext vor"
+        );
+    }
+
+    #[test]
+    fn wiederoeffnen_mit_gleichem_schluessel_klappt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        drop(Store::open(&path, &key(1)).unwrap());
+        let store = Store::open(&path, &key(1)).unwrap();
+        assert_eq!(store.status().unwrap().schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn falscher_schluessel_wird_abgelehnt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        drop(Store::open(&path, &key(1)).unwrap());
+        match Store::open(&path, &key(2)) {
+            Err(CoreError::WrongKeyOrCorrupt) => {}
+            other => panic!("erwartet WrongKeyOrCorrupt, erhalten: {:?}", other.err()),
+        }
+    }
+
+    #[test]
+    fn schluessel_falscher_laenge_wird_abgelehnt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        assert!(matches!(
+            Store::open(&path, &[0u8; 16]),
+            Err(CoreError::InvalidKeyLength {
+                expected: 32,
+                actual: 16
+            })
+        ));
+    }
+
+    #[test]
+    fn hex_kodierung() {
+        assert_eq!(to_hex(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
+    }
+}

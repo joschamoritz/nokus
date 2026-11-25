@@ -1,0 +1,24 @@
+[package]
+name = "nokus-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "NoKuS – Kernlogik (Modell, Speicher, Berechnung) für iPad und Desktop"
+
+[features]
+default = []
+# Für Plattformen ohne System-OpenSSL (z. B. Windows-Entwicklung):
+vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
+[dependencies]
+rusqlite = { workspace = true }
+thiserror = { workspace = true }
+
+# Windows hat kein System-OpenSSL: dort wird OpenSSL mitgebaut (braucht Perl, z. B. Strawberry Perl).
+# Gilt für die lokale Entwicklung und später für die Desktop-App.
+[target.'cfg(windows)'.dependencies]
+rusqlite = { workspace = true, features = ["bundled-sqlcipher-vendored-openssl"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

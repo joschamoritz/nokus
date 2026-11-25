@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["nokus-core", "nokus-ffi", "uniffi-bindgen"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+thiserror = "1"
+uniffi = "0.28"
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "debuginfo"

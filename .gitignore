@@ -41,6 +41,8 @@ DerivedData/
 .build/
 .swiftpm/
 /apps/ios/Generated/
+/apps/ios/NoKuS.xcodeproj/
+/apps/ios/Sources/Info.plist
 *.xcframework/
 
 # --- Tauri / Node -------------------------------------------------------

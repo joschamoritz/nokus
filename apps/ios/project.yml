@@ -1,0 +1,78 @@
+# XcodeGen-Projektbeschreibung. Das Xcode-Projekt wird auf dem macOS-Runner
+# erzeugt (xcodegen generate) und nicht eingecheckt.
+name: NoKuS
+options:
+  bundleIdPrefix: de.nokus
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"               # UniFFI-Code ist noch nicht Swift-6-streng
+    TARGETED_DEVICE_FAMILY: "2"          # nur iPad (v0.1)
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  NoKuS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Generated/Swift
+    dependencies:
+      - framework: Generated/NokusCore.xcframework
+        embed: false
+      # SQLCipher nutzt auf Apple-Plattformen CommonCrypto:
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: NoKuS
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSFaceIDUsageDescription: "NoKuS schützt Noten und Schülerdaten mit Face ID."
+        # Prüfpunkt Exportkontrolle: Verschlüsselung nur zum Schutz der eigenen Daten auf dem Gerät.
+        ITSAppUsesNonExemptEncryption: false
+    # Dateischutz „complete“ setzt die App selbst auf ihren Datenordner (StorageLocation.swift);
+    # das spart die Data-Protection-Berechtigung im Provisioning-Profil.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app
+        PRODUCT_NAME: NoKuS
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "NoKuS Distribution"
+
+  NoKuSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: NoKuS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  NoKuS:
+    build:
+      targets:
+        NoKuS: all
+        NoKuSTests: [test]
+    test:
+      targets:
+        - NoKuSTests

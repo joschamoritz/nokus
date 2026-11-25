@@ -1,0 +1,10 @@
+[package]
+name = "uniffi-bindgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Erzeugt die Swift-Bindings für nokus-ffi"
+
+[dependencies]
+uniffi = { workspace = true, features = ["cli"] }

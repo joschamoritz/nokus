@@ -1,0 +1,16 @@
+[package]
+name = "nokus-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "NoKuS – UniFFI-Schicht: macht nokus-core für Swift aufrufbar"
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "nokus_ffi"
+
+[dependencies]
+nokus-core = { path = "../nokus-core" }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
