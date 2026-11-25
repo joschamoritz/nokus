@@ -14,3 +14,8 @@ name = "nokus_ffi"
 nokus-core = { path = "../nokus-core" }
 thiserror = { workspace = true }
 uniffi = { workspace = true }
+time = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

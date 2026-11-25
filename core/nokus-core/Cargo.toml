@@ -14,6 +14,10 @@ vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 [dependencies]
 rusqlite = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
+uuid = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 # Windows hat kein System-OpenSSL: dort wird OpenSSL mitgebaut (braucht Perl, z. B. Strawberry Perl).
 # Gilt für die lokale Entwicklung und später für die Desktop-App.

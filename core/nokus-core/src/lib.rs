@@ -4,7 +4,12 @@
 //! Datenmodell, Speicher, Stundengenerator, Notenberechnung, Importe.
 //! M0 enthält nur den verschlüsselten Speicher und das Änderungsprotokoll.
 
+pub mod calendar;
 pub mod error;
+pub mod ical;
+pub mod import;
+pub mod schedule;
+pub mod setup;
 pub mod store;
 
 pub use error::CoreError;

@@ -1,0 +1,5 @@
+# Einheitliche Zeilenenden im Repository (LF); Shell-Skripte immer LF, auch beim Auschecken unter Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+*.pdf binary
+*.png binary

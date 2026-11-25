@@ -1,10 +1,23 @@
 //! UniFFI-Schicht. Grob statt fein: Die App ruft Anwendungsfälle auf, keine Tabellen.
 //! Hier steht keine Fachlogik – nur Übersetzung zwischen nokus-core und Swift.
+//!
+//! Konventionen über die Grenze: Datum als Text `JJJJ-MM-TT`, Uhrzeit als `HH:MM`,
+//! Wochentag als Zahl (0 = Montag), IDs als Text (UUID).
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use nokus_core::calendar::{BellSchedule, WeekPattern};
+use nokus_core::import::{self, NameCandidate, NameOrder};
+use nokus_core::schedule::{LessonStatus, Slot};
+use nokus_core::{ical, setup};
+use time::macros::format_description;
+use time::{Date, Time, Weekday};
+use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
+
+// ---------------------------------------------------------------- Fehler
 
 /// Fehler, wie Swift sie sieht.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -15,6 +28,8 @@ pub enum NokusError {
     WrongKeyOrCorrupt { message: String },
     #[error("{message}")]
     SchemaTooNew { message: String },
+    #[error("{message}")]
+    InvalidInput { message: String },
     #[error("{message}")]
     Storage { message: String },
 }
@@ -27,18 +42,190 @@ impl From<nokus_core::CoreError> for NokusError {
             C::InvalidKeyLength { .. } => NokusError::InvalidKey { message },
             C::WrongKeyOrCorrupt => NokusError::WrongKeyOrCorrupt { message },
             C::SchemaTooNew { .. } => NokusError::SchemaTooNew { message },
+            C::Data(_) => NokusError::InvalidInput { message },
             C::Sqlite(_) => NokusError::Storage { message },
         }
     }
 }
 
-/// Zustand des Speichers (ohne Personendaten).
+impl From<ical::IcsError> for NokusError {
+    fn from(e: ical::IcsError) -> Self {
+        NokusError::InvalidInput {
+            message: e.to_string(),
+        }
+    }
+}
+
+fn invalid(message: impl Into<String>) -> NokusError {
+    NokusError::InvalidInput {
+        message: message.into(),
+    }
+}
+
+fn date(s: &str) -> Result<Date, NokusError> {
+    Date::parse(s, format_description!("[year]-[month]-[day]"))
+        .map_err(|_| invalid(format!("Datum „{s}“ unlesbar (erwartet JJJJ-MM-TT).")))
+}
+
+fn time_of(s: &str) -> Result<Time, NokusError> {
+    Time::parse(s, format_description!("[hour]:[minute]"))
+        .map_err(|_| invalid(format!("Uhrzeit „{s}“ unlesbar (erwartet HH:MM).")))
+}
+
+fn hm(t: &Time) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
+fn id(s: &str) -> Result<Uuid, NokusError> {
+    Uuid::parse_str(s).map_err(|_| invalid("Ungültige ID."))
+}
+
+fn weekday(n: u8) -> Result<Weekday, NokusError> {
+    if n > 6 {
+        return Err(invalid("Ungültiger Wochentag."));
+    }
+    let mut w = Weekday::Monday;
+    for _ in 0..n {
+        w = w.next();
+    }
+    Ok(w)
+}
+
+// ---------------------------------------------------------------- Datensätze für Swift
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct StoreStatus {
     pub schema_version: u32,
     pub cipher_version: String,
     pub op_count: u64,
 }
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SchoolYearInfo {
+    pub id: String,
+    pub label: String,
+    pub start: String,
+    pub end: String,
+    pub land: String,
+}
+
+impl From<setup::SchoolYear> for SchoolYearInfo {
+    fn from(y: setup::SchoolYear) -> Self {
+        Self {
+            id: y.id.to_string(),
+            label: y.label,
+            start: y.start.to_string(),
+            end: y.end.to_string(),
+            land: y.land,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CourseInfo {
+    pub id: String,
+    pub label: String,
+    pub code_prefix: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SlotProposal {
+    /// Titel aus WebUntis, z. B. „D 9b“
+    pub summary: String,
+    pub room: String,
+    /// 0 = Montag
+    pub weekday: u8,
+    pub start: String,
+    pub end: String,
+    pub periods: Vec<u32>,
+    /// "all", "odd" (uW), "even" (gW)
+    pub pattern: String,
+    pub occurrences: u32,
+    pub notes: Vec<String>,
+}
+
+/// Ein bestätigter Slot aus der Vorschau, einer Lerngruppe zugeordnet.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SlotAssignment {
+    /// Name der Lerngruppe, z. B. „9b Deutsch“ – existiert sie nicht, wird sie angelegt
+    pub course_label: String,
+    pub weekday: u8,
+    pub start: String,
+    pub end: String,
+    pub periods: Vec<u32>,
+    pub pattern: String,
+    pub room: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ScheduleSummary {
+    pub added: u32,
+    pub kept: u32,
+    pub removed: u32,
+    pub to_review: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NameProposal {
+    pub last_name: String,
+    pub first_name: String,
+    pub line: u32,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LessonInfo {
+    pub id: String,
+    pub course_id: String,
+    pub course_label: String,
+    pub date: String,
+    pub start: String,
+    pub end: String,
+    pub periods: Vec<u32>,
+    pub room: String,
+    /// "planned", "held", "cancelled", "moved", "special"
+    pub status: String,
+    pub status_note: Option<String>,
+    pub topic: String,
+}
+
+fn pattern_str(p: WeekPattern) -> String {
+    match p {
+        WeekPattern::All => "all",
+        WeekPattern::Odd => "odd",
+        WeekPattern::Even => "even",
+    }
+    .into()
+}
+
+fn pattern_from(s: &str) -> Result<WeekPattern, NokusError> {
+    match s {
+        "all" => Ok(WeekPattern::All),
+        "odd" => Ok(WeekPattern::Odd),
+        "even" => Ok(WeekPattern::Even),
+        _ => Err(invalid(format!("Unbekanntes Wochenmuster „{s}“."))),
+    }
+}
+
+fn status_str(s: LessonStatus) -> String {
+    match s {
+        LessonStatus::Planned => "planned",
+        LessonStatus::Held => "held",
+        LessonStatus::Cancelled => "cancelled",
+        LessonStatus::Moved => "moved",
+        LessonStatus::Special => "special",
+    }
+    .into()
+}
+
+// ---------------------------------------------------------------- Freie Funktionen
 
 /// Version des Kerns.
 #[uniffi::export]
@@ -52,9 +239,68 @@ pub fn key_length() -> u32 {
     nokus_core::KEY_LEN as u32
 }
 
+/// Vorschau: erkennt Stundenplan-Slots aus einer WebUntis-ics (ab `valid_from`).
+#[uniffi::export]
+pub fn preview_timetable(
+    ics_text: String,
+    valid_from: String,
+) -> Result<Vec<SlotProposal>, NokusError> {
+    let events = ical::parse(&ics_text)?;
+    let from = date(&valid_from)?;
+    let candidates = import::slots_from_ics(&events, &BellSchedule::asgsg(), from);
+    if candidates.is_empty() {
+        return Err(invalid(
+            "Im Kalender wurden ab diesem Datum keine Unterrichtstermine gefunden.",
+        ));
+    }
+    Ok(candidates
+        .into_iter()
+        .map(|c| SlotProposal {
+            summary: c.summary,
+            room: c.location,
+            weekday: c.weekday.number_days_from_monday(),
+            start: hm(&c.start),
+            end: hm(&c.end),
+            periods: c.periods.into_iter().map(u32::from).collect(),
+            pattern: pattern_str(c.pattern),
+            occurrences: c.occurrences as u32,
+            notes: c.notes,
+        })
+        .collect())
+}
+
+/// Vorschau: liest eine eingefügte Namensliste.
+#[uniffi::export]
+pub fn preview_names(text: String, last_name_first: bool) -> Vec<NameProposal> {
+    let order = if last_name_first {
+        NameOrder::LastFirst
+    } else {
+        NameOrder::FirstLast
+    };
+    import::parse_name_list(&text, order)
+        .into_iter()
+        .map(|n| NameProposal {
+            last_name: n.last_name,
+            first_name: n.first_name,
+            line: n.line as u32,
+            notes: n.notes,
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------- Speicher
+
 #[derive(uniffi::Object)]
 pub struct NokusStore {
     inner: Mutex<nokus_core::Store>,
+}
+
+impl NokusStore {
+    fn lock(&self) -> Result<MutexGuard<'_, nokus_core::Store>, NokusError> {
+        self.inner.lock().map_err(|_| NokusError::Storage {
+            message: "Interner Sperrfehler".into(),
+        })
+    }
 }
 
 #[uniffi::export]
@@ -69,14 +315,272 @@ impl NokusStore {
     }
 
     pub fn status(&self) -> Result<StoreStatus, NokusError> {
-        let guard = self.inner.lock().map_err(|_| NokusError::Storage {
-            message: "Interner Sperrfehler".into(),
-        })?;
-        let s = guard.status()?;
+        let s = self.lock()?.status()?;
         Ok(StoreStatus {
             schema_version: s.schema_version,
             cipher_version: s.cipher_version,
             op_count: s.op_count,
         })
+    }
+
+    pub fn school_years(&self) -> Result<Vec<SchoolYearInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .school_years()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Legt ein Schuljahr samt Halbjahresgrenze an (jedes Jahr neu festzulegen).
+    pub fn create_school_year(
+        &self,
+        label: String,
+        start: String,
+        end: String,
+        second_half_start: String,
+        land: String,
+    ) -> Result<SchoolYearInfo, NokusError> {
+        let (s, e, h) = (date(&start)?, date(&end)?, date(&second_half_start)?);
+        if e <= s {
+            return Err(invalid("Das Schuljahresende liegt vor dem Beginn."));
+        }
+        let mut store = self.lock()?;
+        let y = store.create_school_year(&label, s, e, &land)?;
+        store.set_half_years(&y, h)?;
+        Ok(y.into())
+    }
+
+    /// Importiert Ferien aus der ics-Datei des Ministeriums. Gibt die Anzahl der Ferienabschnitte zurück.
+    pub fn import_holidays(
+        &self,
+        school_year_id: String,
+        ics_text: String,
+    ) -> Result<u32, NokusError> {
+        let y = id(&school_year_id)?;
+        let mut store = self.lock()?;
+        let year = store
+            .school_years()?
+            .into_iter()
+            .find(|s| s.id == y)
+            .ok_or_else(|| invalid("Schuljahr nicht gefunden."))?;
+        // Nur Ferien, die das Schuljahr berühren
+        let holidays: Vec<_> = import::holidays_from_ics(&ical::parse(&ics_text)?)
+            .into_iter()
+            .filter(|h| h.end >= year.start && h.start <= year.end)
+            .collect();
+        store.add_exceptions(y, &holidays, "ics")?;
+        Ok(holidays.len() as u32)
+    }
+
+    /// Ergänzt einen beweglichen Ferientag oder pädagogischen Tag.
+    pub fn add_free_day(
+        &self,
+        school_year_id: String,
+        day: String,
+        label: String,
+        pedagogical: bool,
+    ) -> Result<(), NokusError> {
+        let d = date(&day)?;
+        let kind = if pedagogical {
+            nokus_core::calendar::ExceptionKind::PedagogicalDay
+        } else {
+            nokus_core::calendar::ExceptionKind::MovableDay
+        };
+        self.lock()?.add_exceptions(
+            id(&school_year_id)?,
+            &[nokus_core::calendar::CalendarException {
+                id: Uuid::now_v7(),
+                kind,
+                start: d,
+                end: d,
+                label,
+                course_ids: vec![],
+            }],
+            "manual",
+        )?;
+        Ok(())
+    }
+
+    pub fn courses(&self, school_year_id: String) -> Result<Vec<CourseInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .courses(id(&school_year_id)?)?
+            .into_iter()
+            .map(|c| CourseInfo {
+                id: c.id.to_string(),
+                label: c.label,
+                code_prefix: c.code_prefix,
+            })
+            .collect())
+    }
+
+    /// Speichert den bestätigten Stundenplan (ab `valid_from`), legt fehlende Lerngruppen an
+    /// und erzeugt bzw. gleicht die Stunden bis Schuljahresende ab.
+    pub fn apply_timetable(
+        &self,
+        school_year_id: String,
+        valid_from: String,
+        assignments: Vec<SlotAssignment>,
+    ) -> Result<ScheduleSummary, NokusError> {
+        let y = id(&school_year_id)?;
+        let from = date(&valid_from)?;
+        let mut store = self.lock()?;
+        let year = store
+            .school_years()?
+            .into_iter()
+            .find(|s| s.id == y)
+            .ok_or_else(|| invalid("Schuljahr nicht gefunden."))?;
+        let mut courses = store.courses(y)?;
+        let mut slots = Vec::new();
+        for a in assignments {
+            let label = a.course_label.trim();
+            if label.is_empty() {
+                return Err(invalid("Jeder Termin braucht eine Lerngruppe."));
+            }
+            let course = match courses.iter().find(|c| c.label == label) {
+                Some(c) => c.id,
+                None => {
+                    let c = store.create_course(y, label, "", "", "")?;
+                    let id = c.id;
+                    courses.push(c);
+                    id
+                }
+            };
+            slots.push(Slot {
+                id: Uuid::now_v7(),
+                course_id: course,
+                weekday: weekday(a.weekday)?,
+                start: time_of(&a.start)?,
+                end: time_of(&a.end)?,
+                periods: a
+                    .periods
+                    .iter()
+                    .map(|p| u8::try_from(*p).map_err(|_| invalid("Ungültige Stundennummer.")))
+                    .collect::<Result<_, _>>()?,
+                pattern: pattern_from(&a.pattern)?,
+                room: a.room,
+            });
+        }
+        store.save_timetable(y, from, &slots, "ical")?;
+        let s = store.apply_schedule(&year, from)?;
+        Ok(ScheduleSummary {
+            added: s.added,
+            kept: s.kept,
+            removed: s.removed,
+            to_review: s.to_review,
+        })
+    }
+
+    /// Nimmt bestätigte Namen in eine Lerngruppe auf. Gibt die Zahl neuer Personen zurück.
+    pub fn add_members(
+        &self,
+        course_id: String,
+        names: Vec<NameProposal>,
+        valid_from: String,
+    ) -> Result<u32, NokusError> {
+        let names: Vec<NameCandidate> = names
+            .into_iter()
+            .map(|n| NameCandidate {
+                last_name: n.last_name,
+                first_name: n.first_name,
+                line: n.line as usize,
+                notes: n.notes,
+            })
+            .collect();
+        Ok(self
+            .lock()?
+            .add_members(id(&course_id)?, &names, date(&valid_from)?)?)
+    }
+
+    pub fn members(&self, course_id: String, on: String) -> Result<Vec<MemberInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .members(id(&course_id)?, date(&on)?)?
+            .into_iter()
+            .map(|m| MemberInfo {
+                person_id: m.person_id.to_string(),
+                last_name: m.last_name,
+                first_name: m.first_name,
+            })
+            .collect())
+    }
+
+    pub fn lessons_on(&self, day: String) -> Result<Vec<LessonInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .lessons_on(date(&day)?)?
+            .into_iter()
+            .map(|l| LessonInfo {
+                id: l.id.to_string(),
+                course_id: l.course_id.to_string(),
+                course_label: l.course_label,
+                date: l.date.to_string(),
+                start: hm(&l.start),
+                end: hm(&l.end),
+                periods: l.periods.into_iter().map(u32::from).collect(),
+                room: l.room,
+                status: status_str(l.status),
+                status_note: l.status_note,
+                topic: l.topic,
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLAN: &str = "BEGIN:VCALENDAR\n\
+BEGIN:VEVENT\nUID:1\nSUMMARY:D 9b\nLOCATION:B104\nDTSTART;TZID=Europe/Berlin:20261106T094500\nDTEND;TZID=Europe/Berlin:20261106T111500\nEND:VEVENT\n\
+BEGIN:VEVENT\nUID:2\nSUMMARY:D 9b\nLOCATION:B104\nDTSTART;TZID=Europe/Berlin:20261113T094500\nDTEND;TZID=Europe/Berlin:20261113T111500\nEND:VEVENT\n\
+END:VCALENDAR\n";
+
+    #[test]
+    fn einrichtung_ueber_die_schnittstelle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db").to_string_lossy().to_string();
+        let store = NokusStore::open(path, vec![9; 32]).unwrap();
+        let y = store
+            .create_school_year(
+                "2026/27".into(),
+                "2026-09-02".into(),
+                "2027-07-16".into(),
+                "2027-02-01".into(),
+                "NRW".into(),
+            )
+            .unwrap();
+
+        let props = preview_timetable(PLAN.into(), "2026-11-02".into()).unwrap();
+        assert_eq!(props.len(), 1);
+        assert_eq!((props[0].weekday, props[0].pattern.as_str()), (4, "all"));
+
+        let a = SlotAssignment {
+            course_label: "9b Deutsch".into(),
+            weekday: props[0].weekday,
+            start: props[0].start.clone(),
+            end: props[0].end.clone(),
+            periods: props[0].periods.clone(),
+            pattern: props[0].pattern.clone(),
+            room: props[0].room.clone(),
+        };
+        let s = store
+            .apply_timetable(y.id.clone(), "2026-11-02".into(), vec![a])
+            .unwrap();
+        assert!(s.added > 20);
+
+        let courses = store.courses(y.id.clone()).unwrap();
+        assert_eq!(courses.len(), 1);
+        let names = preview_names("Muster, Anna\n".into(), true);
+        assert_eq!(
+            store
+                .add_members(courses[0].id.clone(), names, "2026-11-02".into())
+                .unwrap(),
+            1
+        );
+        let heute = store.lessons_on("2026-11-27".into()).unwrap();
+        assert_eq!(heute.len(), 1);
+        assert_eq!(heute[0].start, "09:45");
     }
 }

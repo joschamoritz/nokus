@@ -12,6 +12,9 @@ pub enum CoreError {
     #[error("Die Datenbank hat Schema-Version {found}, dieser Kern kennt höchstens {supported}. Bitte die App aktualisieren.")]
     SchemaTooNew { found: u32, supported: u32 },
 
+    #[error("Datenfehler: {0}")]
+    Data(String),
+
     #[error("Speicherfehler: {0}")]
     Sqlite(#[from] rusqlite::Error),
 }

@@ -1,0 +1,835 @@
+//! Einrichtung und Kalenderpflege im Speicher: Schuljahr, Zeiträume, Ausnahmen,
+//! Lerngruppen, Personen, Stundenplan-Versionen und erzeugte Stunden.
+//!
+//! Jede Schreiboperation schreibt die Tabelle **und** einen Eintrag ins Änderungsprotokoll
+//! (`ops`) in derselben Transaktion.
+
+use rusqlite::{params, OptionalExtension, Transaction};
+use serde::Serialize;
+use time::macros::format_description;
+use time::{Date, OffsetDateTime, Time, Weekday};
+use uuid::Uuid;
+
+use crate::calendar::{CalendarException, ExceptionKind, WeekPattern};
+use crate::import::NameCandidate;
+use crate::schedule::{self, ExistingLesson, LessonStatus, Slot, TimetableVersion};
+use crate::store::Store;
+use crate::CoreError;
+
+// ---------------------------------------------------------------- Hilfen: Text ↔ Werte
+
+fn d(s: &Date) -> String {
+    s.to_string() // YYYY-MM-DD
+}
+
+fn t(s: &Time) -> String {
+    s.format(format_description!("[hour]:[minute]"))
+        .expect("gültiges Format")
+}
+
+fn pd(s: &str) -> Result<Date, CoreError> {
+    Date::parse(s, format_description!("[year]-[month]-[day]"))
+        .map_err(|_| CoreError::Data(format!("Datum „{s}“ unlesbar")))
+}
+
+fn pt(s: &str) -> Result<Time, CoreError> {
+    Time::parse(s, format_description!("[hour]:[minute]"))
+        .map_err(|_| CoreError::Data(format!("Uhrzeit „{s}“ unlesbar")))
+}
+
+fn pu(s: &str) -> Result<Uuid, CoreError> {
+    Uuid::parse_str(s).map_err(|_| CoreError::Data(format!("ID „{s}“ unlesbar")))
+}
+
+fn kind_str(k: ExceptionKind) -> &'static str {
+    match k {
+        ExceptionKind::Holiday => "holiday",
+        ExceptionKind::PublicHoliday => "public_holiday",
+        ExceptionKind::MovableDay => "movable_day",
+        ExceptionKind::PedagogicalDay => "pedagogical_day",
+        ExceptionKind::Event => "event",
+    }
+}
+
+fn kind_from(s: &str) -> Result<ExceptionKind, CoreError> {
+    Ok(match s {
+        "holiday" => ExceptionKind::Holiday,
+        "public_holiday" => ExceptionKind::PublicHoliday,
+        "movable_day" => ExceptionKind::MovableDay,
+        "pedagogical_day" => ExceptionKind::PedagogicalDay,
+        "event" => ExceptionKind::Event,
+        other => return Err(CoreError::Data(format!("Unbekannte Ausnahme „{other}“"))),
+    })
+}
+
+fn pattern_str(p: WeekPattern) -> &'static str {
+    match p {
+        WeekPattern::All => "all",
+        WeekPattern::Odd => "odd",
+        WeekPattern::Even => "even",
+    }
+}
+
+fn pattern_from(s: &str) -> WeekPattern {
+    match s {
+        "odd" => WeekPattern::Odd,
+        "even" => WeekPattern::Even,
+        _ => WeekPattern::All,
+    }
+}
+
+fn status_str(s: LessonStatus) -> &'static str {
+    match s {
+        LessonStatus::Planned => "planned",
+        LessonStatus::Held => "held",
+        LessonStatus::Cancelled => "cancelled",
+        LessonStatus::Moved => "moved",
+        LessonStatus::Special => "special",
+    }
+}
+
+fn status_from(s: &str) -> LessonStatus {
+    match s {
+        "held" => LessonStatus::Held,
+        "cancelled" => LessonStatus::Cancelled,
+        "moved" => LessonStatus::Moved,
+        "special" => LessonStatus::Special,
+        _ => LessonStatus::Planned,
+    }
+}
+
+fn weekday_from(n: u8) -> Weekday {
+    let mut w = Weekday::Monday;
+    for _ in 0..n {
+        w = w.next();
+    }
+    w
+}
+
+/// Schreibt einen Eintrag ins Änderungsprotokoll.
+fn record<T: Serialize>(
+    tx: &Transaction<'_>,
+    device: &str,
+    entity: &str,
+    id: &Uuid,
+    value: Option<&T>,
+) -> Result<(), CoreError> {
+    let now = OffsetDateTime::now_utc();
+    let json = match value {
+        Some(v) => Some(serde_json::to_string(v).map_err(|e| CoreError::Data(e.to_string()))?),
+        None => None,
+    };
+    // HLC (vereinfacht für v0.1): UTC-Zeitstempel in Nanosekunden + Gerät; der Sync (v0.2) baut darauf auf.
+    let hlc = format!("{:020}-{device}", now.unix_timestamp_nanos());
+    tx.execute(
+        "INSERT INTO ops(op_id, hlc, device_id, entity, entity_id, field, value, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, '*', ?6, ?7)",
+        params![
+            Uuid::now_v7().to_string(),
+            hlc,
+            device,
+            entity,
+            id.to_string(),
+            json,
+            now.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- Datentypen
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SchoolYear {
+    pub id: Uuid,
+    pub label: String,
+    pub start: Date,
+    pub end: Date,
+    pub land: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Course {
+    pub id: Uuid,
+    pub school_year: Uuid,
+    pub label: String,
+    pub subject: String,
+    pub level: String,
+    pub course_type: String,
+    pub code_prefix: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Member {
+    pub person_id: Uuid,
+    pub membership_id: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    pub valid_from: Date,
+    pub valid_to: Option<Date>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Lesson {
+    pub id: Uuid,
+    pub course_id: Uuid,
+    pub course_label: String,
+    pub date: Date,
+    pub start: Time,
+    pub end: Time,
+    pub periods: Vec<u8>,
+    pub room: String,
+    pub status: LessonStatus,
+    pub status_note: Option<String>,
+    pub topic: String,
+}
+
+/// Ergebnis nach dem Erzeugen bzw. Abgleichen der Stunden.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ScheduleSummary {
+    pub added: u32,
+    pub kept: u32,
+    pub removed: u32,
+    /// Bleiben erhalten, weil sie Einträge haben oder manuell geändert wurden – zur Prüfung
+    pub to_review: u32,
+}
+
+// ---------------------------------------------------------------- Schreiben und Lesen
+
+impl Store {
+    pub fn create_school_year(
+        &mut self,
+        label: &str,
+        start: Date,
+        end: Date,
+        land: &str,
+    ) -> Result<SchoolYear, CoreError> {
+        let device = self.device_id()?;
+        let y = SchoolYear {
+            id: Uuid::now_v7(),
+            label: label.into(),
+            start,
+            end,
+            land: land.into(),
+        };
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO school_year(id, label, start, end, land) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![y.id.to_string(), y.label, d(&y.start), d(&y.end), y.land],
+        )?;
+        record(&tx, &device, "school_year", &y.id, Some(&y))?;
+        tx.commit()?;
+        Ok(y)
+    }
+
+    pub fn school_years(&self) -> Result<Vec<SchoolYear>, CoreError> {
+        let mut st = self
+            .conn()
+            .prepare("SELECT id, label, start, end, land FROM school_year ORDER BY start")?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, label, s, e, land) = row?;
+            Ok(SchoolYear {
+                id: pu(&id)?,
+                label,
+                start: pd(&s)?,
+                end: pd(&e)?,
+                land,
+            })
+        })
+        .collect()
+    }
+
+    /// Legt die Halbjahresgrenze fest (jedes Schuljahr neu, Entscheidung 25.11.2026).
+    /// Erzeugt zwei Halbjahre; Quartale folgen in M3 mit dem Notenbuch.
+    pub fn set_half_years(
+        &mut self,
+        school_year: &SchoolYear,
+        second_half_start: Date,
+    ) -> Result<(), CoreError> {
+        if second_half_start <= school_year.start || second_half_start > school_year.end {
+            return Err(CoreError::Data(
+                "Die Halbjahresgrenze muss im Schuljahr liegen.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let first_end = second_half_start
+            .previous_day()
+            .expect("nach Schuljahresbeginn");
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM period WHERE school_year = ?1 AND kind = 'half' AND course IS NULL",
+            [school_year.id.to_string()],
+        )?;
+        for (idx, (s, e)) in [
+            (school_year.start, first_end),
+            (second_half_start, school_year.end),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = Uuid::now_v7();
+            tx.execute(
+                "INSERT INTO period(id, school_year, kind, idx, start, end) VALUES (?1, ?2, 'half', ?3, ?4, ?5)",
+                params![id.to_string(), school_year.id.to_string(), idx as i64 + 1, d(&s), d(&e)],
+            )?;
+            record(&tx, &device, "period", &id, Some(&(idx + 1, d(&s), d(&e))))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn add_exceptions(
+        &mut self,
+        school_year: Uuid,
+        exceptions: &[CalendarException],
+        source: &str,
+    ) -> Result<(), CoreError> {
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        for e in exceptions {
+            let courses =
+                serde_json::to_string(&e.course_ids).map_err(|x| CoreError::Data(x.to_string()))?;
+            tx.execute(
+                "INSERT INTO calendar_exception(id, school_year, kind, start, end, label, course_ids, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    e.id.to_string(),
+                    school_year.to_string(),
+                    kind_str(e.kind),
+                    d(&e.start),
+                    d(&e.end),
+                    e.label,
+                    courses,
+                    source
+                ],
+            )?;
+            record(&tx, &device, "calendar_exception", &e.id, Some(e))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn exceptions(&self, school_year: Uuid) -> Result<Vec<CalendarException>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, kind, start, end, label, course_ids FROM calendar_exception
+             WHERE school_year = ?1 ORDER BY start",
+        )?;
+        let rows = st.query_map([school_year.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, kind, s, e, label, courses) = row?;
+            Ok(CalendarException {
+                id: pu(&id)?,
+                kind: kind_from(&kind)?,
+                start: pd(&s)?,
+                end: pd(&e)?,
+                label,
+                course_ids: serde_json::from_str(&courses)
+                    .map_err(|x| CoreError::Data(x.to_string()))?,
+            })
+        })
+        .collect()
+    }
+
+    pub fn create_course(
+        &mut self,
+        school_year: Uuid,
+        label: &str,
+        subject: &str,
+        level: &str,
+        course_type: &str,
+    ) -> Result<Course, CoreError> {
+        let device = self.device_id()?;
+        let c = Course {
+            id: Uuid::now_v7(),
+            school_year,
+            label: label.trim().into(),
+            subject: subject.into(),
+            level: level.into(),
+            course_type: course_type.into(),
+            // Stabiles Präfix für Dauerkürzel: Stufe bzw. Klasse zum Zeitpunkt der Anlage
+            code_prefix: label.split_whitespace().next().unwrap_or("").into(),
+        };
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO course(id, school_year, label, subject, level, course_type, code_prefix)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                c.id.to_string(),
+                school_year.to_string(),
+                c.label,
+                c.subject,
+                c.level,
+                c.course_type,
+                c.code_prefix
+            ],
+        )?;
+        record(&tx, &device, "course", &c.id, Some(&c))?;
+        tx.commit()?;
+        Ok(c)
+    }
+
+    pub fn courses(&self, school_year: Uuid) -> Result<Vec<Course>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, label, subject, level, course_type, code_prefix FROM course
+             WHERE school_year = ?1 ORDER BY label",
+        )?;
+        let rows = st.query_map([school_year.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, label, subject, level, course_type, code_prefix) = row?;
+            Ok(Course {
+                id: pu(&id)?,
+                school_year,
+                label,
+                subject,
+                level,
+                course_type,
+                code_prefix,
+            })
+        })
+        .collect()
+    }
+
+    /// Fügt Personen aus einer bestätigten Namensliste einer Lerngruppe hinzu.
+    /// Wer (gleicher Vor- und Nachname) schon aktiv in der Lerngruppe ist, wird übersprungen.
+    /// Gibt die Anzahl neu aufgenommener Personen zurück.
+    pub fn add_members(
+        &mut self,
+        course: Uuid,
+        names: &[NameCandidate],
+        valid_from: Date,
+    ) -> Result<u32, CoreError> {
+        let existing = self.members(course, valid_from)?;
+        let device = self.device_id()?;
+        let now = OffsetDateTime::now_utc().to_string();
+        let tx = self.conn_mut().transaction()?;
+        let mut added = 0;
+        for n in names {
+            let (last, first) = (n.last_name.trim(), n.first_name.trim());
+            if last.is_empty()
+                || existing
+                    .iter()
+                    .any(|m| m.last_name == last && m.first_name == first)
+            {
+                continue;
+            }
+            let pid = Uuid::now_v7();
+            let mid = Uuid::now_v7();
+            tx.execute(
+                "INSERT INTO person(id, last_name, first_name, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![pid.to_string(), last, first, now],
+            )?;
+            tx.execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, ?4, 'import')",
+                params![mid.to_string(), pid.to_string(), course.to_string(), d(&valid_from)],
+            )?;
+            record(&tx, &device, "person", &pid, Some(&(last, first)))?;
+            record(
+                &tx,
+                &device,
+                "membership",
+                &mid,
+                Some(&(pid, course, d(&valid_from))),
+            )?;
+            added += 1;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Aktive Mitglieder einer Lerngruppe an einem Tag, alphabetisch.
+    pub fn members(&self, course: Uuid, on: Date) -> Result<Vec<Member>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT p.id, m.id, p.last_name, p.first_name, m.valid_from, m.valid_to
+             FROM membership m JOIN person p ON p.id = m.person
+             WHERE m.course = ?1 AND m.valid_from <= ?2 AND (m.valid_to IS NULL OR m.valid_to >= ?2)
+             ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE",
+        )?;
+        let rows = st.query_map(params![course.to_string(), d(&on)], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (pid, mid, last, first, from, to) = row?;
+            Ok(Member {
+                person_id: pu(&pid)?,
+                membership_id: pu(&mid)?,
+                last_name: last,
+                first_name: first,
+                valid_from: pd(&from)?,
+                valid_to: to.as_deref().map(pd).transpose()?,
+            })
+        })
+        .collect()
+    }
+
+    /// Speichert eine Stundenplan-Version (gilt ab `valid_from`).
+    pub fn save_timetable(
+        &mut self,
+        school_year: Uuid,
+        valid_from: Date,
+        slots: &[Slot],
+        source: &str,
+    ) -> Result<Uuid, CoreError> {
+        let device = self.device_id()?;
+        let id = Uuid::now_v7();
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO timetable_version(id, school_year, valid_from, source, imported_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id.to_string(),
+                school_year.to_string(),
+                d(&valid_from),
+                source,
+                OffsetDateTime::now_utc().to_string()
+            ],
+        )?;
+        for s in slots {
+            tx.execute(
+                "INSERT INTO timetable_slot(id, version, course, weekday, start, end, periods, pattern, room)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    s.id.to_string(),
+                    id.to_string(),
+                    s.course_id.to_string(),
+                    s.weekday.number_days_from_monday() as i64,
+                    t(&s.start),
+                    t(&s.end),
+                    serde_json::to_string(&s.periods).map_err(|e| CoreError::Data(e.to_string()))?,
+                    pattern_str(s.pattern),
+                    s.room
+                ],
+            )?;
+        }
+        record(
+            &tx,
+            &device,
+            "timetable_version",
+            &id,
+            Some(&(d(&valid_from), slots)),
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn timetable_versions(
+        &self,
+        school_year: Uuid,
+    ) -> Result<Vec<TimetableVersion>, CoreError> {
+        let mut vs = self
+            .conn()
+            .prepare("SELECT id, valid_from FROM timetable_version WHERE school_year = ?1 ORDER BY valid_from")?;
+        let versions: Vec<(String, String)> = vs
+            .query_map([school_year.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut out = Vec::new();
+        for (vid, from) in versions {
+            let mut ss = self.conn().prepare(
+                "SELECT id, course, weekday, start, end, periods, pattern, room FROM timetable_slot WHERE version = ?1",
+            )?;
+            let slots = ss
+                .query_map([&vid], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
+                    ))
+                })?
+                .map(|row| {
+                    let (id, course, wd, s, e, periods, pattern, room) = row?;
+                    Ok(Slot {
+                        id: pu(&id)?,
+                        course_id: pu(&course)?,
+                        weekday: weekday_from(wd as u8),
+                        start: pt(&s)?,
+                        end: pt(&e)?,
+                        periods: serde_json::from_str(&periods)
+                            .map_err(|x| CoreError::Data(x.to_string()))?,
+                        pattern: pattern_from(&pattern),
+                        room,
+                    })
+                })
+                .collect::<Result<Vec<_>, CoreError>>()?;
+            out.push(TimetableVersion {
+                id: pu(&vid)?,
+                valid_from: pd(&from)?,
+                slots,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Erzeugt bzw. gleicht die Stunden ab `from` bis Schuljahresende ab.
+    /// Stunden mit Einträgen oder manuellen Änderungen werden nie gelöscht.
+    pub fn apply_schedule(
+        &mut self,
+        school_year: &SchoolYear,
+        from: Date,
+    ) -> Result<ScheduleSummary, CoreError> {
+        let versions = self.timetable_versions(school_year.id)?;
+        let exceptions = self.exceptions(school_year.id)?;
+        let planned = schedule::generate(
+            &versions,
+            &exceptions,
+            from.max(school_year.start),
+            school_year.end,
+        );
+
+        let existing: Vec<ExistingLesson> = {
+            let mut st = self.conn().prepare(
+                "SELECT l.id, l.course, l.date, l.start, l.manually_changed FROM lesson l
+                 JOIN course c ON c.id = l.course WHERE c.school_year = ?1 AND l.date >= ?2",
+            )?;
+            let rows = st.query_map(params![school_year.id.to_string(), d(&from)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })?;
+            rows.map(|row| {
+                let (id, course, date, start, manual) = row?;
+                Ok(ExistingLesson {
+                    id: pu(&id)?,
+                    course_id: pu(&course)?,
+                    date: pd(&date)?,
+                    start: pt(&start)?,
+                    manually_changed: manual != 0,
+                    // Einträge (Eindrücke, Fehlzeiten …) gibt es ab M2; bis dahin keine
+                    has_entries: false,
+                })
+            })
+            .collect::<Result<_, CoreError>>()?
+        };
+
+        let r = schedule::reconcile(&existing, &planned, from);
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        for id in &r.remove {
+            tx.execute("DELETE FROM lesson WHERE id = ?1", [id.to_string()])?;
+            record::<()>(&tx, &device, "lesson", id, None)?;
+        }
+        for l in &r.add {
+            let id = Uuid::now_v7();
+            tx.execute(
+                "INSERT INTO lesson(id, course, date, start, end, periods, slot, room, status, status_note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    id.to_string(),
+                    l.course_id.to_string(),
+                    d(&l.date),
+                    t(&l.start),
+                    t(&l.end),
+                    serde_json::to_string(&l.periods).map_err(|e| CoreError::Data(e.to_string()))?,
+                    l.slot_id.to_string(),
+                    l.room,
+                    status_str(l.status),
+                    l.status_note
+                ],
+            )?;
+            record(&tx, &device, "lesson", &id, Some(l))?;
+        }
+        tx.commit()?;
+        Ok(ScheduleSummary {
+            added: r.add.len() as u32,
+            kept: r.keep.len() as u32,
+            removed: r.remove.len() as u32,
+            to_review: r.review.len() as u32,
+        })
+    }
+
+    /// Stunden eines Tages (für „Heute“), nach Beginn sortiert.
+    pub fn lessons_on(&self, date: Date) -> Result<Vec<Lesson>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT l.id, l.course, c.label, l.date, l.start, l.end, l.periods, l.room, l.status,
+                    l.status_note, l.topic
+             FROM lesson l JOIN course c ON c.id = l.course
+             WHERE l.date = ?1 ORDER BY l.start",
+        )?;
+        let rows = st.query_map([d(&date)], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                r.get::<_, String>(10)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, course, label, date, s, e, periods, room, status, note, topic) = row?;
+            Ok(Lesson {
+                id: pu(&id)?,
+                course_id: pu(&course)?,
+                course_label: label,
+                date: pd(&date)?,
+                start: pt(&s)?,
+                end: pt(&e)?,
+                periods: serde_json::from_str(&periods)
+                    .map_err(|x| CoreError::Data(x.to_string()))?,
+                room,
+                status: status_from(&status),
+                status_note: note,
+                topic,
+            })
+        })
+        .collect()
+    }
+
+    /// Anzahl gespeicherter Stunden einer Lerngruppe (Diagnose, Tests).
+    pub fn lesson_count(&self, course: Uuid) -> Result<u32, CoreError> {
+        let n: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM lesson WHERE course = ?1",
+                [course.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(n.unwrap_or(0) as u32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::BellSchedule;
+    use crate::import::{parse_name_list, NameOrder};
+    use crate::store::KEY_LEN;
+    use time::macros::{date, time};
+
+    fn open() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("t.db"), &[3u8; KEY_LEN]).unwrap();
+        (dir, s)
+    }
+
+    #[test]
+    fn einrichtung_von_schuljahr_bis_heute() {
+        let (_dir, mut s) = open();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 09 - 02),
+                date!(2027 - 07 - 16),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        s.add_exceptions(
+            y.id,
+            &[CalendarException {
+                id: Uuid::now_v7(),
+                kind: ExceptionKind::Holiday,
+                start: date!(2026 - 12 - 23),
+                end: date!(2027 - 01 - 06),
+                label: "Weihnachtsferien".into(),
+                course_ids: vec![],
+            }],
+            "ics",
+        )
+        .unwrap();
+
+        let c = s.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap();
+        assert_eq!(c.code_prefix, "9b");
+        let names = parse_name_list("Muster, Anna\nBeispiel, Ben\n", NameOrder::LastFirst);
+        assert_eq!(s.add_members(c.id, &names, y.start).unwrap(), 2);
+        // Zweiter Import derselben Liste erzeugt keine Dubletten
+        assert_eq!(s.add_members(c.id, &names, y.start).unwrap(), 0);
+        let m = s.members(c.id, date!(2026 - 11 - 26)).unwrap();
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].last_name, "Beispiel");
+
+        let bell = BellSchedule::asgsg();
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Friday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: bell.periods_for(time!(9:45), time!(11:15)),
+            pattern: WeekPattern::All,
+            room: "B104".into(),
+        };
+        s.save_timetable(y.id, y.start, &[slot], "ical").unwrap();
+        let sum = s.apply_schedule(&y, y.start).unwrap();
+        assert!(
+            sum.added > 30,
+            "erwartet gut 35 Freitage, erhalten {}",
+            sum.added
+        );
+        // Erneutes Anwenden ändert nichts
+        let again = s.apply_schedule(&y, y.start).unwrap();
+        assert_eq!((again.added, again.removed), (0, 0));
+        assert_eq!(again.kept, sum.added);
+
+        let heute = s.lessons_on(date!(2026 - 11 - 27)).unwrap();
+        assert_eq!(heute.len(), 1);
+        assert_eq!(heute[0].course_label, "9b Deutsch");
+        assert_eq!(heute[0].periods, vec![3, 4]);
+        // Ferien: keine Stunde am 01.01.2027 (Freitag)
+        assert!(s.lessons_on(date!(2027 - 01 - 01)).unwrap().is_empty());
+
+        // Alles steht im Änderungsprotokoll
+        assert!(s.status().unwrap().op_count > sum.added as u64);
+    }
+
+    #[test]
+    fn halbjahresgrenze_muss_im_schuljahr_liegen() {
+        let (_dir, mut s) = open();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 09 - 02),
+                date!(2027 - 07 - 16),
+                "NRW",
+            )
+            .unwrap();
+        assert!(s.set_half_years(&y, date!(2027 - 08 - 01)).is_err());
+    }
+}

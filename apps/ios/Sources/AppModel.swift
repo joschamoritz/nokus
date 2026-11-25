@@ -1,0 +1,85 @@
+import Foundation
+import Observation
+
+/// Zentraler Zustand der App: öffnet die verschlüsselte Datenbank und hält das aktuelle Schuljahr.
+@MainActor
+@Observable
+final class AppModel {
+    enum Phase {
+        case loading
+        case failed(String)
+        case setup
+        case ready
+    }
+
+    private(set) var phase: Phase = .loading
+    private(set) var store: NokusStore?
+    private(set) var schoolYear: SchoolYearInfo?
+    private(set) var courses: [CourseInfo] = []
+    private(set) var status: StoreStatus?
+    /// Letzte Fehlermeldung für einen Hinweis in der Oberfläche
+    var message: String?
+
+    let coreVersion = NoKuS.coreVersion()
+
+    func load() {
+        do {
+            let key = try KeyStore.dataKey(length: Int(keyLength()))
+            let url = try StorageLocation.databaseURL()
+            let store = try NokusStore.open(path: url.path, key: key)
+            self.store = store
+            reload()
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Liest Schuljahr, Lerngruppen und Status neu.
+    func reload() {
+        guard let store else { return }
+        do {
+            schoolYear = try store.schoolYears().last
+            if let y = schoolYear {
+                courses = try store.courses(schoolYearId: y.id)
+                phase = courses.isEmpty ? .setup : .ready
+            } else {
+                courses = []
+                phase = .setup
+            }
+            status = try store.status()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func finishSetup() {
+        reload()
+        if schoolYear != nil { phase = .ready }
+    }
+
+    func restartSetup() {
+        phase = .setup
+    }
+
+    /// Führt eine Aktion am Speicher aus und meldet Fehler als Hinweis.
+    @discardableResult
+    func perform<T>(_ action: (NokusStore) throws -> T) -> T? {
+        guard let store else { return nil }
+        do {
+            let result = try action(store)
+            message = nil
+            return result
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    func lessons(on day: Date) -> [LessonInfo] {
+        perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
+    }
+
+    func members(of course: CourseInfo, on day: Date = .now) -> [MemberInfo] {
+        perform { try $0.members(courseId: course.id, on: ISODay.string(day)) } ?? []
+    }
+}

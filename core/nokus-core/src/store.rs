@@ -30,6 +30,57 @@ const MIGRATIONS: &[&str] = &[
      );
      CREATE INDEX ops_by_entity ON ops(entity, entity_id);
      CREATE INDEX ops_by_hlc ON ops(hlc);",
+    // 2: Einrichtung – Schuljahr, Zeiträume, Kalender, Lerngruppen, Personen, Stundenplan, Stunden
+    "CREATE TABLE school_year (
+        id TEXT PRIMARY KEY, label TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+        land TEXT NOT NULL
+     );
+     CREATE TABLE period (
+        id TEXT PRIMARY KEY, school_year TEXT NOT NULL REFERENCES school_year(id),
+        kind TEXT NOT NULL, idx INTEGER NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+        parent TEXT REFERENCES period(id), course TEXT
+     );
+     CREATE TABLE calendar_exception (
+        id TEXT PRIMARY KEY, school_year TEXT NOT NULL REFERENCES school_year(id),
+        kind TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, label TEXT NOT NULL,
+        course_ids TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL
+     );
+     CREATE TABLE course (
+        id TEXT PRIMARY KEY, school_year TEXT NOT NULL REFERENCES school_year(id),
+        label TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT '',
+        course_type TEXT NOT NULL DEFAULT '', exam_regime TEXT NOT NULL DEFAULT 'apo_s1',
+        scale TEXT NOT NULL DEFAULT 'grades_tendency', code_prefix TEXT NOT NULL DEFAULT '',
+        source_ref TEXT NOT NULL DEFAULT ''
+     );
+     CREATE TABLE person (
+        id TEXT PRIMARY KEY, last_name TEXT NOT NULL, first_name TEXT NOT NULL,
+        gender TEXT NOT NULL DEFAULT '', source_ref TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+     );
+     CREATE TABLE membership (
+        id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES person(id),
+        course TEXT NOT NULL REFERENCES course(id), valid_from TEXT NOT NULL, valid_to TEXT,
+        reason TEXT NOT NULL, permanent_code TEXT NOT NULL DEFAULT ''
+     );
+     CREATE INDEX membership_by_course ON membership(course);
+     CREATE TABLE timetable_version (
+        id TEXT PRIMARY KEY, school_year TEXT NOT NULL REFERENCES school_year(id),
+        valid_from TEXT NOT NULL, source TEXT NOT NULL, imported_at TEXT NOT NULL
+     );
+     CREATE TABLE timetable_slot (
+        id TEXT PRIMARY KEY, version TEXT NOT NULL REFERENCES timetable_version(id),
+        course TEXT NOT NULL REFERENCES course(id), weekday INTEGER NOT NULL,
+        start TEXT NOT NULL, end TEXT NOT NULL, periods TEXT NOT NULL, pattern TEXT NOT NULL,
+        room TEXT NOT NULL DEFAULT ''
+     );
+     CREATE TABLE lesson (
+        id TEXT PRIMARY KEY, course TEXT NOT NULL REFERENCES course(id), date TEXT NOT NULL,
+        start TEXT NOT NULL, end TEXT NOT NULL, periods TEXT NOT NULL, slot TEXT,
+        room TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, status_note TEXT,
+        topic TEXT NOT NULL DEFAULT '', topic_source TEXT NOT NULL DEFAULT '',
+        manually_changed INTEGER NOT NULL DEFAULT 0
+     );
+     CREATE UNIQUE INDEX lesson_unique ON lesson(course, date, start);
+     CREATE INDEX lesson_by_date ON lesson(date);",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -111,6 +162,33 @@ impl Store {
             tx.commit()?;
         }
         Ok(())
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
+    /// Geräte-ID für das Änderungsprotokoll (beim ersten Aufruf erzeugt).
+    pub(crate) fn device_id(&self) -> Result<String, CoreError> {
+        let id: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if let Some(id) = id {
+            return Ok(id);
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('device_id', ?1)",
+            [&id],
+        )?;
+        Ok(id)
     }
 
     /// Zustand für die Diagnoseanzeige.
