@@ -32,6 +32,9 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: NoKuS
+        # Versionsnummern aus den Build-Einstellungen; die Buildnummer setzt CI je Lauf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIRequiresFullScreen: false
