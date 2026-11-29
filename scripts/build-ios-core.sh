@@ -8,6 +8,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="$ROOT/core"
 OUT="$ROOT/apps/ios/Generated"
 PROFILE="${PROFILE:-release}"
+# Gleiches Mindest-iOS wie die App (project.yml), sonst wird C-Code (SQLCipher) für das
+# neueste iOS übersetzt und könnte auf älteren iPads abstürzen.
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-26.0}"
 FLAG=$([ "$PROFILE" = "release" ] && echo "--release" || echo "")
 
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
