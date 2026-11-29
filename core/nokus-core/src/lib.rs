@@ -6,6 +6,7 @@
 
 pub mod calendar;
 pub mod error;
+pub mod gradebook;
 pub mod grades;
 pub mod ical;
 pub mod import;

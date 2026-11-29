@@ -108,6 +108,32 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE sync_dismissed (
         key TEXT PRIMARY KEY, dismissed_at TEXT NOT NULL
      );",
+    // 5: Notenbuch je Lerngruppe und Halbjahr – Baum, Leistungen, Werte, gesetzte Noten
+    "CREATE TABLE grade_book (
+        course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL,
+        template TEXT NOT NULL, scale TEXT NOT NULL, curve TEXT NOT NULL,
+        PRIMARY KEY (course, half)
+     );
+     CREATE TABLE grade_node (
+        id TEXT PRIMARY KEY, course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL,
+        parent TEXT, label TEXT NOT NULL, weight REAL NOT NULL, method TEXT NOT NULL,
+        kind TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL
+     );
+     CREATE TABLE assessment (
+        id TEXT PRIMARY KEY, node TEXT NOT NULL REFERENCES grade_node(id), label TEXT NOT NULL,
+        date TEXT NOT NULL, scale TEXT NOT NULL, counts INTEGER NOT NULL DEFAULT 1,
+        position INTEGER NOT NULL
+     );
+     CREATE TABLE score (
+        assessment TEXT NOT NULL REFERENCES assessment(id), person TEXT NOT NULL REFERENCES person(id),
+        raw TEXT NOT NULL, status TEXT NOT NULL,
+        PRIMARY KEY (assessment, person)
+     );
+     CREATE TABLE set_grade (
+        course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL,
+        person TEXT NOT NULL REFERENCES person(id), value TEXT NOT NULL, set_at TEXT NOT NULL,
+        PRIMARY KEY (course, half, person)
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

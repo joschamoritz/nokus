@@ -43,7 +43,10 @@ struct MainView: View {
             switch selection {
             case .course(let id):
                 if let c = model.courses.first(where: { $0.id == id }) {
-                    CourseDetail(model: model, course: c)
+                    NavigationStack {
+                        GradebookView(app: model, course: c)
+                    }
+                    .id(c.id)
                 }
             case .settings:
                 NavigationStack {
@@ -304,27 +307,4 @@ private struct DeviationRow: View {
     }
 }
 
-private struct CourseDetail: View {
-    @Bindable var model: AppModel
-    let course: CourseInfo
-    @State private var importing = false
-
-    var body: some View {
-        let members = model.members(of: course)
-        List {
-            Section("\(members.count) Personen") {
-                ForEach(members, id: \.personId) { m in
-                    Text("\(m.lastName), \(m.firstName)")
-                }
-            }
-        }
-        .navigationTitle(course.label)
-        .toolbar {
-            Button("Namen einfügen") { importing = true }
-        }
-        .sheet(isPresented: $importing) {
-            NamesImportView(model: model, course: course)
-        }
-    }
-}
 

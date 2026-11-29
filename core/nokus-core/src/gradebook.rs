@@ -1,0 +1,762 @@
+//! Notenbuch je Lerngruppe und Halbjahr: Speicherung von Baum, Leistungen, Werten und
+//! gesetzten Noten; Aufbereitung einer Notenbuch-Ansicht mit Vorschlag und Rechenweg.
+//! Gerechnet wird in `grades.rs`; der Vorschlag wird nie gespeichert (Datenmodell, SetGrade).
+
+use std::collections::HashMap;
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::grades::{
+    self, evaluate, evaluate_impressions, Assessment, Curve, Evaluation, GradingKey,
+    ImpressionResult, Method, Node, NodeKind, Proposal, Scale, ScoreStatus, Template,
+};
+use crate::setup::{d, pd, pu, record};
+use crate::store::Store;
+use crate::CoreError;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GradeRow {
+    pub person_id: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    /// Eindrücke des Halbjahres, chronologisch
+    pub impressions: Vec<String>,
+    pub impression_result: Option<ImpressionResult>,
+    /// Rohwert und Status je Leistung
+    pub scores: HashMap<Uuid, (String, ScoreStatus)>,
+    pub evaluation: Evaluation,
+    pub proposal: Option<Proposal>,
+    pub set_grade: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GradeBook {
+    pub course: Uuid,
+    pub half: u8,
+    pub start: Date,
+    pub end: Date,
+    pub template: Template,
+    pub scale: Scale,
+    pub curve: Curve,
+    pub nodes: Vec<Node>,
+    pub assessments: Vec<(Assessment, Date)>,
+    pub rows: Vec<GradeRow>,
+}
+
+fn method_str(m: Method) -> &'static str {
+    match m {
+        Method::Mean => "mean",
+        Method::MeanDropWorst => "mean_drop_worst",
+    }
+}
+fn method_from(s: &str) -> Method {
+    if s == "mean_drop_worst" {
+        Method::MeanDropWorst
+    } else {
+        Method::Mean
+    }
+}
+fn kind_str(k: NodeKind) -> &'static str {
+    match k {
+        NodeKind::Group => "group",
+        NodeKind::Impressions => "impressions",
+        NodeKind::Assessments => "assessments",
+    }
+}
+fn kind_from(s: &str) -> NodeKind {
+    match s {
+        "group" => NodeKind::Group,
+        "impressions" => NodeKind::Impressions,
+        _ => NodeKind::Assessments,
+    }
+}
+fn status_str(s: ScoreStatus) -> &'static str {
+    match s {
+        ScoreStatus::Value => "value",
+        ScoreStatus::MakeupPending => "makeup_pending",
+        ScoreStatus::Exempt => "exempt",
+    }
+}
+fn status_from(s: &str) -> ScoreStatus {
+    match s {
+        "makeup_pending" => ScoreStatus::MakeupPending,
+        "exempt" => ScoreStatus::Exempt,
+        _ => ScoreStatus::Value,
+    }
+}
+fn data(e: impl ToString) -> CoreError {
+    CoreError::Data(e.to_string())
+}
+
+impl Store {
+    /// Zeitraum eines Halbjahres (1 oder 2) für die Lerngruppe.
+    pub fn half_range(&self, course: Uuid, half: u8) -> Result<(Date, Date), CoreError> {
+        let row: Option<(String, String)> = self
+            .conn()
+            .query_row(
+                "SELECT p.start, p.end FROM period p JOIN course c ON c.school_year = p.school_year
+                 WHERE c.id = ?1 AND p.kind = 'half' AND p.idx = ?2
+                 AND (p.course IS NULL OR p.course = ?1)
+                 ORDER BY p.course IS NULL LIMIT 1",
+                params![course.to_string(), half],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (s, e) = row.ok_or_else(|| data("Halbjahresgrenzen fehlen."))?;
+        Ok((pd(&s)?, pd(&e)?))
+    }
+
+    /// Legt das Notenbuch beim ersten Öffnen nach der passenden Vorlage an.
+    pub fn ensure_gradebook(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
+        let exists: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT template FROM grade_book WHERE course = ?1 AND half = ?2",
+                params![course.to_string(), half],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_some() {
+            return Ok(());
+        }
+        let label: String = self.conn().query_row(
+            "SELECT label FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        self.apply_template(course, half, Template::suggest(&label))
+    }
+
+    /// Setzt den Baum auf eine Vorlage zurück – nur, solange es keine Leistungen gibt.
+    pub fn apply_template(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        template: Template,
+    ) -> Result<(), CoreError> {
+        let n: i64 = self.conn().query_row(
+            "SELECT count(*) FROM assessment a JOIN grade_node g ON g.id = a.node
+             WHERE g.course = ?1 AND g.half = ?2",
+            params![course.to_string(), half],
+            |r| r.get(0),
+        )?;
+        if n > 0 {
+            return Err(data(
+                "Die Vorlage lässt sich nur ändern, solange es keine Leistungen gibt.",
+            ));
+        }
+        let curve = serde_json::to_string(&Curve::linear()).map_err(data)?;
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM grade_node WHERE course = ?1 AND half = ?2",
+            params![course.to_string(), half],
+        )?;
+        tx.execute(
+            "INSERT INTO grade_book(course, half, template, scale, curve) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(course, half) DO UPDATE SET template = excluded.template, scale = excluded.scale",
+            params![
+                course.to_string(),
+                half,
+                template.as_str(),
+                template.scale().as_str(),
+                curve
+            ],
+        )?;
+        for nd in template.nodes() {
+            tx.execute(
+                "INSERT INTO grade_node(id, course, half, parent, label, weight, method, kind, locked, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    nd.id.to_string(),
+                    course.to_string(),
+                    half,
+                    nd.parent.map(|p| p.to_string()),
+                    nd.label,
+                    nd.weight,
+                    method_str(nd.method),
+                    kind_str(nd.kind),
+                    nd.locked as i64,
+                    nd.position
+                ],
+            )?;
+            record(&tx, &device, "grade_node", &nd.id, Some(&nd))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn nodes(&self, course: Uuid, half: u8) -> Result<Vec<Node>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, parent, label, weight, method, kind, locked, position FROM grade_node
+             WHERE course = ?1 AND half = ?2 ORDER BY position",
+        )?;
+        let rows = st.query_map(params![course.to_string(), half], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, f64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, u32>(7)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, parent, label, weight, method, kind, locked, position) = row?;
+            Ok(Node {
+                id: pu(&id)?,
+                parent: parent.map(|p| pu(&p)).transpose()?,
+                label,
+                weight,
+                method: method_from(&method),
+                kind: kind_from(&kind),
+                locked: locked != 0,
+                position,
+            })
+        })
+        .collect()
+    }
+
+    fn assessments_of(&self, course: Uuid, half: u8) -> Result<Vec<(Assessment, Date)>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT a.id, a.node, a.label, a.date, a.scale, a.counts, a.position FROM assessment a
+             JOIN grade_node g ON g.id = a.node WHERE g.course = ?1 AND g.half = ?2
+             ORDER BY a.date, a.position",
+        )?;
+        let rows = st.query_map(params![course.to_string(), half], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, u32>(6)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, node, label, date, scale, counts, position) = row?;
+            Ok((
+                Assessment {
+                    id: pu(&id)?,
+                    node: pu(&node)?,
+                    label,
+                    scale: Scale::parse(&scale).unwrap_or(Scale::GradesTendency),
+                    counts: counts != 0,
+                    position,
+                },
+                pd(&date)?,
+            ))
+        })
+        .collect()
+    }
+
+    /// Neue Leistungsspalte in einem Blatt des Baums.
+    pub fn add_assessment(
+        &mut self,
+        node: Uuid,
+        label: &str,
+        date: Date,
+        scale: Scale,
+    ) -> Result<Uuid, CoreError> {
+        let kind: String = self
+            .conn()
+            .query_row(
+                "SELECT kind FROM grade_node WHERE id = ?1",
+                [node.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| data("Bereich nicht gefunden."))?;
+        if kind != "assessments" {
+            return Err(data("Leistungen gehören in einen Bereich mit Leistungen."));
+        }
+        let pos: u32 = self.conn().query_row(
+            "SELECT coalesce(max(position) + 1, 0) FROM assessment WHERE node = ?1",
+            [node.to_string()],
+            |r| r.get(0),
+        )?;
+        let id = Uuid::now_v7();
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO assessment(id, node, label, date, scale, counts, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)",
+            params![
+                id.to_string(),
+                node.to_string(),
+                label,
+                d(&date),
+                scale.as_str(),
+                pos
+            ],
+        )?;
+        record(
+            &tx,
+            &device,
+            "assessment",
+            &id,
+            Some(&(node, label, d(&date), scale.as_str())),
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Name, Datum und „zählt nicht“ einer Leistung ändern.
+    pub fn update_assessment(
+        &mut self,
+        id: Uuid,
+        label: &str,
+        date: Date,
+        counts: bool,
+    ) -> Result<(), CoreError> {
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let n = tx.execute(
+            "UPDATE assessment SET label = ?2, date = ?3, counts = ?4 WHERE id = ?1",
+            params![id.to_string(), label, d(&date), counts as i64],
+        )?;
+        if n == 0 {
+            return Err(data("Leistung nicht gefunden."));
+        }
+        record(
+            &tx,
+            &device,
+            "assessment",
+            &id,
+            Some(&(label, d(&date), counts)),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Leistung samt Werten löschen.
+    pub fn delete_assessment(&mut self, id: Uuid) -> Result<(), CoreError> {
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute("DELETE FROM score WHERE assessment = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM assessment WHERE id = ?1", [id.to_string()])?;
+        record::<()>(&tx, &device, "assessment", &id, None)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Wert einer Person setzen. Leer ohne Status löscht den Wert; ungültige Eingaben werden abgelehnt.
+    pub fn set_score(
+        &mut self,
+        assessment: Uuid,
+        person: Uuid,
+        raw: &str,
+        status: ScoreStatus,
+    ) -> Result<(), CoreError> {
+        let scale: String = self
+            .conn()
+            .query_row(
+                "SELECT scale FROM assessment WHERE id = ?1",
+                [assessment.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| data("Leistung nicht gefunden."))?;
+        let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
+        let raw = raw.trim();
+        let clear = raw.is_empty() && status == ScoreStatus::Value;
+        if !clear
+            && status == ScoreStatus::Value
+            && grades::score_value(raw, scale, &GradingKey::deutsch_sek1()).is_none()
+        {
+            return Err(data(match scale {
+                Scale::GradesTendency => format!("„{raw}“ ist keine Note (z. B. 2−, 3+, 4)."),
+                Scale::Points => format!("„{raw}“ ist kein Punktwert (0–15)."),
+                Scale::Percent => format!("„{raw}“ ist kein Prozentwert (0–100)."),
+            }));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let key = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{assessment}{person}").as_bytes(),
+        );
+        if clear {
+            tx.execute(
+                "DELETE FROM score WHERE assessment = ?1 AND person = ?2",
+                params![assessment.to_string(), person.to_string()],
+            )?;
+            record::<()>(&tx, &device, "score", &key, None)?;
+        } else {
+            tx.execute(
+                "INSERT INTO score(assessment, person, raw, status) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(assessment, person) DO UPDATE SET raw = excluded.raw, status = excluded.status",
+                params![assessment.to_string(), person.to_string(), raw, status_str(status)],
+            )?;
+            record(
+                &tx,
+                &device,
+                "score",
+                &key,
+                Some(&(raw, status_str(status))),
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Gewicht eines Bereichs (nicht bei durch Vorschrift gesperrten Gewichten).
+    pub fn set_node_weight(&mut self, node: Uuid, weight: f64) -> Result<(), CoreError> {
+        let locked: i64 = self
+            .conn()
+            .query_row(
+                "SELECT locked FROM grade_node WHERE id = ?1",
+                [node.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| data("Bereich nicht gefunden."))?;
+        if locked != 0 {
+            return Err(data(
+                "Dieses Gewicht ist vorgeschrieben (NRW · § 13 Abs. 1 APO-GOSt: Klausuren und sonstige Mitarbeit gleichwertig).",
+            ));
+        }
+        if !(0.0..=100.0).contains(&weight) {
+            return Err(data("Gewicht zwischen 0 und 100 %."));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "UPDATE grade_node SET weight = ?2 WHERE id = ?1",
+            params![node.to_string(), weight],
+        )?;
+        record(&tx, &device, "grade_node_weight", &node, Some(&weight))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Rechenart eines Leistungsbereichs (Mittelwert oder „schlechteste zählt nicht“).
+    pub fn set_node_method(&mut self, node: Uuid, method: Method) -> Result<(), CoreError> {
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "UPDATE grade_node SET method = ?2 WHERE id = ?1",
+            params![node.to_string(), method_str(method)],
+        )?;
+        record(
+            &tx,
+            &device,
+            "grade_node_method",
+            &node,
+            Some(&method_str(method)),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Kennlinie und Schwelle des Notenbuchs.
+    pub fn set_curve(&mut self, course: Uuid, half: u8, curve: &Curve) -> Result<(), CoreError> {
+        let json = serde_json::to_string(curve).map_err(data)?;
+        let n = self.conn().execute(
+            "UPDATE grade_book SET curve = ?3 WHERE course = ?1 AND half = ?2",
+            params![course.to_string(), half, json],
+        )?;
+        if n == 0 {
+            return Err(data("Notenbuch nicht gefunden."));
+        }
+        Ok(())
+    }
+
+    /// Note setzen (nur durch die Lehrkraft). `None` entfernt sie.
+    pub fn set_grade(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        person: Uuid,
+        value: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let scale: String = self.conn().query_row(
+            "SELECT scale FROM grade_book WHERE course = ?1 AND half = ?2",
+            params![course.to_string(), half],
+            |r| r.get(0),
+        )?;
+        let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
+        let device = self.device_id()?;
+        let key = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{course}{half}{person}").as_bytes(),
+        );
+        match value.map(str::trim).filter(|v| !v.is_empty()) {
+            None => {
+                let tx = self.conn_mut().transaction()?;
+                tx.execute(
+                    "DELETE FROM set_grade WHERE course = ?1 AND half = ?2 AND person = ?3",
+                    params![course.to_string(), half, person.to_string()],
+                )?;
+                record::<()>(&tx, &device, "set_grade", &key, None)?;
+                tx.commit()?;
+            }
+            Some(v) => {
+                if grades::score_value(v, scale, &GradingKey::deutsch_sek1()).is_none() {
+                    return Err(data(format!("„{v}“ ist keine gültige Note.")));
+                }
+                let tx = self.conn_mut().transaction()?;
+                tx.execute(
+                    "INSERT INTO set_grade(course, half, person, value, set_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(course, half, person) DO UPDATE SET value = excluded.value, set_at = excluded.set_at",
+                    params![
+                        course.to_string(),
+                        half,
+                        person.to_string(),
+                        v,
+                        OffsetDateTime::now_utc().to_string()
+                    ],
+                )?;
+                record(&tx, &device, "set_grade", &key, Some(&v))?;
+                tx.commit()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Das Notenbuch mit allen Personen, Eindrücken, Werten, Vorschlag und Rechenweg.
+    pub fn gradebook(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        today: Date,
+    ) -> Result<GradeBook, CoreError> {
+        self.ensure_gradebook(course, half)?;
+        let (start, end) = self.half_range(course, half)?;
+        let (template, scale, curve): (String, String, String) = self.conn().query_row(
+            "SELECT template, scale, curve FROM grade_book WHERE course = ?1 AND half = ?2",
+            params![course.to_string(), half],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let template = Template::parse(&template).unwrap_or(Template::DeutschSek1);
+        let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
+        let curve: Curve = serde_json::from_str(&curve).map_err(data)?;
+        let nodes = self.nodes(course, half)?;
+        let assessments = self.assessments_of(course, half)?;
+        let plain: Vec<Assessment> = assessments.iter().map(|(a, _)| a.clone()).collect();
+        let key = GradingKey::deutsch_sek1();
+
+        // Eindrücke des Halbjahres je Person, chronologisch
+        let mut impressions: HashMap<Uuid, Vec<String>> = HashMap::new();
+        {
+            let mut st = self.conn().prepare(
+                "SELECT i.person, i.value FROM impression i JOIN lesson l ON l.id = i.lesson
+                 WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 ORDER BY l.date, l.start",
+            )?;
+            let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (p, v) = row?;
+                impressions.entry(pu(&p)?).or_default().push(v);
+            }
+        }
+        let mut scores: HashMap<Uuid, HashMap<Uuid, (String, ScoreStatus)>> = HashMap::new();
+        {
+            let mut st = self.conn().prepare(
+                "SELECT s.assessment, s.person, s.raw, s.status FROM score s
+                 JOIN assessment a ON a.id = s.assessment JOIN grade_node g ON g.id = a.node
+                 WHERE g.course = ?1 AND g.half = ?2",
+            )?;
+            let rows = st.query_map(params![course.to_string(), half], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (a, p, raw, status) = row?;
+                scores
+                    .entry(pu(&p)?)
+                    .or_default()
+                    .insert(pu(&a)?, (raw, status_from(&status)));
+            }
+        }
+        let mut set: HashMap<Uuid, String> = HashMap::new();
+        {
+            let mut st = self
+                .conn()
+                .prepare("SELECT person, value FROM set_grade WHERE course = ?1 AND half = ?2")?;
+            let rows = st.query_map(params![course.to_string(), half], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (p, v) = row?;
+                set.insert(pu(&p)?, v);
+            }
+        }
+
+        let on = today.clamp(start, end);
+        let mut rows = Vec::new();
+        for m in self.members(course, on)? {
+            let imps = impressions.remove(&m.person_id).unwrap_or_default();
+            let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
+            let imp = evaluate_impressions(&symbols, &curve);
+            let own = scores.remove(&m.person_id).unwrap_or_default();
+            let evaluation = evaluate(
+                &nodes,
+                &plain,
+                &|a| own.get(&a).cloned(),
+                imp.as_ref(),
+                &key,
+            );
+            let proposal = evaluation.value.map(|v| match scale {
+                Scale::Points => grades::propose_points(v),
+                _ => grades::propose_tendency(v),
+            });
+            rows.push(GradeRow {
+                person_id: m.person_id,
+                last_name: m.last_name,
+                first_name: m.first_name,
+                impressions: imps,
+                impression_result: imp,
+                scores: own,
+                evaluation,
+                proposal,
+                set_grade: set.remove(&m.person_id),
+            });
+        }
+        Ok(GradeBook {
+            course,
+            half,
+            start,
+            end,
+            template,
+            scale,
+            curve,
+            nodes,
+            assessments,
+            rows,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::WeekPattern;
+    use crate::schedule::Slot;
+    use crate::setup::ImportPerson;
+    use time::macros::{date, time};
+    use time::Weekday;
+
+    #[test]
+    fn notenbuch_durchlauf() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[6; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[
+                ImportPerson {
+                    last_name: "Muster".into(),
+                    first_name: "Anna".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                },
+                ImportPerson {
+                    last_name: "Beispiel".into(),
+                    first_name: "Ben".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                },
+            ],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Friday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: vec![3, 4],
+            pattern: WeekPattern::All,
+            room: "B104".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 02), &[slot], "test")
+            .unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 02)).unwrap();
+
+        let today = date!(2026 - 12 - 01);
+        let b = s.gradebook(c.id, 1, today).unwrap();
+        assert_eq!(b.template, Template::DeutschSek1);
+        assert_eq!(b.rows.len(), 2);
+        assert!(b.rows.iter().all(|r| r.proposal.is_none()));
+        let anna = b
+            .rows
+            .iter()
+            .find(|r| r.first_name == "Anna")
+            .unwrap()
+            .person_id;
+
+        // Eindrücke in zwei Stunden
+        for day in [date!(2026 - 11 - 06), date!(2026 - 11 - 13)] {
+            let l = s.lessons_on(day).unwrap()[0].id;
+            s.set_impression(l, anna, Some("+"), None).unwrap();
+        }
+        let schriftlich = b
+            .nodes
+            .iter()
+            .find(|n| n.label == "Schriftlich")
+            .unwrap()
+            .id;
+        let ka1 = s
+            .add_assessment(schriftlich, "KA 1", date!(2026 - 11 - 20), Scale::Percent)
+            .unwrap();
+        assert!(s.set_score(ka1, anna, "abc", ScoreStatus::Value).is_err());
+        s.set_score(ka1, anna, "73", ScoreStatus::Value).unwrap(); // 2−
+
+        let b = s.gradebook(c.id, 1, today).unwrap();
+        let r = b.rows.iter().find(|r| r.person_id == anna).unwrap();
+        assert_eq!(r.impressions, vec!["+", "+"]);
+        // Schriftlich 2,33 · SoMi nur Eindrücke 2,0 → 2,17 → 2 (nächste Drittelstufe)
+        let v = r.evaluation.value.unwrap();
+        assert!((v - (7.0 / 3.0 + 2.0) / 2.0).abs() < 0.01);
+        assert!(r.evaluation.uncertain, "nur 2 Eindrücke");
+        assert!(r.proposal.is_some());
+
+        // Gesperrtes Gewicht in der Oberstufe, Vorlage nur ohne Leistungen
+        assert!(s.apply_template(c.id, 1, Template::GeschichteSek1).is_err());
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        let qb = s.gradebook(q.id, 1, today).unwrap();
+        assert_eq!(qb.scale, Scale::Points);
+        let klaus = qb.nodes.iter().find(|n| n.label == "Klausuren").unwrap().id;
+        assert!(s.set_node_weight(klaus, 60.0).is_err());
+
+        // Note setzen und entfernen
+        s.set_grade(c.id, 1, anna, Some("2")).unwrap();
+        assert!(s.set_grade(c.id, 1, anna, Some("x")).is_err());
+        let b = s.gradebook(c.id, 1, today).unwrap();
+        assert_eq!(
+            b.rows
+                .iter()
+                .find(|r| r.person_id == anna)
+                .unwrap()
+                .set_grade
+                .as_deref(),
+            Some("2")
+        );
+        s.set_grade(c.id, 1, anna, None).unwrap();
+        s.delete_assessment(ka1).unwrap();
+        let b = s.gradebook(c.id, 1, today).unwrap();
+        assert!(b.assessments.is_empty());
+    }
+}

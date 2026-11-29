@@ -11,7 +11,7 @@ use nokus_core::calendar::{BellSchedule, ExceptionKind, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
 use nokus_core::sync::DeviationKind;
-use nokus_core::{ical, nrw, setup, teaching};
+use nokus_core::{grades, ical, nrw, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
 use uuid::Uuid;
@@ -998,6 +998,345 @@ fn undo_token(u: &teaching::Undo) -> Result<String, NokusError> {
     serde_json::to_string(u).map_err(|e| NokusError::Storage {
         message: e.to_string(),
     })
+}
+
+// ---------------------------------------------------------------- Notenbuch (M3)
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GradeNodeInfo {
+    pub id: String,
+    pub parent: Option<String>,
+    pub label: String,
+    pub weight: f64,
+    /// "mean", "mean_drop_worst"
+    pub method: String,
+    /// "group", "impressions", "assessments"
+    pub kind: String,
+    /// Gewicht durch Vorschrift festgelegt
+    pub locked: bool,
+    pub position: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AssessmentInfo {
+    pub id: String,
+    pub node_id: String,
+    pub label: String,
+    pub date: String,
+    /// "grades_tendency", "points", "percent"
+    pub scale: String,
+    pub counts: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ScoreInfo {
+    pub assessment_id: String,
+    pub raw: String,
+    /// "value", "makeup_pending", "exempt"
+    pub status: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NodeValueInfo {
+    pub node_id: String,
+    /// Anzeige („2,17“ bzw. „10,5 P“), leer ohne Wert
+    pub display: Option<String>,
+    pub uncertain: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GradeRowInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub impressions: Vec<String>,
+    pub impression_display: Option<String>,
+    pub impressions_below_threshold: bool,
+    pub scores: Vec<ScoreInfo>,
+    pub node_values: Vec<NodeValueInfo>,
+    /// Gesamtwert als Anzeige („2,17“ / „10,5 P“)
+    pub total_display: Option<String>,
+    pub proposal: Option<String>,
+    /// Grenzfall: die andere Stufe
+    pub proposal_alternative: Option<String>,
+    pub uncertain: bool,
+    /// „So wurde gerechnet“
+    pub explanation: Vec<String>,
+    pub set_grade: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CurveInfo {
+    /// "linear", "teachertool" oder "custom"
+    pub kind: String,
+    pub dampen_outliers: bool,
+    pub develop: bool,
+    pub min_count: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GradeBookInfo {
+    pub course_id: String,
+    pub half: u8,
+    pub start: String,
+    pub end: String,
+    pub template: String,
+    pub scale: String,
+    pub curve: CurveInfo,
+    pub nodes: Vec<GradeNodeInfo>,
+    pub assessments: Vec<AssessmentInfo>,
+    pub rows: Vec<GradeRowInfo>,
+}
+
+fn grade_display(v: f64, scale: grades::Scale) -> String {
+    match scale {
+        grades::Scale::Points => {
+            format!("{:.1} P", (17.0 - 3.0 * v).clamp(0.0, 15.0)).replace('.', ",")
+        }
+        _ => format!("{v:.2}").replace('.', ","),
+    }
+}
+
+fn scale_of(s: &str) -> Result<grades::Scale, NokusError> {
+    grades::Scale::parse(s).ok_or_else(|| invalid("Unbekannte Skala."))
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Notenbuch einer Lerngruppe für ein Halbjahr (legt es beim ersten Öffnen nach Vorlage an).
+    pub fn gradebook(
+        &self,
+        course_id: String,
+        half: u8,
+        today: String,
+    ) -> Result<GradeBookInfo, NokusError> {
+        if !(1..=2).contains(&half) {
+            return Err(invalid("Halbjahr 1 oder 2."));
+        }
+        let b = self
+            .lock()?
+            .gradebook(id(&course_id)?, half, date(&today)?)?;
+        let linear = grades::Curve::linear();
+        let tt = grades::Curve::teachertool();
+        let kind = if b.curve.values == linear.values {
+            "linear"
+        } else if b.curve.values == tt.values {
+            "teachertool"
+        } else {
+            "custom"
+        };
+        Ok(GradeBookInfo {
+            course_id: b.course.to_string(),
+            half: b.half,
+            start: b.start.to_string(),
+            end: b.end.to_string(),
+            template: b.template.as_str().into(),
+            scale: b.scale.as_str().into(),
+            curve: CurveInfo {
+                kind: kind.into(),
+                dampen_outliers: b.curve.dampen_outliers,
+                develop: b.curve.develop,
+                min_count: b.curve.min_count,
+            },
+            nodes: b
+                .nodes
+                .iter()
+                .map(|n| GradeNodeInfo {
+                    id: n.id.to_string(),
+                    parent: n.parent.map(|p| p.to_string()),
+                    label: n.label.clone(),
+                    weight: n.weight,
+                    method: match n.method {
+                        grades::Method::Mean => "mean",
+                        grades::Method::MeanDropWorst => "mean_drop_worst",
+                    }
+                    .into(),
+                    kind: match n.kind {
+                        grades::NodeKind::Group => "group",
+                        grades::NodeKind::Impressions => "impressions",
+                        grades::NodeKind::Assessments => "assessments",
+                    }
+                    .into(),
+                    locked: n.locked,
+                    position: n.position,
+                })
+                .collect(),
+            assessments: b
+                .assessments
+                .iter()
+                .map(|(a, d)| AssessmentInfo {
+                    id: a.id.to_string(),
+                    node_id: a.node.to_string(),
+                    label: a.label.clone(),
+                    date: d.to_string(),
+                    scale: a.scale.as_str().into(),
+                    counts: a.counts,
+                })
+                .collect(),
+            rows: b
+                .rows
+                .into_iter()
+                .map(|r| GradeRowInfo {
+                    person_id: r.person_id.to_string(),
+                    last_name: r.last_name,
+                    first_name: r.first_name,
+                    impression_display: r
+                        .impression_result
+                        .as_ref()
+                        .map(|i| grade_display(i.value, b.scale)),
+                    impressions_below_threshold: r
+                        .impression_result
+                        .as_ref()
+                        .is_some_and(|i| i.below_threshold),
+                    impressions: r.impressions,
+                    scores: r
+                        .scores
+                        .iter()
+                        .map(|(a, (raw, st))| ScoreInfo {
+                            assessment_id: a.to_string(),
+                            raw: raw.clone(),
+                            status: match st {
+                                grades::ScoreStatus::Value => "value",
+                                grades::ScoreStatus::MakeupPending => "makeup_pending",
+                                grades::ScoreStatus::Exempt => "exempt",
+                            }
+                            .into(),
+                        })
+                        .collect(),
+                    node_values: r
+                        .evaluation
+                        .nodes
+                        .iter()
+                        .map(|n| NodeValueInfo {
+                            node_id: n.node.to_string(),
+                            display: n.value.map(|v| grade_display(v, b.scale)),
+                            uncertain: n.uncertain,
+                        })
+                        .collect(),
+                    total_display: r.evaluation.value.map(|v| grade_display(v, b.scale)),
+                    proposal: r.proposal.as_ref().map(|p| p.label.clone()),
+                    proposal_alternative: r.proposal.as_ref().and_then(|p| p.alternative.clone()),
+                    uncertain: r.evaluation.uncertain,
+                    explanation: r.evaluation.explanation,
+                    set_grade: r.set_grade,
+                })
+                .collect(),
+        })
+    }
+
+    /// Neue Leistungsspalte. Gibt ihre ID zurück.
+    pub fn add_assessment(
+        &self,
+        node_id: String,
+        label: String,
+        day: String,
+        scale: String,
+    ) -> Result<String, NokusError> {
+        let label = label.trim();
+        if label.is_empty() {
+            return Err(invalid("Die Leistung braucht einen Namen."));
+        }
+        Ok(self
+            .lock()?
+            .add_assessment(id(&node_id)?, label, date(&day)?, scale_of(&scale)?)?
+            .to_string())
+    }
+
+    pub fn update_assessment(
+        &self,
+        assessment_id: String,
+        label: String,
+        day: String,
+        counts: bool,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.update_assessment(
+            id(&assessment_id)?,
+            label.trim(),
+            date(&day)?,
+            counts,
+        )?)
+    }
+
+    pub fn delete_assessment(&self, assessment_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_assessment(id(&assessment_id)?)?)
+    }
+
+    /// Wert setzen; `status`: "value", "makeup_pending" (nachschreiben), "exempt" (befreit).
+    pub fn set_score(
+        &self,
+        assessment_id: String,
+        person_id: String,
+        raw: String,
+        status: String,
+    ) -> Result<(), NokusError> {
+        let st = match status.as_str() {
+            "value" => grades::ScoreStatus::Value,
+            "makeup_pending" => grades::ScoreStatus::MakeupPending,
+            "exempt" => grades::ScoreStatus::Exempt,
+            _ => return Err(invalid("Unbekannter Status.")),
+        };
+        Ok(self
+            .lock()?
+            .set_score(id(&assessment_id)?, id(&person_id)?, &raw, st)?)
+    }
+
+    pub fn set_node_weight(&self, node_id: String, weight: f64) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_node_weight(id(&node_id)?, weight)?)
+    }
+
+    /// `method`: "mean" oder "mean_drop_worst"
+    pub fn set_node_method(&self, node_id: String, method: String) -> Result<(), NokusError> {
+        let m = match method.as_str() {
+            "mean" => grades::Method::Mean,
+            "mean_drop_worst" => grades::Method::MeanDropWorst,
+            _ => return Err(invalid("Unbekannte Rechenart.")),
+        };
+        Ok(self.lock()?.set_node_method(id(&node_id)?, m)?)
+    }
+
+    /// Kennlinie: `kind` "linear" oder "teachertool".
+    pub fn set_curve(
+        &self,
+        course_id: String,
+        half: u8,
+        kind: String,
+        dampen_outliers: bool,
+        develop: bool,
+        min_count: u32,
+    ) -> Result<(), NokusError> {
+        let mut c = match kind.as_str() {
+            "teachertool" => grades::Curve::teachertool(),
+            _ => grades::Curve::linear(),
+        };
+        c.dampen_outliers = dampen_outliers;
+        c.develop = develop;
+        c.min_count = min_count;
+        Ok(self.lock()?.set_curve(id(&course_id)?, half, &c)?)
+    }
+
+    /// Vorlage: "deutsch_sek1", "geschichte_sek1", "oberstufe_schriftlich", "oberstufe_muendlich"
+    pub fn apply_template(
+        &self,
+        course_id: String,
+        half: u8,
+        template: String,
+    ) -> Result<(), NokusError> {
+        let t = grades::Template::parse(&template).ok_or_else(|| invalid("Unbekannte Vorlage."))?;
+        Ok(self.lock()?.apply_template(id(&course_id)?, half, t)?)
+    }
+
+    /// Note setzen (nur die Lehrkraft); `None` entfernt sie.
+    pub fn set_grade(
+        &self,
+        course_id: String,
+        half: u8,
+        person_id: String,
+        value: Option<String>,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_grade(id(&course_id)?, half, id(&person_id)?, value.as_deref())?)
+    }
 }
 
 #[cfg(test)]
