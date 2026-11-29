@@ -646,6 +646,80 @@ impl Store {
             rows,
         })
     }
+
+    /// Notenspiegel einer Leistung: Verteilung auf die Notenstufen 1–6, Durchschnitt,
+    /// Nachschreiben, Befreite und Fehlende (Mitglieder am Tag der Leistung ohne Wert).
+    pub fn assessment_stats(&self, assessment: Uuid) -> Result<AssessmentStats, CoreError> {
+        let (label, date, scale, course, course_label): (String, String, String, String, String) =
+            self.conn()
+                .query_row(
+                    "SELECT a.label, a.date, a.scale, g.course, c.label FROM assessment a
+                     JOIN grade_node g ON g.id = a.node JOIN course c ON c.id = g.course
+                     WHERE a.id = ?1",
+                    [assessment.to_string()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()?
+                .ok_or_else(|| data("Leistung nicht gefunden."))?;
+        let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
+        let date = pd(&date)?;
+        let key = GradingKey::deutsch_sek1();
+        let mut st = self
+            .conn()
+            .prepare("SELECT person, raw, status FROM score WHERE assessment = ?1")?;
+        let rows = st
+            .query_map([assessment.to_string()], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut values = Vec::new();
+        let (mut makeup, mut exempt) = (0, 0);
+        let mut with_entry = Vec::new();
+        for (p, raw, status) in rows {
+            with_entry.push(p);
+            match status_from(&status) {
+                ScoreStatus::Value => {
+                    if let Some(v) = grades::score_value(&raw, scale, &key) {
+                        values.push(v);
+                    }
+                }
+                ScoreStatus::MakeupPending => makeup += 1,
+                ScoreStatus::Exempt => exempt += 1,
+            }
+        }
+        let missing = self
+            .members(pu(&course)?, date)?
+            .iter()
+            .filter(|m| !with_entry.contains(&m.person_id.to_string()))
+            .count() as u32;
+        Ok(AssessmentStats {
+            label,
+            course_label,
+            date,
+            scale,
+            distribution: grades::distribution(&values),
+            makeup,
+            exempt,
+            missing,
+        })
+    }
+}
+
+/// Notenspiegel einer Leistung.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AssessmentStats {
+    pub label: String,
+    pub course_label: String,
+    pub date: Date,
+    pub scale: Scale,
+    pub distribution: grades::Distribution,
+    pub makeup: u32,
+    pub exempt: u32,
+    pub missing: u32,
 }
 
 #[cfg(test)]
@@ -732,6 +806,12 @@ mod tests {
             .unwrap();
         assert!(s.set_score(ka1, anna, "abc", ScoreStatus::Value).is_err());
         s.set_score(ka1, anna, "73", ScoreStatus::Value).unwrap(); // 2−
+
+        // Notenspiegel: Anna 2−, Ben fehlt noch
+        let st = s.assessment_stats(ka1).unwrap();
+        assert_eq!(st.distribution.counts, [0, 1, 0, 0, 0, 0]);
+        assert_eq!((st.distribution.n, st.missing, st.makeup), (1, 1, 0));
+        assert_eq!(st.course_label, "9b Deutsch");
 
         let b = s.gradebook(c.id, 1, 0, today).unwrap();
         let r = b.rows.iter().find(|r| r.person_id == anna).unwrap();

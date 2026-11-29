@@ -1583,6 +1583,47 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Notenspiegel
+
+/// Notenspiegel einer Leistung.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AssessmentStatsInfo {
+    pub label: String,
+    pub course_label: String,
+    pub date: String,
+    pub scale: String,
+    /// Anzahl je Notenstufe 1–6
+    pub counts: Vec<u32>,
+    pub n: u32,
+    /// Durchschnitt („2,74“ bzw. „8,3 P“)
+    pub mean_display: Option<String>,
+    pub makeup: u32,
+    pub exempt: u32,
+    pub missing: u32,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    pub fn assessment_stats(
+        &self,
+        assessment_id: String,
+    ) -> Result<AssessmentStatsInfo, NokusError> {
+        let s = self.lock()?.assessment_stats(id(&assessment_id)?)?;
+        Ok(AssessmentStatsInfo {
+            label: s.label,
+            course_label: s.course_label,
+            date: s.date.to_string(),
+            scale: s.scale.as_str().into(),
+            counts: s.distribution.counts.to_vec(),
+            n: s.distribution.n,
+            mean_display: s.distribution.mean.map(|m| grade_display(m, s.scale)),
+            makeup: s.makeup,
+            exempt: s.exempt,
+            missing: s.missing,
+        })
+    }
+}
+
 // ---------------------------------------------------------------- Sicherung
 
 #[uniffi::export]

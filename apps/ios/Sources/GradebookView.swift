@@ -156,6 +156,7 @@ struct GradebookView: View {
     @State private var settings = false
     @State private var importing = false
     @State private var showTree = false
+    @State private var exportList = false
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
     @State private var showPeriods = false
@@ -229,6 +230,7 @@ struct GradebookView: View {
                     Section("Notenbuch") {
                         Button { showTree = true } label: { Label("Notenbaum und Gewichte …", systemImage: "list.bullet.indent") }
                         Button { settings = true } label: { Label("Kennlinie und Vorlage …", systemImage: "slider.horizontal.3") }
+                        Button { exportList = true } label: { Label("Notenliste exportieren …", systemImage: "square.and.arrow.up") }
                     }
                     Section("Lerngruppe") {
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
@@ -256,6 +258,7 @@ struct GradebookView: View {
             AssessmentEditor(model: model, assessment: a)
         }
         .sheet(isPresented: $showTree) { TreeSheet(model: model) }
+        .sheet(isPresented: $exportList) { GradeListExportSheet(model: model) }
         .sheet(isPresented: $showMembers, onDismiss: { model.reload() }) {
             MembersSheet(app: model.app, course: model.course)
         }
@@ -631,6 +634,7 @@ private struct AssessmentEditor: View {
                 DatePicker("Datum", selection: $day, displayedComponents: .date)
                 Toggle("Zählt", isOn: $counts)
                 LabeledContent("Skala", value: GradeLabels.scale(assessment.scale))
+                StatsSection(app: model.app, assessmentId: assessment.id)
                 Section {
                     Button("Leistung löschen …", role: .destructive) { confirmDelete = true }
                 }

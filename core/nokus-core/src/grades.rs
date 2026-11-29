@@ -555,6 +555,36 @@ pub fn propose_points(v: f64) -> Proposal {
     }
 }
 
+// ---------------------------------------------------------------- Notenspiegel
+
+/// Ganze Notenstufe 1–6 zu einem Notenwert (1+ / 1 / 1− → 1). Punkte: 15–13 → 1, 12–10 → 2,
+/// 9–7 → 3, 6–4 → 4, 3–1 → 5, 0 → 6 (§ 16 APO-GOSt) – über den Notenwert (17 − P) / 3 gleichwertig.
+pub fn whole_grade(v: f64) -> u8 {
+    // Drittelstufen: 2+ = 1,67 und 2− = 2,33 gehören zur 2
+    ((v + 1.0 / 3.0 + 1e-9).floor() as i64).clamp(1, 6) as u8
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Distribution {
+    /// Anzahl je Notenstufe 1–6 (Index 0 = Note 1)
+    pub counts: [u32; 6],
+    pub n: u32,
+    /// Durchschnitt als Notenwert
+    pub mean: Option<f64>,
+}
+
+pub fn distribution(values: &[f64]) -> Distribution {
+    let mut counts = [0u32; 6];
+    for v in values {
+        counts[whole_grade(*v) as usize - 1] += 1;
+    }
+    Distribution {
+        counts,
+        n: values.len() as u32,
+        mean: (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64),
+    }
+}
+
 // ---------------------------------------------------------------- Vorlagen
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -888,6 +918,26 @@ mod tests {
             .iter()
             .any(|l| l.contains("Probetest zählt nicht")));
         assert!(e.explanation.iter().any(|l| l.contains("schlechteste")));
+    }
+
+    #[test]
+    fn notenspiegel_stufen() {
+        let k = GradingKey::deutsch_sek1();
+        let tend = |s: &str| parse_tendency(s).unwrap();
+        assert_eq!(whole_grade(tend("1+")), 1);
+        assert_eq!(whole_grade(tend("1-")), 1);
+        assert_eq!(whole_grade(tend("2+")), 2);
+        assert_eq!(whole_grade(tend("4-")), 4);
+        assert_eq!(whole_grade(6.0), 6);
+        let p = |x: &str| score_value(x, Scale::Points, &k).unwrap();
+        assert_eq!(
+            ["15", "13", "12", "10", "7", "4", "3", "1", "0"].map(|x| whole_grade(p(x))),
+            [1, 1, 2, 2, 3, 4, 5, 5, 6]
+        );
+        let d = distribution(&[tend("2-"), tend("2"), tend("3+"), tend("5")]);
+        assert_eq!(d.counts, [0, 2, 1, 0, 1, 0]);
+        assert_eq!(d.n, 4);
+        assert!((d.mean.unwrap() - (7.0 / 3.0 + 2.0 + 8.0 / 3.0 + 5.0) / 4.0).abs() < 1e-9);
     }
 
     #[test]
