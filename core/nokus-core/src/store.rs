@@ -81,6 +81,29 @@ const MIGRATIONS: &[&str] = &[
      );
      CREATE UNIQUE INDEX lesson_unique ON lesson(course, date, start);
      CREATE INDEX lesson_by_date ON lesson(date);",
+    // 3: Unterricht – nur Abweichungen werden gespeichert (anwesend, kein Eindruck = kein Datensatz)
+    "CREATE TABLE attendance (
+        lesson TEXT NOT NULL REFERENCES lesson(id), person TEXT NOT NULL REFERENCES person(id),
+        state TEXT NOT NULL, late_minutes INTEGER NOT NULL DEFAULT 0,
+        excused TEXT NOT NULL DEFAULT 'open', periods_missed TEXT NOT NULL DEFAULT '[]',
+        PRIMARY KEY (lesson, person)
+     );
+     CREATE TABLE impression (
+        lesson TEXT NOT NULL REFERENCES lesson(id), person TEXT NOT NULL REFERENCES person(id),
+        value TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+        set_at TEXT NOT NULL,
+        PRIMARY KEY (lesson, person)
+     );
+     CREATE TABLE quick_mark (
+        lesson TEXT NOT NULL REFERENCES lesson(id), person TEXT NOT NULL REFERENCES person(id),
+        kind TEXT NOT NULL,
+        PRIMARY KEY (lesson, person, kind)
+     );
+     CREATE TABLE seat (
+        course TEXT NOT NULL REFERENCES course(id), person TEXT NOT NULL REFERENCES person(id),
+        col INTEGER NOT NULL, row INTEGER NOT NULL,
+        PRIMARY KEY (course, person)
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

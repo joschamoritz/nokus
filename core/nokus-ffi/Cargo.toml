@@ -16,6 +16,7 @@ thiserror = { workspace = true }
 uniffi = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

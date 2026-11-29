@@ -1,0 +1,216 @@
+import Foundation
+import Observation
+
+/// Zustand einer geöffneten Stunde: Auswahl, Modus, Rückgängig-Stapel, Sichtschutz.
+@MainActor
+@Observable
+final class LessonModel {
+    enum Mode: Equatable {
+        /// Person antippen, dann Wert
+        case person
+        /// Wert wählen, dann beliebig viele Personen antippen
+        case stamp
+        /// Schnellmarkierung HA/Material
+        case mark(String)
+    }
+
+    enum Layout: String, CaseIterable {
+        case list = "Liste"
+        case seats = "Sitzplan"
+    }
+
+    let app: AppModel
+    let lessonId: String
+
+    private(set) var roster: RosterInfo?
+    var selected: String?
+    var mode: Mode = .person
+    var stampValue: String?
+    var layout: Layout = .list
+    /// Nach der Eingabe zur nächsten anwesenden Person ohne Eintrag springen (entschieden 24.11.)
+    var autoAdvance = true
+    /// Sichtschutz manuell
+    var privacyManual = false
+    /// Im Sichtschutz bleibt die ausgewählte Person sichtbar (entschieden 24.11.)
+    var showSelectedInPrivacy = true
+    var rearranging = false
+    var rearrangeSource: String?
+
+    private(set) var undoStack: [(token: String, label: String)] = []
+    private(set) var toast: String?
+
+    init(app: AppModel, lessonId: String) {
+        self.app = app
+        self.lessonId = lessonId
+        reload()
+    }
+
+    func reload() {
+        roster = app.perform { try $0.roster(lessonId: lessonId) }
+    }
+
+    var entries: [RosterEntryInfo] { roster?.entries ?? [] }
+
+    var isMarkMode: Bool {
+        if case .mark = mode { return true }
+        return false
+    }
+
+    func entry(_ id: String?) -> RosterEntryInfo? {
+        guard let id else { return nil }
+        return entries.first { $0.personId == id }
+    }
+
+    var presentCount: Int { entries.filter { $0.attendance != "absent" }.count }
+    var absentCount: Int { entries.filter { $0.attendance == "absent" }.count }
+    var lateCount: Int { entries.filter { $0.attendance == "late" }.count }
+    var impressionCount: Int { entries.filter { $0.impression != nil }.count }
+
+    // MARK: Eingaben
+
+    func tapPerson(_ id: String) {
+        if rearranging {
+            rearrangeTap(id)
+            return
+        }
+        switch mode {
+        case .person:
+            selected = (selected == id) ? nil : id
+        case .stamp:
+            guard let v = stampValue else {
+                show("Erst einen Wert für den Stempel wählen")
+                return
+            }
+            setImpression(v, for: id)
+        case .mark(let kind):
+            guard let e = entry(id), e.attendance != "absent" else { return }
+            push(app.perform { try $0.toggleMark(lessonId: lessonId, personId: id, kind: kind) },
+                 label: kind == "homework_missing" ? "HA fehlt" : "Material fehlt")
+            reload()
+        }
+    }
+
+    func tapValue(_ value: String) {
+        switch mode {
+        case .stamp:
+            stampValue = (stampValue == value) ? nil : value
+        case .mark:
+            mode = .person
+            tapValue(value)
+        case .person:
+            guard let id = selected else {
+                show("Erst eine Person antippen")
+                return
+            }
+            setImpression(value, for: id)
+            if autoAdvance {
+                selected = app.perform {
+                    try $0.nextPerson(lessonId: lessonId, afterPersonId: id, seatOrder: layout == .seats)
+                } ?? nil
+            }
+        }
+    }
+
+    func clearImpression() {
+        guard let id = selected else { return }
+        push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: nil, comment: nil) },
+             label: "Eindruck entfernt")
+        reload()
+    }
+
+    func setComment(_ text: String) {
+        guard let id = selected, let e = entry(id) else { return }
+        guard let value = e.impression else {
+            show("Ein Kommentar gehört zu einem Eindruck – erst einen Wert setzen")
+            return
+        }
+        push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: value, comment: text) },
+             label: "Kommentar")
+        reload()
+    }
+
+    private func setImpression(_ value: String, for id: String) {
+        guard let e = entry(id) else { return }
+        if e.attendance == "absent" {
+            show("\(e.firstName) fehlt – kein Eindruck")
+            return
+        }
+        push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: value, comment: nil) },
+             label: "\(Theme.glyph(value)) für \(e.firstName)")
+        reload()
+    }
+
+    func tapAttendance(_ id: String) {
+        push(app.perform { try $0.cycleAttendance(lessonId: lessonId, personId: id, lateMinutes: lateMinutesNow()) },
+             label: "Anwesenheit")
+        reload()
+    }
+
+    /// Minuten seit Stundenbeginn, falls die Stunde heute läuft (Vorschlag für „verspätet“).
+    private func lateMinutesNow() -> UInt32 {
+        guard let l = roster?.lesson, l.date == ISODay.string(.now) else { return 0 }
+        let parts = l.start.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return 0 }
+        let cal = Calendar.current
+        let now = cal.dateComponents([.hour, .minute], from: .now)
+        let diff = ((now.hour ?? 0) * 60 + (now.minute ?? 0)) - (parts[0] * 60 + parts[1])
+        return diff > 0 && diff < 90 ? UInt32(diff) : 0
+    }
+
+    func undo() {
+        guard let last = undoStack.popLast() else { return }
+        app.perform { try $0.undo(token: last.token) }
+        show("Rückgängig: \(last.label)")
+        reload()
+    }
+
+    private func push(_ token: String?, label: String) {
+        guard let token else { return }
+        undoStack.append((token, label))
+        show(label)
+    }
+
+    private func show(_ text: String) {
+        toast = text
+        let current = text
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            if self.toast == current { self.toast = nil }
+        }
+    }
+
+    // MARK: Sitzplan
+
+    func toggleRearrange() {
+        rearranging.toggle()
+        rearrangeSource = nil
+        if rearranging { show("Umsetzen: erst Person, dann Zielplatz antippen") }
+    }
+
+    private func rearrangeTap(_ id: String) {
+        if let source = rearrangeSource, let target = entry(id) {
+            moveSeat(source, col: target.seatCol, row: target.seatRow)
+        } else {
+            rearrangeSource = id
+        }
+    }
+
+    func moveSeat(_ person: String, col: UInt32, row: UInt32) {
+        guard let course = roster?.lesson.courseId, let day = roster?.lesson.date else { return }
+        app.perform { try $0.moveSeat(courseId: course, personId: person, col: col, row: row, on: day) }
+        rearrangeSource = nil
+        reload()
+    }
+
+    func tapEmptySeat(col: UInt32, row: UInt32) {
+        guard rearranging, let source = rearrangeSource else { return }
+        moveSeat(source, col: col, row: row)
+    }
+
+    // MARK: Stunde
+
+    func setStatus(_ status: String, note: String? = nil) {
+        app.perform { try $0.setLessonStatus(lessonId: lessonId, status: status, note: note) }
+        reload()
+    }
+}

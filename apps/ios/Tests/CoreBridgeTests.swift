@@ -20,6 +20,48 @@ final class CoreBridgeTests: XCTestCase {
         XCTAssertFalse(status.cipherVersion.isEmpty, "SQLCipher ist nicht aktiv")
     }
 
+    /// M2: Stunde laden, Anwesenheit, Eindruck, Weiterspringen, Rückgängig (erfundene Namen).
+    func testUnterrichtsablauf() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("db")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = try NokusStore.open(path: url.path, key: Data(repeating: 3, count: Int(keyLength())))
+        let year = try store.createSchoolYear(label: "2026/27", start: "2026-08-01", end: "2027-07-31",
+                                              secondHalfStart: "2027-02-01", land: "NW")
+        _ = try store.applyTimetable(schoolYearId: year.id, validFrom: "2026-11-30", assignments: [
+            SlotAssignment(courseLabel: "Testkurs", weekday: 0, start: "08:00", end: "09:30",
+                           periods: [1, 2], pattern: "all", room: "A1"),
+        ])
+        let course = try XCTUnwrap(store.courses(schoolYearId: year.id).first)
+        _ = try store.addMembers(courseId: course.id, names: [
+            NameProposal(lastName: "Alpha", firstName: "Anna", line: 1, notes: []),
+            NameProposal(lastName: "Beta", firstName: "Ben", line: 2, notes: []),
+            NameProposal(lastName: "Gamma", firstName: "Gina", line: 3, notes: []),
+        ], validFrom: "2026-11-30")
+
+        let lesson = try XCTUnwrap(store.lessonsOn(day: "2026-11-30").first)
+        var roster = try store.roster(lessonId: lesson.id)
+        XCTAssertEqual(roster.entries.count, 3)
+        let (anna, ben, gina) = (roster.entries[0].personId, roster.entries[1].personId, roster.entries[2].personId)
+
+        _ = try store.cycleAttendance(lessonId: lesson.id, personId: ben, lateMinutes: 0)
+        XCTAssertThrowsError(try store.setImpression(lessonId: lesson.id, personId: ben, value: "+", comment: nil),
+                             "Wer fehlt, bekommt keinen Eindruck")
+
+        let token = try store.setImpression(lessonId: lesson.id, personId: anna, value: "++", comment: nil)
+        XCTAssertEqual(try store.nextPerson(lessonId: lesson.id, afterPersonId: anna, seatOrder: false), gina)
+
+        roster = try store.roster(lessonId: lesson.id)
+        XCTAssertEqual(roster.entries.first { $0.personId == anna }?.impression, "++")
+        XCTAssertEqual(roster.entries.first { $0.personId == ben }?.attendance, "absent")
+
+        try store.undo(token: token)
+        roster = try store.roster(lessonId: lesson.id)
+        XCTAssertNil(roster.entries.first { $0.personId == anna }?.impression)
+    }
+
     func testFalscherSchluesselWirdAbgelehnt() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)

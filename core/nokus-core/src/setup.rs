@@ -18,26 +18,26 @@ use crate::CoreError;
 
 // ---------------------------------------------------------------- Hilfen: Text ↔ Werte
 
-fn d(s: &Date) -> String {
+pub(crate) fn d(s: &Date) -> String {
     s.to_string() // YYYY-MM-DD
 }
 
-fn t(s: &Time) -> String {
+pub(crate) fn t(s: &Time) -> String {
     s.format(format_description!("[hour]:[minute]"))
         .expect("gültiges Format")
 }
 
-fn pd(s: &str) -> Result<Date, CoreError> {
+pub(crate) fn pd(s: &str) -> Result<Date, CoreError> {
     Date::parse(s, format_description!("[year]-[month]-[day]"))
         .map_err(|_| CoreError::Data(format!("Datum „{s}“ unlesbar")))
 }
 
-fn pt(s: &str) -> Result<Time, CoreError> {
+pub(crate) fn pt(s: &str) -> Result<Time, CoreError> {
     Time::parse(s, format_description!("[hour]:[minute]"))
         .map_err(|_| CoreError::Data(format!("Uhrzeit „{s}“ unlesbar")))
 }
 
-fn pu(s: &str) -> Result<Uuid, CoreError> {
+pub(crate) fn pu(s: &str) -> Result<Uuid, CoreError> {
     Uuid::parse_str(s).map_err(|_| CoreError::Data(format!("ID „{s}“ unlesbar")))
 }
 
@@ -78,7 +78,7 @@ fn pattern_from(s: &str) -> WeekPattern {
     }
 }
 
-fn status_str(s: LessonStatus) -> &'static str {
+pub(crate) fn status_str(s: LessonStatus) -> &'static str {
     match s {
         LessonStatus::Planned => "planned",
         LessonStatus::Held => "held",
@@ -88,7 +88,7 @@ fn status_str(s: LessonStatus) -> &'static str {
     }
 }
 
-fn status_from(s: &str) -> LessonStatus {
+pub(crate) fn status_from(s: &str) -> LessonStatus {
     match s {
         "held" => LessonStatus::Held,
         "cancelled" => LessonStatus::Cancelled,
@@ -107,7 +107,7 @@ fn weekday_from(n: u8) -> Weekday {
 }
 
 /// Schreibt einen Eintrag ins Änderungsprotokoll.
-fn record<T: Serialize>(
+pub(crate) fn record<T: Serialize>(
     tx: &Transaction<'_>,
     device: &str,
     entity: &str,
@@ -678,12 +678,15 @@ impl Store {
                     date: pd(&date)?,
                     start: pt(&start)?,
                     manually_changed: manual != 0,
-                    // Einträge (Eindrücke, Fehlzeiten …) gibt es ab M2; bis dahin keine
-                    has_entries: false,
+                    has_entries: false, // wird unten gefüllt
                 })
             })
             .collect::<Result<_, CoreError>>()?
         };
+        let mut existing = existing;
+        for e in &mut existing {
+            e.has_entries = self.lesson_has_entries(e.id)?;
+        }
 
         let r = schedule::reconcile(&existing, &planned, from);
         let device = self.device_id()?;

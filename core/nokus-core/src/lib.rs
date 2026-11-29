@@ -12,6 +12,7 @@ pub mod noten42;
 pub mod schedule;
 pub mod setup;
 pub mod store;
+pub mod teaching;
 
 pub use error::CoreError;
 pub use store::{Store, StoreStatus, KEY_LEN};

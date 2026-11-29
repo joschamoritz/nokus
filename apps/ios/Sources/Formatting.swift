@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Datum als `JJJJ-MM-TT` – so erwartet es der Kern.
 enum ISODay {
@@ -52,10 +53,48 @@ enum Labels {
     }
 }
 
-/// Farben nach DESIGN.md (Sprache C) – Auszug für M1.
+/// Farben nach DESIGN.md (Sprache C). Hell/Dunkel über dynamische UIColor.
 enum Theme {
-    static let accent = Color(red: 0x3A / 255, green: 0x4F / 255, blue: 0xB0 / 255)
-    static let neg = Color(red: 0x9A / 255, green: 0x44 / 255, blue: 0x20 / 255)
+    private static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+        func c(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
+    }
+
+    static let accent = dyn(0x3A4FB0, 0x93A6F2)
+    static let accentSoft = dyn(0xEDF0FA, 0x1D2240)
+    static let pos = dyn(0x2D6A4F, 0x82C7A2)
+    static let posSoft = dyn(0xE8F2EC, 0x16271E)
+    static let posLine = dyn(0xA9CDB8, 0x2F5A43)
+    static let neg = dyn(0x9A4420, 0xE6A47F)
+    static let negSoft = dyn(0xF7ECE5, 0x2C1C14)
+    static let negLine = dyn(0xDDB8A3, 0x5E3A27)
+    static let late = dyn(0x7A5A00, 0xE0C068)
+    static let lateSoft = dyn(0xF6EFD9, 0x2E2610)
+    static let line = dyn(0xE4E4E7, 0x26262B)
+    static let lineStrong = dyn(0xD1D1D6, 0x34343B)
+    static let sunk = dyn(0xF1F1F3, 0x18181B)
+    static let hover = dyn(0xEDEDF0, 0x212126)
+    static let text2 = dyn(0x52525B, 0xA8A8B0)
+    static let text3 = dyn(0x6B6B74, 0x8C8C95)
+
+    /// Anzeige der Eindrücke mit echtem Minuszeichen.
+    static func glyph(_ value: String) -> String {
+        value.replacingOccurrences(of: "-", with: "\u{2212}")
+    }
+
+    /// Höhe in der Punktreihe: ++ = 2 … −− = −2
+    static func level(_ value: String) -> Int {
+        switch value {
+        case "++": return 2
+        case "+": return 1
+        case "-": return -1
+        case "--": return -2
+        default: return 0
+        }
+    }
 }
 
 /// Liest eine vom Nutzer gewählte Datei (Dateien-App) als Text.

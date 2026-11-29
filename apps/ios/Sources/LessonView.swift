@@ -1,0 +1,432 @@
+import SwiftUI
+
+/// Stundenansicht (UX-Konzept 3A–3B, DESIGN.md: Personenzeile, Werteleiste, Anwesenheit, Sichtschutz).
+struct LessonView: View {
+    @State private var model: LessonModel
+    @State private var privacy = PrivacyMonitor()
+    @State private var commenting = false
+    @State private var commentText = ""
+
+    init(app: AppModel, lessonId: String) {
+        _model = State(initialValue: LessonModel(app: app, lessonId: lessonId))
+    }
+
+    private var privacyOn: Bool { model.privacyManual || privacy.screenShared }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if privacyOn { privacyBanner }
+            Group {
+                switch model.layout {
+                case .list: list
+                case .seats: SeatingView(model: model, hidden: privacyOn)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            if let t = model.toast { toastView(t) }
+            ValueBar(model: model, privacyOn: privacyOn, comment: openComment)
+        }
+        .navigationTitle(model.roster?.lesson.courseLabel ?? "Stunde")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Ansicht", selection: $model.layout) {
+                    ForEach(LessonModel.Layout.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Toggle("Nach Eingabe weiterspringen", isOn: $model.autoAdvance)
+                    Toggle("Im Sichtschutz Ausgewählte zeigen", isOn: $model.showSelectedInPrivacy)
+                    Divider()
+                    if model.roster?.lesson.status == "cancelled" {
+                        Button("Stunde findet statt") { model.setStatus("planned") }
+                    } else {
+                        Button("Stunde entfällt") { model.setStatus("cancelled", note: "entfällt") }
+                        Button("Sonderform (Exkursion, Klausur …)") { model.setStatus("special", note: "Sonderform") }
+                    }
+                } label: {
+                    Label("Stunde", systemImage: "ellipsis.circle")
+                }
+            }
+        }
+        .sheet(isPresented: $commenting) { commentSheet }
+        .onAppear { privacy.refresh() }
+    }
+
+    // MARK: Kopf
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            if let l = model.roster?.lesson {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
+                        .font(.subheadline).foregroundStyle(Theme.text2)
+                    if !l.topic.isEmpty { Text(l.topic).font(.headline) }
+                    if l.status != "planned" {
+                        Text([Labels.status(l.status), l.statusNote].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(Theme.neg)
+                    }
+                }
+            }
+            Spacer()
+            Text("\(model.presentCount) da · \(model.absentCount) fehlt · \(model.lateCount) verspätet · \(model.impressionCount) Eindrücke")
+                .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.sunk)
+    }
+
+    private var privacyBanner: some View {
+        HStack {
+            Image(systemName: "eye.slash")
+            Text(privacy.screenShared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
+            if model.showSelectedInPrivacy, let e = model.entry(model.selected) {
+                Text("· sichtbar: \(e.firstName) \(e.lastName)")
+            }
+            Spacer()
+            if model.privacyManual {
+                Button("Beenden") { model.privacyManual = false }.buttonStyle(.bordered)
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Color(white: 0.15))
+    }
+
+    // MARK: Liste
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(model.entries, id: \.personId) { e in
+                    PersonRow(entry: e,
+                              selected: model.selected == e.personId,
+                              hidden: privacyOn && !(model.showSelectedInPrivacy && model.selected == e.personId),
+                              onAttendance: { model.tapAttendance(e.personId) })
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.tapPerson(e.personId) }
+                        .listRowBackground(model.selected == e.personId ? Theme.accentSoft : Color.clear)
+                        .id(e.personId)
+                        .swipeActions(edge: .trailing) {
+                            Button("Kommentar") {
+                                model.selected = e.personId
+                                openComment()
+                            }
+                            .tint(Theme.accent)
+                        }
+                }
+            }
+            .listStyle(.plain)
+            .onChange(of: model.selected) { _, new in
+                if let new { withAnimation { proxy.scrollTo(new, anchor: .center) } }
+            }
+        }
+    }
+
+    private func toastView(_ text: String) -> some View {
+        HStack {
+            Text(text)
+            Spacer()
+            if !model.undoStack.isEmpty {
+                Button("Rückgängig") { model.undo() }.bold()
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Color(white: 0.96))
+        .padding(.horizontal, 16).frame(height: 44)
+        .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16).padding(.bottom, 6)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    // MARK: Kommentar
+
+    private func openComment() {
+        commentText = model.entry(model.selected)?.comment ?? ""
+        commenting = true
+    }
+
+    private var commentSheet: some View {
+        NavigationStack {
+            Form {
+                if let e = model.entry(model.selected) {
+                    Section("\(e.firstName) \(e.lastName)") {
+                        TextField("Kommentar", text: $commentText, axis: .vertical)
+                            .lineLimit(3...6)
+                    }
+                    Section {
+                        Text("Nur Beobachtungen zur Leistung. Keine Gesundheitsdaten oder Gründe für Fehlzeiten.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Kommentar")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { commenting = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        model.setComment(commentText)
+                        commenting = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Personenzeile
+
+struct PersonRow: View {
+    let entry: RosterEntryInfo
+    let selected: Bool
+    let hidden: Bool
+    let onAttendance: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if hidden {
+                RoundedRectangle(cornerRadius: 4).fill(Theme.hover).frame(width: 220, height: 14)
+                Spacer()
+            } else {
+                AttendanceButton(state: entry.attendance, minutes: entry.lateMinutes, action: onAttendance)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(entry.lastName), \(entry.firstName)")
+                        .font(.system(size: 17, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(entry.attendance == "absent" ? Theme.text3 : .primary)
+                    if !entry.comment.isEmpty {
+                        Text(entry.comment).font(.footnote).foregroundStyle(Theme.text2).lineLimit(1)
+                    }
+                }
+                .frame(minWidth: 200, alignment: .leading)
+                ForEach(entry.marks, id: \.self) { MarkTag(kind: $0) }
+                Spacer()
+                DotTrack(history: entry.history)
+                    .frame(width: 150, height: 28)
+                ValueChip(value: entry.impression, placeholder: selected && entry.attendance != "absent")
+            }
+        }
+        .frame(minHeight: 54)
+    }
+}
+
+struct AttendanceButton: View {
+    let state: String
+    let minutes: UInt32
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                ZStack {
+                    switch state {
+                    case "absent":
+                        Circle().fill(Theme.negSoft).overlay(Circle().stroke(Theme.neg, lineWidth: 1.6))
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.neg)
+                    case "late":
+                        Circle().fill(Theme.lateSoft).overlay(Circle().stroke(Theme.late, lineWidth: 1.6))
+                        Image(systemName: "clock").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.late)
+                    default:
+                        Circle().stroke(Theme.lineStrong, lineWidth: 1.4)
+                        Circle().fill(Theme.text3).frame(width: 4, height: 4)
+                    }
+                }
+                .frame(width: 24, height: 24)
+                if state == "absent" { Text("fehlt").font(.caption).foregroundStyle(Theme.neg) }
+                if state == "late" { Text("+\(minutes)′").font(.caption.monospacedDigit()).foregroundStyle(Theme.late) }
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(state == "absent" ? "Anwesenheit: fehlt" : state == "late" ? "Anwesenheit: verspätet" : "Anwesenheit: anwesend"))
+        .accessibilityHint(Text("Doppeltippen zum Ändern"))
+    }
+}
+
+struct ValueChip: View {
+    let value: String?
+    var placeholder = false
+
+    var body: some View {
+        Group {
+            if let v = value {
+                Text(Theme.glyph(v))
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.level(v) > 0 ? Theme.pos : Theme.level(v) < 0 ? Theme.neg : Theme.text2)
+                    .frame(width: 38, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(v == "++" ? Theme.posSoft : v == "--" ? Theme.negSoft : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.level(v) > 0 ? Theme.posLine : Theme.level(v) < 0 ? Theme.negLine : Theme.lineStrong, lineWidth: 1))
+            } else if placeholder {
+                Text("?").font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 38, height: 28)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+            } else {
+                Color.clear.frame(width: 38, height: 28)
+            }
+        }
+    }
+}
+
+struct MarkTag: View {
+    let kind: String
+    var body: some View {
+        Label(kind == "homework_missing" ? "HA fehlt" : "Material fehlt", systemImage: kind == "homework_missing" ? "book.closed" : "backpack")
+            .font(.caption)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.lineStrong))
+            .foregroundStyle(Theme.text2)
+    }
+}
+
+/// Punktreihe: eine Position je Stunde, die Höhe zeigt den Wert (DESIGN.md, Punktreihe).
+struct DotTrack: View {
+    let history: [String]
+    var maxDots = 14
+
+    var body: some View {
+        Canvas { ctx, size in
+            let items = Array(history.suffix(maxDots))
+            let mid = size.height / 2
+            let step = size.height / 5
+            ctx.stroke(Path { p in p.move(to: CGPoint(x: 0, y: mid)); p.addLine(to: CGPoint(x: size.width, y: mid)) },
+                       with: .color(Theme.line), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            let gap = items.count > 1 ? min(10, size.width / CGFloat(items.count)) : 10
+            for (i, v) in items.enumerated() {
+                let x = size.width - CGFloat(items.count - i) * gap + gap / 2
+                if v.isEmpty {
+                    ctx.stroke(Path { p in p.move(to: CGPoint(x: x - 2, y: mid)); p.addLine(to: CGPoint(x: x + 2, y: mid)) },
+                               with: .color(Theme.lineStrong), lineWidth: 1)
+                    continue
+                }
+                let lv = Theme.level(v)
+                let y = mid - CGFloat(lv) * step
+                let rect = CGRect(x: x - 3.5, y: y - 3.5, width: 7, height: 7)
+                let color = lv > 0 ? Theme.pos : lv < 0 ? Theme.neg : Theme.text2
+                if lv == 0 {
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: 1.4)
+                } else {
+                    ctx.fill(Path(ellipseIn: rect), with: .color(color))
+                }
+            }
+        }
+        .accessibilityLabel(Text("\(history.filter { !$0.isEmpty }.count) Eindrücke"))
+    }
+}
+
+// MARK: - Werteleiste
+
+struct ValueBar: View {
+    @Bindable var model: LessonModel
+    let privacyOn: Bool
+    let comment: () -> Void
+
+    private let values = ["++", "+", "o", "-", "--"]
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(contextLine)
+                .font(.footnote).foregroundStyle(Theme.text2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                modeButton("Person", systemImage: "person", active: model.mode == .person) { model.mode = .person }
+                modeButton("Stempel", systemImage: "seal", active: model.mode == .stamp) { model.mode = .stamp }
+                Divider().frame(height: 44)
+                ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                    valueButton(v, key: i + 1)
+                }
+                Divider().frame(height: 44)
+                iconButton("Kommentar", "text.bubble") { comment() }
+                iconButton("Entfernen", "delete.left") { model.clearImpression() }
+                Spacer(minLength: 6)
+                markButton("homework_missing", "HA", "book.closed")
+                markButton("material_missing", "Material", "backpack")
+                iconButton(model.privacyManual ? "Sichtschutz aus" : "Sichtschutz", model.privacyManual ? "eye" : "eye.slash") {
+                    model.privacyManual.toggle()
+                }
+                if model.layout == .seats {
+                    iconButton(model.rearranging ? "Fertig" : "Umsetzen", "arrow.left.arrow.right") { model.toggleRearrange() }
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var contextLine: String {
+        switch model.mode {
+        case .stamp:
+            if let v = model.stampValue { return "Stempel \(Theme.glyph(v)) · Personen antippen" }
+            return "Stempel: erst einen Wert wählen"
+        case .mark(let kind):
+            return "\(kind == "homework_missing" ? "HA fehlt" : "Material fehlt") · Personen antippen, erneutes Antippen hebt auf"
+        case .person:
+            guard let e = model.entry(model.selected) else { return "Person antippen, dann Wert" }
+            let name = privacyOn && !model.showSelectedInPrivacy ? "Ausgewählte Person" : e.firstName
+            return model.autoAdvance ? "Eindruck für \(name) · danach weiter zur nächsten ohne Eintrag" : "Eindruck für \(name)"
+        }
+    }
+
+    private func valueButton(_ v: String, key: Int) -> some View {
+        let active = model.mode == .stamp && model.stampValue == v
+        let lv = Theme.level(v)
+        return Button { model.tapValue(v) } label: {
+            VStack(spacing: 2) {
+                Text(Theme.glyph(v)).font(.system(size: 24, weight: .semibold, design: .monospaced))
+                Text("\(key)").font(.caption2.monospacedDigit()).foregroundStyle(active ? Color.white.opacity(0.8) : Theme.text3)
+            }
+            .frame(width: 82, height: 64)
+            .foregroundStyle(active ? .white : (lv > 0 ? Theme.pos : lv < 0 ? Theme.neg : Theme.text2))
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : (v == "++" ? Theme.posSoft : v == "--" ? Theme.negSoft : Color(uiColor: .systemBackground))))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(lv > 0 ? Theme.posLine : lv < 0 ? Theme.negLine : Theme.lineStrong, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(KeyEquivalent(Character("\(key)")), modifiers: [])
+        .accessibilityLabel(Text("Eindruck \(v)"))
+    }
+
+    private func modeButton(_ title: String, systemImage: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: systemImage)
+                Text(title).font(.caption2)
+            }
+            .frame(width: 66, height: 64)
+            .foregroundStyle(active ? Color(uiColor: .systemBackground) : .primary)
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func markButton(_ kind: String, _ title: String, _ icon: String) -> some View {
+        let active = model.mode == .mark(kind)
+        return Button { model.mode = active ? .person : .mark(kind) } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                Text(title).font(.caption2)
+            }
+            .frame(width: 64, height: 64)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Theme.accent : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func iconButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                Text(title).font(.caption2).lineLimit(1)
+            }
+            .frame(minWidth: 56, minHeight: 64)
+        }
+        .buttonStyle(.plain)
+    }
+}

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use nokus_core::calendar::{BellSchedule, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
-use nokus_core::{ical, setup};
+use nokus_core::{ical, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
 use uuid::Uuid;
@@ -575,21 +575,191 @@ impl NokusStore {
             .lock()?
             .lessons_on(date(&day)?)?
             .into_iter()
-            .map(|l| LessonInfo {
-                id: l.id.to_string(),
-                course_id: l.course_id.to_string(),
-                course_label: l.course_label,
-                date: l.date.to_string(),
-                start: hm(&l.start),
-                end: hm(&l.end),
-                periods: l.periods.into_iter().map(u32::from).collect(),
-                room: l.room,
-                status: status_str(l.status),
-                status_note: l.status_note,
-                topic: l.topic,
-            })
+            .map(lesson_info)
             .collect())
     }
+
+    // ------------------------------------------------------------ Unterricht (M2)
+
+    /// Lädt eine Stunde mit allen Personen, Einträgen, Sitzplätzen und Verlauf.
+    pub fn roster(&self, lesson_id: String) -> Result<RosterInfo, NokusError> {
+        let r = self.lock()?.roster(id(&lesson_id)?)?;
+        Ok(roster_info(r))
+    }
+
+    /// Anwesenheit weiterschalten. Gibt ein Rückgängig-Zeichen zurück.
+    pub fn cycle_attendance(
+        &self,
+        lesson_id: String,
+        person_id: String,
+        late_minutes: u32,
+    ) -> Result<String, NokusError> {
+        let u = self
+            .lock()?
+            .cycle_attendance(id(&lesson_id)?, id(&person_id)?, late_minutes)?;
+        undo_token(&u)
+    }
+
+    /// Eindruck setzen (`value` = "++", "+", "o", "-", "--") oder mit `None` entfernen.
+    pub fn set_impression(
+        &self,
+        lesson_id: String,
+        person_id: String,
+        value: Option<String>,
+        comment: Option<String>,
+    ) -> Result<String, NokusError> {
+        let u = self.lock()?.set_impression(
+            id(&lesson_id)?,
+            id(&person_id)?,
+            value.as_deref(),
+            comment.as_deref(),
+        )?;
+        undo_token(&u)
+    }
+
+    /// Schnellmarkierung umschalten (`kind` = "homework_missing" oder "material_missing").
+    pub fn toggle_mark(
+        &self,
+        lesson_id: String,
+        person_id: String,
+        kind: String,
+    ) -> Result<String, NokusError> {
+        let u = self
+            .lock()?
+            .toggle_mark(id(&lesson_id)?, id(&person_id)?, &kind)?;
+        undo_token(&u)
+    }
+
+    /// Macht eine Eingabe anhand ihres Rückgängig-Zeichens rückgängig.
+    pub fn undo(&self, token: String) -> Result<(), NokusError> {
+        let u: teaching::Undo = serde_json::from_str(&token)
+            .map_err(|_| invalid("Rückgängig nicht möglich (unbekanntes Zeichen)."))?;
+        Ok(self.lock()?.undo(&u)?)
+    }
+
+    /// Nächste anwesende Person ohne Eindruck nach `after_person_id` (mit Umlauf).
+    pub fn next_person(
+        &self,
+        lesson_id: String,
+        after_person_id: Option<String>,
+        seat_order: bool,
+    ) -> Result<Option<String>, NokusError> {
+        let store = self.lock()?;
+        let roster = store.roster(id(&lesson_id)?)?;
+        let after = after_person_id.as_deref().map(id).transpose()?;
+        let order = if seat_order {
+            teaching::Order::Seats
+        } else {
+            teaching::Order::List
+        };
+        Ok(teaching::next_person(&roster, after, order).map(|p| p.to_string()))
+    }
+
+    /// Person auf einen Sitzplatz setzen (tauscht mit einer dort sitzenden Person).
+    pub fn move_seat(
+        &self,
+        course_id: String,
+        person_id: String,
+        col: u32,
+        row: u32,
+        on: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .move_seat(id(&course_id)?, id(&person_id)?, col, row, date(&on)?)?)
+    }
+
+    /// Status einer Stunde ändern: "planned", "cancelled", "moved", "special".
+    pub fn set_lesson_status(
+        &self,
+        lesson_id: String,
+        status: String,
+        note: Option<String>,
+    ) -> Result<(), NokusError> {
+        let s = match status.as_str() {
+            "planned" => LessonStatus::Planned,
+            "cancelled" => LessonStatus::Cancelled,
+            "moved" => LessonStatus::Moved,
+            "special" => LessonStatus::Special,
+            "held" => LessonStatus::Held,
+            _ => return Err(invalid("Unbekannter Status.")),
+        };
+        Ok(self
+            .lock()?
+            .set_lesson_status(id(&lesson_id)?, s, note.as_deref())?)
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RosterEntryInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// "present", "absent", "late"
+    pub attendance: String,
+    pub late_minutes: u32,
+    pub impression: Option<String>,
+    pub comment: String,
+    pub marks: Vec<String>,
+    pub seat_col: u32,
+    pub seat_row: u32,
+    /// Eindrücke der bisherigen Stunden im Halbjahr ("" = kein Eindruck), letzte = diese Stunde
+    pub history: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RosterInfo {
+    pub lesson: LessonInfo,
+    pub entries: Vec<RosterEntryInfo>,
+}
+
+fn lesson_info(l: setup::Lesson) -> LessonInfo {
+    LessonInfo {
+        id: l.id.to_string(),
+        course_id: l.course_id.to_string(),
+        course_label: l.course_label,
+        date: l.date.to_string(),
+        start: hm(&l.start),
+        end: hm(&l.end),
+        periods: l.periods.into_iter().map(u32::from).collect(),
+        room: l.room,
+        status: status_str(l.status),
+        status_note: l.status_note,
+        topic: l.topic,
+    }
+}
+
+fn roster_info(r: teaching::Roster) -> RosterInfo {
+    RosterInfo {
+        lesson: lesson_info(r.lesson),
+        entries: r
+            .entries
+            .into_iter()
+            .map(|e| RosterEntryInfo {
+                person_id: e.person_id.to_string(),
+                last_name: e.last_name,
+                first_name: e.first_name,
+                attendance: e.attendance.as_str().into(),
+                late_minutes: e.late_minutes,
+                impression: e.impression,
+                comment: e.comment,
+                marks: e.marks,
+                seat_col: e.seat_col,
+                seat_row: e.seat_row,
+                history: e
+                    .history
+                    .into_iter()
+                    .map(|h| h.unwrap_or_default())
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn undo_token(u: &teaching::Undo) -> Result<String, NokusError> {
+    serde_json::to_string(u).map_err(|e| NokusError::Storage {
+        message: e.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -646,5 +816,25 @@ END:VCALENDAR\n";
         let heute = store.lessons_on("2026-11-27".into()).unwrap();
         assert_eq!(heute.len(), 1);
         assert_eq!(heute[0].start, "09:45");
+
+        // Unterricht: Eindruck setzen, Weiterspringen, Rückgängig über das Zeichen
+        let l = heute[0].id.clone();
+        let r = store.roster(l.clone()).unwrap();
+        let anna = r.entries[0].person_id.clone();
+        let token = store
+            .set_impression(l.clone(), anna.clone(), Some("+".into()), None)
+            .unwrap();
+        assert_eq!(
+            store.roster(l.clone()).unwrap().entries[0]
+                .impression
+                .as_deref(),
+            Some("+")
+        );
+        assert_eq!(
+            store.next_person(l.clone(), Some(anna), false).unwrap(),
+            None
+        );
+        store.undo(token).unwrap();
+        assert_eq!(store.roster(l).unwrap().entries[0].impression, None);
     }
 }

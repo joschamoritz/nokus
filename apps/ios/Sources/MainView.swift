@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Hauptansicht nach der Einrichtung: Seitenleiste mit Heute und Kursen (UX-Konzept, Abschnitt 2).
-/// Stundenansicht, Eindrücke und Notenbuch folgen mit M2/M3.
+/// Eine Stunde antippen öffnet die Stundenansicht; das Notenbuch folgt mit M3.
 struct MainView: View {
     @Bindable var model: AppModel
 
@@ -39,7 +39,9 @@ struct MainView: View {
             case .settings:
                 SettingsView(model: model)
             default:
-                TodayView(model: model, day: $day)
+                NavigationStack {
+                    TodayView(model: model, day: $day)
+                }
             }
         }
         .tint(Theme.accent)
@@ -62,6 +64,9 @@ private struct TodayView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(lessons, id: \.id) { l in
+                    NavigationLink {
+                        LessonView(app: model, lessonId: l.id)
+                    } label: {
                     HStack(alignment: .firstTextBaseline) {
                         Text(Labels.periods(l.periods))
                             .monospacedDigit().bold()
@@ -76,6 +81,7 @@ private struct TodayView: View {
                             Text([Labels.status(l.status), l.statusNote].compactMap { $0 }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(Theme.neg)
                         }
+                    }
                     }
                 }
             }
