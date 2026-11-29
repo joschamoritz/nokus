@@ -60,6 +60,30 @@ final class CoreBridgeTests: XCTestCase {
         try store.undo(token: token)
         roster = try store.roster(lessonId: lesson.id)
         XCTAssertNil(roster.entries.first { $0.personId == anna }?.impression)
+
+        // Notenbuch: Vorlage, Leistung, Wert, Vorschlag
+        let book = try store.gradebook(courseId: course.id, half: 1, today: "2026-11-30")
+        let node = try XCTUnwrap(book.nodes.first { $0.kind == "assessments" })
+        let ka = try store.addAssessment(nodeId: node.id, label: "KA 1", day: "2026-11-30", scale: "grades_tendency")
+        try store.setScore(assessmentId: ka, personId: gina, raw: "2-", status: "value")
+        let row = try XCTUnwrap(store.gradebook(courseId: course.id, half: 1, today: "2026-11-30").rows.first { $0.personId == gina })
+        XCTAssertNotNil(row.proposal)
+        XCTAssertFalse(row.explanation.isEmpty)
+
+        // Sicherung und Wiederherstellung mit anderem Geräteschlüssel
+        let backup = url.deletingPathExtension().appendingPathExtension("nokus-backup")
+        let target = url.deletingPathExtension().appendingPathExtension("restored.db")
+        defer {
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.removeItem(at: target)
+        }
+        try store.exportBackup(path: backup.path, password: "Testpasswort")
+        XCTAssertThrowsError(try restoreBackup(backupPath: backup.path, password: "falsch!!", targetPath: target.path,
+                                               key: Data(repeating: 4, count: Int(keyLength()))))
+        try restoreBackup(backupPath: backup.path, password: "Testpasswort", targetPath: target.path,
+                          key: Data(repeating: 4, count: Int(keyLength())))
+        let restored = try NokusStore.open(path: target.path, key: Data(repeating: 4, count: Int(keyLength())))
+        XCTAssertEqual(try restored.schoolYears().count, 1)
     }
 
     func testFalscherSchluesselWirdAbgelehnt() throws {

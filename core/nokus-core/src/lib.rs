@@ -4,6 +4,7 @@
 //! Datenmodell, Speicher, Stundengenerator, Notenberechnung, Importe.
 //! M0 enthält nur den verschlüsselten Speicher und das Änderungsprotokoll.
 
+pub mod backup;
 pub mod calendar;
 pub mod error;
 pub mod gradebook;

@@ -1,10 +1,15 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Einstellungen: jeder Bereich der Einrichtung einzeln erreichbar, ohne den Assistenten.
 struct SettingsView: View {
     @Bindable var model: AppModel
     @State private var confirmDelete = false
     @State private var deleteWord = ""
+    @AppStorage(AppLock.minutesKey) private var lockMinutes = 5
+    @State private var backupSheet = false
+    @State private var pickingBackup = false
+    @State private var restoreFile: URL?
 
     var body: some View {
         Form {
@@ -23,6 +28,25 @@ struct SettingsView: View {
                 NavigationLink("Lerngruppen und Namenslisten") {
                     CoursesSettingsView(model: model)
                 }
+            }
+            Section {
+                Picker("Sperren nach", selection: $lockMinutes) {
+                    ForEach(AppLock.choices, id: \.self) { m in
+                        Text(m == 0 ? "sofort" : "\(m) Min. im Hintergrund").tag(m)
+                    }
+                }
+            } header: {
+                Text("App-Sperre")
+            } footer: {
+                Text("NoKuS fragt beim Start und nach dieser Zeit im Hintergrund nach Face ID oder dem Gerätecode. Höchstens 15 Minuten.")
+            }
+            Section {
+                Button("Sicherung erstellen …") { backupSheet = true }
+                Button("Sicherung wiederherstellen …") { pickingBackup = true }
+            } header: {
+                Text("Sicherung")
+            } footer: {
+                Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle deshalb regelmäßig eine Sicherung und lege sie auf einem Dienstspeicher oder USB-Stick ab. Sie ist mit deinem Passwort verschlüsselt; ohne das Passwort lässt sie sich nicht öffnen.")
             }
             Section("Datenbank") {
                 LabeledContent("Kern", value: model.coreVersion)
@@ -57,6 +81,101 @@ struct SettingsView: View {
             }
         } message: {
             Text("Alle Daten auf diesem iPad werden entfernt. Tippe zur Bestätigung LÖSCHEN ein.")
+        }
+        .sheet(isPresented: $backupSheet) { BackupExportSheet(model: model) }
+        .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { restoreFile = url }
+        }
+        .sheet(item: Binding(get: { restoreFile.map(PickedFile.init) }, set: { restoreFile = $0?.url })) { f in
+            BackupRestoreSheet(model: model, file: f.url)
+        }
+    }
+}
+
+private struct PickedFile: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// Sicherung erstellen: Passwort zweimal, dann Teilen-Blatt (Dateien, USB, AirDrop).
+private struct BackupExportSheet: View {
+    let model: AppModel
+    @State private var password = ""
+    @State private var repeated = ""
+    @State private var file: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    private var valid: Bool { password.count >= 8 && password == repeated }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let file {
+                    Section {
+                        Label("Sicherung erstellt", systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
+                        ShareLink(item: file) {
+                            Label("Sichern unter …", systemImage: "square.and.arrow.up")
+                        }
+                    } footer: {
+                        Text("Wähle „In Dateien sichern“ und einen Dienstspeicher oder USB-Stick. Bewahre das Passwort getrennt von der Datei auf.")
+                    }
+                } else {
+                    Section {
+                        SecureField("Passwort (mind. 8 Zeichen)", text: $password)
+                        SecureField("Passwort wiederholen", text: $repeated)
+                    } footer: {
+                        Text(password.isEmpty || valid ? "Ohne dieses Passwort lässt sich die Sicherung nicht wiederherstellen – auch nicht von dir." :
+                             password.count < 8 ? "Mindestens 8 Zeichen." : "Die Passwörter stimmen nicht überein.")
+                    }
+                    Section {
+                        Button("Sicherung erstellen") { file = model.exportBackup(password: password) }
+                            .bold().disabled(!valid)
+                        if let m = model.message { Text(m).foregroundStyle(Theme.neg) }
+                    }
+                }
+            }
+            .navigationTitle("Sicherung")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
+        .onDisappear {
+            // Die Kopie im temporären Ordner nicht liegen lassen
+            if let file { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+}
+
+/// Sicherung wiederherstellen: Passwort, Bestätigung, ersetzt alle Daten.
+private struct BackupRestoreSheet: View {
+    let model: AppModel
+    let file: URL
+    @State private var password = ""
+    @State private var confirm = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Datei", value: file.lastPathComponent)
+                    SecureField("Passwort der Sicherung", text: $password)
+                } footer: {
+                    Text("Die Wiederherstellung ersetzt alle Daten auf diesem iPad durch den Stand der Sicherung.")
+                }
+                Section {
+                    Button("Wiederherstellen …", role: .destructive) { confirm = true }
+                        .disabled(password.isEmpty)
+                    if let m = model.message { Text(m).foregroundStyle(Theme.neg) }
+                }
+            }
+            .navigationTitle("Wiederherstellen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .confirmationDialog("Alle Daten auf diesem iPad durch die Sicherung ersetzen?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Ersetzen", role: .destructive) {
+                    if model.restoreBackup(from: file, password: password) { dismiss() }
+                }
+            }
         }
     }
 }

@@ -1,0 +1,165 @@
+//! Sicherung als eine Datei (v0.1 Umfang, „Sicherung“): eine Kopie der Datenbank, verschlüsselt
+//! mit einem Passwort der Lehrkraft statt mit dem Geräteschlüssel. So lässt sie sich auf einem
+//! anderen Gerät wiederherstellen; ohne das Passwort ist sie unlesbar (SQLCipher, PBKDF2).
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::store::{to_hex, Store, KEY_LEN, SCHEMA_VERSION};
+use crate::CoreError;
+
+/// Mindestlänge des Sicherungspassworts.
+pub const MIN_PASSWORD_LEN: usize = 8;
+
+fn check_password(password: &str) -> Result<(), CoreError> {
+    if password.chars().count() < MIN_PASSWORD_LEN {
+        return Err(CoreError::Data(format!(
+            "Das Passwort braucht mindestens {MIN_PASSWORD_LEN} Zeichen."
+        )));
+    }
+    Ok(())
+}
+
+fn path_str(p: &Path) -> Result<String, CoreError> {
+    p.to_str()
+        .map(str::to_string)
+        .ok_or_else(|| CoreError::Data("Ungültiger Dateipfad.".into()))
+}
+
+fn remove_db_files(p: &Path) -> Result<(), CoreError> {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let f = PathBuf::from(format!("{}{suffix}", p.display()));
+        if f.exists() {
+            std::fs::remove_file(&f).map_err(|e| CoreError::Data(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Schreibt eine mit `password` verschlüsselte Kopie der Datenbank nach `path`.
+    pub fn export_backup(&self, path: &Path, password: &str) -> Result<(), CoreError> {
+        check_password(password)?;
+        remove_db_files(path)?;
+        let conn = self.conn();
+        conn.execute(
+            "ATTACH DATABASE ?1 AS backup KEY ?2",
+            params![path_str(path)?, password],
+        )?;
+        let result = conn
+            .query_row("SELECT sqlcipher_export('backup')", [], |_| Ok(()))
+            .map_err(CoreError::from);
+        conn.execute_batch("DETACH DATABASE backup;")?;
+        result
+    }
+}
+
+/// Stellt eine Sicherung wieder her: liest sie mit `password` und schreibt sie, mit dem
+/// Geräteschlüssel `key` verschlüsselt, nach `target` (eine vorhandene Datenbank wird ersetzt).
+/// Die Gerätekennung wird neu vergeben, damit zwei Geräte nie dieselbe haben.
+pub fn restore_backup(
+    backup: &Path,
+    password: &str,
+    target: &Path,
+    key: &[u8],
+) -> Result<(), CoreError> {
+    if key.len() != KEY_LEN {
+        return Err(CoreError::InvalidKeyLength {
+            expected: KEY_LEN,
+            actual: key.len(),
+        });
+    }
+    let src = Connection::open(backup)?;
+    src.execute_batch(&format!("PRAGMA key = '{}';", password.replace('\'', "''")))?;
+    let version: Option<String> = src
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|_| CoreError::Data("Falsches Passwort oder keine NoKuS-Sicherung.".into()))?;
+    let version: u32 = version.and_then(|v| v.parse().ok()).unwrap_or(0);
+    if version > SCHEMA_VERSION {
+        return Err(CoreError::SchemaTooNew {
+            found: version,
+            supported: SCHEMA_VERSION,
+        });
+    }
+
+    let tmp = PathBuf::from(format!("{}.restore", target.display()));
+    remove_db_files(&tmp)?;
+    src.execute(
+        "ATTACH DATABASE ?1 AS target KEY ?2",
+        params![path_str(&tmp)?, format!("x'{}'", to_hex(key))],
+    )?;
+    let exported = src
+        .query_row("SELECT sqlcipher_export('target')", [], |_| Ok(()))
+        .map_err(CoreError::from);
+    src.execute_batch("DETACH DATABASE target;")?;
+    drop(src);
+    exported?;
+
+    {
+        // Prüfen, dass die Kopie mit dem Geräteschlüssel lesbar ist, und neue Gerätekennung
+        let restored = Store::open(&tmp, key)?;
+        restored
+            .conn()
+            .execute("DELETE FROM meta WHERE key = 'device_id'", [])?;
+    }
+    remove_db_files(target)?;
+    std::fs::rename(&tmp, target).map_err(|e| CoreError::Data(e.to_string()))?;
+    remove_db_files(&tmp)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn sichern_und_wiederherstellen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("a.db");
+        let mut s = Store::open(&db, &[1; 32]).unwrap();
+        s.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NRW",
+        )
+        .unwrap();
+        let device = s.device_id().unwrap();
+
+        let file = dir.path().join("sicherung.nokus-backup");
+        assert!(s.export_backup(&file, "kurz").is_err());
+        s.export_backup(&file, "Ein langes Passwort").unwrap();
+        // Die Sicherung ist mit dem Geräteschlüssel nicht lesbar
+        assert!(Store::open(&file, &[1; 32]).is_err());
+
+        // Falsches Passwort
+        let target = dir.path().join("b.db");
+        assert!(restore_backup(&file, "falsches Passwort", &target, &[2; 32]).is_err());
+
+        // Auf einem „anderen Gerät“ mit anderem Schlüssel wiederherstellen
+        restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+        let r = Store::open(&target, &[2; 32]).unwrap();
+        assert_eq!(r.school_years().unwrap().len(), 1);
+        assert_ne!(r.device_id().unwrap(), device);
+        assert!(Store::open(&target, &[1; 32]).is_err());
+
+        // Vorhandene Datenbank wird ersetzt
+        drop(r);
+        restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+        assert_eq!(
+            Store::open(&target, &[2; 32])
+                .unwrap()
+                .school_years()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}

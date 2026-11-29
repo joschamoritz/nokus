@@ -3,17 +3,32 @@ import SwiftUI
 @main
 struct NoKuSApp: App {
     @State private var model = AppModel()
+    @State private var lock = AppLock()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
+                .overlay {
+                    if lock.locked || scenePhase != .active {
+                        LockCover(lock: lock, showUnlock: lock.locked && scenePhase == .active)
+                    }
+                }
                 .task {
                     model.load()
+                    await lock.unlock()
                     await model.syncWebUntis()
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await model.syncWebUntis() } }
+                    switch phase {
+                    case .background:
+                        lock.didEnterBackground()
+                    case .active:
+                        lock.becameActive()
+                        Task { await model.syncWebUntis() }
+                    default:
+                        break
+                    }
                 }
         }
     }

@@ -1339,6 +1339,35 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Sicherung
+
+#[uniffi::export]
+impl NokusStore {
+    /// Schreibt eine mit `password` verschlüsselte Sicherung nach `path` (mind. 8 Zeichen).
+    pub fn export_backup(&self, path: String, password: String) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .export_backup(&PathBuf::from(path), &password)?)
+    }
+}
+
+/// Stellt eine Sicherung wieder her und ersetzt die Datenbank unter `target_path`.
+/// Die App muss die Datenbank vorher schließen und danach neu öffnen.
+#[uniffi::export]
+pub fn restore_backup(
+    backup_path: String,
+    password: String,
+    target_path: String,
+    key: Vec<u8>,
+) -> Result<(), NokusError> {
+    Ok(nokus_core::backup::restore_backup(
+        &PathBuf::from(backup_path),
+        &password,
+        &PathBuf::from(target_path),
+        &key,
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

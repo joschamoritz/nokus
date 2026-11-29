@@ -1,0 +1,93 @@
+import LocalAuthentication
+import Observation
+import SwiftUI
+
+/// App-Sperre (v0.1 Umfang, Sicherheit): Face ID oder Gerätecode beim Start und nach einer
+/// einstellbaren Zeit im Hintergrund (höchstens 15 Minuten).
+@MainActor
+@Observable
+final class AppLock {
+    static let minutesKey = "lockMinutes"
+    static let choices = [0, 1, 5, 15]
+
+    private(set) var locked = true
+    private(set) var authenticating = false
+    private(set) var error: String?
+    @ObservationIgnored private var backgroundAt: Date?
+
+    /// Minuten im Hintergrund bis zur Sperre (0 = sofort), Standard 5
+    static var minutes: Int {
+        let v = UserDefaults.standard.object(forKey: minutesKey) as? Int ?? 5
+        return min(max(v, 0), 15)
+    }
+
+    func didEnterBackground() {
+        if backgroundAt == nil { backgroundAt = .now }
+    }
+
+    func becameActive() {
+        if let t = backgroundAt, Date.now.timeIntervalSince(t) >= Double(Self.minutes * 60) {
+            locked = true
+        }
+        backgroundAt = nil
+        if locked { Task { await unlock() } }
+    }
+
+    func unlock() async {
+        guard locked, !authenticating else { return }
+        authenticating = true
+        defer { authenticating = false }
+        let context = LAContext()
+        var nsError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &nsError) else {
+            error = (nsError as? LAError)?.code == .passcodeNotSet
+                ? "Auf diesem iPad ist kein Code eingerichtet. NoKuS braucht einen Gerätecode, damit die Daten geschützt sind (Einstellungen → Face ID & Code)."
+                : (nsError?.localizedDescription ?? "Entsperren ist nicht möglich.")
+            return
+        }
+        do {
+            if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "NoKuS entsperren") {
+                locked = false
+                error = nil
+            }
+        } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Deckt die App ab, solange sie gesperrt oder nicht im Vordergrund ist
+/// (auch das Vorschaubild im App-Umschalter zeigt so keine Namen).
+struct LockCover: View {
+    let lock: AppLock
+    let showUnlock: Bool
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.background)
+            VStack(spacing: 16) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Theme.accent)
+                Text("NoKuS").font(.title.weight(.semibold))
+                if showUnlock {
+                    if let e = lock.error {
+                        Text(e).font(.callout).foregroundStyle(Theme.neg)
+                            .multilineTextAlignment(.center).frame(maxWidth: 420)
+                    }
+                    Button {
+                        Task { await lock.unlock() }
+                    } label: {
+                        Label("Entsperren", systemImage: "faceid")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(lock.authenticating)
+                }
+            }
+            .padding()
+        }
+        .ignoresSafeArea()
+    }
+}

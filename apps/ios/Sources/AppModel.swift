@@ -95,6 +95,41 @@ final class AppModel {
         }
     }
 
+    // MARK: Sicherung
+
+    /// Schreibt eine mit Passwort verschlüsselte Sicherung in einen temporären Ordner.
+    func exportBackup(password: String) -> URL? {
+        let name = "NoKuS-Sicherung \(ISODay.string(.now)).nokus-backup"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: url)
+        return perform { try $0.exportBackup(path: url.path, password: password) } != nil ? url : nil
+    }
+
+    /// Ersetzt alle Daten auf diesem Gerät durch die Sicherung.
+    func restoreBackup(from picked: URL, password: String) -> Bool {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("restore.nokus-backup")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            try? FileManager.default.removeItem(at: tmp)
+            let scoped = picked.startAccessingSecurityScopedResource()
+            defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+            try FileManager.default.copyItem(at: picked, to: tmp)
+            let key = try KeyStore.dataKey(length: Int(keyLength()))
+            let db = try StorageLocation.databaseURL()
+            store = nil // Datenbank schließen, bevor sie ersetzt wird
+            try NoKuS.restoreBackup(backupPath: tmp.path, password: password, targetPath: db.path, key: key)
+            deviations = []
+            lastSync = nil
+            phase = .loading
+            load()
+            return true
+        } catch {
+            if store == nil { load() }
+            message = error.localizedDescription
+            return false
+        }
+    }
+
     // MARK: Lerngruppen: Reihenfolge, Personenzahl, Fächerfarben
 
     /// Lerngruppen in natürlicher Reihenfolge (6e, 8a, … 10d, EF, Q1, Q2)
