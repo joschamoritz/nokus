@@ -1,0 +1,44 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Schulministerium NRW//Ferienordnung NRW//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien NRW 2029-30
+X-WR-TIMEZONE:Europe/Berlin
+BEGIN:VEVENT
+UID:ferien-nrw-2029-30-1@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20290702
+DTEND;VALUE=DATE:20290815
+SUMMARY:Sommerferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2029-30. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2029-30-2@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20291015
+DTEND;VALUE=DATE:20291028
+SUMMARY:Herbstferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2029-30. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2029-30-3@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20291220
+DTEND;VALUE=DATE:20300105
+SUMMARY:Weihnachtsferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2029-30. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2029-30-4@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20300415
+DTEND;VALUE=DATE:20300428
+SUMMARY:Osterferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2029-30. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+END:VCALENDAR

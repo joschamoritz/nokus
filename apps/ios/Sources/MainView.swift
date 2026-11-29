@@ -37,7 +37,9 @@ struct MainView: View {
                     CourseDetail(model: model, course: c)
                 }
             case .settings:
-                SettingsView(model: model)
+                NavigationStack {
+                    SettingsView(model: model)
+                }
             default:
                 NavigationStack {
                     TodayView(model: model, day: $day)
@@ -114,31 +116,3 @@ private struct CourseDetail: View {
     }
 }
 
-private struct SettingsView: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        Form {
-            Section("Schuljahr") {
-                if let y = model.schoolYear {
-                    LabeledContent("Schuljahr", value: y.label)
-                    LabeledContent("Bundesland", value: y.land)
-                }
-                Button("Stundenplan oder Listen ergänzen") { model.restartSetup() }
-            }
-            Section("Datenbank") {
-                LabeledContent("Kern", value: model.coreVersion)
-                if let s = model.status {
-                    LabeledContent("Verschlüsselung", value: "SQLCipher \(s.cipherVersion)")
-                    LabeledContent("Schema-Version", value: "\(s.schemaVersion)")
-                    LabeledContent("Änderungen im Protokoll", value: "\(s.opCount)")
-                }
-            }
-            Section {
-                Text("Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("Einstellungen")
-    }
-}

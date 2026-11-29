@@ -1,0 +1,53 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Schulministerium NRW//Ferienordnung NRW//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien NRW 2026-27
+X-WR-TIMEZONE:Europe/Berlin
+BEGIN:VEVENT
+UID:ferien-nrw-2026-27-1@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20260720
+DTEND;VALUE=DATE:20260902
+SUMMARY:Sommerferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2026-27. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2026-27-2@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20261017
+DTEND;VALUE=DATE:20261101
+SUMMARY:Herbstferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2026-27. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2026-27-3@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270107
+SUMMARY:Weihnachtsferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2026-27. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2026-27-4@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20270322
+DTEND;VALUE=DATE:20270404
+SUMMARY:Osterferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2026-27. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-nrw-2026-27-5@schulministerium.nrw
+DTSTAMP:20260814T052600Z
+DTSTART;VALUE=DATE:20270518
+DTEND;VALUE=DATE:20270519
+SUMMARY:Pfingstferien NRW
+DESCRIPTION:Ferientermin laut Ferienordnung für Nordrhein-Westfalen\, Schuljahr 2026-27. Quelle: Schulministerium NRW.
+LOCATION:Nordrhein-Westfalen
+END:VEVENT
+END:VCALENDAR

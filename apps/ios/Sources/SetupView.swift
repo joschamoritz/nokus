@@ -24,7 +24,7 @@ struct SetupView: View {
             Group {
                 switch step {
                 case .schoolYear: SchoolYearStep(model: model) { step = .holidays }
-                case .holidays: HolidaysStep(model: model) { step = .timetable }
+                case .holidays: CalendarView(model: model) { step = .timetable }
                 case .timetable: TimetableImportView(model: model) { step = .names }
                 case .names: NamesStep(model: model) { model.finishSetup() }
                 }
@@ -111,61 +111,6 @@ private struct SchoolYearStep: View {
     }
 }
 
-// MARK: - Schritt 2: Ferien
-
-private struct HolidaysStep: View {
-    @Bindable var model: AppModel
-    let next: () -> Void
-
-    @State private var importing = false
-    @State private var imported: UInt32?
-    @State private var freeDay = ISODay.date("2027-02-08") ?? .now
-    @State private var freeLabel = "Rosenmontag"
-    @State private var pedagogical = false
-    @State private var addedDays: [String] = []
-
-    var body: some View {
-        Form {
-            Section {
-                Button("Ferien-Datei (.ics) wählen") { importing = true }
-                if let n = imported {
-                    Label("\(n) Ferienabschnitte übernommen", systemImage: "checkmark.circle")
-                }
-            } header: {
-                Text("Ferien NRW")
-            } footer: {
-                Text("Die Ferien gibt es als ics-Datei beim Schulministerium NRW. Lade sie in die Dateien-App und wähle sie hier aus.")
-            }
-            Section {
-                DatePicker("Tag", selection: $freeDay, displayedComponents: .date)
-                TextField("Bezeichnung", text: $freeLabel)
-                Toggle("Pädagogischer Tag", isOn: $pedagogical)
-                Button("Hinzufügen") {
-                    guard let y = model.schoolYear else { return }
-                    let day = ISODay.string(freeDay)
-                    if model.perform({ try $0.addFreeDay(schoolYearId: y.id, day: day, label: freeLabel, pedagogical: pedagogical) }) != nil {
-                        addedDays.append("\(ISODay.short(day)) – \(freeLabel)")
-                    }
-                }
-                ForEach(addedDays, id: \.self) { Text($0) }
-            } header: {
-                Text("Bewegliche Ferientage und pädagogische Tage")
-            } footer: {
-                Text("Diese Tage legt deine Schule selbst fest. An ihnen entstehen keine Stunden.")
-            }
-            Section {
-                Button("Weiter", action: next).bold()
-            }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
-            guard let y = model.schoolYear, case .success(let url) = result else { return }
-            imported = model.perform { store in
-                try store.importHolidays(schoolYearId: y.id, icsText: try readPickedText(url))
-            }
-        }
-    }
-}
-
 // MARK: - Schritt 4: Namen je Lerngruppe
 
 private struct NamesStep: View {
@@ -184,7 +129,7 @@ private struct NamesStep: View {
                     }
                 }
             } footer: {
-                Text("Füge je Lerngruppe die Namensliste ein (z. B. aus WebUntis oder Excel). Der Import aus Noten42 folgt.")
+                Text("Füge je Lerngruppe die Namensliste ein (z. B. aus WebUntis oder Excel) oder lies sie aus einer Noten42-Datei.")
             }
             Section {
                 Button("Einrichtung abschließen", action: done).bold()

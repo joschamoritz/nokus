@@ -329,6 +329,32 @@ impl Store {
         Ok(())
     }
 
+    /// Entfernt Kalenderausnahmen eines Schuljahres – alle der genannten Arten oder einzelne IDs.
+    pub fn remove_exceptions(
+        &mut self,
+        school_year: Uuid,
+        kinds: &[ExceptionKind],
+        ids: &[Uuid],
+    ) -> Result<u32, CoreError> {
+        let victims: Vec<Uuid> = self
+            .exceptions(school_year)?
+            .into_iter()
+            .filter(|e| kinds.contains(&e.kind) || ids.contains(&e.id))
+            .map(|e| e.id)
+            .collect();
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        for id in &victims {
+            tx.execute(
+                "DELETE FROM calendar_exception WHERE id = ?1",
+                [id.to_string()],
+            )?;
+            record::<()>(&tx, &device, "calendar_exception", id, None)?;
+        }
+        tx.commit()?;
+        Ok(victims.len() as u32)
+    }
+
     pub fn exceptions(&self, school_year: Uuid) -> Result<Vec<CalendarException>, CoreError> {
         let mut st = self.conn().prepare(
             "SELECT id, kind, start, end, label, course_ids FROM calendar_exception

@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use nokus_core::calendar::{BellSchedule, WeekPattern};
+use nokus_core::calendar::{BellSchedule, ExceptionKind, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
-use nokus_core::{ical, setup, teaching};
+use nokus_core::{ical, nrw, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
 use uuid::Uuid;
@@ -76,6 +76,14 @@ fn hm(t: &Time) -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
+fn find_year(store: &nokus_core::Store, y: Uuid) -> Result<setup::SchoolYear, NokusError> {
+    store
+        .school_years()?
+        .into_iter()
+        .find(|s| s.id == y)
+        .ok_or_else(|| invalid("Schuljahr nicht gefunden."))
+}
+
 fn id(s: &str) -> Result<Uuid, NokusError> {
     Uuid::parse_str(s).map_err(|_| invalid("Ungültige ID."))
 }
@@ -130,8 +138,16 @@ pub struct CourseInfo {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SlotProposal {
-    /// Titel aus WebUntis, z. B. „D 9b“
+    /// Titel aus WebUntis, z. B. „D“ oder „GE Z2“
     pub summary: String,
+    /// Klasse oder Stufe, z. B. „9b“, „Q1“; leer, wenn keine erkannt
+    pub class_name: String,
+    /// Fachkürzel, z. B. „D“
+    pub subject: String,
+    /// Vorschlag für die Lerngruppe, z. B. „9b Deutsch“
+    pub course_label: String,
+    /// Gesetzt: vermutlich kein eigener Unterricht (Aufsicht, Bereitschaft, Einzeltermin)
+    pub skip_reason: Option<String>,
     pub room: String,
     /// 0 = Montag
     pub weekday: u8,
@@ -155,6 +171,39 @@ pub struct SlotAssignment {
     pub periods: Vec<u32>,
     pub pattern: String,
     pub room: String,
+}
+
+/// Ergebnis von `load_official_calendar`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CalendarSummary {
+    pub holidays: u32,
+    pub public_holidays: u32,
+    /// false: Für dieses Schuljahr ist keine Ferienordnung hinterlegt → ics-Datei wählen
+    pub holidays_available: bool,
+}
+
+/// Vorschlag für einen beweglichen Ferientag.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FreeDayProposal {
+    pub day: String,
+    pub label: String,
+}
+
+/// Ein Kalendereintrag. `kind`: "holiday", "public_holiday", "movable_day", "pedagogical_day", "event"
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CalendarEntryInfo {
+    pub id: String,
+    pub kind: String,
+    pub start: String,
+    pub end: String,
+    pub label: String,
+}
+
+/// Ein gespeicherter Stundenplan.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TimetableInfo {
+    pub valid_from: String,
+    pub slots: Vec<SlotAssignment>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -257,6 +306,10 @@ pub fn preview_timetable(
         .into_iter()
         .map(|c| SlotProposal {
             summary: c.summary,
+            class_name: c.class_name,
+            subject: c.subject,
+            course_label: c.course_label,
+            skip_reason: c.skip_reason,
             room: c.location,
             weekday: c.weekday.number_days_from_monday(),
             start: hm(&c.start),
@@ -397,18 +450,141 @@ impl NokusStore {
     ) -> Result<u32, NokusError> {
         let y = id(&school_year_id)?;
         let mut store = self.lock()?;
-        let year = store
-            .school_years()?
-            .into_iter()
-            .find(|s| s.id == y)
-            .ok_or_else(|| invalid("Schuljahr nicht gefunden."))?;
-        // Nur Ferien, die das Schuljahr berühren
+        let year = find_year(&store, y)?;
+        // Nur Ferien, die das Schuljahr berühren; ersetzt bisher gespeicherte Ferien
         let holidays: Vec<_> = import::holidays_from_ics(&ical::parse(&ics_text)?)
             .into_iter()
             .filter(|h| h.end >= year.start && h.start <= year.end)
             .collect();
+        if holidays.is_empty() {
+            return Err(invalid(
+                "In der Datei stehen keine Ferien für dieses Schuljahr.",
+            ));
+        }
+        store.remove_exceptions(y, &[ExceptionKind::Holiday], &[])?;
         store.add_exceptions(y, &holidays, "ics")?;
+        store.apply_schedule(&year, year.start)?;
         Ok(holidays.len() as u32)
+    }
+
+    /// Lädt Ferien (Ferienordnung NRW, in der App hinterlegt) und gesetzliche Feiertage
+    /// für das Schuljahr. Ersetzt bisher gespeicherte Ferien und Feiertage, gleicht die Stunden ab.
+    pub fn load_official_calendar(
+        &self,
+        school_year_id: String,
+    ) -> Result<CalendarSummary, NokusError> {
+        let y = id(&school_year_id)?;
+        let mut store = self.lock()?;
+        let year = find_year(&store, y)?;
+        let holidays = nrw::holidays(year.start, year.end);
+        let public = nrw::public_holidays(year.start, year.end);
+        let mut kinds = vec![ExceptionKind::PublicHoliday];
+        if holidays.is_some() {
+            kinds.push(ExceptionKind::Holiday);
+        }
+        store.remove_exceptions(y, &kinds, &[])?;
+        if let Some(h) = &holidays {
+            store.add_exceptions(y, h, "nrw")?;
+        }
+        store.add_exceptions(y, &public, "ftg-nrw")?;
+        store.apply_schedule(&year, year.start)?;
+        Ok(CalendarSummary {
+            holidays: holidays.as_ref().map_or(0, |h| h.len() as u32),
+            public_holidays: public.len() as u32,
+            holidays_available: holidays.is_some(),
+        })
+    }
+
+    /// Vorschläge für bewegliche Ferientage (Rosenmontag, Freitage nach Himmelfahrt und
+    /// Fronleichnam), ohne Tage, die schon schulfrei oder eingetragen sind.
+    pub fn movable_day_suggestions(
+        &self,
+        school_year_id: String,
+    ) -> Result<Vec<FreeDayProposal>, NokusError> {
+        let y = id(&school_year_id)?;
+        let store = self.lock()?;
+        let year = find_year(&store, y)?;
+        let existing = store.exceptions(y)?;
+        Ok(
+            nrw::movable_day_suggestions(year.start, year.end, &existing)
+                .into_iter()
+                .map(|(d, label)| FreeDayProposal {
+                    day: d.to_string(),
+                    label,
+                })
+                .collect(),
+        )
+    }
+
+    /// Alle Kalendereinträge des Schuljahres (Ferien, Feiertage, freie Tage, Ereignisse).
+    pub fn calendar_entries(
+        &self,
+        school_year_id: String,
+    ) -> Result<Vec<CalendarEntryInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .exceptions(id(&school_year_id)?)?
+            .into_iter()
+            .map(|e| CalendarEntryInfo {
+                id: e.id.to_string(),
+                kind: match e.kind {
+                    ExceptionKind::Holiday => "holiday",
+                    ExceptionKind::PublicHoliday => "public_holiday",
+                    ExceptionKind::MovableDay => "movable_day",
+                    ExceptionKind::PedagogicalDay => "pedagogical_day",
+                    ExceptionKind::Event => "event",
+                }
+                .to_string(),
+                start: e.start.to_string(),
+                end: e.end.to_string(),
+                label: e.label,
+            })
+            .collect())
+    }
+
+    /// Entfernt einen Kalendereintrag und gleicht die Stunden ab.
+    pub fn remove_calendar_entry(
+        &self,
+        school_year_id: String,
+        entry_id: String,
+    ) -> Result<(), NokusError> {
+        let y = id(&school_year_id)?;
+        let mut store = self.lock()?;
+        let year = find_year(&store, y)?;
+        store.remove_exceptions(y, &[], &[id(&entry_id)?])?;
+        store.apply_schedule(&year, year.start)?;
+        Ok(())
+    }
+
+    /// Gespeicherte Stundenpläne (jüngster zuletzt) mit Gültigkeitsbeginn und Slots.
+    pub fn timetables(&self, school_year_id: String) -> Result<Vec<TimetableInfo>, NokusError> {
+        let y = id(&school_year_id)?;
+        let store = self.lock()?;
+        let courses = store.courses(y)?;
+        Ok(store
+            .timetable_versions(y)?
+            .into_iter()
+            .map(|v| TimetableInfo {
+                valid_from: v.valid_from.to_string(),
+                slots: v
+                    .slots
+                    .into_iter()
+                    .map(|s| SlotAssignment {
+                        course_label: courses
+                            .iter()
+                            .find(|c| c.id == s.course_id)
+                            .map(|c| c.label.clone())
+                            .unwrap_or_default(),
+                        weekday: s.weekday.number_days_from_monday(),
+                        start: hm(&s.start),
+                        end: hm(&s.end),
+                        periods: s.periods.into_iter().map(u32::from).collect(),
+                        pattern: pattern_str(s.pattern),
+                        room: s.room,
+                    })
+                    .collect(),
+            })
+            .collect())
     }
 
     /// Ergänzt einen beweglichen Ferientag oder pädagogischen Tag.
@@ -425,8 +601,14 @@ impl NokusStore {
         } else {
             nokus_core::calendar::ExceptionKind::MovableDay
         };
-        self.lock()?.add_exceptions(
-            id(&school_year_id)?,
+        let y = id(&school_year_id)?;
+        let mut store = self.lock()?;
+        let year = find_year(&store, y)?;
+        if d < year.start || d > year.end {
+            return Err(invalid("Der Tag liegt nicht im Schuljahr."));
+        }
+        store.add_exceptions(
+            y,
             &[nokus_core::calendar::CalendarException {
                 id: Uuid::now_v7(),
                 kind,
@@ -437,6 +619,7 @@ impl NokusStore {
             }],
             "manual",
         )?;
+        store.apply_schedule(&year, year.start)?;
         Ok(())
     }
 
@@ -464,11 +647,7 @@ impl NokusStore {
         let y = id(&school_year_id)?;
         let from = date(&valid_from)?;
         let mut store = self.lock()?;
-        let year = store
-            .school_years()?
-            .into_iter()
-            .find(|s| s.id == y)
-            .ok_or_else(|| invalid("Schuljahr nicht gefunden."))?;
+        let year = find_year(&store, y)?;
         let mut courses = store.courses(y)?;
         let mut slots = Vec::new();
         for a in assignments {
@@ -836,5 +1015,34 @@ END:VCALENDAR\n";
         );
         store.undo(token).unwrap();
         assert_eq!(store.roster(l).unwrap().entries[0].impression, None);
+
+        // Kalender: Ferien + Feiertage nachträglich laden entfernt Stunden in den Ferien
+        assert_eq!(store.lessons_on("2027-01-01".into()).unwrap().len(), 1);
+        let c = store.load_official_calendar(y.id.clone()).unwrap();
+        assert!(c.holidays_available);
+        assert_eq!(c.public_holidays, 11);
+        assert!(store.lessons_on("2027-01-01".into()).unwrap().is_empty());
+        // zweimal laden verdoppelt nichts
+        let n = store.calendar_entries(y.id.clone()).unwrap().len();
+        store.load_official_calendar(y.id.clone()).unwrap();
+        assert_eq!(store.calendar_entries(y.id.clone()).unwrap().len(), n);
+
+        // Beweglicher Ferientag aus dem Vorschlag
+        let v = store.movable_day_suggestions(y.id.clone()).unwrap();
+        let fr = v.iter().find(|p| p.day == "2027-05-07").unwrap();
+        assert_eq!(store.lessons_on(fr.day.clone()).unwrap().len(), 1);
+        store
+            .add_free_day(y.id.clone(), fr.day.clone(), fr.label.clone(), false)
+            .unwrap();
+        assert!(store.lessons_on(fr.day.clone()).unwrap().is_empty());
+        let entry = store
+            .calendar_entries(y.id.clone())
+            .unwrap()
+            .into_iter()
+            .find(|e| e.kind == "movable_day")
+            .unwrap();
+        store.remove_calendar_entry(y.id.clone(), entry.id).unwrap();
+        assert_eq!(store.lessons_on(fr.day.clone()).unwrap().len(), 1);
+        assert_eq!(store.timetables(y.id).unwrap()[0].slots.len(), 1);
     }
 }

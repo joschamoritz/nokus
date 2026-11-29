@@ -17,4 +17,14 @@ enum StorageLocation {
 
         return dir.appendingPathComponent("nokus.db")
     }
+
+    /// Löscht die Datenbank samt Begleitdateien (-wal, -shm, -journal).
+    static func deleteAll() throws {
+        let db = try databaseURL()
+        let fm = FileManager.default
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let url = URL(fileURLWithPath: db.path + suffix)
+            if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+        }
+    }
 }

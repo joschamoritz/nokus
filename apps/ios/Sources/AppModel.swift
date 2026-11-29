@@ -57,8 +57,22 @@ final class AppModel {
         if schoolYear != nil { phase = .ready }
     }
 
-    func restartSetup() {
-        phase = .setup
+    /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
+    func resetAll() {
+        store = nil
+        schoolYear = nil
+        courses = []
+        status = nil
+        phase = .loading
+        do {
+            try StorageLocation.deleteAll()
+            try KeyStore.delete()
+            UserDefaults.standard.removeObject(forKey: "webuntisLink")
+        } catch {
+            phase = .failed("Löschen fehlgeschlagen: \(error.localizedDescription)")
+            return
+        }
+        load()
     }
 
     /// Führt eine Aktion am Speicher aus und meldet Fehler als Hinweis.

@@ -30,6 +30,17 @@ enum KeyStore {
         return bytes
     }
 
+    /// Entfernt den Datenschlüssel („Alles löschen“). Ohne Schlüssel ist die alte Datenbank unlesbar.
+    static func delete() throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeyError.keychain(status) }
+    }
+
     private static func read() throws -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

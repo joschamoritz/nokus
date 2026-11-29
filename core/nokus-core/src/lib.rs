@@ -9,6 +9,7 @@ pub mod error;
 pub mod ical;
 pub mod import;
 pub mod noten42;
+pub mod nrw;
 pub mod schedule;
 pub mod setup;
 pub mod store;

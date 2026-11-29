@@ -1,0 +1,141 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Ferien, Feiertage und freie Tage. In der Einrichtung mit „Weiter“, in den Einstellungen ohne.
+struct CalendarView: View {
+    @Bindable var model: AppModel
+    var next: (() -> Void)?
+
+    @State private var entries: [CalendarEntryInfo] = []
+    @State private var suggestions: [FreeDayProposal] = []
+    @State private var summary: CalendarSummary?
+    @State private var importing = false
+    @State private var freeDay = Date.now
+    @State private var freeLabel = ""
+    @State private var pedagogical = true
+
+    private var holidays: [CalendarEntryInfo] { entries.filter { $0.kind == "holiday" } }
+    private var publicHolidays: [CalendarEntryInfo] { entries.filter { $0.kind == "public_holiday" } }
+    private var ownDays: [CalendarEntryInfo] {
+        entries.filter { $0.kind == "movable_day" || $0.kind == "pedagogical_day" }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if summary?.holidaysAvailable == false && holidays.isEmpty {
+                    Label("Für dieses Schuljahr ist die Ferienordnung noch nicht in NoKuS hinterlegt.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Theme.late)
+                    Button("Ferien-Datei (.ics) wählen") { importing = true }
+                }
+                DisclosureGroup("\(holidays.count) Ferienabschnitte") {
+                    ForEach(holidays, id: \.id) { row($0) }
+                }
+                DisclosureGroup("\(publicHolidays.count) gesetzliche Feiertage") {
+                    ForEach(publicHolidays, id: \.id) { row($0) }
+                }
+            } header: {
+                Text("Ferien und Feiertage NRW")
+            } footer: {
+                Text("Ferien laut Ferienordnung des Schulministeriums, Feiertage nach dem Feiertagsgesetz NRW. Beides ist in NoKuS hinterlegt, es wird nichts aus dem Netz geladen. An diesen Tagen entstehen keine Stunden.")
+            }
+
+            if !suggestions.isEmpty {
+                Section {
+                    ForEach(suggestions, id: \.day) { s in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(s.label)
+                                Text(ISODay.short(s.day)).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Übernehmen") { add(day: s.day, label: s.label, pedagogical: false) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    if suggestions.count > 1 {
+                        Button("Alle übernehmen") {
+                            for s in suggestions { add(day: s.day, label: s.label, pedagogical: false, refresh: false) }
+                            refresh()
+                        }
+                    }
+                } header: {
+                    Text("Bewegliche Ferientage – Vorschläge")
+                } footer: {
+                    Text("Diese Tage gelten an fast allen Schulen in NRW. Übernimm nur, was deine Schule beschlossen hat.")
+                }
+            }
+
+            Section {
+                ForEach(ownDays, id: \.id) { row($0) }
+                    .onDelete { idx in
+                        for i in idx { remove(ownDays[i]) }
+                    }
+                DatePicker("Tag", selection: $freeDay, displayedComponents: .date)
+                TextField(pedagogical ? "Bezeichnung, z. B. Pädagogischer Tag" : "Bezeichnung", text: $freeLabel)
+                Toggle("Pädagogischer Tag", isOn: $pedagogical)
+                Button("Hinzufügen") {
+                    let label = freeLabel.trimmingCharacters(in: .whitespaces)
+                    add(day: ISODay.string(freeDay),
+                        label: label.isEmpty ? (pedagogical ? "Pädagogischer Tag" : "Beweglicher Ferientag") : label,
+                        pedagogical: pedagogical)
+                    freeLabel = ""
+                }
+            } header: {
+                Text("Freie Tage der Schule")
+            } footer: {
+                Text("Pädagogische Tage kannst du jederzeit nachtragen. Vorhandene Stunden an diesem Tag ohne Einträge werden entfernt. Zum Löschen nach links wischen.")
+            }
+
+            if let next {
+                Section { Button("Weiter", action: next).bold() }
+            }
+        }
+        .onAppear(perform: initialLoad)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
+            guard let y = model.schoolYear, case .success(let url) = result else { return }
+            model.perform { store in
+                try store.importHolidays(schoolYearId: y.id, icsText: try readPickedText(url))
+            }
+            refresh()
+        }
+    }
+
+    private func row(_ e: CalendarEntryInfo) -> some View {
+        LabeledContent(e.label, value: e.start == e.end
+            ? ISODay.short(e.start)
+            : "\(ISODay.short(e.start)) – \(ISODay.short(e.end))")
+    }
+
+    /// Beim ersten Öffnen Ferien und Feiertage automatisch laden.
+    private func initialLoad() {
+        guard let y = model.schoolYear else { return }
+        refresh()
+        if publicHolidays.isEmpty {
+            summary = model.perform { try $0.loadOfficialCalendar(schoolYearId: y.id) }
+            refresh()
+        }
+    }
+
+    private func refresh() {
+        guard let y = model.schoolYear else { return }
+        entries = model.perform { try $0.calendarEntries(schoolYearId: y.id) } ?? []
+        suggestions = model.perform { try $0.movableDaySuggestions(schoolYearId: y.id) } ?? []
+        if summary == nil, !entries.isEmpty {
+            summary = CalendarSummary(holidays: UInt32(holidays.count), publicHolidays: UInt32(publicHolidays.count),
+                                      holidaysAvailable: !holidays.isEmpty)
+        }
+    }
+
+    private func add(day: String, label: String, pedagogical: Bool, refresh again: Bool = true) {
+        guard let y = model.schoolYear else { return }
+        model.perform { try $0.addFreeDay(schoolYearId: y.id, day: day, label: label, pedagogical: pedagogical) }
+        if again { refresh() }
+    }
+
+    private func remove(_ e: CalendarEntryInfo) {
+        guard let y = model.schoolYear else { return }
+        model.perform { try $0.removeCalendarEntry(schoolYearId: y.id, entryId: e.id) }
+        refresh()
+    }
+}

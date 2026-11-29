@@ -2,7 +2,7 @@
 //! - den WebUntis-Kalender einer Lehrkraft (Termine je Unterrichtsstunde),
 //! - die Ferien-ics des Schulministeriums NRW (ganztägige Termine).
 //!
-//! Bewusst ohne fremde Bibliothek: Es werden nur VEVENT mit DTSTART/DTEND/SUMMARY/LOCATION/UID
+//! Bewusst ohne fremde Bibliothek: Es werden nur VEVENT mit DTSTART/DTEND/SUMMARY/LOCATION/DESCRIPTION/UID
 //! gebraucht. Wiederholungsregeln (RRULE) werden erkannt und abgelehnt, statt falsch gelesen.
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ pub struct IcsEvent {
     pub uid: String,
     pub summary: String,
     pub location: String,
+    /// Beschreibung (WebUntis: Klasse und Lehrkraft, z. B. „10d Abc“)
+    pub description: String,
     pub start: IcsTime,
     pub end: IcsTime,
 }
@@ -72,6 +74,7 @@ pub fn parse(text: &str) -> Result<Vec<IcsEvent>, IcsError> {
                     uid: d.uid,
                     summary: d.summary,
                     location: d.location,
+                    description: d.description,
                     start,
                     end,
                 });
@@ -79,6 +82,7 @@ pub fn parse(text: &str) -> Result<Vec<IcsEvent>, IcsError> {
             ("UID", Some(d)) => d.uid = unescape(&value),
             ("SUMMARY", Some(d)) => d.summary = unescape(&value),
             ("LOCATION", Some(d)) => d.location = unescape(&value),
+            ("DESCRIPTION", Some(d)) => d.description = unescape(&value),
             ("DTSTART", Some(d)) => d.start = Some(parse_time(&params, &value, *line_no)?),
             ("DTEND", Some(d)) => d.end = Some(parse_time(&params, &value, *line_no)?),
             ("RRULE", Some(_)) => return Err(IcsError::RecurrenceUnsupported { line: *line_no }),
@@ -94,6 +98,7 @@ struct Draft {
     uid: String,
     summary: String,
     location: String,
+    description: String,
     start: Option<IcsTime>,
     end: Option<IcsTime>,
 }

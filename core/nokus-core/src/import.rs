@@ -43,8 +43,17 @@ pub fn holidays_from_ics(events: &[IcsEvent]) -> Vec<CalendarException> {
 /// Ein aus dem Kalender erkannter Stundenplan-Slot – zur Bestätigung in der Vorschau.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotCandidate {
-    /// Titel aus WebUntis, z. B. „D 9b“ – wird in der Vorschau einer Lerngruppe zugeordnet
+    /// Titel aus WebUntis, z. B. „D“, „GE Z2“ oder (ältere Freigaben) „D 9b“
     pub summary: String,
+    /// Klasse oder Stufe, z. B. „9b“, „Q1“ (aus der Beschreibung oder dem Titel); leer, wenn keine
+    pub class_name: String,
+    /// Fachkürzel, z. B. „D“, „GE“
+    pub subject: String,
+    /// Vorschlag für den Namen der Lerngruppe, z. B. „9b Deutsch“, „Q2 Geschichte Z2“
+    pub course_label: String,
+    /// Gesetzt, wenn der Slot vermutlich kein eigener Unterricht ist (Aufsicht, Bereitschaft,
+    /// Einzeltermin) – die Vorschau schlägt dann „nicht übernehmen“ vor.
+    pub skip_reason: Option<String>,
     pub location: String,
     pub weekday: Weekday,
     pub start: Time,
@@ -59,12 +68,93 @@ pub struct SlotCandidate {
     pub notes: Vec<String>,
 }
 
+/// Klasse oder Stufe: „5a“, „10d“, „EF“, „Q1“, „Q2“ (auch mehrere Buchstaben wie „7ab“).
+fn is_class(token: &str) -> bool {
+    let t = token.to_ascii_uppercase();
+    if matches!(t.as_str(), "EF" | "Q1" | "Q2" | "E1" | "E2" | "Q3" | "Q4") {
+        return true;
+    }
+    let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let rest = &t[digits.len()..];
+    !digits.is_empty()
+        && digits.len() <= 2
+        && (5..=13).contains(&digits.parse::<u32>().unwrap_or(0))
+        && rest.len() <= 3
+        && rest.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+/// Fachname zum Untis-Kürzel (gängige Kürzel; Unbekanntes bleibt Kürzel).
+fn subject_name(code: &str) -> String {
+    let name = match code.to_ascii_uppercase().as_str() {
+        "D" => "Deutsch",
+        "GE" | "G" => "Geschichte",
+        "E" => "Englisch",
+        "M" => "Mathematik",
+        "F" => "Französisch",
+        "L" => "Latein",
+        "S" => "Spanisch",
+        "BI" => "Biologie",
+        "CH" => "Chemie",
+        "PH" => "Physik",
+        "EK" => "Erdkunde",
+        "PK" | "PO" => "Politik",
+        "SW" => "Sozialwissenschaften",
+        "PL" => "Philosophie",
+        "PP" => "Praktische Philosophie",
+        "KR" => "Kath. Religion",
+        "ER" => "Ev. Religion",
+        "KU" => "Kunst",
+        "MU" => "Musik",
+        "SP" => "Sport",
+        "IF" => "Informatik",
+        _ => return code.to_string(),
+    };
+    name.to_string()
+}
+
+/// Termine, die keine eigene Lerngruppe sind (Vertretungsbereitschaft, Präsenzzeiten).
+fn is_duty(summary: &str) -> bool {
+    let s = summary.to_lowercase().replace([' ', '.'], "");
+    [
+        "v-ber",
+        "vber",
+        "bereitschaft",
+        "präsenz",
+        "praesenz",
+        "aufsicht",
+        "pause",
+    ]
+    .iter()
+    .any(|k| s.starts_with(k))
+}
+
+/// Klasse, Fach und Zusatz (z. B. Kursbezeichnung „G3“) aus Titel und Beschreibung.
+fn split_title(summary: &str, description: &str) -> (String, String, String) {
+    let desc_classes: Vec<&str> = description
+        .split_whitespace()
+        .filter(|t| is_class(t))
+        .collect();
+    let title: Vec<&str> = summary.split_whitespace().collect();
+    let title_classes: Vec<&str> = title.iter().copied().filter(|t| is_class(t)).collect();
+    let class = if !desc_classes.is_empty() {
+        desc_classes.join("/")
+    } else {
+        title_classes.join("/")
+    };
+    let rest: Vec<&str> = title.into_iter().filter(|t| !is_class(t)).collect();
+    let subject = rest.first().copied().unwrap_or("").to_string();
+    let extra = rest.get(1..).unwrap_or(&[]).join(" ");
+    (class, subject, extra)
+}
+
 /// Erkennt aus einzelnen Unterrichtsterminen (WebUntis liefert jede Stunde als eigenen Termin)
 /// die wiederkehrenden Slots und ihr Wochenmuster (jede Woche, nur uW, nur gW).
 ///
 /// Termine ab `from` werden berücksichtigt (z. B. Gültigkeitsbeginn eines neuen Plans).
+/// WebUntis schreibt (Stand 2026) das Fach in den Titel und Klasse + Lehrkraft in die Beschreibung;
+/// ältere Freigaben hatten die Klasse im Titel. Beides wird erkannt.
 pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> Vec<SlotCandidate> {
-    type Key = (String, u8, Time, Time);
+    type Key = (String, String, u8, Time, Time);
     let mut groups: BTreeMap<Key, Vec<(Date, String)>> = BTreeMap::new();
     for e in events {
         let (IcsTime::Local(s), IcsTime::Local(en)) = (e.start, e.end) else {
@@ -73,8 +163,10 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
         if s.date() < from || s.date() != en.date() {
             continue;
         }
+        let (class, _, _) = split_title(&e.summary, &e.description);
         let key = (
-            e.summary.trim().to_string(),
+            e.summary.split_whitespace().collect::<Vec<_>>().join(" "),
+            class,
             s.weekday().number_days_from_monday(),
             s.time(),
             en.time(),
@@ -87,7 +179,7 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
 
     let mut out: Vec<SlotCandidate> = groups
         .into_iter()
-        .map(|((summary, _, start, end), mut dates)| {
+        .map(|((summary, class_name, _, start, end), mut dates)| {
             dates.sort();
             let odd = dates
                 .iter()
@@ -100,10 +192,7 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
                 _ => WeekPattern::All,
             };
             let mut notes = Vec::new();
-            // Nur ein einzelner Termin: Muster unsicher (könnte Vertretung oder Sondertermin sein)
-            if dates.len() == 1 {
-                notes.push("Nur ein Termin gefunden – Wochenmuster unsicher.".to_string());
-            } else if pattern == WeekPattern::All && odd.min(even) * 3 < odd.max(even) {
+            if pattern == WeekPattern::All && dates.len() > 1 && odd.min(even) * 3 < odd.max(even) {
                 notes.push(format!(
                     "Unregelmäßig: {odd} Termine in ungeraden, {even} in geraden Wochen."
                 ));
@@ -122,6 +211,39 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
                 ));
             }
             let location = most_common(dates.iter().map(|(_, r)| r.clone()));
+            let (_, subject, extra) = split_title(&summary, &class_name);
+            let minutes = (end - start).whole_minutes();
+
+            let at = if location.is_empty() {
+                String::new()
+            } else {
+                format!(" ({location})")
+            };
+            let skip_reason = if minutes < 30 {
+                Some(format!("Aufsicht{at}"))
+            } else if summary.is_empty() {
+                Some(format!("Termin ohne Fach{at}"))
+            } else if is_duty(&summary) {
+                Some(format!("Kein Unterricht ({summary})"))
+            } else if class_name.is_empty() {
+                Some("Keine Klasse oder Stufe angegeben".to_string())
+            } else if dates.len() == 1 {
+                Some("Nur ein Termin – vermutlich Vertretung oder Verlegung".to_string())
+            } else {
+                None
+            };
+
+            let course_label = if subject.is_empty() {
+                summary.clone()
+            } else {
+                [class_name.as_str(), &subject_name(&subject), extra.as_str()]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+
             SlotCandidate {
                 weekday: dates[0].0.weekday(),
                 periods: bell.periods_for(start, end),
@@ -129,6 +251,10 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
                 last: dates[dates.len() - 1].0,
                 occurrences: dates.len(),
                 summary,
+                class_name,
+                subject,
+                course_label,
+                skip_reason,
                 location,
                 start,
                 end,
@@ -141,7 +267,7 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
         (
             c.weekday.number_days_from_monday(),
             c.start,
-            c.summary.clone(),
+            c.course_label.clone(),
         )
     });
     out
@@ -300,6 +426,94 @@ DTSTART;TZID=Europe/Berlin:{day}T{from}00\nDTEND;TZID=Europe/Berlin:{day}T{to}00
         s += &ev("D 9b", "B104", "20261028", "0945", "1115");
         s += "END:VCALENDAR\n";
         ical::parse(&s).unwrap()
+    }
+
+    /// Neues WebUntis-Format: Fach im Titel, Klasse + Kürzel in der Beschreibung,
+    /// Aufsichten ohne Titel, Vertretungsbereitschaft, Wechsel 8a/8e (uW/gW) im selben Slot.
+    #[test]
+    fn neues_webuntis_format() {
+        fn e(summary: &str, desc: &str, room: &str, day: &str, from: &str, to: &str) -> String {
+            let title = if summary.is_empty() {
+                String::new()
+            } else {
+                format!("SUMMARY:{summary}\n")
+            };
+            let loc = if room.is_empty() {
+                String::new()
+            } else {
+                format!("LOCATION:{room}\n")
+            };
+            format!(
+                "BEGIN:VEVENT\nUID:{summary}{desc}{day}{from}\n{title}{loc}DESCRIPTION:{desc}\n\
+DTSTART;TZID=Europe/Vienna:{day}T{from}00\nDTEND;TZID=Europe/Vienna:{day}T{to}00\nEND:VEVENT\n"
+            )
+        }
+        let mut s = String::from("BEGIN:VCALENDAR\n");
+        // KW 48 (gerade): 23.–27.11., KW 49 (ungerade): 30.11.–4.12., KW 50 (gerade): 7.–11.12.
+        for d in ["20261123", "20261130", "20261207"] {
+            s += &e("GE Z2", "Q2 Abc", "C104", d, "0945", "1115");
+        }
+        // Di 5./6.: 8e in geraden, 8a in ungeraden Wochen
+        for d in ["20261124", "20261208"] {
+            s += &e("GE", "8e Abc", "B108", d, "1135", "1305");
+        }
+        s += &e("GE", "8a Abc", "B208", "20261201", "1135", "1305");
+        s += &e("GE", "8a Abc", "B208", "20261215", "1135", "1305");
+        for d in ["20261125", "20261202"] {
+            s += &e("D  G3", "Q1 Abc", "D315", d, "1135", "1305");
+            s += &e("", "Abc", "Foyer B", d, "1115", "1135");
+            s += &e("V-Ber", "Abc", "", d, "0755", "0925");
+        }
+        // Einzeltermin (Vertretung)
+        s += &e("PH G1", "Q2 Abc", "C004", "20261204", "1135", "1305");
+        s += "END:VCALENDAR\n";
+        let c = slots_from_ics(
+            &ical::parse(&s).unwrap(),
+            &BellSchedule::asgsg(),
+            date!(2026 - 11 - 23),
+        );
+        let find = |label: &str| c.iter().find(|x| x.course_label == label).unwrap();
+
+        let q2 = find("Q2 Geschichte Z2");
+        assert_eq!((q2.class_name.as_str(), q2.subject.as_str()), ("Q2", "GE"));
+        assert_eq!(q2.skip_reason, None);
+
+        assert_eq!(find("8e Geschichte").pattern, WeekPattern::Even);
+        assert_eq!(find("8a Geschichte").pattern, WeekPattern::Odd);
+        assert_eq!(find("Q1 Deutsch G3").periods, vec![5, 6]);
+
+        let aufsicht = c.iter().find(|x| x.summary.is_empty()).unwrap();
+        assert_eq!(aufsicht.skip_reason.as_deref(), Some("Aufsicht (Foyer B)"));
+        let vber = c.iter().find(|x| x.summary == "V-Ber").unwrap();
+        assert!(vber.skip_reason.is_some());
+        assert!(find("Q2 Physik G1").skip_reason.is_some());
+        assert_eq!(c.iter().filter(|x| x.skip_reason.is_none()).count(), 4);
+    }
+
+    /// Lokal mit echter Freigabe: `NOKUS_ICS_REAL=pfad cargo test -- --ignored echte_webuntis`
+    #[test]
+    #[ignore]
+    fn echte_webuntis_datei() {
+        let path = std::env::var("NOKUS_ICS_REAL").expect("NOKUS_ICS_REAL setzen");
+        let text = std::fs::read_to_string(path).unwrap();
+        let c = slots_from_ics(
+            &ical::parse(&text).unwrap(),
+            &BellSchedule::asgsg(),
+            date!(2026 - 11 - 23),
+        );
+        for x in &c {
+            println!(
+                "{:?} {}–{} {:?} {:<22} {:<5} n={} {:?}",
+                x.weekday,
+                x.start,
+                x.end,
+                x.pattern,
+                x.course_label,
+                x.location,
+                x.occurrences,
+                x.skip_reason
+            );
+        }
     }
 
     #[test]
