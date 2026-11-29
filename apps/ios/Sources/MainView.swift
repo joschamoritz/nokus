@@ -13,6 +13,7 @@ struct MainView: View {
 
     @State private var selection: Item? = .today
     @State private var day = Date.now
+    @State private var pickedStartDay = false
 
     var body: some View {
         NavigationSplitView {
@@ -21,8 +22,16 @@ struct MainView: View {
                     Label("Stunden", systemImage: "calendar").tag(Item.today)
                 }
                 Section("Kurse") {
-                    ForEach(model.courses, id: \.id) { c in
-                        Text(c.label).tag(Item.course(c.id))
+                    ForEach(model.sortedCourses, id: \.id) { c in
+                        HStack(spacing: 8) {
+                            SubjectDot(color: model.color(forCourse: c.label))
+                            Text(c.label)
+                            Spacer()
+                            Text("\(model.members(of: c).count)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .tag(Item.course(c.id))
                     }
                 }
                 Section {
@@ -47,16 +56,49 @@ struct MainView: View {
             }
         }
         .tint(Theme.accent)
+        .onAppear {
+            // Ist heute kein Unterricht mehr, gleich den nächsten Unterrichtstag zeigen.
+            if !pickedStartDay {
+                day = model.nextTeachingDay()
+                pickedStartDay = true
+            }
+        }
     }
 }
 
+/// „Heute“: Tagesliste oder Wochenraster wie in Untis.
 private struct TodayView: View {
     @Bindable var model: AppModel
     @Binding var day: Date
+    @AppStorage("todayMode") private var mode = "day"
+    @State private var openLesson: String?
 
     var body: some View {
+        Group {
+            if mode == "week" {
+                WeekView(model: model, day: $day) { openLesson = $0 }
+            } else {
+                dayList
+            }
+        }
+        .navigationDestination(item: $openLesson) { id in
+            LessonView(app: model, lessonId: id)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Ansicht", selection: $mode) {
+                    Text("Tag").tag("day")
+                    Text("Woche").tag("week")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+            }
+        }
+    }
+
+    private var dayList: some View {
         let lessons = model.lessons(on: day)
-        List {
+        return List {
             Section {
                 DatePicker("Tag", selection: $day, displayedComponents: .date)
             }
@@ -92,7 +134,10 @@ private struct TodayView: View {
                             .monospacedDigit().bold()
                             .frame(width: 56, alignment: .leading)
                         VStack(alignment: .leading) {
-                            Text(l.courseLabel).font(.headline)
+                            HStack(spacing: 6) {
+                                SubjectDot(color: model.color(forCourse: l.courseLabel))
+                                Text(l.courseLabel).font(.headline)
+                            }
                             Text("\(l.start)–\(l.end) · \(l.room)")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -118,6 +163,95 @@ private struct TodayView: View {
                 .disabled(model.syncing)
             }
         }
+    }
+}
+
+/// Woche im Untis-Raster mit den tatsächlichen Stunden (entfallene gestrichelt).
+private struct WeekView: View {
+    @Bindable var model: AppModel
+    @Binding var day: Date
+    let open: (String) -> Void
+
+    private var monday: Date {
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .current
+        return cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: day)) ?? day
+    }
+
+    private var days: [Date] {
+        (0..<5).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    var body: some View {
+        let lessons = days.flatMap { model.lessons(on: $0) }
+        let entries = lessons.map { l in
+            GridEntry(id: l.id,
+                      weekday: UInt8(days.firstIndex { ISODay.string($0) == l.date } ?? 0),
+                      start: l.start, end: l.end, title: l.courseLabel,
+                      subtitle: l.status == "planned" ? "" : Labels.status(l.status),
+                      room: l.room, pattern: "all",
+                      excluded: l.status == "cancelled", warning: false,
+                      color: model.color(forCourse: l.courseLabel))
+        }
+        let titles = days.map {
+            $0.formatted(.dateTime.weekday(.abbreviated).day().month(.twoDigits).locale(Locale(identifier: "de_DE")))
+        }
+        ScrollView {
+            if entries.isEmpty {
+                ContentUnavailableView("Kein Unterricht in dieser Woche", systemImage: "calendar",
+                                       description: Text("Ferien, Feiertage oder noch kein Stundenplan."))
+                    .padding(.top, 60)
+            } else {
+                TimetableGridView(entries: entries, dayTitles: titles) { open($0.id) }
+                    .padding()
+            }
+            syncLine
+                .padding(.horizontal).padding(.bottom)
+        }
+        .navigationTitle(weekTitle)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { shift(-7) } label: { Label("Vorige Woche", systemImage: "chevron.left") }
+                Button("Heute") { day = model.nextTeachingDay() }
+                Button { shift(7) } label: { Label("Nächste Woche", systemImage: "chevron.right") }
+            }
+        }
+    }
+
+    /// Stand des WebUntis-Abgleichs, klein unter dem Raster.
+    private var syncLine: some View {
+        HStack(spacing: 6) {
+            if model.syncing {
+                ProgressView().controlSize(.mini)
+                Text("WebUntis wird abgeglichen …")
+            } else if let t = model.lastSync {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                Text("WebUntis-Stand: \(t.formatted(.dateTime.day().month(.twoDigits).year().hour().minute().locale(Locale(identifier: "de_DE")))) Uhr")
+                if !model.deviations.isEmpty {
+                    Text("· \(model.deviations.count) offene Änderungen unter „Tag“")
+                        .foregroundStyle(Theme.neg)
+                }
+            } else if let e = model.syncError {
+                Image(systemName: "wifi.exclamationmark")
+                Text(e)
+            } else {
+                Text("Noch nicht mit WebUntis abgeglichen")
+            }
+            Spacer()
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.text3)
+    }
+
+    private var weekTitle: String {
+        let f = Date.FormatStyle.dateTime.day().month(.twoDigits).locale(Locale(identifier: "de_DE"))
+        let friday = Calendar.current.date(byAdding: .day, value: 4, to: monday) ?? monday
+        let kw = Calendar(identifier: .iso8601).component(.weekOfYear, from: monday)
+        return "KW \(kw) · \(monday.formatted(f)) – \(friday.formatted(f))"
+    }
+
+    private func shift(_ days: Int) {
+        day = Calendar.current.date(byAdding: .day, value: days, to: day) ?? day
     }
 }
 

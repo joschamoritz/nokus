@@ -91,6 +91,13 @@ struct CalendarView: View {
                 Section { Button("Weiter", action: next).bold() }
             }
         }
+        .toolbar {
+            if let next {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Weiter", action: next).bold()
+                }
+            }
+        }
         .onAppear(perform: initialLoad)
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
             guard let y = model.schoolYear, case .success(let url) = result else { return }

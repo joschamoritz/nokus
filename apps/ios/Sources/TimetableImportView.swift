@@ -90,6 +90,17 @@ struct TimetableImportView: View {
                 preview(text)
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if summary != nil {
+                    Button(nextTitle, action: next).bold()
+                } else if !rows.isEmpty {
+                    Button("Übernehmen", action: apply).bold().disabled(included.isEmpty)
+                } else if model.schoolYear != nil, !model.courses.isEmpty, nextTitle == "Weiter" {
+                    Button("Überspringen", action: next)
+                }
+            }
+        }
         .sheet(item: $editing) { row in
             SlotEditor(row: row, knownLabels: knownLabels) { updated in
                 if let i = rows.firstIndex(where: { $0.id == updated.id }) { rows[i] = updated }

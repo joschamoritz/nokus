@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Observation
 
 /// Zentraler Zustand der App: öffnet die verschlüsselte Datenbank und hält das aktuelle Schuljahr.
@@ -41,7 +42,8 @@ final class AppModel {
             schoolYear = try store.schoolYears().last
             if let y = schoolYear {
                 courses = try store.courses(schoolYearId: y.id)
-                phase = courses.isEmpty ? .setup : .ready
+                // Eine laufende Einrichtung nicht beenden, nur weil schon Lerngruppen da sind.
+                if case .setup = phase {} else { phase = courses.isEmpty ? .setup : .ready }
             } else {
                 courses = []
                 phase = .setup
@@ -70,6 +72,8 @@ final class AppModel {
             try StorageLocation.deleteAll()
             try KeyStore.delete()
             UserDefaults.standard.removeObject(forKey: "webuntisLink")
+            UserDefaults.standard.removeObject(forKey: "subjectColors")
+            subjectColors = [:]
         } catch {
             phase = .failed("Löschen fehlgeschlagen: \(error.localizedDescription)")
             return
@@ -89,6 +93,27 @@ final class AppModel {
             message = error.localizedDescription
             return nil
         }
+    }
+
+    // MARK: Lerngruppen: Reihenfolge, Personenzahl, Fächerfarben
+
+    /// Lerngruppen in natürlicher Reihenfolge (6e, 8a, … 10d, EF, Q1, Q2)
+    var sortedCourses: [CourseInfo] { CourseName.sorted(courses) }
+
+    /// Fach → Index in `SubjectPalette`
+    private(set) var subjectColors: [String: Int] = SubjectPalette.load()
+
+    func color(forCourse label: String) -> Color? {
+        subjectColors[CourseName.subject(label)].map(SubjectPalette.color)
+    }
+
+    func setColor(_ index: Int?, forSubject subject: String) {
+        subjectColors[subject] = index
+        SubjectPalette.save(subjectColors)
+    }
+
+    var subjects: [String] {
+        Array(Set(courses.map { CourseName.subject($0.label) })).sorted()
     }
 
     // MARK: WebUntis-Abgleich
@@ -134,6 +159,22 @@ final class AppModel {
     func dismiss(_ d: DeviationInfo) {
         perform { try $0.dismissDeviation(key: d.key) }
         deviations.removeAll { $0.key == d.key }
+    }
+
+    /// Heute, solange heute noch Unterricht kommt; sonst der nächste Tag mit Unterricht (max. 3 Wochen).
+    func nextTeachingDay(from now: Date = .now) -> Date {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let nowHM = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        for offset in 0..<21 {
+            guard let d = Calendar.current.date(byAdding: .day, value: offset, to: now) else { break }
+            let open = lessons(on: d).filter { $0.status != "cancelled" }
+            if offset == 0 {
+                if open.contains(where: { $0.end > nowHM }) { return d }
+            } else if !open.isEmpty {
+                return d
+            }
+        }
+        return now
     }
 
     func lessons(on day: Date) -> [LessonInfo] {

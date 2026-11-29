@@ -371,3 +371,36 @@ mod tests {
         assert_eq!(parse(b"hallo welt"), Err(N42Error::NotNoten42));
     }
 }
+
+/// Erzeugt eine Noten42-Testdatei mit erfundenen Namen (Kurs GE-ZK2, Stufe Q2) zum Ausprobieren
+/// auf dem iPad: `NOKUS_N42_OUT=pfad cargo test -- --ignored testdatei_schreiben`
+#[cfg(test)]
+mod testfile {
+    #[test]
+    #[ignore]
+    fn testdatei_schreiben() {
+        let names: [(&str, &str, u8); 14] = [
+            ("Ahrens", "Mila", 4),
+            ("Becker", "Jonas", 3),
+            ("Celik", "Emir", 3),
+            ("Dorn", "Lea", 4),
+            ("Engel", "Paul", 3),
+            ("Fischer", "Hanna", 4),
+            ("Gruber", "Noah", 3),
+            ("Hoffmann", "Lina", 4),
+            ("Iwanow", "Mark", 3),
+            ("Jansen", "Sophie", 4),
+            ("Krüger", "Ben", 3),
+            ("Lorenz", "Ella", 4),
+            ("Meyer", "Tim", 3),
+            ("Nowak", "Zoe", 4),
+        ];
+        let students: Vec<(&str, &str, u8, u32, &[&str])> = names
+            .iter()
+            .enumerate()
+            .map(|(i, (l, f, g))| (*l, *f, *g, 500 + i as u32, &["GE-ZK2", "D-GK2"][..]))
+            .collect();
+        let path = std::env::var("NOKUS_N42_OUT").expect("NOKUS_N42_OUT setzen");
+        std::fs::write(path, super::fixture(&students)).unwrap();
+    }
+}

@@ -74,7 +74,8 @@ struct TimetableSettingsView: View {
                     TimetableGridView(entries: current.slots.enumerated().map { i, s in
                         GridEntry(id: "\(i)", weekday: s.weekday, start: s.start, end: s.end,
                                   title: s.courseLabel, subtitle: "", room: s.room, pattern: s.pattern,
-                                  excluded: false, warning: false)
+                                  excluded: false, warning: false,
+                                  color: model.color(forCourse: s.courseLabel))
                     })
                     .padding(.vertical, 6)
                 } header: {
@@ -123,7 +124,7 @@ struct CoursesSettingsView: View {
     var body: some View {
         Form {
             Section {
-                ForEach(model.courses, id: \.id) { course in
+                ForEach(model.sortedCourses, id: \.id) { course in
                     Button {
                         selected = course
                     } label: {
@@ -132,6 +133,31 @@ struct CoursesSettingsView: View {
                 }
             } footer: {
                 Text("Neue Lerngruppen entstehen beim Einlesen des Stundenplans.")
+            }
+            Section {
+                ForEach(model.subjects, id: \.self) { subject in
+                    HStack {
+                        SubjectDot(color: model.subjectColors[subject].map(SubjectPalette.color))
+                        Text(subject)
+                        Spacer()
+                        Menu {
+                            Button("Keine Farbe") { model.setColor(nil, forSubject: subject) }
+                            ForEach(SubjectPalette.colors.indices, id: \.self) { i in
+                                Button {
+                                    model.setColor(i, forSubject: subject)
+                                } label: {
+                                    Label(SubjectPalette.colors[i].name, systemImage: "circle.fill")
+                                }
+                            }
+                        } label: {
+                            Text(model.subjectColors[subject].map { SubjectPalette.colors[$0].name } ?? "Farbe wählen")
+                        }
+                    }
+                }
+            } header: {
+                Text("Fächerfarben")
+            } footer: {
+                Text("Die Farbe erscheint in der Kursliste, unter „Heute“ und im Wochenraster. Das Fach ergibt sich aus dem Namen der Lerngruppe („9b Deutsch“ → Deutsch).")
             }
         }
         .navigationTitle("Lerngruppen")

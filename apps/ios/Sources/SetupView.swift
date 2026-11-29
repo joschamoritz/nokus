@@ -93,20 +93,30 @@ private struct SchoolYearStep: View {
                     Text("Die Halbjahresgrenze legst du jedes Schuljahr neu fest. Sie bestimmt, welche Leistungen in welches Halbjahr zählen.")
                 }
                 Section {
-                    Button("Schuljahr anlegen") {
-                        let ok = model.perform {
-                            try $0.createSchoolYear(
-                                label: label, start: ISODay.string(start), end: ISODay.string(end),
-                                secondHalfStart: ISODay.string(secondHalf), land: "NRW")
-                        }
-                        if ok != nil {
-                            model.reload()
-                            next()
-                        }
-                    }
-                    .bold()
+                    Button("Schuljahr anlegen", action: create).bold()
                 }
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if model.schoolYear != nil {
+                    Button("Weiter", action: next).bold()
+                } else {
+                    Button("Anlegen", action: create).bold()
+                }
+            }
+        }
+    }
+
+    private func create() {
+        let ok = model.perform {
+            try $0.createSchoolYear(
+                label: label, start: ISODay.string(start), end: ISODay.string(end),
+                secondHalfStart: ISODay.string(secondHalf), land: "NRW")
+        }
+        if ok != nil {
+            model.reload()
+            next()
         }
     }
 }
@@ -121,7 +131,7 @@ private struct NamesStep: View {
     var body: some View {
         Form {
             Section {
-                ForEach(model.courses, id: \.id) { course in
+                ForEach(model.sortedCourses, id: \.id) { course in
                     Button {
                         selected = course
                     } label: {
@@ -137,6 +147,11 @@ private struct NamesStep: View {
         }
         .sheet(item: $selected) { course in
             NamesImportView(model: model, course: course)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Abschließen", action: done).bold()
+            }
         }
     }
 }

@@ -13,11 +13,15 @@ struct GridEntry: Identifiable {
     let pattern: String
     let excluded: Bool
     let warning: Bool
+    /// Fächerfarbe für den Randstreifen (sonst Akzentfarbe)
+    var color: Color? = nil
 }
 
 /// Wochenraster wie in Untis: Spalten Mo–Fr, Höhe nach Uhrzeit, uW/gW nebeneinander.
 struct TimetableGridView: View {
     let entries: [GridEntry]
+    /// Überschriften der fünf Tage (z. B. „Mo. 30.11.“); sonst nur Wochentage
+    var dayTitles: [String]? = nil
     var onTap: ((GridEntry) -> Void)?
 
     private let days: [UInt8] = [0, 1, 2, 3, 4]
@@ -75,7 +79,7 @@ struct TimetableGridView: View {
             ZStack(alignment: .topLeading) {
                 // Kopfzeile
                 ForEach(days, id: \.self) { d in
-                    Text(Labels.weekday(d))
+                    Text(dayTitles.map { Int(d) < $0.count ? $0[Int(d)] : Labels.weekday(d) } ?? Labels.weekday(d))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text2)
                         .frame(width: colWidth, height: headerHeight)
@@ -116,7 +120,7 @@ private struct GridCard: View {
     var body: some View {
         HStack(spacing: 0) {
             Rectangle()
-                .fill(entry.excluded ? Theme.lineStrong : Theme.accent.opacity(0.55))
+                .fill(entry.excluded ? Theme.lineStrong : (entry.color ?? Theme.accent.opacity(0.55)))
                 .frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {

@@ -15,6 +15,7 @@ struct NamesImportView: View {
     @State private var noten42Data: Data?
     @State private var noten42: Noten42Preview?
     @State private var takeGender = false
+    @State private var noten42Added: UInt32?
 
     private var proposals: [NameProposal] {
         previewNames(text: text, lastNameFirst: lastNameFirst)
@@ -32,11 +33,22 @@ struct NamesImportView: View {
                         Toggle("Geschlecht übernehmen", isOn: $takeGender)
                         Button("\(p.people.count) Personen übernehmen") {
                             guard let data = noten42Data else { return }
-                            added = model.perform {
+                            noten42Added = model.perform {
                                 try $0.importNoten42(courseId: course.id, data: data, takeGender: takeGender, validFrom: ISODay.string(validFrom))
                             }
+                            model.reload()
                         }
                         .bold()
+                        if let n = noten42Added {
+                            Label(n == 0
+                                  ? "Alle Personen waren schon in der Lerngruppe."
+                                  : "\(n) Personen aufgenommen (bereits vorhandene übersprungen)",
+                                  systemImage: "checkmark.circle")
+                                .foregroundStyle(Theme.pos)
+                        }
+                    }
+                    if let m = model.message {
+                        Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.neg)
                     }
                 } header: {
                     Text("Aus Noten42 (Oberstufe)")
@@ -73,6 +85,7 @@ struct NamesImportView: View {
                             added = model.perform {
                                 try $0.addMembers(courseId: course.id, names: proposals, validFrom: ISODay.string(validFrom))
                             }
+                            model.reload()
                         }
                         .bold()
                         if let n = added {
@@ -90,6 +103,7 @@ struct NamesImportView: View {
                 }
                 guard let data else { return }
                 noten42Data = data
+                noten42Added = nil
                 noten42 = model.perform { _ in try previewNoten42(data: data) }
             }
             .navigationTitle(course.label)

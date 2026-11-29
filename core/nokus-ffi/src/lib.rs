@@ -1102,6 +1102,35 @@ END:VCALENDAR\n";
             .unwrap();
         store.remove_calendar_entry(y.id.clone(), entry.id).unwrap();
         assert_eq!(store.lessons_on(fr.day.clone()).unwrap().len(), 1);
-        assert_eq!(store.timetables(y.id).unwrap()[0].slots.len(), 1);
+        assert_eq!(store.timetables(y.id.clone()).unwrap()[0].slots.len(), 1);
+
+        // Noten42: Vorschau und Übernahme in eine Lerngruppe (erfundene Namen)
+        let data = nokus_core::noten42::fixture(&[
+            ("Ahrens", "Mila", 4, 501, &["GE-ZK2"]),
+            ("Becker", "Jonas", 3, 502, &["GE-ZK2"]),
+        ]);
+        let p = preview_noten42(data.clone()).unwrap();
+        assert_eq!(p.people.len(), 2);
+        let n = store
+            .import_noten42(
+                courses[0].id.clone(),
+                data.clone(),
+                true,
+                "2026-11-02".into(),
+            )
+            .unwrap();
+        assert_eq!(n, 2);
+        // erneut: keine Dubletten
+        let again = store
+            .import_noten42(courses[0].id.clone(), data, true, "2026-11-02".into())
+            .unwrap();
+        assert_eq!(again, 0);
+        assert_eq!(
+            store
+                .members(courses[0].id.clone(), "2026-11-30".into())
+                .unwrap()
+                .len(),
+            3
+        );
     }
 }
