@@ -104,6 +104,10 @@ const MIGRATIONS: &[&str] = &[
         col INTEGER NOT NULL, row INTEGER NOT NULL,
         PRIMARY KEY (course, person)
      );",
+    // 4: WebUntis-Abgleich – Abweichungen, die die Lehrkraft ausgeblendet hat
+    "CREATE TABLE sync_dismissed (
+        key TEXT PRIMARY KEY, dismissed_at TEXT NOT NULL
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

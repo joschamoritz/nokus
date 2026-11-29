@@ -60,6 +60,24 @@ private struct TodayView: View {
             Section {
                 DatePicker("Tag", selection: $day, displayedComponents: .date)
             }
+            if !model.deviations.isEmpty || model.syncError != nil {
+                Section {
+                    if let e = model.syncError {
+                        Label(e, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
+                    }
+                    ForEach(model.deviations, id: \.key) { d in
+                        DeviationRow(deviation: d,
+                                     accept: { model.accept(d) },
+                                     dismiss: { model.dismiss(d) })
+                    }
+                } header: {
+                    Text("Änderungen laut WebUntis")
+                } footer: {
+                    if let t = model.lastSync {
+                        Text("Abgerufen \(t.formatted(.dateTime.hour().minute())). Nichts wird ohne deine Bestätigung geändert.")
+                    }
+                }
+            }
             Section {
                 if lessons.isEmpty {
                     Text("An diesem Tag hast du keinen Unterricht.")
@@ -89,6 +107,66 @@ private struct TodayView: View {
             }
         }
         .navigationTitle(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
+        .refreshable { await model.syncWebUntis(force: true) }
+        .toolbar {
+            if UserDefaults.standard.string(forKey: "webuntisLink")?.isEmpty == false {
+                Button {
+                    Task { await model.syncWebUntis(force: true) }
+                } label: {
+                    if model.syncing { ProgressView() } else { Label("Mit WebUntis abgleichen", systemImage: "arrow.triangle.2.circlepath") }
+                }
+                .disabled(model.syncing)
+            }
+        }
+    }
+}
+
+/// Eine Abweichung mit passenden Knöpfen.
+private struct DeviationRow: View {
+    let deviation: DeviationInfo
+    let accept: () -> Void
+    let dismiss: () -> Void
+
+    private var icon: String {
+        switch deviation.kind {
+        case "missing": "calendar.badge.minus"
+        case "back": "calendar.badge.plus"
+        case "room": "door.left.hand.open"
+        default: "calendar.badge.exclamationmark"
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(deviation.kind == "missing" ? Theme.neg : Theme.accent)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(ISODay.short(deviation.date)) · \(deviation.start)–\(deviation.end) · \(deviation.title)")
+                    .font(.headline)
+                Text(deviation.detail).font(.subheadline).foregroundStyle(.secondary)
+                if deviation.kind == "extra", !deviation.room.isEmpty {
+                    Text("Raum \(deviation.room)").font(.subheadline).foregroundStyle(.secondary)
+                }
+                HStack {
+                    switch deviation.kind {
+                    case "missing":
+                        Button("Entfällt", action: accept).buttonStyle(.borderedProminent)
+                        Button("Findet statt", action: dismiss).buttonStyle(.bordered)
+                    case "back":
+                        Button("Findet statt", action: accept).buttonStyle(.borderedProminent)
+                        Button("Bleibt entfallen", action: dismiss).buttonStyle(.bordered)
+                    case "room":
+                        Button("Raum übernehmen", action: accept).buttonStyle(.borderedProminent)
+                        Button("Ignorieren", action: dismiss).buttonStyle(.bordered)
+                    default:
+                        Button("Gesehen", action: dismiss).buttonStyle(.bordered)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

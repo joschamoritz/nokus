@@ -13,6 +13,7 @@ pub mod nrw;
 pub mod schedule;
 pub mod setup;
 pub mod store;
+pub mod sync;
 pub mod teaching;
 
 pub use error::CoreError;

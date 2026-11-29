@@ -147,6 +147,25 @@ fn split_title(summary: &str, description: &str) -> (String, String, String) {
     (class, subject, extra)
 }
 
+/// Vorschlag „Klasse Fach Zusatz“ (z. B. „Q1 Deutsch G3“) aus Titel und Beschreibung.
+pub fn label_for(summary: &str, description: &str) -> String {
+    let (class, subject, extra) = split_title(summary, description);
+    if subject.is_empty() {
+        return summary.trim().to_string();
+    }
+    [class.as_str(), &subject_name(&subject), extra.as_str()]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Termin ohne eigene Lerngruppe (Bereitschaft, Präsenz, Aufsicht).
+pub fn is_duty_title(summary: &str) -> bool {
+    is_duty(summary)
+}
+
 /// Erkennt aus einzelnen Unterrichtsterminen (WebUntis liefert jede Stunde als eigenen Termin)
 /// die wiederkehrenden Slots und ihr Wochenmuster (jede Woche, nur uW, nur gW).
 ///

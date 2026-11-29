@@ -60,6 +60,8 @@ final class AppModel {
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
     func resetAll() {
         store = nil
+        deviations = []
+        lastSync = nil
         schoolYear = nil
         courses = []
         status = nil
@@ -87,6 +89,51 @@ final class AppModel {
             message = error.localizedDescription
             return nil
         }
+    }
+
+    // MARK: WebUntis-Abgleich
+
+    /// Abweichungen zwischen gespeicherten Stunden und WebUntis (neuester Abruf)
+    private(set) var deviations: [DeviationInfo] = []
+    private(set) var lastSync: Date?
+    private(set) var syncing = false
+    var syncError: String?
+
+    /// Ruft den WebUntis-Kalender ab (höchstens einmal je Stunde, außer `force`) und gleicht ab.
+    func syncWebUntis(force: Bool = false) async {
+        guard case .ready = phase, store != nil, !syncing else { return }
+        let link = UserDefaults.standard.string(forKey: "webuntisLink") ?? ""
+        guard !link.isEmpty else { return }
+        if !force, let last = lastSync, Date.now.timeIntervalSince(last) < 3600 { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            let text = try await fetchCalendar(link)
+            guard let store else { return }
+            deviations = try store.checkWebuntis(icsText: text, today: ISODay.string(.now))
+            lastSync = .now
+            syncError = nil
+        } catch {
+            syncError = "WebUntis nicht erreichbar: \(error.localizedDescription)"
+        }
+    }
+
+    /// Abweichung bestätigen: Entfall übernehmen, Stunde wieder einplanen oder Raum übernehmen.
+    func accept(_ d: DeviationInfo) {
+        guard let lesson = d.lessonId else { return dismiss(d) }
+        switch d.kind {
+        case "missing": perform { try $0.setLessonStatus(lessonId: lesson, status: "cancelled", note: "laut WebUntis") }
+        case "back": perform { try $0.setLessonStatus(lessonId: lesson, status: "planned", note: nil) }
+        case "room": perform { try $0.setLessonRoom(lessonId: lesson, room: d.room) }
+        default: break
+        }
+        deviations.removeAll { $0.key == d.key }
+    }
+
+    /// Abweichung ausblenden (bleibt dauerhaft ausgeblendet).
+    func dismiss(_ d: DeviationInfo) {
+        perform { try $0.dismissDeviation(key: d.key) }
+        deviations.removeAll { $0.key == d.key }
     }
 
     func lessons(on day: Date) -> [LessonInfo] {

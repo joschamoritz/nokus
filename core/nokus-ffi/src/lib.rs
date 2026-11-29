@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use nokus_core::calendar::{BellSchedule, ExceptionKind, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
+use nokus_core::sync::DeviationKind;
 use nokus_core::{ical, nrw, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
@@ -867,6 +868,64 @@ impl NokusStore {
             .lock()?
             .set_lesson_status(id(&lesson_id)?, s, note.as_deref())?)
     }
+
+    // ------------------------------------------------------------ WebUntis-Abgleich
+
+    /// Vergleicht die Stunden ab `today` mit dem aktuellen WebUntis-Kalender.
+    pub fn check_webuntis(
+        &self,
+        ics_text: String,
+        today: String,
+    ) -> Result<Vec<DeviationInfo>, NokusError> {
+        let events = ical::parse(&ics_text)?;
+        Ok(self
+            .lock()?
+            .compare_webuntis(&events, date(&today)?)?
+            .into_iter()
+            .map(|d| DeviationInfo {
+                key: d.key,
+                kind: match d.kind {
+                    DeviationKind::Missing => "missing",
+                    DeviationKind::Back => "back",
+                    DeviationKind::Room => "room",
+                    DeviationKind::Extra => "extra",
+                }
+                .to_string(),
+                date: d.date.to_string(),
+                start: hm(&d.start),
+                end: hm(&d.end),
+                lesson_id: d.lesson_id.map(|i| i.to_string()),
+                title: d.title,
+                room: d.room,
+                detail: d.detail,
+            })
+            .collect())
+    }
+
+    /// Blendet eine Abweichung dauerhaft aus.
+    pub fn dismiss_deviation(&self, key: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.dismiss_deviation(&key)?)
+    }
+
+    /// Ändert den Raum einer einzelnen Stunde.
+    pub fn set_lesson_room(&self, lesson_id: String, room: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_lesson_room(id(&lesson_id)?, &room)?)
+    }
+}
+
+/// Eine Abweichung zwischen gespeicherten Stunden und WebUntis.
+/// `kind`: "missing" (entfällt?), "back" (findet wieder statt?), "room", "extra" (Zusatztermin)
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeviationInfo {
+    pub key: String,
+    pub kind: String,
+    pub date: String,
+    pub start: String,
+    pub end: String,
+    pub lesson_id: Option<String>,
+    pub title: String,
+    pub room: String,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
