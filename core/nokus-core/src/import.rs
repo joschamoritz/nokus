@@ -345,7 +345,10 @@ pub fn parse_name_list(text: &str, order: NameOrder) -> Vec<NameCandidate> {
                 .filter(|c| !c.is_empty() && !is_number(c))
                 .collect();
             match (order, cols.as_slice()) {
-                (_, [a]) => split_words(a, order, &mut notes),
+                (_, [a]) => match a.split_once(',') {
+                    Some((l, f)) => (l.trim().to_string(), f.trim().to_string()),
+                    None => split_words(a, order, &mut notes),
+                },
                 (NameOrder::LastFirst, [a, b, ..]) => (a.to_string(), b.to_string()),
                 (NameOrder::FirstLast, [a, b, ..]) => (b.to_string(), a.to_string()),
                 (_, []) => continue,
@@ -570,6 +573,25 @@ DTSTART;VALUE=DATE:20261223\nDTEND;VALUE=DATE:20270107\nEND:VEVENT\nEND:VCALENDA
         assert_eq!(h[0].start, date!(2026 - 12 - 23));
         assert_eq!(h[0].end, date!(2027 - 01 - 06));
         assert_eq!(h[0].kind, ExceptionKind::Holiday);
+    }
+
+    /// So kommt eine Liste aus der Screenshot-Erkennung: Spalten per Tabulator.
+    #[test]
+    fn namen_aus_texterkennung() {
+        let text = "Nr\tName\tVorname\n1\tMuster\tAnna\tm\n2\tBeispiel, Ben\n3.\tProbe\tClara Marie\t12.03.2010\n";
+        let n = parse_name_list(text, NameOrder::LastFirst);
+        let names: Vec<_> = n
+            .iter()
+            .map(|c| (c.last_name.as_str(), c.first_name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("Muster", "Anna"),
+                ("Beispiel", "Ben"),
+                ("Probe", "Clara Marie")
+            ]
+        );
     }
 
     #[test]

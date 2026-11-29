@@ -1,0 +1,67 @@
+import UIKit
+import Vision
+
+/// Texterkennung aus Screenshots (Namenslisten aus WebUntis, SchILD, Noten42 …).
+/// Läuft vollständig auf dem Gerät (Vision), kein Bild verlässt das iPad.
+enum TextRecognition {
+    struct Failed: LocalizedError {
+        var errorDescription: String? { "Im Bild wurde kein Text erkannt." }
+    }
+
+    /// Erkennt Text und setzt ihn zeilenweise zusammen. Spalten einer Tabelle
+    /// (z. B. „Nachname | Vorname“) werden zu einer Zeile verbunden, getrennt durch Tabulatoren.
+    static func lines(in image: UIImage) async throws -> [String] {
+        guard let cg = image.cgImage else { throw Failed() }
+        let observations: [VNRecognizedTextObservation] = try await withCheckedThrowingContinuation { cont in
+            let request = VNRecognizeTextRequest { req, error in
+                if let error { cont.resume(throwing: error); return }
+                cont.resume(returning: (req.results as? [VNRecognizedTextObservation]) ?? [])
+            }
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["de-DE", "en-US"]
+            request.usesLanguageCorrection = false // Namen nicht „verbessern“
+            let handler = VNImageRequestHandler(cgImage: cg, orientation: orientation(image), options: [:])
+            DispatchQueue.global(qos: .userInitiated).async {
+                do { try handler.perform([request]) } catch { cont.resume(throwing: error) }
+            }
+        }
+        let items = observations.compactMap { o -> (box: CGRect, text: String)? in
+            guard let t = o.topCandidates(1).first?.string.trimmingCharacters(in: .whitespaces), !t.isEmpty
+            else { return nil }
+            return (o.boundingBox, t)
+        }
+        guard !items.isEmpty else { throw Failed() }
+        return group(items)
+    }
+
+    /// Gruppiert Textstücke nach Zeilen (Vision: Ursprung unten links, y wächst nach oben).
+    static func group(_ items: [(box: CGRect, text: String)]) -> [String] {
+        let sorted = items.sorted { $0.box.midY > $1.box.midY }
+        var rows: [[(box: CGRect, text: String)]] = []
+        for item in sorted {
+            if let last = rows.last?.last,
+               abs(last.box.midY - item.box.midY) < min(last.box.height, item.box.height) * 0.6 {
+                rows[rows.count - 1].append(item)
+            } else {
+                rows.append([item])
+            }
+        }
+        return rows.map { row in
+            row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: "\t")
+        }
+    }
+
+    private static func orientation(_ image: UIImage) -> CGImagePropertyOrientation {
+        switch image.imageOrientation {
+        case .up: .up
+        case .down: .down
+        case .left: .left
+        case .right: .right
+        case .upMirrored: .upMirrored
+        case .downMirrored: .downMirrored
+        case .leftMirrored: .leftMirrored
+        case .rightMirrored: .rightMirrored
+        @unknown default: .up
+        }
+    }
+}

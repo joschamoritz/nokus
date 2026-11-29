@@ -1,0 +1,907 @@
+//! Notenberechnung (Notenbuch.md): Skalen, Kennlinie der Eindrücke, Notenbaum mit
+//! Gewichtsumverteilung, Vorschlag mit Grenzfall und Rechenweg in Klartext.
+//!
+//! Intern wird alles als **Notenwert** gerechnet (1,0 = sehr gut … 6,0 = ungenügend;
+//! 2− = 2,33, 3+ = 2,67; Punkte: (17 − P) / 3). Die Note setzt immer die Lehrkraft,
+//! hier entsteht nur der Vorschlag.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+// ---------------------------------------------------------------- Skalen
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scale {
+    /// Noten mit Tendenz: „2−“, „3+“, „4“
+    GradesTendency,
+    /// Oberstufe: 0–15 Punkte
+    Points,
+    /// Prozent, über den Notenschlüssel in eine Note
+    Percent,
+}
+
+impl Scale {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scale::GradesTendency => "grades_tendency",
+            Scale::Points => "points",
+            Scale::Percent => "percent",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "grades_tendency" => Some(Scale::GradesTendency),
+            "points" => Some(Scale::Points),
+            "percent" => Some(Scale::Percent),
+            _ => None,
+        }
+    }
+}
+
+/// Notenschlüssel: (ab Prozent, Notenwert), absteigend sortiert.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradingKey {
+    pub label: String,
+    pub thresholds: Vec<(f64, f64)>,
+}
+
+impl GradingKey {
+    /// Schlüssel der Fachkonferenz Deutsch Sek I (Stand 2025, Bestehensgrenze 45 %).
+    pub fn deutsch_sek1() -> Self {
+        let t = [
+            (97.0, "1+"),
+            (92.0, "1"),
+            (87.0, "1-"),
+            (82.0, "2+"),
+            (77.0, "2"),
+            (73.0, "2-"),
+            (68.0, "3+"),
+            (63.0, "3"),
+            (59.0, "3-"),
+            (54.0, "4+"),
+            (49.0, "4"),
+            (45.0, "4-"),
+            (36.0, "5+"),
+            (27.0, "5"),
+            (18.0, "5-"),
+            (0.0, "6"),
+        ];
+        GradingKey {
+            label: "Deutsch Sek I (FK 2025)".into(),
+            thresholds: t
+                .iter()
+                .map(|(p, g)| (*p, parse_tendency(g).expect("gültig")))
+                .collect(),
+        }
+    }
+
+    pub fn grade_for(&self, percent: f64) -> f64 {
+        self.thresholds
+            .iter()
+            .find(|(min, _)| percent + 1e-9 >= *min)
+            .map(|(_, g)| *g)
+            .unwrap_or(6.0)
+    }
+}
+
+const THIRD: f64 = 1.0 / 3.0;
+
+/// „2−“ → 2,33 · „3+“ → 2,67 · „4“ → 4,0 · auch „2-“ und „2 -“. 1+ ist 0,67, 6 ohne Tendenz.
+pub fn parse_tendency(raw: &str) -> Option<f64> {
+    let s: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    let s = s.replace('\u{2212}', "-").replace(',', ".");
+    let (num, tend) = match s.chars().last()? {
+        '+' => (&s[..s.len() - 1], -THIRD),
+        '-' => (&s[..s.len() - 1], THIRD),
+        _ => (s.as_str(), 0.0),
+    };
+    let n: u8 = num.parse().ok()?;
+    if !(1..=6).contains(&n) || (n == 6 && tend != 0.0) {
+        return None;
+    }
+    Some(n as f64 + tend)
+}
+
+/// Rohwert einer Leistung → Notenwert. `None` = leer/ungültig.
+pub fn score_value(raw: &str, scale: Scale, key: &GradingKey) -> Option<f64> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    match scale {
+        Scale::GradesTendency => parse_tendency(raw),
+        Scale::Points => {
+            let p: u8 = raw.parse().ok()?;
+            (p <= 15).then(|| (17.0 - p as f64) / 3.0)
+        }
+        Scale::Percent => {
+            let p: f64 = raw
+                .trim_end_matches('%')
+                .trim()
+                .replace(',', ".")
+                .parse()
+                .ok()?;
+            (0.0..=100.0).contains(&p).then(|| key.grade_for(p))
+        }
+    }
+}
+
+/// Notenwert → Anzeige mit Tendenz („2−“), auf die nächste Drittelstufe.
+pub fn tendency_label(v: f64) -> String {
+    let steps = (v * 3.0).round() as i64; // Drittel
+    let base = (steps + 1).div_euclid(3); // 2− (7/3) → 2, 3+ (8/3) → 3
+    match steps - base * 3 {
+        -1 => format!("{base}+"),
+        1 => format!("{base}\u{2212}"),
+        _ => format!("{base}"),
+    }
+}
+
+// ---------------------------------------------------------------- Eindrücke
+
+/// Kennlinie: Notenwert je Zeichen `++ + o - --`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Curve {
+    pub values: [f64; 5],
+    /// Ausreißer abfedern: ab 8 Eindrücken zählen bester und schlechtester nicht
+    pub dampen_outliers: bool,
+    /// Entwicklung berücksichtigen: spätere Eindrücke zählen linear steigend stärker
+    pub develop: bool,
+    /// Unter dieser Zahl ist das Ergebnis „unsicher“
+    pub min_count: u32,
+}
+
+impl Curve {
+    pub fn linear() -> Self {
+        Curve {
+            values: [1.0, 2.0, 3.0, 4.0, 5.0],
+            dampen_outliers: true,
+            develop: false,
+            min_count: 4,
+        }
+    }
+    /// Wie TeacherTool: ++ = 1+, + = 2, o = 3, − = 4−, −− = 6 (asymmetrisch)
+    pub fn teachertool() -> Self {
+        Curve {
+            values: [2.0 / 3.0, 2.0, 3.0, 13.0 / 3.0, 6.0],
+            dampen_outliers: false,
+            ..Curve::linear()
+        }
+    }
+    fn value(&self, symbol: &str) -> Option<f64> {
+        let i = match symbol {
+            "++" => 0,
+            "+" => 1,
+            "o" => 2,
+            "-" => 3,
+            "--" => 4,
+            _ => return None,
+        };
+        Some(self.values[i])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ImpressionResult {
+    pub value: f64,
+    pub count: usize,
+    /// Positionen (in der chronologischen Liste der Eindrücke), die nicht zählen
+    pub dropped: Vec<usize>,
+    pub below_threshold: bool,
+    pub explanation: Vec<String>,
+}
+
+/// Eindrücke (chronologisch) → Notenwert nach Kennlinie.
+pub fn evaluate_impressions(symbols: &[&str], curve: &Curve) -> Option<ImpressionResult> {
+    let vals: Vec<(usize, f64)> = symbols
+        .iter()
+        .filter_map(|s| curve.value(s))
+        .enumerate()
+        .collect();
+    if vals.is_empty() {
+        return None;
+    }
+    let n = vals.len();
+    let mut dropped = Vec::new();
+    let mut explanation = vec![format!("{n} Eindrücke")];
+    if curve.dampen_outliers && n >= 8 {
+        let best = vals
+            .iter()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|v| v.0)
+            .unwrap();
+        let worst = vals
+            .iter()
+            .filter(|v| v.0 != best)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|v| v.0)
+            .unwrap();
+        dropped = vec![best, worst];
+        dropped.sort();
+        explanation
+            .push("Ausreißer abgefedert: bester und schlechtester Eindruck zählen nicht".into());
+    }
+    let used: Vec<&(usize, f64)> = vals.iter().filter(|v| !dropped.contains(&v.0)).collect();
+    let (sum, wsum) = used.iter().enumerate().fold((0.0, 0.0), |(s, w), (k, v)| {
+        let weight = if curve.develop { (k + 1) as f64 } else { 1.0 };
+        (s + v.1 * weight, w + weight)
+    });
+    if curve.develop {
+        explanation.push("Entwicklung berücksichtigt: spätere Eindrücke zählen stärker".into());
+    }
+    let value = sum / wsum;
+    let below = (n as u32) < curve.min_count;
+    if below {
+        explanation.push(format!(
+            "Weniger als {} Eindrücke – Ergebnis unsicher",
+            curve.min_count
+        ));
+    }
+    explanation.push(format!("Ø {}", fmt2(value)));
+    Some(ImpressionResult {
+        value,
+        count: n,
+        dropped,
+        below_threshold: below,
+        explanation,
+    })
+}
+
+// ---------------------------------------------------------------- Notenbaum
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Method {
+    /// Gewichteter Mittelwert
+    Mean,
+    /// Mittelwert, schlechteste Leistung zählt nicht (ab zwei Werten)
+    MeanDropWorst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NodeKind {
+    Group,
+    Impressions,
+    Assessments,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: Uuid,
+    pub parent: Option<Uuid>,
+    pub label: String,
+    /// Gewicht in Prozent auf seiner Ebene
+    pub weight: f64,
+    pub method: Method,
+    pub kind: NodeKind,
+    /// Gewicht durch eine Vorschrift festgelegt (Q-Phase 50 : 50, § 13 Abs. 1 APO-GOSt)
+    pub locked: bool,
+    pub position: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Assessment {
+    pub id: Uuid,
+    pub node: Uuid,
+    pub label: String,
+    pub scale: Scale,
+    pub counts: bool,
+    pub position: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScoreStatus {
+    Value,
+    /// „nachschr.“ – zählt wie leer
+    MakeupPending,
+    /// befreit – zählt wie leer
+    Exempt,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NodeResult {
+    pub node: Uuid,
+    pub value: Option<f64>,
+    pub uncertain: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Evaluation {
+    pub value: Option<f64>,
+    pub nodes: Vec<NodeResult>,
+    pub uncertain: bool,
+    /// „So wurde gerechnet“, Zeile für Zeile
+    pub explanation: Vec<String>,
+}
+
+fn fmt2(v: f64) -> String {
+    format!("{v:.2}").replace('.', ",")
+}
+
+fn fmt_weight(w: f64) -> String {
+    if (w - w.round()).abs() < 0.05 {
+        format!("{:.0} %", w)
+    } else {
+        format!("{w:.1} %").replace('.', ",")
+    }
+}
+
+/// Rechnet den Baum einer Person aus.
+/// `score(assessment)` liefert Rohwert und Status, `impressions` das Ergebnis der Eindrücke.
+pub fn evaluate(
+    nodes: &[Node],
+    assessments: &[Assessment],
+    score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
+    impressions: Option<&ImpressionResult>,
+    key: &GradingKey,
+) -> Evaluation {
+    let mut results = Vec::new();
+    let mut lines = Vec::new();
+    let (value, uncertain) = eval_level(
+        nodes,
+        None,
+        assessments,
+        score,
+        impressions,
+        key,
+        0,
+        &mut results,
+        &mut lines,
+    );
+    Evaluation {
+        value,
+        nodes: results,
+        uncertain,
+        explanation: lines,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_level(
+    nodes: &[Node],
+    parent: Option<Uuid>,
+    assessments: &[Assessment],
+    score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
+    impressions: Option<&ImpressionResult>,
+    key: &GradingKey,
+    depth: usize,
+    results: &mut Vec<NodeResult>,
+    lines: &mut Vec<String>,
+) -> (Option<f64>, bool) {
+    let indent = "  ".repeat(depth);
+    let mut children: Vec<&Node> = nodes.iter().filter(|n| n.parent == parent).collect();
+    children.sort_by_key(|n| n.position);
+    let mut parts: Vec<(&Node, f64)> = Vec::new();
+    let mut uncertain = false;
+
+    for n in &children {
+        let (v, unc) = match n.kind {
+            NodeKind::Group => {
+                lines.push(format!("{indent}{} ({})", n.label, fmt_weight(n.weight)));
+                eval_level(
+                    nodes,
+                    Some(n.id),
+                    assessments,
+                    score,
+                    impressions,
+                    key,
+                    depth + 1,
+                    results,
+                    lines,
+                )
+            }
+            NodeKind::Impressions => match impressions {
+                Some(r) => {
+                    lines.push(format!(
+                        "{indent}{} ({}): {}",
+                        n.label,
+                        fmt_weight(n.weight),
+                        r.explanation.join(" · ")
+                    ));
+                    (Some(r.value), r.below_threshold)
+                }
+                None => {
+                    lines.push(format!(
+                        "{indent}{} ({}): keine Eindrücke",
+                        n.label,
+                        fmt_weight(n.weight)
+                    ));
+                    (None, false)
+                }
+            },
+            NodeKind::Assessments => {
+                let mut own: Vec<&Assessment> =
+                    assessments.iter().filter(|a| a.node == n.id).collect();
+                own.sort_by_key(|a| a.position);
+                let mut vals: Vec<(&Assessment, f64)> = Vec::new();
+                let mut notes = Vec::new();
+                for a in own {
+                    if !a.counts {
+                        notes.push(format!("{} zählt nicht", a.label));
+                        continue;
+                    }
+                    match score(a.id) {
+                        Some((raw, ScoreStatus::Value)) => match score_value(&raw, a.scale, key) {
+                            Some(v) => vals.push((a, v)),
+                            None => notes.push(format!("{}: „{raw}“ unlesbar", a.label)),
+                        },
+                        Some((_, ScoreStatus::MakeupPending)) => {
+                            notes.push(format!("{}: nachschreiben, zählt noch nicht", a.label))
+                        }
+                        Some((_, ScoreStatus::Exempt)) => {
+                            notes.push(format!("{}: befreit", a.label))
+                        }
+                        None => notes.push(format!("{}: noch offen", a.label)),
+                    }
+                }
+                let mut dropped = None;
+                if n.method == Method::MeanDropWorst && vals.len() >= 2 {
+                    let worst = vals
+                        .iter()
+                        .enumerate()
+                        .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+                        .map(|(i, _)| i)
+                        .unwrap();
+                    dropped = Some(vals.remove(worst));
+                }
+                let v = (!vals.is_empty())
+                    .then(|| vals.iter().map(|x| x.1).sum::<f64>() / vals.len() as f64);
+                let mut desc: Vec<String> = vals
+                    .iter()
+                    .map(|(a, v)| format!("{} {}", a.label, fmt2(*v)))
+                    .collect();
+                if let Some((a, w)) = dropped {
+                    desc.push(format!(
+                        "{} {} (schlechteste, zählt nicht)",
+                        a.label,
+                        fmt2(w)
+                    ));
+                }
+                desc.extend(notes);
+                let tail = match v {
+                    Some(v) => format!(" → Ø {}", fmt2(v)),
+                    None => " → noch kein Wert".into(),
+                };
+                lines.push(format!(
+                    "{indent}{} ({}): {}{tail}",
+                    n.label,
+                    fmt_weight(n.weight),
+                    if desc.is_empty() {
+                        "keine Leistungen".to_string()
+                    } else {
+                        desc.join(" · ")
+                    }
+                ));
+                (v, false)
+            }
+        };
+        results.push(NodeResult {
+            node: n.id,
+            value: v,
+            uncertain: unc,
+        });
+        if let Some(v) = v {
+            parts.push((n, v));
+            uncertain |= unc;
+        }
+    }
+
+    if parts.is_empty() {
+        return (None, false);
+    }
+    let total: f64 = parts.iter().map(|(n, _)| n.weight).sum();
+    let missing: Vec<&str> = children
+        .iter()
+        .filter(|c| !parts.iter().any(|(n, _)| n.id == c.id))
+        .map(|c| c.label.as_str())
+        .collect();
+    if !missing.is_empty() && total > 0.0 {
+        lines.push(format!(
+            "{indent}Noch ohne Wert: {} – Gewicht anteilig umverteilt",
+            missing.join(", ")
+        ));
+    }
+    let value = if total > 0.0 {
+        parts.iter().map(|(n, v)| v * n.weight).sum::<f64>() / total
+    } else {
+        parts.iter().map(|(_, v)| v).sum::<f64>() / parts.len() as f64
+    };
+    if parts.len() > 1 {
+        let terms: Vec<String> = parts
+            .iter()
+            .map(|(n, v)| format!("{} × {}", fmt2(*v), fmt_weight(n.weight * 100.0 / total)))
+            .collect();
+        lines.push(format!("{indent}= {} = {}", terms.join(" + "), fmt2(value)));
+    }
+    (Some(value), uncertain)
+}
+
+// ---------------------------------------------------------------- Vorschlag
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Proposal {
+    /// z. B. „2−“ oder „11“
+    pub label: String,
+    /// Grenzfall: die andere Stufe („3+“), die Lehrkraft entscheidet
+    pub alternative: Option<String>,
+}
+
+/// Sek I/EF: nächste Drittelstufe; Grenzfall, wenn der Wert höchstens 0,05 neben der Mitte liegt.
+pub fn propose_tendency(v: f64) -> Proposal {
+    let v = v.clamp(2.0 / 3.0, 6.0);
+    let lower = (v * 3.0).floor() / 3.0;
+    let upper = lower + THIRD;
+    let mid = lower + THIRD / 2.0;
+    let nearest = if v < mid { lower } else { upper };
+    let alternative = ((v - mid).abs() <= 0.05 && upper <= 6.0)
+        .then(|| tendency_label(if nearest == lower { upper } else { lower }));
+    Proposal {
+        label: tendency_label(nearest),
+        alternative,
+    }
+}
+
+/// Oberstufe: Punkte = 17 − 3 × Notenwert, kaufmännisch gerundet; Grenzfall ± 0,05 Notenwert.
+pub fn propose_points(v: f64) -> Proposal {
+    let p = (17.0 - 3.0 * v).clamp(0.0, 15.0);
+    let rounded = (p + 1e-9).round();
+    let frac = p - p.floor();
+    let alternative = ((frac - 0.5).abs() <= 0.15 && p < 15.0).then(|| {
+        let other = if rounded > p { p.floor() } else { p.ceil() };
+        format!("{}", other as i64)
+    });
+    Proposal {
+        label: format!("{}", rounded as i64),
+        alternative,
+    }
+}
+
+// ---------------------------------------------------------------- Vorlagen
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Template {
+    DeutschSek1,
+    GeschichteSek1,
+    OberstufeSchriftlich,
+    OberstufeMuendlich,
+}
+
+impl Template {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Template::DeutschSek1 => "deutsch_sek1",
+            Template::GeschichteSek1 => "geschichte_sek1",
+            Template::OberstufeSchriftlich => "oberstufe_schriftlich",
+            Template::OberstufeMuendlich => "oberstufe_muendlich",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "deutsch_sek1" => Some(Template::DeutschSek1),
+            "geschichte_sek1" => Some(Template::GeschichteSek1),
+            "oberstufe_schriftlich" => Some(Template::OberstufeSchriftlich),
+            "oberstufe_muendlich" => Some(Template::OberstufeMuendlich),
+            _ => None,
+        }
+    }
+
+    /// Vorschlag aus dem Namen der Lerngruppe: Q1/Q2 Zusatzkurs → mündlich, Q1/Q2 → schriftlich,
+    /// sonst Deutsch oder Geschichte (Sek I und EF).
+    pub fn suggest(label: &str) -> Self {
+        let l = label.to_uppercase();
+        let q = l.starts_with("Q1") || l.starts_with("Q2");
+        if q && (l.contains(" Z") || l.contains("ZK")) {
+            Template::OberstufeMuendlich
+        } else if q {
+            Template::OberstufeSchriftlich
+        } else if l.contains("GESCHICHTE") || l.contains(" GE") {
+            Template::GeschichteSek1
+        } else {
+            Template::DeutschSek1
+        }
+    }
+
+    /// Baum der Vorlage (Gewichte sind Vorschläge; Q-Phase 50 : 50 gesperrt).
+    pub fn nodes(self) -> Vec<Node> {
+        fn n(
+            parent: Option<Uuid>,
+            label: &str,
+            weight: f64,
+            kind: NodeKind,
+            locked: bool,
+            pos: u32,
+        ) -> Node {
+            Node {
+                id: Uuid::now_v7(),
+                parent,
+                label: label.into(),
+                weight,
+                method: Method::Mean,
+                kind,
+                locked,
+                position: pos,
+            }
+        }
+        use NodeKind::*;
+        match self {
+            Template::DeutschSek1 => {
+                let s = n(None, "Schriftlich", 50.0, Assessments, false, 0);
+                let m = n(None, "Sonstige Mitarbeit", 50.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::GeschichteSek1 => {
+                let m = n(None, "Sonstige Mitarbeit", 100.0, Group, false, 0);
+                let mid = Some(m.id);
+                vec![
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Mappe", 20.0, Assessments, false, 1),
+                    n(mid, "Überprüfung", 20.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::OberstufeSchriftlich => {
+                let k = n(None, "Klausuren", 50.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Mitarbeit", 50.0, Group, true, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
+                    m,
+                ]
+            }
+            Template::OberstufeMuendlich => {
+                let m = n(None, "Sonstige Mitarbeit", 100.0, Group, false, 0);
+                let mid = Some(m.id);
+                vec![
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
+                    m,
+                ]
+            }
+        }
+    }
+
+    pub fn scale(self) -> Scale {
+        match self {
+            Template::OberstufeSchriftlich | Template::OberstufeMuendlich => Scale::Points,
+            _ => Scale::GradesTendency,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Tests (Testreihe, v0.1 Umfang Abschnitt 4)
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn approx(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.005, "{a} ≠ {b}");
+    }
+
+    #[test]
+    fn tendenzen_lesen_und_anzeigen() {
+        approx(parse_tendency("2-").unwrap(), 2.333);
+        approx(parse_tendency("3+").unwrap(), 2.667);
+        approx(parse_tendency("1+").unwrap(), 0.667);
+        approx(parse_tendency("4 −").unwrap(), 4.333);
+        assert_eq!(parse_tendency("6+"), None);
+        assert_eq!(parse_tendency("7"), None);
+        assert_eq!(tendency_label(7.0 / 3.0), "2\u{2212}");
+        assert_eq!(tendency_label(8.0 / 3.0), "3+");
+        assert_eq!(tendency_label(4.0), "4");
+        assert_eq!(tendency_label(2.0 / 3.0), "1+");
+    }
+
+    #[test]
+    fn punkte_und_prozent() {
+        let k = GradingKey::deutsch_sek1();
+        approx(score_value("11", Scale::Points, &k).unwrap(), 2.0);
+        approx(score_value("15", Scale::Points, &k).unwrap(), 2.0 / 3.0);
+        assert_eq!(score_value("16", Scale::Points, &k), None);
+        // Bestehensgrenze 45 %: 45 % = 4−, 44 % = 5+
+        approx(score_value("45 %", Scale::Percent, &k).unwrap(), 4.333);
+        approx(score_value("44,9", Scale::Percent, &k).unwrap(), 4.667);
+        approx(score_value("92", Scale::Percent, &k).unwrap(), 1.0);
+    }
+
+    /// Beispiele aus Notenbuch.md, Abschnitt 2 (Vergleich der Kennlinien).
+    #[test]
+    fn kennlinien_wie_im_konzept() {
+        let a = ["+", "+", "+", "o", "+", "--", "+", "+"];
+        let b = ["++", "++", "+", "++", "+", "++", "o", "++"];
+        let c = ["-", "o", "-", "--", "o", "-", "-", "o"];
+        let mut lin = Curve::linear();
+        lin.dampen_outliers = false;
+        approx(evaluate_impressions(&a, &lin).unwrap().value, 2.5);
+        approx(evaluate_impressions(&b, &lin).unwrap().value, 1.5);
+        approx(evaluate_impressions(&c, &lin).unwrap().value, 3.75);
+        let tt = Curve::teachertool();
+        approx(evaluate_impressions(&a, &tt).unwrap().value, 2.625);
+        approx(evaluate_impressions(&b, &tt).unwrap().value, 1.292);
+        approx(evaluate_impressions(&c, &tt).unwrap().value, 4.042);
+        let damp = Curve::linear();
+        approx(evaluate_impressions(&a, &damp).unwrap().value, 2.167);
+        approx(evaluate_impressions(&b, &damp).unwrap().value, 1.333);
+        approx(evaluate_impressions(&c, &damp).unwrap().value, 3.667);
+        // unter 8 Eindrücken wird nicht abgefedert, unter 4 ist es unsicher
+        let r = evaluate_impressions(&["+", "--", "+"], &damp).unwrap();
+        approx(r.value, 3.0);
+        assert!(r.dropped.is_empty() && r.below_threshold);
+    }
+
+    #[test]
+    fn vorschlag_mit_grenzfall() {
+        assert_eq!(propose_tendency(2.41).label, "2\u{2212}");
+        assert_eq!(propose_tendency(2.41).alternative, None);
+        assert_eq!(propose_tendency(2.55).label, "3+");
+        // genau zwischen 2− (2,33) und 3+ (2,67)
+        let g = propose_tendency(2.5);
+        assert_eq!(
+            (g.label.as_str(), g.alternative.as_deref()),
+            ("3+", Some("2\u{2212}"))
+        );
+        assert_eq!(propose_points(2.0).label, "11");
+        let p = propose_points(2.5); // 9,5 Punkte
+        assert_eq!(
+            (p.label.as_str(), p.alternative.as_deref()),
+            ("10", Some("9"))
+        );
+        assert_eq!(propose_points(0.5).label, "15");
+    }
+
+    struct Book {
+        nodes: Vec<Node>,
+        assessments: Vec<Assessment>,
+        scores: HashMap<Uuid, (String, ScoreStatus)>,
+    }
+
+    impl Book {
+        fn new(t: Template) -> Self {
+            Book {
+                nodes: t.nodes(),
+                assessments: vec![],
+                scores: HashMap::new(),
+            }
+        }
+        fn node(&self, label: &str) -> Uuid {
+            self.nodes.iter().find(|n| n.label == label).unwrap().id
+        }
+        fn add(&mut self, node: &str, label: &str, scale: Scale, raw: Option<&str>) -> Uuid {
+            let a = Assessment {
+                id: Uuid::now_v7(),
+                node: self.node(node),
+                label: label.into(),
+                scale,
+                counts: true,
+                position: self.assessments.len() as u32,
+            };
+            if let Some(r) = raw {
+                self.scores.insert(a.id, (r.into(), ScoreStatus::Value));
+            }
+            let id = a.id;
+            self.assessments.push(a);
+            id
+        }
+        fn eval(&self, imp: Option<&ImpressionResult>) -> Evaluation {
+            let scores = &self.scores;
+            evaluate(
+                &self.nodes,
+                &self.assessments,
+                &|id| scores.get(&id).cloned(),
+                imp,
+                &GradingKey::deutsch_sek1(),
+            )
+        }
+    }
+
+    /// Testreihe 1: Deutsch Sek I – 2 KA, SoMi mit Eindrücken und Abgaben, ein Nachschreiber.
+    #[test]
+    fn deutsch_sek1_mit_nachschreiber() {
+        let mut b = Book::new(Template::DeutschSek1);
+        b.add("Schriftlich", "KA 1", Scale::GradesTendency, Some("2-"));
+        let ka2 = b.add("Schriftlich", "KA 2", Scale::GradesTendency, None);
+        b.add("Abgaben/SÜ", "SÜ 1", Scale::GradesTendency, Some("2"));
+        let imp = evaluate_impressions(&["+", "+", "o", "+", "++"], &Curve::linear()).unwrap();
+        approx(imp.value, 2.0);
+        // KA 2 offen: Schriftlich = 2,33; SoMi = (2,0·60 + 2·25)/85 (Weitere leer, umverteilt)
+        let e = b.eval(Some(&imp));
+        let somi = (imp.value * 60.0 + 2.0 * 25.0) / 85.0;
+        approx(e.value.unwrap(), (7.0 / 3.0 + somi) / 2.0);
+        assert!(e.explanation.iter().any(|l| l.contains("KA 2: noch offen")));
+        assert!(e.explanation.iter().any(|l| l.contains("umverteilt")));
+
+        // Nachschreiben zählt wie leer
+        b.scores
+            .insert(ka2, (String::new(), ScoreStatus::MakeupPending));
+        let e2 = b.eval(Some(&imp));
+        approx(e2.value.unwrap(), e.value.unwrap());
+        assert!(e2.explanation.iter().any(|l| l.contains("nachschreiben")));
+
+        // nachgeschrieben: 3+
+        b.scores.insert(ka2, ("3+".into(), ScoreStatus::Value));
+        let e3 = b.eval(Some(&imp));
+        approx(e3.value.unwrap(), (2.5 + somi) / 2.0);
+    }
+
+    /// Testreihe 2: Geschichte Sek I – nur SoMi mit Mappe.
+    #[test]
+    fn geschichte_nur_somi() {
+        let mut b = Book::new(Template::GeschichteSek1);
+        b.add("Mappe", "Mappe", Scale::GradesTendency, Some("2+"));
+        let imp = evaluate_impressions(&["o", "+", "o", "o", "+"], &Curve::linear()).unwrap();
+        let e = b.eval(Some(&imp));
+        // Überprüfung leer → Eindrücke 60, Mappe 20 → 75 : 25
+        approx(e.value.unwrap(), (2.6 * 60.0 + (5.0 / 3.0) * 20.0) / 80.0);
+        assert_eq!(propose_tendency(e.value.unwrap()).label, "2\u{2212}");
+    }
+
+    /// Testreihe 3: Q1 Deutsch GK – Klausuren + SoMi 50 : 50, Punkte.
+    #[test]
+    fn oberstufe_klausuren_und_somi() {
+        let mut b = Book::new(Template::OberstufeSchriftlich);
+        assert!(b
+            .nodes
+            .iter()
+            .filter(|n| n.parent.is_none())
+            .all(|n| n.locked));
+        b.add("Klausuren", "K1", Scale::Points, Some("11"));
+        b.add("Klausuren", "K2", Scale::Points, Some("8"));
+        b.add("Weitere", "Referat", Scale::Points, Some("13"));
+        let imp = evaluate_impressions(&["+", "+", "o", "+", "+", "o"], &Curve::linear()).unwrap();
+        let e = b.eval(Some(&imp));
+        let klaus = (2.0 + 3.0) / 2.0; // 11 P = 2,0; 8 P = 3,0
+        let somi = (imp.value * 70.0 + (4.0 / 3.0) * 30.0) / 100.0;
+        approx(e.value.unwrap(), (klaus + somi) / 2.0);
+        let p = propose_points(e.value.unwrap());
+        assert!(!p.label.is_empty());
+    }
+
+    /// Testreihe 4: Q2 Zusatzkurs – nur SoMi; „zählt nicht“ und „schlechteste streicht“.
+    #[test]
+    fn zusatzkurs_zaehlt_nicht_und_streichen() {
+        let mut b = Book::new(Template::OberstufeMuendlich);
+        let weitere = b.node("Weitere");
+        b.nodes.iter_mut().find(|n| n.id == weitere).unwrap().method = Method::MeanDropWorst;
+        b.add("Weitere", "Test 1", Scale::Points, Some("12"));
+        b.add("Weitere", "Test 2", Scale::Points, Some("3"));
+        b.add("Weitere", "Test 3", Scale::Points, Some("9"));
+        let probe = b.add("Weitere", "Probetest", Scale::Points, Some("0"));
+        b.assessments
+            .iter_mut()
+            .find(|a| a.id == probe)
+            .unwrap()
+            .counts = false;
+        let e = b.eval(None);
+        // ohne Eindrücke: nur Weitere; 3 P (4,67) gestrichen; Ø aus 12 P (1,67) und 9 P (2,67)
+        approx(e.value.unwrap(), (5.0 / 3.0 + 8.0 / 3.0) / 2.0);
+        assert!(e
+            .explanation
+            .iter()
+            .any(|l| l.contains("Probetest zählt nicht")));
+        assert!(e.explanation.iter().any(|l| l.contains("schlechteste")));
+    }
+
+    #[test]
+    fn vorlage_aus_dem_namen() {
+        assert_eq!(Template::suggest("9b Deutsch"), Template::DeutschSek1);
+        assert_eq!(Template::suggest("8a Geschichte"), Template::GeschichteSek1);
+        assert_eq!(
+            Template::suggest("Q1 Deutsch G3"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest("Q2 Geschichte Z2"),
+            Template::OberstufeMuendlich
+        );
+        assert_eq!(Template::suggest("EF Deutsch G1"), Template::DeutschSek1);
+    }
+}
