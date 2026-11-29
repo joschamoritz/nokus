@@ -269,6 +269,44 @@ pub fn preview_timetable(
         .collect())
 }
 
+/// Vorschau einer Noten42-Datei (ohne Geburtsdatum, E-Mails oder Noten).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Noten42Preview {
+    pub label: String,
+    pub level: String,
+    /// z. B. „2026/27, 1. Halbjahr“
+    pub term: String,
+    /// Kurs, den alle Personen gemeinsam haben (meist der eigene), z. B. „GE-ZK2“
+    pub own_course: Option<String>,
+    pub people: Vec<NameProposal>,
+}
+
+/// Vorschau: liest eine Noten42-Datei.
+#[uniffi::export]
+pub fn preview_noten42(data: Vec<u8>) -> Result<Noten42Preview, NokusError> {
+    let f = nokus_core::noten42::parse(&data).map_err(|e| invalid(e.to_string()))?;
+    Ok(Noten42Preview {
+        term: f
+            .term
+            .map(|(y, h)| format!("{}/{:02}, {}. Halbjahr", y, (y + 1) % 100, h))
+            .unwrap_or_default(),
+        label: f.label,
+        level: f.level,
+        own_course: f.own_course,
+        people: f
+            .students
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| NameProposal {
+                last_name: s.last_name,
+                first_name: s.first_name,
+                line: i as u32 + 1,
+                notes: vec![],
+            })
+            .collect(),
+    })
+}
+
 /// Vorschau: liest eine eingefügte Namensliste.
 #[uniffi::export]
 pub fn preview_names(text: String, last_name_first: bool) -> Vec<NameProposal> {
@@ -491,6 +529,32 @@ impl NokusStore {
         Ok(self
             .lock()?
             .add_members(id(&course_id)?, &names, date(&valid_from)?)?)
+    }
+
+    /// Übernimmt die Personen einer Noten42-Datei in eine Lerngruppe.
+    /// Gespeichert werden Name, Vorname, die Noten42-ID (zum Abgleich) und – nur wenn
+    /// `take_gender` – das Geschlecht. Gibt die Zahl neuer Personen zurück.
+    pub fn import_noten42(
+        &self,
+        course_id: String,
+        data: Vec<u8>,
+        take_gender: bool,
+        valid_from: String,
+    ) -> Result<u32, NokusError> {
+        let f = nokus_core::noten42::parse(&data).map_err(|e| invalid(e.to_string()))?;
+        let people: Vec<setup::ImportPerson> = f
+            .students
+            .into_iter()
+            .map(|s| setup::ImportPerson {
+                last_name: s.last_name,
+                first_name: s.first_name,
+                gender: if take_gender { s.gender } else { String::new() },
+                source_ref: format!("noten42:{}", s.internal_id),
+            })
+            .collect();
+        Ok(self
+            .lock()?
+            .add_people(id(&course_id)?, &people, date(&valid_from)?)?)
     }
 
     pub fn members(&self, course_id: String, on: String) -> Result<Vec<MemberInfo>, NokusError> {

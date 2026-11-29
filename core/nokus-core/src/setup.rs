@@ -184,6 +184,17 @@ pub struct Lesson {
     pub topic: String,
 }
 
+/// Eine Person für den Import (aus Namensliste oder Noten42).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImportPerson {
+    pub last_name: String,
+    pub first_name: String,
+    /// `m`, `w`, `d` oder leer – nur auf Wunsch der Lehrkraft gefüllt
+    pub gender: String,
+    /// Fremde Kennung zum Abgleich, z. B. `noten42:4548`
+    pub source_ref: String,
+}
+
 /// Ergebnis nach dem Erzeugen bzw. Abgleichen der Stunden.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ScheduleSummary {
@@ -425,14 +436,45 @@ impl Store {
         names: &[NameCandidate],
         valid_from: Date,
     ) -> Result<u32, CoreError> {
+        let people: Vec<ImportPerson> = names
+            .iter()
+            .map(|n| ImportPerson {
+                last_name: n.last_name.clone(),
+                first_name: n.first_name.clone(),
+                gender: String::new(),
+                source_ref: String::new(),
+            })
+            .collect();
+        self.add_people(course, &people, valid_from)
+    }
+
+    /// Wie `add_members`, aber mit fremder Kennung (z. B. Noten42-ID) und optionalem Geschlecht.
+    /// Abgleich zuerst über die Kennung, dann über Vor- und Nachname – so entstehen bei erneutem
+    /// Import keine Dubletten, auch wenn sich die Schreibweise eines Namens geändert hat.
+    pub fn add_people(
+        &mut self,
+        course: Uuid,
+        people: &[ImportPerson],
+        valid_from: Date,
+    ) -> Result<u32, CoreError> {
         let existing = self.members(course, valid_from)?;
+        let existing_refs: Vec<String> = {
+            let mut st = self.conn().prepare(
+                "SELECT p.source_ref FROM membership m JOIN person p ON p.id = m.person
+                 WHERE m.course = ?1 AND p.source_ref <> ''",
+            )?;
+            let rows = st.query_map([course.to_string()], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
         let device = self.device_id()?;
         let now = OffsetDateTime::now_utc().to_string();
         let tx = self.conn_mut().transaction()?;
         let mut added = 0;
-        for n in names {
+        for n in people {
             let (last, first) = (n.last_name.trim(), n.first_name.trim());
+            let known_ref = !n.source_ref.is_empty() && existing_refs.contains(&n.source_ref);
             if last.is_empty()
+                || known_ref
                 || existing
                     .iter()
                     .any(|m| m.last_name == last && m.first_name == first)
@@ -442,8 +484,9 @@ impl Store {
             let pid = Uuid::now_v7();
             let mid = Uuid::now_v7();
             tx.execute(
-                "INSERT INTO person(id, last_name, first_name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![pid.to_string(), last, first, now],
+                "INSERT INTO person(id, last_name, first_name, gender, source_ref, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![pid.to_string(), last, first, n.gender, n.source_ref, now],
             )?;
             tx.execute(
                 "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, ?4, 'import')",
@@ -817,6 +860,43 @@ mod tests {
 
         // Alles steht im Änderungsprotokoll
         assert!(s.status().unwrap().op_count > sum.added as u64);
+    }
+
+    #[test]
+    fn noten42_import_mit_kennung_ohne_dubletten() {
+        let (_dir, mut s) = open();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 09 - 02),
+                date!(2027 - 07 - 16),
+                "NRW",
+            )
+            .unwrap();
+        let c = s
+            .create_course(y.id, "Q2 Geschichte ZK", "GE", "Q2", "ZK")
+            .unwrap();
+        let file = crate::noten42::parse(&crate::noten42::fixture(&[
+            ("Muster", "Anna", 4, 101, &["GE-ZK2"]),
+            ("Beispiel", "Ben", 3, 102, &["GE-ZK2"]),
+        ]))
+        .unwrap();
+        let people: Vec<ImportPerson> = file
+            .students
+            .iter()
+            .map(|p| ImportPerson {
+                last_name: p.last_name.clone(),
+                first_name: p.first_name.clone(),
+                gender: String::new(), // Geschlecht nicht gewünscht
+                source_ref: format!("noten42:{}", p.internal_id),
+            })
+            .collect();
+        assert_eq!(s.add_people(c.id, &people, y.start).unwrap(), 2);
+        // Erneuter Import, Name geändert, Kennung gleich → keine Dublette
+        let mut again = people.clone();
+        again[0].first_name = "Anna-Lena".into();
+        assert_eq!(s.add_people(c.id, &again, y.start).unwrap(), 0);
+        assert_eq!(s.members(c.id, y.start).unwrap().len(), 2);
     }
 
     #[test]

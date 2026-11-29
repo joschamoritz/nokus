@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod error;
 pub mod ical;
 pub mod import;
+pub mod noten42;
 pub mod schedule;
 pub mod setup;
 pub mod store;
