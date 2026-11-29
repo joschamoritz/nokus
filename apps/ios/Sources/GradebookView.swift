@@ -549,6 +549,15 @@ private struct ExplanationSheet: View {
                     } footer: {
                         Text("Die Note setzt du. NoKuS speichert nur die gesetzte Note, nie den Vorschlag.")
                     }
+                    Section {
+                        if model.book?.template == "oberstufe_schriftlich" || model.book?.template == "oberstufe_muendlich" {
+                            NormHint(normId: "gost-13-1", summary: "Die Kursabschlussnote ist nicht rein rechnerisch zu bilden; die Gesamtentwicklung im Kurshalbjahr ist zu berücksichtigen.")
+                        } else if model.course.label.uppercased().hasPrefix("EF") {
+                            NormHint(normId: "gost-9-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
+                        } else {
+                            NormHint(normId: "vv21-1-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
+                        }
+                    }
                 }
             }
             .navigationTitle(row.map { "\($0.firstName) \($0.lastName)" } ?? "")
@@ -665,8 +674,7 @@ struct NodeEditor: View {
                 if node.locked {
                     Section {
                         LabeledContent("Gewicht", value: GradeLabels.weight(node.weight))
-                    } footer: {
-                        Text("NRW · § 13 Abs. 1 APO-GOSt: Die Leistungen in den Klausuren und in der sonstigen Mitarbeit sind gleichwertig. Das Verhältnis 50 : 50 ist deshalb fest.")
+                        NormHint(normId: "gost-13-1", summary: "Klausuren und sonstige Mitarbeit sind gleichwertig. Das Verhältnis 50 : 50 ist deshalb fest.")
                     }
                 } else {
                     Section {

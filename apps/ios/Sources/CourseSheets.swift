@@ -219,9 +219,14 @@ struct PeriodsForm: View {
 @MainActor
 @Observable
 final class PeriodsDraft {
-    var h1Start = Date.now, h1End = Date.now, h2Start = Date.now, h2End = Date.now
+    // @Observable verlangt eine Variable je Zeile
+    var h1Start = Date.now
+    var h1End = Date.now
+    var h2Start = Date.now
+    var h2End = Date.now
     var quarters = false
-    var q1End = Date.now, q3End = Date.now
+    var q1End = Date.now
+    var q3End = Date.now
 
     func load(_ p: PeriodsInfo) {
         h1Start = ISODay.date(p.half1Start) ?? .now

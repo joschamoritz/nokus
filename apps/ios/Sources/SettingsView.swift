@@ -68,8 +68,9 @@ struct SettingsView: View {
                 Text("Löscht Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen. Danach startet die Einrichtung neu.")
             }
             Section {
+                NavigationLink("Rechtsgrundlagen") { LegalView() }
+            } footer: {
                 Text("Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen.")
-                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Einstellungen")
