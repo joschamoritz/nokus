@@ -23,6 +23,7 @@ final class LessonModel {
     let lessonId: String
 
     private(set) var roster: RosterInfo?
+    private(set) var seatLayout: SeatLayoutInfo?
     var selected: String?
     var mode: Mode = .person
     var stampValue: String?
@@ -30,7 +31,10 @@ final class LessonModel {
     /// Nach der Eingabe zur nächsten anwesenden Person ohne Eintrag springen (entschieden 24.11.)
     var autoAdvance = true
     /// Sichtschutz manuell
-    var privacyManual = false
+    var privacyManual: Bool {
+        get { app.privacyManual }
+        set { app.privacyManual = newValue }
+    }
     /// Im Sichtschutz bleibt die ausgewählte Person sichtbar (entschieden 24.11.)
     var showSelectedInPrivacy = true
     var rearranging = false
@@ -47,6 +51,9 @@ final class LessonModel {
 
     func reload() {
         roster = app.perform { try $0.roster(lessonId: lessonId) }
+        if let c = roster?.lesson.courseId {
+            seatLayout = app.perform { try $0.seatLayout(courseId: c) }
+        }
     }
 
     var entries: [RosterEntryInfo] { roster?.entries ?? [] }
@@ -199,6 +206,12 @@ final class LessonModel {
         guard let course = roster?.lesson.courseId, let day = roster?.lesson.date else { return }
         app.perform { try $0.moveSeat(courseId: course, personId: person, col: col, row: row, on: day) }
         rearrangeSource = nil
+        reload()
+    }
+
+    func saveSeatLayout(_ layout: SeatLayoutInfo) {
+        guard let c = roster?.lesson.courseId else { return }
+        app.perform { try $0.setSeatLayout(courseId: c, layout: layout) }
         reload()
     }
 

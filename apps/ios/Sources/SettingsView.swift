@@ -22,6 +22,9 @@ struct SettingsView: View {
                     CalendarView(model: model)
                         .navigationTitle("Ferien und freie Tage")
                 }
+                NavigationLink("Zeiträume (Halbjahre, Quartale)") {
+                    SchoolPeriodsView(app: model)
+                }
                 NavigationLink("Stundenplan") {
                     TimetableSettingsView(model: model)
                 }

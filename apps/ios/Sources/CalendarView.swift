@@ -13,9 +13,11 @@ struct CalendarView: View {
     @State private var freeDay = Date.now
     @State private var freeLabel = ""
     @State private var pedagogical = true
+    @State private var blocking = false
 
     private var holidays: [CalendarEntryInfo] { entries.filter { $0.kind == "holiday" } }
     private var publicHolidays: [CalendarEntryInfo] { entries.filter { $0.kind == "public_holiday" } }
+    private var events: [CalendarEntryInfo] { entries.filter { $0.kind == "event" } }
     private var ownDays: [CalendarEntryInfo] {
         entries.filter { $0.kind == "movable_day" || $0.kind == "pedagogical_day" }
     }
@@ -87,6 +89,18 @@ struct CalendarView: View {
                 Text("Pädagogische Tage kannst du jederzeit nachtragen. Vorhandene Stunden an diesem Tag ohne Einträge werden entfernt. Zum Löschen nach links wischen.")
             }
 
+            if next == nil {
+                Section {
+                    ForEach(events, id: \.id) { row($0) }
+                        .onDelete { idx in for i in idx { remove(events[i]) } }
+                    Button("Zeitraum sperren …") { blocking = true }
+                } header: {
+                    Text("Fahrten, Praktika, Exkursionen")
+                } footer: {
+                    Text("Für ausgewählte Lerngruppen entfallen die Stunden in diesem Zeitraum. Zum Aufheben nach links wischen.")
+                }
+            }
+
             if let next {
                 Section { Button("Weiter", action: next).bold() }
             }
@@ -99,6 +113,7 @@ struct CalendarView: View {
             }
         }
         .onAppear(perform: initialLoad)
+        .sheet(isPresented: $blocking) { CourseEventSheet(app: model) { refresh() } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
             guard let y = model.schoolYear, case .success(let url) = result else { return }
             model.perform { store in

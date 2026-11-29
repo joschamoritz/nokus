@@ -633,12 +633,13 @@ impl Store {
         }
         // Neue Personen ohne Platz an freie Plätze hinten anhängen
         let mut next = 0u32;
+        let cols = self.seat_layout(course)?.cols.max(1);
         for p in persons {
             if out.contains_key(p) {
                 continue;
             }
             loop {
-                let pos = (next % DEFAULT_SEAT_COLUMNS, next / DEFAULT_SEAT_COLUMNS);
+                let pos = (next % cols, next / cols);
                 next += 1;
                 if !out.values().any(|v| *v == pos) {
                     out.insert(*p, pos);

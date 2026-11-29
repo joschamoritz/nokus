@@ -14,9 +14,10 @@ struct MainView: View {
     @State private var selection: Item? = .today
     @State private var day = Date.now
     @State private var pickedStartDay = false
+    @State private var columns: NavigationSplitViewVisibility = .automatic
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 Section("Heute") {
                     Label("Stunden", systemImage: "calendar").tag(Item.today)
@@ -54,7 +55,7 @@ struct MainView: View {
                 }
             default:
                 NavigationStack {
-                    TodayView(model: model, day: $day)
+                    TodayView(model: model, day: $day, columns: $columns)
                 }
             }
         }
@@ -73,19 +74,37 @@ struct MainView: View {
 private struct TodayView: View {
     @Bindable var model: AppModel
     @Binding var day: Date
+    @Binding var columns: NavigationSplitViewVisibility
     @AppStorage("todayMode") private var mode = "day"
     @State private var openLesson: String?
+    @State private var monitor = PrivacyMonitor()
+
+    private var privacyOn: Bool { model.privacyManual || monitor.screenShared }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if privacyOn {
+                HStack {
+                    Image(systemName: "eye.slash")
+                    Text(monitor.screenShared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
+                    Spacer()
+                    if model.privacyManual { Button("Beenden") { model.privacyManual = false }.buttonStyle(.bordered) }
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color(white: 0.15))
+            }
             if mode == "week" {
-                WeekView(model: model, day: $day) { openLesson = $0 }
+                WeekView(model: model, day: $day, privacy: privacyOn) { openLesson = $0 }
             } else {
                 dayList
             }
         }
         .navigationDestination(item: $openLesson) { id in
             LessonView(app: model, lessonId: id)
+                // In der Stunde die Seitenleiste ausblenden, damit nichts verdeckt wird
+                .onAppear { withAnimation { columns = .detailOnly } }
+                .onDisappear { withAnimation { columns = .automatic } }
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -96,7 +115,15 @@ private struct TodayView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 200)
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    model.privacyManual.toggle()
+                } label: {
+                    Label("Sichtschutz", systemImage: model.privacyManual ? "eye" : "eye.slash")
+                }
+            }
         }
+        .onAppear { monitor.refresh() }
     }
 
     private var dayList: some View {
@@ -105,7 +132,7 @@ private struct TodayView: View {
             Section {
                 DatePicker("Tag", selection: $day, displayedComponents: .date)
             }
-            if !model.deviations.isEmpty || model.syncError != nil {
+            if !privacyOn, !model.deviations.isEmpty || model.syncError != nil {
                 Section {
                     if let e = model.syncError {
                         Label(e, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
@@ -129,9 +156,7 @@ private struct TodayView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(lessons, id: \.id) { l in
-                    NavigationLink {
-                        LessonView(app: model, lessonId: l.id)
-                    } label: {
+                    Button { openLesson = l.id } label: {
                     HStack(alignment: .firstTextBaseline) {
                         Text(Labels.periods(l.periods))
                             .monospacedDigit().bold()
@@ -145,12 +170,14 @@ private struct TodayView: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        LessonMarkers(lesson: l, hidden: privacyOn)
                         if l.status != "planned" {
                             Text([Labels.status(l.status), l.statusNote].compactMap { $0 }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(Theme.neg)
                         }
                     }
                     }
+                    .foregroundStyle(.primary)
                 }
             }
         }
@@ -173,6 +200,7 @@ private struct TodayView: View {
 private struct WeekView: View {
     @Bindable var model: AppModel
     @Binding var day: Date
+    let privacy: Bool
     let open: (String) -> Void
 
     private var monday: Date {
@@ -191,7 +219,7 @@ private struct WeekView: View {
             GridEntry(id: l.id,
                       weekday: UInt8(days.firstIndex { ISODay.string($0) == l.date } ?? 0),
                       start: l.start, end: l.end, title: l.courseLabel,
-                      subtitle: l.status == "planned" ? "" : Labels.status(l.status),
+                      subtitle: l.status == "planned" ? LessonMarkers.text(l, hidden: privacy) : Labels.status(l.status),
                       room: l.room, pattern: "all",
                       excluded: l.status == "cancelled", warning: false,
                       color: model.color(forCourse: l.courseLabel))
@@ -308,3 +336,41 @@ private struct DeviationRow: View {
 }
 
 
+
+/// Kurze Zeichen an einer Stunde: Eindrücke erfasst, Fehlende, Arbeit/Klausur an diesem Tag.
+/// Im Sichtschutz nur die Termine von Arbeiten, keine Zahlen zur Lerngruppe.
+struct LessonMarkers: View {
+    let lesson: LessonInfo
+    let hidden: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(lesson.assessments, id: \.self) { a in
+                Label(a, systemImage: "doc.text")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.accentSoft, in: Capsule())
+                    .foregroundStyle(Theme.accent)
+            }
+            if !hidden, lesson.impressions > 0 {
+                Label("\(lesson.impressions)", systemImage: "checkmark.circle")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.pos)
+                    .accessibilityLabel(Text("\(lesson.impressions) Eindrücke erfasst"))
+            }
+            if !hidden, lesson.absent > 0 {
+                Label("\(lesson.absent)", systemImage: "person.fill.xmark")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.neg)
+                    .accessibilityLabel(Text("\(lesson.absent) fehlen"))
+            }
+        }
+    }
+
+    /// Kurzform für das Wochenraster, z. B. „KA 2 · ✓ 12“.
+    static func text(_ l: LessonInfo, hidden: Bool) -> String {
+        var parts = l.assessments
+        if !hidden, l.impressions > 0 { parts.append("✓ \(l.impressions)") }
+        return parts.joined(separator: " · ")
+    }
+}

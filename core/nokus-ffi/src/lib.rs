@@ -244,6 +244,12 @@ pub struct LessonInfo {
     pub status: String,
     pub status_note: Option<String>,
     pub topic: String,
+    /// Erfasste Eindrücke (nur in lessons_on gefüllt)
+    pub impressions: u32,
+    /// Fehlende (nur in lessons_on gefüllt)
+    pub absent: u32,
+    /// Leistungen der Lerngruppe an diesem Tag, z. B. „KA 2“ (nur in lessons_on gefüllt)
+    pub assessments: Vec<String>,
 }
 
 fn pattern_str(p: WeekPattern) -> String {
@@ -751,12 +757,19 @@ impl NokusStore {
     }
 
     pub fn lessons_on(&self, day: String) -> Result<Vec<LessonInfo>, NokusError> {
-        Ok(self
-            .lock()?
+        let store = self.lock()?;
+        store
             .lessons_on(date(&day)?)?
             .into_iter()
-            .map(lesson_info)
-            .collect())
+            .map(|l| {
+                let marks = store.lesson_marks(l.id)?;
+                let mut info = lesson_info(l);
+                info.impressions = marks.impressions;
+                info.absent = marks.absent;
+                info.assessments = marks.assessments;
+                Ok(info)
+            })
+            .collect()
     }
 
     // ------------------------------------------------------------ Unterricht (M2)
@@ -964,6 +977,9 @@ fn lesson_info(l: setup::Lesson) -> LessonInfo {
         status: status_str(l.status),
         status_note: l.status_note,
         topic: l.topic,
+        impressions: 0,
+        absent: 0,
+        assessments: vec![],
     }
 }
 
@@ -1078,6 +1094,8 @@ pub struct CurveInfo {
 pub struct GradeBookInfo {
     pub course_id: String,
     pub half: u8,
+    /// 0 = Halbjahr, 1/2 = Quartal
+    pub part: u8,
     pub start: String,
     pub end: String,
     pub template: String,
@@ -1108,6 +1126,7 @@ impl NokusStore {
         &self,
         course_id: String,
         half: u8,
+        part: u8,
         today: String,
     ) -> Result<GradeBookInfo, NokusError> {
         if !(1..=2).contains(&half) {
@@ -1115,7 +1134,7 @@ impl NokusStore {
         }
         let b = self
             .lock()?
-            .gradebook(id(&course_id)?, half, date(&today)?)?;
+            .gradebook(id(&course_id)?, half, part, date(&today)?)?;
         let linear = grades::Curve::linear();
         let tt = grades::Curve::teachertool();
         let kind = if b.curve.values == linear.values {
@@ -1128,6 +1147,7 @@ impl NokusStore {
         Ok(GradeBookInfo {
             course_id: b.course.to_string(),
             half: b.half,
+            part,
             start: b.start.to_string(),
             end: b.end.to_string(),
             template: b.template.as_str().into(),
@@ -1336,6 +1356,230 @@ impl NokusStore {
         Ok(self
             .lock()?
             .set_grade(id(&course_id)?, half, id(&person_id)?, value.as_deref())?)
+    }
+}
+
+// ---------------------------------------------------------------- Zeiträume, Ereignisse, Personen, Sitzplan
+
+/// Halbjahre und Quartalsgrenzen (letzter Tag des 1. bzw. 3. Quartals).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PeriodsInfo {
+    pub half1_start: String,
+    pub half1_end: String,
+    pub half2_start: String,
+    pub half2_end: String,
+    pub q1_end: Option<String>,
+    pub q3_end: Option<String>,
+    /// Weicht für diese Lerngruppe vom Schuljahr ab
+    pub course_specific: bool,
+}
+
+fn periods_info(p: nokus_core::periods::Periods) -> PeriodsInfo {
+    PeriodsInfo {
+        half1_start: p.halves[0].0.to_string(),
+        half1_end: p.halves[0].1.to_string(),
+        half2_start: p.halves[1].0.to_string(),
+        half2_end: p.halves[1].1.to_string(),
+        q1_end: p.quarter_split.map(|q| q[0].to_string()),
+        q3_end: p.quarter_split.map(|q| q[1].to_string()),
+        course_specific: p.course_specific,
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MembershipInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub valid_from: String,
+    /// Letzter Tag in der Lerngruppe; leer = noch dabei
+    pub valid_to: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SeatLayoutInfo {
+    pub cols: u32,
+    pub rows: u32,
+    /// "top" oder "bottom"
+    pub board: String,
+    /// "left", "center", "right"
+    pub desk: String,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Wirksame Zeiträume einer Lerngruppe.
+    pub fn periods(&self, course_id: String) -> Result<PeriodsInfo, NokusError> {
+        Ok(periods_info(self.lock()?.periods_for(id(&course_id)?)?))
+    }
+
+    /// Zeiträume des Schuljahres (ohne Abweichungen einzelner Lerngruppen).
+    pub fn school_periods(&self, school_year_id: String) -> Result<PeriodsInfo, NokusError> {
+        Ok(periods_info(
+            self.lock()?.school_periods(id(&school_year_id)?)?,
+        ))
+    }
+
+    /// Zeiträume festlegen – für das Schuljahr (`course_id` leer) oder abweichend für eine
+    /// Lerngruppe (z. B. Q2). Quartalsgrenzen optional (beide oder keine).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_periods(
+        &self,
+        school_year_id: String,
+        course_id: Option<String>,
+        half1_start: String,
+        half1_end: String,
+        half2_start: String,
+        half2_end: String,
+        q1_end: Option<String>,
+        q3_end: Option<String>,
+    ) -> Result<(), NokusError> {
+        let split = match (q1_end, q3_end) {
+            (Some(a), Some(b)) => Some([date(&a)?, date(&b)?]),
+            (None, None) => None,
+            _ => return Err(invalid("Beide Quartalsgrenzen angeben oder keine.")),
+        };
+        Ok(self.lock()?.set_periods(
+            id(&school_year_id)?,
+            course_id.map(|c| id(&c)).transpose()?,
+            [
+                (date(&half1_start)?, date(&half1_end)?),
+                (date(&half2_start)?, date(&half2_end)?),
+            ],
+            split,
+        )?)
+    }
+
+    pub fn clear_course_periods(&self, course_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.clear_course_periods(id(&course_id)?)?)
+    }
+
+    /// Zeitraum für einzelne Lerngruppen sperren (Fahrt, Praktikum, Exkursion): die Stunden darin entfallen.
+    pub fn add_course_event(
+        &self,
+        school_year_id: String,
+        course_ids: Vec<String>,
+        start: String,
+        end: String,
+        label: String,
+    ) -> Result<(), NokusError> {
+        let y = id(&school_year_id)?;
+        let (s, e) = (date(&start)?, date(&end)?);
+        if e < s {
+            return Err(invalid("Das Ende liegt vor dem Beginn."));
+        }
+        if course_ids.is_empty() {
+            return Err(invalid("Mindestens eine Lerngruppe wählen."));
+        }
+        let ids = course_ids
+            .iter()
+            .map(|c| id(c))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut store = self.lock()?;
+        let year = find_year(&store, y)?;
+        store.add_exceptions(
+            y,
+            &[nokus_core::calendar::CalendarException {
+                id: Uuid::now_v7(),
+                kind: ExceptionKind::Event,
+                start: s,
+                end: e,
+                label: label.trim().to_string(),
+                course_ids: ids,
+            }],
+            "manual",
+        )?;
+        store.apply_schedule(&year, year.start)?;
+        Ok(())
+    }
+
+    /// Alle Mitgliedschaften, auch beendete.
+    pub fn memberships(&self, course_id: String) -> Result<Vec<MembershipInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .memberships(id(&course_id)?)?
+            .into_iter()
+            .map(|m| MembershipInfo {
+                person_id: m.person_id.to_string(),
+                last_name: m.last_name,
+                first_name: m.first_name,
+                valid_from: m.valid_from.to_string(),
+                valid_to: m.valid_to.map(|d| d.to_string()),
+            })
+            .collect())
+    }
+
+    /// Eine Person von Hand aufnehmen. Gibt 0 zurück, wenn sie schon dabei ist.
+    pub fn add_person(
+        &self,
+        course_id: String,
+        last_name: String,
+        first_name: String,
+        valid_from: String,
+    ) -> Result<u32, NokusError> {
+        if last_name.trim().is_empty() || first_name.trim().is_empty() {
+            return Err(invalid("Vor- und Nachname angeben."));
+        }
+        Ok(self.lock()?.add_people(
+            id(&course_id)?,
+            &[setup::ImportPerson {
+                last_name,
+                first_name,
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date(&valid_from)?,
+        )?)
+    }
+
+    /// Austragen ab einem Tag (`last_day` = letzter Tag); leer trägt wieder ein.
+    pub fn end_membership(
+        &self,
+        course_id: String,
+        person_id: String,
+        last_day: Option<String>,
+    ) -> Result<(), NokusError> {
+        let d = last_day.map(|d| date(&d)).transpose()?;
+        Ok(self
+            .lock()?
+            .end_membership(id(&course_id)?, id(&person_id)?, d)?)
+    }
+
+    pub fn rename_person(
+        &self,
+        person_id: String,
+        last_name: String,
+        first_name: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .rename_person(id(&person_id)?, &last_name, &first_name)?)
+    }
+
+    pub fn seat_layout(&self, course_id: String) -> Result<SeatLayoutInfo, NokusError> {
+        let l = self.lock()?.seat_layout(id(&course_id)?)?;
+        Ok(SeatLayoutInfo {
+            cols: l.cols,
+            rows: l.rows,
+            board: l.board,
+            desk: l.desk,
+        })
+    }
+
+    pub fn set_seat_layout(
+        &self,
+        course_id: String,
+        layout: SeatLayoutInfo,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_seat_layout(
+            id(&course_id)?,
+            &nokus_core::classroom::SeatLayout {
+                cols: layout.cols,
+                rows: layout.rows,
+                board: layout.board,
+                desk: layout.desk,
+            },
+        )?)
     }
 }
 

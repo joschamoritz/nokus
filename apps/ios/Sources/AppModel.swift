@@ -18,6 +18,8 @@ final class AppModel {
     private(set) var schoolYear: SchoolYearInfo?
     private(set) var courses: [CourseInfo] = []
     private(set) var status: StoreStatus?
+    /// Sichtschutz von Hand (gilt in Übersicht, Stunde und Notenbuch)
+    var privacyManual = false
     /// Letzte Fehlermeldung für einen Hinweis in der Oberfläche
     var message: String?
 

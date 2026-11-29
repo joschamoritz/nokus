@@ -675,12 +675,19 @@ impl Store {
     ) -> Result<ScheduleSummary, CoreError> {
         let versions = self.timetable_versions(school_year.id)?;
         let exceptions = self.exceptions(school_year.id)?;
-        let planned = schedule::generate(
+        let mut planned = schedule::generate(
             &versions,
             &exceptions,
             from.max(school_year.start),
             school_year.end,
         );
+        // Lerngruppen mit eigenem, kürzerem Schuljahr (z. B. Q2 bis zum Abitur)
+        let course_ends = self.course_year_ends(school_year.id)?;
+        planned.retain(|p| {
+            course_ends
+                .get(&p.course_id)
+                .is_none_or(|end| p.date <= *end)
+        });
 
         let existing: Vec<ExistingLesson> = {
             let mut st = self.conn().prepare(
@@ -717,6 +724,20 @@ impl Store {
         let r = schedule::reconcile(&existing, &planned, from);
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
+        // Bestehende, nicht von Hand geänderte Stunden übernehmen den neuen Status
+        // (z. B. „entfällt“ durch eine Klassenfahrt oder wieder „geplant“ nach ihrer Löschung).
+        for p in &planned {
+            if let Some(e) = existing
+                .iter()
+                .find(|e| !e.manually_changed && (e.course_id, e.date, e.start) == p.key())
+            {
+                tx.execute(
+                    "UPDATE lesson SET status = ?2, status_note = ?3 WHERE id = ?1
+                     AND (status IS NOT ?2 OR status_note IS NOT ?3)",
+                    params![e.id.to_string(), status_str(p.status), p.status_note],
+                )?;
+            }
+        }
         for id in &r.remove {
             tx.execute("DELETE FROM lesson WHERE id = ?1", [id.to_string()])?;
             record::<()>(&tx, &device, "lesson", id, None)?;

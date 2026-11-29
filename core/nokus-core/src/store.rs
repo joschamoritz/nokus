@@ -134,6 +134,11 @@ const MIGRATIONS: &[&str] = &[
         person TEXT NOT NULL REFERENCES person(id), value TEXT NOT NULL, set_at TEXT NOT NULL,
         PRIMARY KEY (course, half, person)
      );",
+    // 6: Sitzplan-Raum je Lerngruppe (Rastergröße, Tafel, Pult)
+    "CREATE TABLE seat_layout (
+        course TEXT PRIMARY KEY REFERENCES course(id), cols INTEGER NOT NULL, rows INTEGER NOT NULL,
+        board TEXT NOT NULL, desk TEXT NOT NULL
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

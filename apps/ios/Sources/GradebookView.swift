@@ -8,7 +8,12 @@ final class GradebookModel {
     let app: AppModel
     let course: CourseInfo
     var half: UInt8
+    /// 0 = Halbjahr, 1/2 = Quartal darin
+    var part: UInt8 = 0
     private(set) var book: GradeBookInfo?
+    private(set) var periods: PeriodsInfo?
+
+    var quartersAvailable: Bool { periods?.q1End != nil }
 
     init(app: AppModel, course: CourseInfo) {
         self.app = app
@@ -23,7 +28,9 @@ final class GradebookModel {
     }
 
     func reload() {
-        book = app.perform { try $0.gradebook(courseId: course.id, half: half, today: ISODay.string(.now)) }
+        periods = app.perform { try $0.periods(courseId: course.id) }
+        if !quartersAvailable { part = 0 }
+        book = app.perform { try $0.gradebook(courseId: course.id, half: half, part: part, today: ISODay.string(.now)) }
     }
 
     // Abgeleitete Strukturen
@@ -145,11 +152,13 @@ struct GradebookView: View {
     @State private var entry: EntryTarget?
     @State private var explain: GradeRowInfo?
     @State private var editColumn: AssessmentInfo?
-    @State private var editNode: GradeNodeInfo?
     @State private var adding = false
     @State private var settings = false
     @State private var importing = false
-    @State private var focusNode: String?
+    @State private var showTree = false
+    @State private var monitor = PrivacyMonitor()
+    @State private var showMembers = false
+    @State private var showPeriods = false
 
     struct EntryTarget: Identifiable {
         let assessment: AssessmentInfo
@@ -166,11 +175,32 @@ struct GradebookView: View {
     private let colWidth: CGFloat = 76
 
     var body: some View {
-        HStack(spacing: 0) {
-            tree
-                .frame(width: 280)
-            Divider()
-            if let book = model.book, !book.rows.isEmpty {
+        VStack(spacing: 0) {
+            if model.quartersAvailable {
+                Picker("Zeitraum", selection: Binding(get: { model.part }, set: { model.part = $0; model.reload() })) {
+                    Text("\(model.half == 1 ? 1 : 3). Quartal").tag(UInt8(1))
+                    Text("\(model.half == 1 ? 2 : 4). Quartal").tag(UInt8(2))
+                    Text("Halbjahr").tag(UInt8(0))
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+                .padding(.vertical, 8)
+                if model.part != 0, let b = model.book {
+                    Text("Zwischenstand \(ISODay.short(b.start)) – \(ISODay.short(b.end)): nur Eindrücke und Leistungen aus diesem Quartal")
+                        .font(.footnote).foregroundStyle(Theme.text2).padding(.bottom, 6)
+                }
+            }
+            if model.app.privacyManual || monitor.screenShared {
+                ContentUnavailableView {
+                    Label("Sichtschutz an", systemImage: "eye.slash")
+                } description: {
+                    Text(monitor.screenShared ? "Der Bildschirm wird geteilt. Das Notenbuch bleibt verborgen." : "Das Notenbuch ist verborgen.")
+                } actions: {
+                    if model.app.privacyManual && !monitor.screenShared {
+                        Button("Sichtschutz beenden") { model.app.privacyManual = false }.buttonStyle(.borderedProminent)
+                    }
+                }
+            } else if let book = model.book, !book.rows.isEmpty {
                 table(book)
             } else {
                 ContentUnavailableView {
@@ -196,10 +226,17 @@ struct GradebookView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { adding = true } label: { Label("Leistung", systemImage: "plus") }
                 Menu {
-                    Button("Namen hinzufügen …") { importing = true }
-                    Button("Kennlinie und Vorlage …") { settings = true }
+                    Section("Notenbuch") {
+                        Button { showTree = true } label: { Label("Notenbaum und Gewichte …", systemImage: "list.bullet.indent") }
+                        Button { settings = true } label: { Label("Kennlinie und Vorlage …", systemImage: "slider.horizontal.3") }
+                    }
+                    Section("Lerngruppe") {
+                        Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
+                        Button { importing = true } label: { Label("Namen hinzufügen …", systemImage: "person.badge.plus") }
+                        Button { showPeriods = true } label: { Label("Zeiträume dieser Lerngruppe …", systemImage: "calendar") }
+                    }
                 } label: {
-                    Label("Mehr", systemImage: "ellipsis.circle")
+                    Label("Kurseinstellungen", systemImage: "ellipsis.circle")
                 }
             }
         }
@@ -218,52 +255,18 @@ struct GradebookView: View {
         .sheet(item: $editColumn) { a in
             AssessmentEditor(model: model, assessment: a)
         }
-        .sheet(item: Binding(get: { editNode.map { IdentifiedNode(node: $0) } }, set: { editNode = $0?.node })) { item in
-            NodeEditor(model: model, node: item.node)
+        .sheet(isPresented: $showTree) { TreeSheet(model: model) }
+        .sheet(isPresented: $showMembers, onDismiss: { model.reload() }) {
+            MembersSheet(app: model.app, course: model.course)
+        }
+        .sheet(isPresented: $showPeriods, onDismiss: { model.reload() }) {
+            CoursePeriodsSheet(app: model.app, course: model.course)
         }
         .sheet(isPresented: $adding) { AddAssessmentSheet(model: model) }
         .sheet(isPresented: $settings) { GradebookSettings(model: model) }
         .sheet(isPresented: $importing, onDismiss: { model.reload() }) {
             NamesImportView(model: model.app, course: model.course)
         }
-    }
-
-    // MARK: Baum
-
-    private var tree: some View {
-        List {
-            Section {
-                ForEach(model.topNodes, id: \.id) { n in
-                    nodeRow(n, depth: 0)
-                    ForEach(model.children(of: n.id), id: \.id) { c in
-                        nodeRow(c, depth: 1)
-                        ForEach(model.children(of: c.id), id: \.id) { g in nodeRow(g, depth: 2) }
-                    }
-                }
-            } header: {
-                Text(model.book.map { "\(GradeLabels.template($0.template)) · \(GradeLabels.scale($0.scale))" } ?? "")
-            } footer: {
-                Text("Antippen: Gewicht und Rechenart. Leere Bereiche fallen aus der Rechnung, ihr Gewicht wird anteilig verteilt.")
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    private func nodeRow(_ n: GradeNodeInfo, depth: Int) -> some View {
-        Button { editNode = n } label: {
-            HStack {
-                Text(n.label)
-                    .fontWeight(depth == 0 ? .semibold : .regular)
-                    .padding(.leading, CGFloat(depth) * 14)
-                if n.method == "mean_drop_worst" {
-                    Image(systemName: "arrow.down.to.line").font(.caption).foregroundStyle(Theme.text3)
-                }
-                Spacer()
-                if n.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.text3) }
-                Text(GradeLabels.weight(n.weight)).monospacedDigit().foregroundStyle(Theme.text2)
-            }
-        }
-        .foregroundStyle(.primary)
     }
 
     // MARK: Tabelle
@@ -649,7 +652,7 @@ private struct AssessmentEditor: View {
     }
 }
 
-private struct NodeEditor: View {
+struct NodeEditor: View {
     let model: GradebookModel
     let node: GradeNodeInfo
     @State private var weight: Double = 0

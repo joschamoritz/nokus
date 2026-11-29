@@ -521,14 +521,19 @@ impl Store {
     }
 
     /// Das Notenbuch mit allen Personen, Eindrücken, Werten, Vorschlag und Rechenweg.
+    /// `part`: 0 = ganzes Halbjahr, 1/2 = erstes/zweites Quartal darin (Zwischenstand desselben
+    /// Baums: nur Eindrücke und Leistungen aus diesem Zeitraum).
     pub fn gradebook(
         &mut self,
         course: Uuid,
         half: u8,
+        part: u8,
         today: Date,
     ) -> Result<GradeBook, CoreError> {
         self.ensure_gradebook(course, half)?;
-        let (start, end) = self.half_range(course, half)?;
+        let (start, end) = self.periods_for(course)?.range(half, part).ok_or_else(|| {
+            data("Für Quartale zuerst die Quartalsgrenzen festlegen (Einstellungen → Zeiträume).")
+        })?;
         let (template, scale, curve): (String, String, String) = self.conn().query_row(
             "SELECT template, scale, curve FROM grade_book WHERE course = ?1 AND half = ?2",
             params![course.to_string(), half],
@@ -538,7 +543,11 @@ impl Store {
         let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
         let curve: Curve = serde_json::from_str(&curve).map_err(data)?;
         let nodes = self.nodes(course, half)?;
-        let assessments = self.assessments_of(course, half)?;
+        let assessments: Vec<(Assessment, Date)> = self
+            .assessments_of(course, half)?
+            .into_iter()
+            .filter(|(_, d)| part == 0 || (*d >= start && *d <= end))
+            .collect();
         let plain: Vec<Assessment> = assessments.iter().map(|(a, _)| a.clone()).collect();
         let key = GradingKey::deutsch_sek1();
 
@@ -696,7 +705,7 @@ mod tests {
         s.apply_schedule(&y, date!(2026 - 11 - 02)).unwrap();
 
         let today = date!(2026 - 12 - 01);
-        let b = s.gradebook(c.id, 1, today).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
         assert_eq!(b.template, Template::DeutschSek1);
         assert_eq!(b.rows.len(), 2);
         assert!(b.rows.iter().all(|r| r.proposal.is_none()));
@@ -724,7 +733,7 @@ mod tests {
         assert!(s.set_score(ka1, anna, "abc", ScoreStatus::Value).is_err());
         s.set_score(ka1, anna, "73", ScoreStatus::Value).unwrap(); // 2−
 
-        let b = s.gradebook(c.id, 1, today).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
         let r = b.rows.iter().find(|r| r.person_id == anna).unwrap();
         assert_eq!(r.impressions, vec!["+", "+"]);
         // Schriftlich 2,33 · SoMi nur Eindrücke 2,0 → 2,17 → 2 (nächste Drittelstufe)
@@ -736,7 +745,7 @@ mod tests {
         // Gesperrtes Gewicht in der Oberstufe, Vorlage nur ohne Leistungen
         assert!(s.apply_template(c.id, 1, Template::GeschichteSek1).is_err());
         let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
-        let qb = s.gradebook(q.id, 1, today).unwrap();
+        let qb = s.gradebook(q.id, 1, 0, today).unwrap();
         assert_eq!(qb.scale, Scale::Points);
         let klaus = qb.nodes.iter().find(|n| n.label == "Klausuren").unwrap().id;
         assert!(s.set_node_weight(klaus, 60.0).is_err());
@@ -744,7 +753,7 @@ mod tests {
         // Note setzen und entfernen
         s.set_grade(c.id, 1, anna, Some("2")).unwrap();
         assert!(s.set_grade(c.id, 1, anna, Some("x")).is_err());
-        let b = s.gradebook(c.id, 1, today).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
         assert_eq!(
             b.rows
                 .iter()
@@ -756,7 +765,7 @@ mod tests {
         );
         s.set_grade(c.id, 1, anna, None).unwrap();
         s.delete_assessment(ka1).unwrap();
-        let b = s.gradebook(c.id, 1, today).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
         assert!(b.assessments.is_empty());
     }
 }

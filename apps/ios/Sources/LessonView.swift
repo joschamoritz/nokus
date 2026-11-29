@@ -6,6 +6,7 @@ struct LessonView: View {
     @State private var privacy = PrivacyMonitor()
     @State private var commenting = false
     @State private var commentText = ""
+    @State private var editingRoom = false
 
     init(app: AppModel, lessonId: String) {
         _model = State(initialValue: LessonModel(app: app, lessonId: lessonId))
@@ -24,7 +25,13 @@ struct LessonView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            if let t = model.toast { toastView(t) }
+            // Hinweis als Überlagerung: Liste und Sitzplan verschieben sich nicht
+            .overlay(alignment: .bottom) {
+                if let t = model.toast {
+                    toastView(t)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: model.toast)
             ValueBar(model: model, privacyOn: privacyOn, comment: openComment)
         }
         .navigationTitle(model.roster?.lesson.courseLabel ?? "Stunde")
@@ -42,6 +49,8 @@ struct LessonView: View {
                     Toggle("Nach Eingabe weiterspringen", isOn: $model.autoAdvance)
                     Toggle("Im Sichtschutz Ausgewählte zeigen", isOn: $model.showSelectedInPrivacy)
                     Divider()
+                    Button("Sitzplan-Raum …") { editingRoom = true }
+                    Divider()
                     if model.roster?.lesson.status == "cancelled" {
                         Button("Stunde findet statt") { model.setStatus("planned") }
                     } else {
@@ -54,6 +63,7 @@ struct LessonView: View {
             }
         }
         .sheet(isPresented: $commenting) { commentSheet }
+        .sheet(isPresented: $editingRoom) { SeatRoomSheet(model: model) }
         .onAppear { privacy.refresh() }
     }
 
@@ -333,6 +343,8 @@ struct ValueBar: View {
             Text(contextLine)
                 .font(.footnote).foregroundStyle(Theme.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // Bei schmaler Breite (geteilter Bildschirm) seitlich verschiebbar statt abgeschnitten
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 modeButton("Person", systemImage: "person", active: model.mode == .person) { model.mode = .person }
                 modeButton("Stempel", systemImage: "seal", active: model.mode == .stamp) { model.mode = .stamp }
@@ -352,6 +364,7 @@ struct ValueBar: View {
                 if model.layout == .seats {
                     iconButton(model.rearranging ? "Fertig" : "Umsetzen", "arrow.left.arrow.right") { model.toggleRearrange() }
                 }
+            }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

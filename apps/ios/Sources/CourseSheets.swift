@@ -1,0 +1,375 @@
+import SwiftUI
+
+// MARK: - Notenbaum und Gewichte
+
+/// Notenbaum einer Lerngruppe (aus dem Kursmenü): Gewichte und Rechenart je Bereich.
+struct TreeSheet: View {
+    let model: GradebookModel
+    @State private var editNode: GradeNodeInfo?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.topNodes, id: \.id) { n in
+                        nodeRow(n, depth: 0)
+                        ForEach(model.children(of: n.id), id: \.id) { c in
+                            nodeRow(c, depth: 1)
+                            ForEach(model.children(of: c.id), id: \.id) { g in nodeRow(g, depth: 2) }
+                        }
+                    }
+                } header: {
+                    Text(model.book.map { "\(GradeLabels.template($0.template)) · \(GradeLabels.scale($0.scale))" } ?? "")
+                } footer: {
+                    Text("Antippen: Gewicht und Rechenart. Leere Bereiche fallen aus der Rechnung, ihr Gewicht wird anteilig verteilt.")
+                }
+            }
+            .navigationTitle("Notenbaum · \(model.half). Halbjahr")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .sheet(item: Binding(get: { editNode.map { NodeBox(node: $0) } }, set: { editNode = $0?.node })) { box in
+                NodeEditor(model: model, node: box.node)
+            }
+        }
+    }
+
+    private func nodeRow(_ n: GradeNodeInfo, depth: Int) -> some View {
+        Button { editNode = n } label: {
+            HStack {
+                Text(n.label)
+                    .fontWeight(depth == 0 ? .semibold : .regular)
+                    .padding(.leading, CGFloat(depth) * 16)
+                if n.method == "mean_drop_worst" {
+                    Image(systemName: "arrow.down.to.line").font(.caption).foregroundStyle(Theme.text3)
+                }
+                Spacer()
+                if n.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.text3) }
+                Text(GradeLabels.weight(n.weight)).monospacedDigit().foregroundStyle(Theme.text2)
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+private struct NodeBox: Identifiable {
+    let node: GradeNodeInfo
+    var id: String { node.id }
+}
+
+// MARK: - Personen
+
+/// Personen einer Lerngruppe: ergänzen, umbenennen, austragen (bleiben in früheren Stunden sichtbar).
+struct MembersSheet: View {
+    let app: AppModel
+    let course: CourseInfo
+    @State private var people: [MembershipInfo] = []
+    @State private var newLast = ""
+    @State private var newFirst = ""
+    @State private var editing: MembershipInfo?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("\(people.filter { $0.validTo == nil }.count) Personen") {
+                    ForEach(people.filter { $0.validTo == nil }, id: \.personId) { p in
+                        Button { editing = p } label: {
+                            Text("\(p.lastName), \(p.firstName)").foregroundStyle(.primary)
+                        }
+                    }
+                }
+                let left = people.filter { $0.validTo != nil }
+                if !left.isEmpty {
+                    Section("Ausgetragen") {
+                        ForEach(left, id: \.personId) { p in
+                            Button { editing = p } label: {
+                                LabeledContent("\(p.lastName), \(p.firstName)", value: "bis \(ISODay.short(p.validTo ?? ""))")
+                                    .foregroundStyle(Theme.text2)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    TextField("Nachname", text: $newLast)
+                    TextField("Vorname", text: $newFirst)
+                    Button("Aufnehmen") {
+                        let n = app.perform {
+                            try $0.addPerson(courseId: course.id, lastName: newLast, firstName: newFirst, validFrom: ISODay.string(.now))
+                        }
+                        if n != nil { newLast = ""; newFirst = ""; refresh() }
+                    }
+                    .disabled(newLast.trimmingCharacters(in: .whitespaces).isEmpty || newFirst.trimmingCharacters(in: .whitespaces).isEmpty)
+                } header: {
+                    Text("Person ergänzen")
+                } footer: {
+                    Text("Ab heute in der Lerngruppe. Ganze Listen fügst du über „Namen hinzufügen“ ein.")
+                }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+            .navigationTitle("Personen · \(course.label)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .onAppear(perform: refresh)
+            .sheet(item: Binding(get: { editing.map { PersonBox(p: $0) } }, set: { editing = $0?.p }), onDismiss: refresh) { box in
+                PersonEditor(app: app, course: course, person: box.p)
+            }
+        }
+    }
+
+    private func refresh() {
+        people = app.perform { try $0.memberships(courseId: course.id) } ?? []
+    }
+}
+
+private struct PersonBox: Identifiable {
+    let p: MembershipInfo
+    var id: String { p.personId }
+}
+
+private struct PersonEditor: View {
+    let app: AppModel
+    let course: CourseInfo
+    let person: MembershipInfo
+    @State private var last = ""
+    @State private var first = ""
+    @State private var leaves = false
+    @State private var lastDay = Date.now
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Nachname", text: $last)
+                    TextField("Vorname", text: $first)
+                }
+                Section {
+                    Toggle("Ausgetragen", isOn: $leaves)
+                    if leaves {
+                        DatePicker("Letzter Tag", selection: $lastDay, displayedComponents: .date)
+                    }
+                } footer: {
+                    Text("Ausgetragene Personen bleiben in den Stunden und im Notenbuch bis zu ihrem letzten Tag sichtbar. Gelöscht wird nichts.")
+                }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+            .navigationTitle("\(person.firstName) \(person.lastName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        var ok = true
+                        if last != person.lastName || first != person.firstName {
+                            ok = app.perform { try $0.renamePerson(personId: person.personId, lastName: last, firstName: first) } != nil
+                        }
+                        let end = leaves ? ISODay.string(lastDay) : nil
+                        if ok, end != person.validTo {
+                            ok = app.perform { try $0.endMembership(courseId: course.id, personId: person.personId, lastDay: end) } != nil
+                        }
+                        if ok { dismiss() }
+                    }
+                }
+            }
+            .onAppear {
+                last = person.lastName
+                first = person.firstName
+                leaves = person.validTo != nil
+                lastDay = person.validTo.flatMap(ISODay.date) ?? .now
+            }
+        }
+    }
+}
+
+// MARK: - Zeiträume
+
+/// Halbjahre und Quartalsgrenzen bearbeiten – für das Schuljahr oder eine Lerngruppe.
+struct PeriodsForm: View {
+    @Binding var h1Start: Date
+    @Binding var h1End: Date
+    @Binding var h2Start: Date
+    @Binding var h2End: Date
+    @Binding var quarters: Bool
+    @Binding var q1End: Date
+    @Binding var q3End: Date
+
+    var body: some View {
+        Section("1. Halbjahr") {
+            DatePicker("Beginn", selection: $h1Start, displayedComponents: .date)
+            DatePicker("Ende (Notenschluss)", selection: $h1End, displayedComponents: .date)
+        }
+        Section("2. Halbjahr") {
+            DatePicker("Beginn", selection: $h2Start, displayedComponents: .date)
+            DatePicker("Ende", selection: $h2End, displayedComponents: .date)
+        }
+        Section {
+            Toggle("Quartale", isOn: $quarters)
+            if quarters {
+                DatePicker("Letzter Tag 1. Quartal", selection: $q1End, in: h1Start...max(h1Start, h1End), displayedComponents: .date)
+                DatePicker("Letzter Tag 3. Quartal", selection: $q3End, in: h2Start...max(h2Start, h2End), displayedComponents: .date)
+            }
+        } footer: {
+            Text("Quartale sind Zwischenstände desselben Notenbaums, z. B. für die Quartalsnote der sonstigen Mitarbeit.")
+        }
+    }
+}
+
+/// Zeitraum-Werte als Zustand mit Laden und Sichern.
+@MainActor
+@Observable
+final class PeriodsDraft {
+    var h1Start = Date.now, h1End = Date.now, h2Start = Date.now, h2End = Date.now
+    var quarters = false
+    var q1End = Date.now, q3End = Date.now
+
+    func load(_ p: PeriodsInfo) {
+        h1Start = ISODay.date(p.half1Start) ?? .now
+        h1End = ISODay.date(p.half1End) ?? .now
+        h2Start = ISODay.date(p.half2Start) ?? .now
+        h2End = ISODay.date(p.half2End) ?? .now
+        quarters = p.q1End != nil
+        // Vorschlag ohne Grenze: Mitte des Halbjahres
+        q1End = p.q1End.flatMap(ISODay.date) ?? h1Start.addingTimeInterval(h1End.timeIntervalSince(h1Start) / 2)
+        q3End = p.q3End.flatMap(ISODay.date) ?? h2Start.addingTimeInterval(h2End.timeIntervalSince(h2Start) / 2)
+    }
+
+    func save(_ app: AppModel, course: String?) -> Bool {
+        guard let y = app.schoolYear else { return false }
+        return app.perform {
+            try $0.setPeriods(
+                schoolYearId: y.id, courseId: course,
+                half1Start: ISODay.string(h1Start), half1End: ISODay.string(h1End),
+                half2Start: ISODay.string(h2Start), half2End: ISODay.string(h2End),
+                q1End: quarters ? ISODay.string(q1End) : nil, q3End: quarters ? ISODay.string(q3End) : nil)
+        } != nil
+    }
+}
+
+/// Zeiträume des Schuljahres (Einstellungen).
+struct SchoolPeriodsView: View {
+    let app: AppModel
+    @State private var draft = PeriodsDraft()
+    @State private var saved = false
+
+    var body: some View {
+        Form {
+            PeriodsForm(h1Start: $draft.h1Start, h1End: $draft.h1End, h2Start: $draft.h2Start, h2End: $draft.h2End,
+                        quarters: $draft.quarters, q1End: $draft.q1End, q3End: $draft.q3End)
+            Section {
+                Button("Sichern") { saved = draft.save(app, course: nil) }.bold()
+                if saved { Label("Gesichert", systemImage: "checkmark.circle").foregroundStyle(Theme.pos) }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            } footer: {
+                Text("Gilt für alle Lerngruppen ohne eigene Zeiträume. Abweichungen (z. B. Q2 mit früherem Ende) legst du im Notenbuch der Lerngruppe unter Kurseinstellungen fest.")
+            }
+        }
+        .navigationTitle("Zeiträume")
+        .onAppear {
+            if let y = app.schoolYear, let p = app.perform({ try $0.schoolPeriods(schoolYearId: y.id) }) {
+                draft.load(p)
+            }
+        }
+    }
+}
+
+/// Zeiträume einer Lerngruppe (z. B. Q2: Notenschluss im Januar, Unterricht bis zum Abitur).
+struct CoursePeriodsSheet: View {
+    let app: AppModel
+    let course: CourseInfo
+    @State private var draft = PeriodsDraft()
+    @State private var own = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Eigene Zeiträume", isOn: $own)
+                } footer: {
+                    Text("Für Lerngruppen mit kürzerem Schuljahr, z. B. die Q2: Halbjahr mit früherem Notenschluss, Unterricht nur bis zum Ende des 2. Halbjahres. Danach entstehen keine Stunden mehr; Stunden mit Einträgen bleiben erhalten.")
+                }
+                if own {
+                    PeriodsForm(h1Start: $draft.h1Start, h1End: $draft.h1End, h2Start: $draft.h2Start, h2End: $draft.h2End,
+                                quarters: $draft.quarters, q1End: $draft.q1End, q3End: $draft.q3End)
+                }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+            .navigationTitle("Zeiträume · \(course.label)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        let ok = own
+                            ? draft.save(app, course: course.id)
+                            : app.perform { try $0.clearCoursePeriods(courseId: course.id) } != nil
+                        if ok { dismiss() }
+                    }
+                }
+            }
+            .onAppear {
+                if let p = app.perform({ try $0.periods(courseId: course.id) }) {
+                    draft.load(p)
+                    own = p.courseSpecific
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Zeitraum sperren
+
+/// Fahrt, Praktikum, Exkursion: Stunden ausgewählter Lerngruppen in einem Zeitraum entfallen.
+struct CourseEventSheet: View {
+    let app: AppModel
+    var onDone: () -> Void = {}
+    @State private var label = ""
+    @State private var start = Date.now
+    @State private var end = Date.now
+    @State private var chosen: Set<String> = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Anlass, z. B. Klassenfahrt, Praktikum", text: $label)
+                    DatePicker("Von", selection: $start, displayedComponents: .date)
+                    DatePicker("Bis", selection: $end, in: start..., displayedComponents: .date)
+                }
+                Section("Betroffene Lerngruppen") {
+                    ForEach(app.sortedCourses, id: \.id) { c in
+                        Button {
+                            if chosen.contains(c.id) { chosen.remove(c.id) } else { chosen.insert(c.id) }
+                        } label: {
+                            HStack {
+                                Text(c.label).foregroundStyle(.primary)
+                                Spacer()
+                                if chosen.contains(c.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            }
+                        }
+                    }
+                }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+            .navigationTitle("Zeitraum sperren")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sperren") {
+                        guard let y = app.schoolYear else { return }
+                        let text = label.trimmingCharacters(in: .whitespaces)
+                        let ok = app.perform {
+                            try $0.addCourseEvent(schoolYearId: y.id, courseIds: Array(chosen), start: ISODay.string(start),
+                                                  end: ISODay.string(end), label: text.isEmpty ? "Ereignis" : text)
+                        } != nil
+                        if ok { onDone(); dismiss() }
+                    }
+                    .disabled(chosen.isEmpty)
+                }
+            }
+        }
+    }
+}

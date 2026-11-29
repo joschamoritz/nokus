@@ -62,11 +62,11 @@ final class CoreBridgeTests: XCTestCase {
         XCTAssertNil(roster.entries.first { $0.personId == anna }?.impression)
 
         // Notenbuch: Vorlage, Leistung, Wert, Vorschlag
-        let book = try store.gradebook(courseId: course.id, half: 1, today: "2026-11-30")
+        let book = try store.gradebook(courseId: course.id, half: 1, part: 0, today: "2026-11-30")
         let node = try XCTUnwrap(book.nodes.first { $0.kind == "assessments" })
         let ka = try store.addAssessment(nodeId: node.id, label: "KA 1", day: "2026-11-30", scale: "grades_tendency")
         try store.setScore(assessmentId: ka, personId: gina, raw: "2-", status: "value")
-        let row = try XCTUnwrap(store.gradebook(courseId: course.id, half: 1, today: "2026-11-30").rows.first { $0.personId == gina })
+        let row = try XCTUnwrap(store.gradebook(courseId: course.id, half: 1, part: 0, today: "2026-11-30").rows.first { $0.personId == gina })
         XCTAssertNotNil(row.proposal)
         XCTAssertFalse(row.explanation.isEmpty)
 
