@@ -25,6 +25,7 @@ pub mod periods;
 pub mod replica;
 pub mod report;
 pub mod schedule;
+pub mod selfdoc;
 pub mod settings;
 pub mod setup;
 pub mod store;

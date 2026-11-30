@@ -279,3 +279,33 @@ function isoWeek(iso) {
   const jan4 = new Date(d.getFullYear(), 0, 4, 12);
   return 1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
 }
+
+// ------------------------------------------------------------ Selbstdokumentation (§ 2 Abs. 2 VO-DV I)
+
+async function renderSelfDoc() {
+  const s = state.overview.settings;
+  const folder = s.folder ?? "";
+  const service = s.mode !== "folder" ? ""
+    : /onedrive/i.test(folder) ? "OneDrive"
+    : /icloud/i.test(folder) ? "iCloud Drive"
+    : /nextcloud/i.test(folder) ? "Nextcloud"
+    : folder.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const doc = await call("self_documentation", {
+    device: "PC (Windows)", sync_mode: s.mode || "off", cloud_service: service, lock_minutes: null, today: isoToday(),
+  });
+  const page = el("article", { class: "selfdoc" },
+    el("h1", {}, doc.title),
+    el("p", { class: "muted" }, doc.subtitle),
+    doc.sections.map((sec) => el("section", {},
+      el("h2", {}, sec.heading),
+      sec.paragraphs.map((p) => el("p", {}, p)),
+      sec.rows.length ? el("table", { class: "docrows" }, el("tbody", {}, sec.rows.map((r) => el("tr", {}, el("th", {}, r.left), el("td", {}, r.right))))) : null,
+      sec.after.map((p) => el("p", {}, p)),
+      sec.checklist.length ? el("ul", { class: "check" }, sec.checklist.map((c) => el("li", {}, c))) : null)),
+    el("p", { class: "muted small" }, doc.footer));
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    el("div", { class: "row noprint" },
+      el("button", { class: "primary", onclick: () => window.print() }, "Drucken oder als PDF speichern …"),
+      el("span", { class: "muted small" }, "Im Druckdialog „Microsoft Print to PDF“ wählen. Name, Schule, Eigentum der Geräte und Unterschriften ergänzt du von Hand.")),
+    page));
+}

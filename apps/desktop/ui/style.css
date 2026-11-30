@@ -228,3 +228,21 @@ dialog:has(table.manual) { width: 900px; }
 .kw { margin-left: 8px; }
 
 .toolbar .spacer { flex: 1; }
+
+/* Selbstdokumentation: Ansicht und Druck */
+.selfdoc { max-width: 820px; margin: 12px 0 40px; line-height: 1.5; }
+.selfdoc h1 { font-size: 22px; margin: 8px 0 2px; }
+.selfdoc h2 { font-size: 14px; margin: 18px 0 6px; }
+.selfdoc p { margin: 4px 0; }
+.docrows { width: 100%; }
+.docrows th { position: static; text-align: left; font-weight: 600; color: var(--text); background: none; width: 42%; white-space: normal; vertical-align: top; }
+.docrows td { white-space: normal; }
+.selfdoc ul.check { list-style: none; padding-left: 0; }
+.selfdoc ul.check li::before { content: "☐  "; }
+@media print {
+  .sidebar, .toolbar, .backbar, .noprint, #toast, #error { display: none !important; }
+  .main, .content, .view, .split { display: block; height: auto; overflow: visible; }
+  html, body { background: #fff; color: #000; font-size: 11pt; }
+  .selfdoc { max-width: none; margin: 0; }
+  .selfdoc section { break-inside: avoid; }
+}

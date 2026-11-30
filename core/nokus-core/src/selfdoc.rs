@@ -1,0 +1,389 @@
+//! Selbstdokumentation für die Genehmigung nach § 2 Abs. 2 VO-DV I: eine Anlage mit den Angaben
+//! eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO), ausgefüllt mit dem
+//! tatsächlichen Stand der App (Datenarten, Geräte, Abgleichweg, Schutzmaßnahmen, Fristen).
+//!
+//! Was die App nicht weiß (Name der Lehrkraft, Schule, Eigentum der Geräte), bleibt als Zeile
+//! zum Ausfüllen. Maßgeblich ist das Formular der Schule; dies ist die Anlage dazu.
+
+use rusqlite::OptionalExtension;
+use serde::Serialize;
+use time::Date;
+
+use crate::store::Store;
+use crate::CoreError;
+
+/// Was nur das Gerät weiß, auf dem die Dokumentation entsteht.
+#[derive(Debug, Clone)]
+pub struct SelfDocInput {
+    /// „iPad“ oder „PC (Windows)“
+    pub device: String,
+    /// "off", "wlan" oder "folder"
+    pub sync_mode: String,
+    /// Bei "folder": vermuteter Dienst (z. B. „iCloud Drive“), sonst leer
+    pub cloud_service: String,
+    /// App-Sperre nach Minuten (iPad); None am PC (Windows-Anmeldung)
+    pub lock_minutes: Option<u32>,
+    pub today: Date,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DocSection {
+    pub heading: String,
+    pub paragraphs: Vec<String>,
+    /// zweispaltige Tabelle (links, rechts)
+    pub rows: Vec<(String, String)>,
+    /// Text nach der Tabelle
+    pub after: Vec<String>,
+    /// Punkte zum Abhaken (vom Gerät nicht prüfbar, bestätigt die Lehrkraft)
+    pub checklist: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SelfDoc {
+    pub title: String,
+    pub subtitle: String,
+    pub sections: Vec<DocSection>,
+    pub footer: String,
+}
+
+fn section(heading: &str) -> DocSection {
+    DocSection {
+        heading: heading.into(),
+        paragraphs: vec![],
+        rows: vec![],
+        after: vec![],
+        checklist: vec![],
+    }
+}
+
+fn de(d: Date) -> String {
+    format!("{:02}.{:02}.{}", d.day(), u8::from(d.month()), d.year())
+}
+
+impl Store {
+    fn count(&self, sql: &str) -> Result<i64, CoreError> {
+        Ok(self.conn().query_row(sql, [], |r| r.get(0))?)
+    }
+
+    /// Selbstdokumentation mit dem aktuellen Stand.
+    pub fn self_documentation(&self, input: &SelfDocInput) -> Result<SelfDoc, CoreError> {
+        let year = self.school_years()?.pop();
+        let courses = match &year {
+            Some(y) => self.courses(y.id)?,
+            None => vec![],
+        };
+        let persons = match &year {
+            Some(y) => self.conn().query_row(
+                "SELECT count(DISTINCT m.person) FROM membership m JOIN course c ON c.id = m.course
+                 WHERE c.school_year = ?1",
+                [y.id.to_string()],
+                |r| r.get::<_, i64>(0),
+            )?,
+            None => 0,
+        };
+        let with_gender = self.count("SELECT count(*) FROM person WHERE gender <> ''")?;
+        let with_n42 =
+            self.count("SELECT count(*) FROM person WHERE source_ref LIKE 'noten42:%'")?;
+        let comments = self.count("SELECT count(*) FROM impression WHERE comment <> ''")?;
+        let webuntis = self.setting(crate::settings::WEBUNTIS_LINK)?.is_some();
+        let pairings = self.pairings()?;
+        let obsidian: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT obsidian_name FROM course WHERE obsidian_name <> '' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+
+        let mut sections = Vec::new();
+
+        let mut s = section("1. Angaben zur Genehmigung");
+        s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten digitalen Geräten (§ 2 Abs. 2 VO-DV I). Sie enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        s.rows = vec![
+            ("Lehrkraft".into(), "______________________________".into()),
+            ("Schule".into(), "______________________________".into()),
+            (
+                "Verantwortlich".into(),
+                "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)".into(),
+            ),
+            (
+                "Schuljahr".into(),
+                year.as_ref()
+                    .map(|y| format!("{} ({} – {})", y.label, de(y.start), de(y.end)))
+                    .unwrap_or_else(|| "noch nicht eingerichtet".into()),
+            ),
+        ];
+        sections.push(s);
+
+        let mut s = section("2. Zweck der Verarbeitung");
+        s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen nach § 50 Abs. 4 SchulG in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist zur Aufgabenerfüllung der Lehrkraft erforderlich (§ 2 Abs. 2 Satz 2 VO-DV I).".into());
+        sections.push(s);
+
+        let mut s = section("3. Betroffene Personen");
+        s.paragraphs.push(format!(
+            "Schülerinnen und Schüler der eigenen Lerngruppen: {} Lerngruppen, {} Personen (Stand {}).",
+            courses.len(),
+            persons,
+            de(input.today)
+        ));
+        if !courses.is_empty() {
+            let mut labels: Vec<String> = courses.iter().map(|c| c.label.clone()).collect();
+            labels.sort();
+            s.paragraphs
+                .push(format!("Lerngruppen: {}.", labels.join(", ")));
+        }
+        sections.push(s);
+
+        let mut s = section("4. Datenarten (Anlage 3 Teil I VO-DV I)");
+        s.paragraphs.push("Gespeichert werden nur Daten aus Anlage 3 Teil I, und nur für die eigenen Lerngruppen. Zuordnung zu den Nummern der Anlage:".into());
+        s.rows.push(("Name, Vorname".into(), "Nr. 1, 2".into()));
+        if with_gender > 0 {
+            s.rows
+                .push(("Geschlecht (aus der Namensliste)".into(), "Nr. 3".into()));
+        }
+        s.rows.push((
+            "Lerngruppe (Klasse/Stufe, Kurs), Zeitraum der Mitgliedschaft, Sitzplatz".into(),
+            "Nr. 6".into(),
+        ));
+        if with_n42 > 0 {
+            s.rows.push((
+                "Kennung aus der Noten42-Datei (zur Zuordnung beim Ausfüllen)".into(),
+                "Nr. 7".into(),
+            ));
+        }
+        s.rows.push(("Fach der Lerngruppe".into(), "Nr. 9".into()));
+        s.rows.push((
+            format!(
+                "Leistungsbewertungen: Leistungswerte, Unterrichtseindrücke (Skala ++ bis −−{}), gesetzte Halbjahres-, Teil- und Jahresnoten",
+                if comments > 0 { ", mit kurzem Kommentar" } else { "" }
+            ),
+            "Nr. 10".into(),
+        ));
+        s.rows.push((
+            "Fehlzeiten je Stunde mit Status entschuldigt / unentschuldigt / offen, Verspätung"
+                .into(),
+            "Nr. 11".into(),
+        ));
+        s.rows.push(("Vermerke über Benachrichtigungen (Mahnung, Zeugnisvermerk) und gegebene Quartalsrückmeldungen".into(), "Nr. 12".into()));
+        s.after.push("Nicht gespeichert: Geburtsdatum, Konfession, Anschrift und Erreichbarkeit, Gesundheitsdaten, Förderbedarf, Nachteilsausgleich, Gründe für Fehlzeiten, Atteste. Die App hat für diese Daten keine Felder.".into());
+        sections.push(s);
+
+        let mut s = section("5. Empfänger und Weitergabe");
+        s.paragraphs.push("Keine Empfänger außerhalb der Schule. NoKuS hat keinen Server, kein Konto und überträgt keine Nutzungsdaten. Weitergaben erfolgen nur durch die Lehrkraft auf dem dienstlich vorgesehenen Weg (z. B. die gefüllte Noten42-Datei an das Stufenteam, eine Auskunft an Eltern oder Schülerinnen und Schüler).".into());
+        sections.push(s);
+
+        let mut s = section("6. Geräte");
+        s.rows.push((
+            format!("{} (dieses Gerät)", input.device),
+            "Eigentum: ☐ privat  ☐ dienstlich    Bezeichnung: ____________".into(),
+        ));
+        for p in &pairings {
+            s.rows.push((
+                format!("{} (gekoppelt, Prüfcode {})", p.label, p.check_code),
+                "Eigentum: ☐ privat  ☐ dienstlich    Bezeichnung: ____________".into(),
+            ));
+        }
+        s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        sections.push(s);
+
+        let mut s = section("7. Abgleich zwischen den Geräten");
+        match (input.sync_mode.as_str(), pairings.is_empty()) {
+            (_, true) | ("off", _) => s.paragraphs.push("Kein Abgleich. Die Daten liegen nur auf diesem Gerät; Sicherungen erstellt die Lehrkraft als passwortverschlüsselte Datei.".into()),
+            ("wlan", _) => s.paragraphs.push("Abgleich direkt im lokalen WLAN zwischen den gekoppelten Geräten, ohne Cloud und ohne Server. Alle Daten sind Ende-zu-Ende verschlüsselt (Kopplung per QR-Code mit X25519, Pakete mit XChaCha20-Poly1305). Kein öffentliches WLAN.".into()),
+            _ => {
+                let service = if input.cloud_service.is_empty() {
+                    "____________".to_string()
+                } else {
+                    input.cloud_service.clone()
+                };
+                s.paragraphs.push(format!("Abgleich über einen Cloud-Ordner ({service}). Dort liegen nur Ende-zu-Ende verschlüsselte Pakete (X25519, XChaCha20-Poly1305); der Anbieter kann sie nicht lesen. Dateinamen enthalten nur zufällige Gerätekennungen."));
+                s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
+            }
+        }
+        sections.push(s);
+
+        let mut s =
+            section("8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 5 VO-DV I)");
+        s.rows = vec![
+            ("Datenbank".into(), "vollständig verschlüsselt (SQLCipher, AES-256)".into()),
+            (
+                "Schlüssel".into(),
+                if input.lock_minutes.is_some() {
+                    "im Schlüsselbund des iPad, nur entsperrt verfügbar".into()
+                } else {
+                    "mit Windows DPAPI an die Windows-Anmeldung gebunden".into()
+                },
+            ),
+            (
+                "Zugangsschutz".into(),
+                match input.lock_minutes {
+                    Some(0) => "App-Sperre mit Face ID oder Gerätecode, sofort im Hintergrund".into(),
+                    Some(m) => format!("App-Sperre mit Face ID oder Gerätecode, spätestens nach {m} Minuten im Hintergrund"),
+                    None => "Windows-Anmeldung mit eigenem Benutzerkonto; Bildschirmsperre nach höchstens 15 Minuten".into(),
+                },
+            ),
+            (
+                "Sicherungen".into(),
+                if input.lock_minutes.is_some() {
+                    "Datenbank vom iCloud-Backup ausgenommen; Sicherungsdateien nur mit Passwort verschlüsselt".into()
+                } else {
+                    "Datenbank unter %LOCALAPPDATA% (nicht in OneDrive); Sicherungsdateien nur mit Passwort verschlüsselt".into()
+                },
+            ),
+            ("Sichtschutz".into(), "Notenbuch beim Teilen des Bildschirms automatisch verborgen (iPad)".into()),
+            ("Andere Apps".into(), "kein Zugriff auf die Datenbank; Stundenplan aus WebUntis und Themen aus Notizen werden nur gelesen und enthalten keine Schülerdaten".into()),
+        ];
+        if webuntis {
+            s.paragraphs.push(
+                "WebUntis: abgerufen wird nur der eigene Stundenplan (iCal-Link der Lehrkraft)."
+                    .into(),
+            );
+        }
+        if obsidian.is_some() {
+            s.paragraphs.push(
+                "Notizen: gelesen wird nur der Kopf der Stundenentwürfe (Kurs, Datum, Thema)."
+                    .into(),
+            );
+        }
+        s.checklist = vec![
+            "Gerät mit sicherem Code bzw. Passwort geschützt, automatische Sperre nach höchstens 15 Minuten".into(),
+            "Betriebssystem und Apps aktuell; am PC Virenschutz und Firewall aktiv".into(),
+            "Eigenes Benutzerkonto; andere Personen haben keinen Zugang".into(),
+            "Verlust oder Vorfall wird der Schulleitung unverzüglich gemeldet; die Kopplung wird am anderen Gerät aufgehoben".into(),
+        ];
+        sections.push(s);
+
+        let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
+        let deadline = year.as_ref().map(|y| y.end.year() + 1);
+        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien eingeschlossen.".into());
+        if let Some(d) = deadline {
+            s.paragraphs.push(format!(
+                "Für Lerngruppen, die mit diesem Schuljahr enden, also spätestens am 31.12.{d}."
+            ));
+        }
+        s.paragraphs.push("Gelöscht wird in der App auf jedem Gerät („Alles löschen“ in den Einstellungen); Sicherungsdateien löscht die Lehrkraft selbst. Eine Löschung je Lerngruppe mit Erinnerung an die Frist ist in Vorbereitung.".into());
+        sections.push(s);
+
+        let mut s = section("10. Rechte der Betroffenen");
+        s.paragraphs.push("Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into());
+        sections.push(s);
+
+        let mut s = section("11. Unterschriften");
+        s.rows = vec![
+            (
+                "Lehrkraft".into(),
+                "Ort, Datum, Unterschrift: ________________________".into(),
+            ),
+            (
+                "Genehmigt (Schulleitung)".into(),
+                "Ort, Datum, Unterschrift: ________________________".into(),
+            ),
+        ];
+        sections.push(s);
+
+        Ok(SelfDoc {
+            title: "Selbstdokumentation NoKuS".into(),
+            subtitle: "Anlage zur Genehmigung nach § 2 Abs. 2 VO-DV I (Nordrhein-Westfalen)".into(),
+            sections,
+            footer: format!(
+                "Erstellt mit NoKuS {} am {} auf dem Gerät „{}“. Vorlage zur Ergänzung; maßgeblich ist das Formular deiner Schule.",
+                crate::version(),
+                de(input.today),
+                input.device
+            ),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn input(mode: &str) -> SelfDocInput {
+        SelfDocInput {
+            device: "iPad".into(),
+            sync_mode: mode.into(),
+            cloud_service: "iCloud Drive".into(),
+            lock_minutes: Some(5),
+            today: date!(2026 - 11 - 30),
+        }
+    }
+
+    /// Beispiel als Markdown zum Gegenlesen (erfundene Testdaten, WLAN-Abgleich mit einem PC):
+    /// `NOKUS_SELFDOC_OUT=datei.md cargo test -p nokus-core -- --ignored selfdoc_beispiel`
+    #[test]
+    #[ignore]
+    fn selfdoc_beispiel() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        let mut pc = Store::open(&dir.path().join("p.db"), &[4; 32]).unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        s.accept_pairing(&qr, "PC").unwrap();
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        let mut md = format!("# {}\n\n*{}*\n", d.title, d.subtitle);
+        for sec in &d.sections {
+            md.push_str(&format!("\n## {}\n\n", sec.heading));
+            for p in &sec.paragraphs {
+                md.push_str(&format!("{p}\n\n"));
+            }
+            if !sec.rows.is_empty() {
+                md.push_str("| | |\n|---|---|\n");
+                for (l, r) in &sec.rows {
+                    md.push_str(&format!("| {l} | {r} |\n"));
+                }
+                md.push('\n');
+            }
+            for p in &sec.after {
+                md.push_str(&format!("{p}\n\n"));
+            }
+            for c in &sec.checklist {
+                md.push_str(&format!("- [ ] {c}\n"));
+            }
+        }
+        md.push_str(&format!("\n---\n{}\n", d.footer));
+        std::fs::write(std::env::var("NOKUS_SELFDOC_OUT").unwrap(), md).unwrap();
+    }
+
+    #[test]
+    fn dokumentation_mit_testdaten() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        let d = s.self_documentation(&input("off")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(text.contains("5 Lerngruppen"), "{text}");
+        assert!(text.contains("Nr. 10") && text.contains("Nr. 11") && text.contains("Nr. 12"));
+        assert!(text.contains("Nr. 7"), "Noten42-Kennungen der Q2 fehlen");
+        assert!(text.contains("31.12.2028"));
+        assert!(text.contains("Kein Abgleich"));
+        assert!(text.contains("spätestens nach 5 Minuten"));
+        // keine Schülernamen in der Dokumentation
+        let first = s.courses(s.school_years().unwrap()[0].id).unwrap()[0].id;
+        let name = s.members(first, date!(2026 - 11 - 30)).unwrap()[0]
+            .last_name
+            .clone();
+        assert!(!text.contains(&name));
+    }
+
+    #[test]
+    fn cloud_ordner_mit_hinweis() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        let mut pc = Store::open(&dir.path().join("p.db"), &[4; 32]).unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        s.accept_pairing(&qr, "Schreibtisch-PC").unwrap();
+        let d = s.self_documentation(&input("folder")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(text.contains("Schreibtisch-PC"));
+        assert!(text.contains("Cloud-Ordner (iCloud Drive)"));
+        assert!(text.contains("Zustimmung der Schulleitung"));
+        let mut pc_input = input("wlan");
+        pc_input.device = "PC (Windows)".into();
+        pc_input.lock_minutes = None;
+        let t = serde_json::to_string(&s.self_documentation(&pc_input).unwrap()).unwrap();
+        assert!(t.contains("DPAPI") && t.contains("lokalen WLAN"));
+    }
+}

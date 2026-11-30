@@ -635,6 +635,7 @@ fn call_on(
         setting(key: String),
         set_setting(key: String, value: Option<String>),
         dismiss_deviation(key: String),
+        self_documentation(device: String, sync_mode: String, cloud_service: String, lock_minutes: Option<u32>, today: String),
         set_lesson_room(lesson_id: String, room: String),
     )
 }
@@ -932,6 +933,10 @@ mod tests {
                 json!({ "key": "webuntis_link", "value": "https://beispiel.invalid/x" }),
             ),
             ("setting", json!({ "key": "webuntis_link" })),
+            (
+                "self_documentation",
+                json!({ "device": "PC (Windows)", "sync_mode": "wlan", "cloud_service": "", "lock_minutes": null, "today": "2026-11-30" }),
+            ),
             (
                 "deadlines",
                 json!({ "school_year_id": y, "today": "2026-11-30" }),

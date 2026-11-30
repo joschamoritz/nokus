@@ -362,6 +362,7 @@ const SETTINGS_PAGES = {
   courses: "Lerngruppen und Namenslisten",
   colors: "Fächerfarben",
   webuntis: "WebUntis-Kalender",
+  selfdoc: "Selbstdokumentation für die Genehmigung",
   sync: "Abgleich mit dem iPad",
 };
 
@@ -380,6 +381,7 @@ async function renderSettings() {
   const y = yearId();
   $("#title").textContent = page ? SETTINGS_PAGES[page] : "Einstellungen";
   if (page === "sync") return renderSync();
+  if (page === "selfdoc") return renderSelfDoc();
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -418,7 +420,9 @@ async function renderSettings() {
       pickBackup();
     } }, el("span", {}, "Sicherung vom iPad übernehmen …"), el("span", {})),
     el("p", { class: "muted small" }, "Eine Sicherung erstellst du am iPad (Einstellungen → Sicherung erstellen). Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
-  groups.push(el("p", { class: "muted small" }, "Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen. Rechtsgrundlagen mit Wortlaut stehen in der iPad-App."));
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Datenschutz und Recht"),
+    settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
+    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt die Anlage dazu mit dem aktuellen Stand. Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen; Rechtsgrundlagen mit Wortlaut stehen in der iPad-App.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }
 

@@ -2329,6 +2329,76 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Selbstdokumentation (§ 2 Abs. 2 VO-DV I)
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DocRowInfo {
+    pub left: String,
+    pub right: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DocSectionInfo {
+    pub heading: String,
+    pub paragraphs: Vec<String>,
+    pub rows: Vec<DocRowInfo>,
+    /// Text nach der Tabelle
+    pub after: Vec<String>,
+    pub checklist: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct SelfDocInfo {
+    pub title: String,
+    pub subtitle: String,
+    pub sections: Vec<DocSectionInfo>,
+    pub footer: String,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Anlage zur Genehmigung mit dem aktuellen Stand. `sync_mode`: "off", "wlan", "folder";
+    /// `lock_minutes`: App-Sperre (iPad), None am PC.
+    pub fn self_documentation(
+        &self,
+        device: String,
+        sync_mode: String,
+        cloud_service: String,
+        lock_minutes: Option<u32>,
+        today: String,
+    ) -> Result<SelfDocInfo, NokusError> {
+        let d = self
+            .lock()?
+            .self_documentation(&nokus_core::selfdoc::SelfDocInput {
+                device,
+                sync_mode,
+                cloud_service,
+                lock_minutes,
+                today: date(&today)?,
+            })?;
+        Ok(SelfDocInfo {
+            title: d.title,
+            subtitle: d.subtitle,
+            footer: d.footer,
+            sections: d
+                .sections
+                .into_iter()
+                .map(|s| DocSectionInfo {
+                    heading: s.heading,
+                    paragraphs: s.paragraphs,
+                    after: s.after,
+                    checklist: s.checklist,
+                    rows: s
+                        .rows
+                        .into_iter()
+                        .map(|(left, right)| DocRowInfo { left, right })
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+}
+
 // ---------------------------------------------------------------- Abgleich iPad ↔ PC
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]

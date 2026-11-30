@@ -76,9 +76,12 @@ struct SettingsView: View {
                 Text("Löscht Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen. Danach startet die Einrichtung neu.")
             }
             Section {
+                NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
                 NavigationLink("Rechtsgrundlagen") { LegalView() }
+            } header: {
+                Text("Datenschutz und Recht")
             } footer: {
-                Text("Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen.")
+                Text("Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt die Anlage dazu mit dem aktuellen Stand. Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen.")
             }
         }
         .navigationTitle("Einstellungen")
