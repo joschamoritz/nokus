@@ -19,6 +19,7 @@ pub mod n42export;
 pub mod noten42;
 pub mod nrw;
 pub mod obsidian;
+pub mod pairing;
 pub mod periods;
 pub mod replica;
 pub mod report;

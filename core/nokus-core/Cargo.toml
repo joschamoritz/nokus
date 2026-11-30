@@ -18,6 +18,10 @@ time = { workspace = true }
 uuid = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+x25519-dalek = { workspace = true }
+chacha20poly1305 = { workspace = true }
+hkdf = { workspace = true }
+sha2 = { workspace = true }
 
 # Windows hat kein System-OpenSSL: dort wird OpenSSL mitgebaut (braucht Perl, z. B. Strawberry Perl).
 # Gilt für die lokale Entwicklung und später für die Desktop-App.

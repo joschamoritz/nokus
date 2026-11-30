@@ -114,6 +114,11 @@ pub fn restore_backup(
         restored
             .conn()
             .execute("DELETE FROM meta WHERE key = 'device_id'", [])?;
+        // Neues Gerät: Kopplungen und Abgleichstand gehören zum alten und gelten nicht mehr
+        restored.conn().execute_batch(
+            "DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;
+             DELETE FROM sync_peer; DELETE FROM sync_conflict;",
+        )?;
     }
     remove_db_files(target)?;
     std::fs::rename(&tmp, target).map_err(|e| CoreError::Data(e.to_string()))?;

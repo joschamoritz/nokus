@@ -182,6 +182,14 @@ const MIGRATIONS: &[&str] = &[
         remote_origin TEXT, created TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0,
         UNIQUE (kind, tbl, pk)
      );",
+    // 13: Kopplung mit dem anderen Gerät (gemeinsamer Schlüssel) und angefangene Kopplung (QR)
+    "CREATE TABLE sync_pairing (
+        peer TEXT PRIMARY KEY, label TEXT NOT NULL, key BLOB NOT NULL, created TEXT NOT NULL
+     );
+     CREATE TABLE sync_pairing_pending (
+        id INTEGER PRIMARY KEY CHECK (id = 1), secret BLOB NOT NULL, pair_secret BLOB NOT NULL,
+        label TEXT NOT NULL, created TEXT NOT NULL
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
