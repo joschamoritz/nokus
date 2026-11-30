@@ -267,7 +267,7 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
         let oberstufe = book.scale == Scale::Points;
         for (node, label) in leaves.iter().take(2) {
             let (name, when, scale) = match label.as_str() {
-                "Schriftlich" => ("KA 1", date!(2026 - 10 - 09), Scale::Percent),
+                "Schriftlich" => ("KA 1", date!(2026 - 10 - 09), Scale::GradesTendency),
                 "Klausuren" => ("Klausur 1", date!(2026 - 10 - 14), Scale::Points),
                 _ if oberstufe => ("Referat", date!(2026 - 11 - 18), Scale::Points),
                 _ => ("Abgabe 1", date!(2026 - 11 - 20), Scale::GradesTendency),

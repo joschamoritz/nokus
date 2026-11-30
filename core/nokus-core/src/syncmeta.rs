@@ -44,7 +44,13 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     ("year_share", &["course"]),
     ("year_grade", &["course", "person"]),
     ("feedback_given", &["course", "half", "person"]),
+    // ab Migration 15
+    ("subject_color", &["subject"]),
+    ("app_setting", &["key"]),
 ];
+
+/// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
+pub const V11_TABLES: usize = 25;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -110,6 +116,49 @@ fn pk_expr(prefix: &str, cols: &[&str]) -> String {
 
 /// SQL der Migration: Spalten, Löschmarken-Tabelle, Trigger, Erstversion aller Zeilen.
 pub fn migration_sql() -> String {
+    migration_sql_for(&SYNC_TABLES[..V11_TABLES])
+}
+
+/// Trigger für Zeilenversion und Löschmarken einer Tabelle (Spalten hlc/origin vorhanden).
+fn triggers_sql(t: &str, cols: &[&str]) -> String {
+    let new_pk = pk_expr("NEW", cols);
+    let old_pk = pk_expr("OLD", cols);
+    format!(
+        "CREATE INDEX {t}_by_hlc ON {t}(hlc);
+         CREATE TRIGGER sync_{t}_ins AFTER INSERT ON {t} FOR EACH ROW BEGIN
+            DELETE FROM tombstone WHERE tbl = '{t}' AND pk = {new_pk};
+            UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin()
+             WHERE rowid = NEW.rowid AND NEW.hlc = '';
+         END;
+         CREATE TRIGGER sync_{t}_upd AFTER UPDATE ON {t} FOR EACH ROW WHEN NEW.hlc IS OLD.hlc BEGIN
+            UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin() WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER sync_{t}_del AFTER DELETE ON {t} FOR EACH ROW BEGIN
+            INSERT INTO tombstone(tbl, pk, hlc, origin) VALUES ('{t}', {old_pk}, nokus_hlc(), nokus_origin())
+            ON CONFLICT(tbl, pk) DO UPDATE SET hlc = excluded.hlc, origin = excluded.origin;
+         END;\n"
+    )
+}
+
+/// Migration 15: Fächerfarben und abgeglichene Einstellungen (z. B. WebUntis-Link).
+pub fn migration_15_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE subject_color (
+            subject TEXT PRIMARY KEY, palette INTEGER NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT ''
+         );
+         CREATE TABLE app_setting (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT ''
+         );\n",
+    );
+    for (t, cols) in &SYNC_TABLES[V11_TABLES..] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+fn migration_sql_for(tables: &[(&str, &[&str])]) -> String {
     let mut sql = String::from(
         "CREATE TABLE tombstone (
             tbl TEXT NOT NULL, pk TEXT NOT NULL, hlc TEXT NOT NULL, origin TEXT NOT NULL,
@@ -117,7 +166,7 @@ pub fn migration_sql() -> String {
          );
          CREATE INDEX tombstone_by_hlc ON tombstone(hlc);\n",
     );
-    for (t, cols) in SYNC_TABLES {
+    for (t, cols) in tables {
         let new_pk = pk_expr("NEW", cols);
         let old_pk = pk_expr("OLD", cols);
         sql.push_str(&format!(

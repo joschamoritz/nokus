@@ -788,13 +788,34 @@ impl Store {
 
     /// Stunden eines Tages (für „Heute“), nach Beginn sortiert.
     pub fn lessons_on(&self, date: Date) -> Result<Vec<Lesson>, CoreError> {
-        let mut st = self.conn().prepare(
+        self.lessons_where("l.date = ?1", &[&d(&date)])
+    }
+
+    /// Kursbuch: alle Stunden einer Lerngruppe im Zeitraum, nach Datum und Beginn.
+    pub fn lessons_of_course(
+        &self,
+        course: Uuid,
+        from: Date,
+        to: Date,
+    ) -> Result<Vec<Lesson>, CoreError> {
+        self.lessons_where(
+            "l.course = ?1 AND l.date BETWEEN ?2 AND ?3",
+            &[&course.to_string(), &d(&from), &d(&to)],
+        )
+    }
+
+    fn lessons_where(
+        &self,
+        filter: &str,
+        args: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<Lesson>, CoreError> {
+        let mut st = self.conn().prepare(&format!(
             "SELECT l.id, l.course, c.label, l.date, l.start, l.end, l.periods, l.room, l.status,
                     l.status_note, l.topic
              FROM lesson l JOIN course c ON c.id = l.course
-             WHERE l.date = ?1 ORDER BY l.start",
-        )?;
-        let rows = st.query_map([d(&date)], |r| {
+             WHERE {filter} ORDER BY l.date, l.start"
+        ))?;
+        let rows = st.query_map(args, |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,

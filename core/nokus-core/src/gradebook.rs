@@ -27,6 +27,8 @@ pub struct GradeRow {
     pub impression_result: Option<ImpressionResult>,
     /// Rohwert und Status je Leistung
     pub scores: HashMap<Uuid, (String, ScoreStatus)>,
+    /// Errechnete Note mit Tendenz für Leistungen in Prozent (über den Notenschlüssel)
+    pub percent_grades: HashMap<Uuid, String>,
     pub evaluation: Evaluation,
     pub proposal: Option<Proposal>,
     pub set_grade: Option<String>,
@@ -610,6 +612,17 @@ impl Store {
             let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
             let imp = evaluate_impressions(&symbols, &curve);
             let own = scores.remove(&m.person_id).unwrap_or_default();
+            let percent_grades = own
+                .iter()
+                .filter_map(|(a, (raw, st))| {
+                    let asm = plain.iter().find(|x| x.id == *a)?;
+                    if asm.scale != Scale::Percent || *st != ScoreStatus::Value {
+                        return None;
+                    }
+                    grades::score_value(raw, Scale::Percent, &key)
+                        .map(|v| (*a, grades::tendency_label(v)))
+                })
+                .collect();
             let evaluation = evaluate(
                 &nodes,
                 &plain,
@@ -628,6 +641,7 @@ impl Store {
                 impressions: imps,
                 impression_result: imp,
                 scores: own,
+                percent_grades,
                 evaluation,
                 proposal,
                 set_grade: set.remove(&m.person_id),

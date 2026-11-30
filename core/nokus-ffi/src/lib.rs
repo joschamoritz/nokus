@@ -1075,6 +1075,8 @@ pub struct ScoreInfo {
     pub raw: String,
     /// "value", "makeup_pending", "exempt"
     pub status: String,
+    /// Bei Leistungen in Prozent: errechnete Note mit Tendenz (Notenschlüssel)
+    pub percent_grade: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1246,6 +1248,7 @@ impl NokusStore {
                         .iter()
                         .map(|(a, (raw, st))| ScoreInfo {
                             assessment_id: a.to_string(),
+                            percent_grade: r.percent_grades.get(a).cloned(),
                             raw: raw.clone(),
                             status: match st {
                                 grades::ScoreStatus::Value => "value",
@@ -2228,6 +2231,67 @@ pub fn restore_backup(
         &PathBuf::from(target_path),
         &key,
     )?)
+}
+
+// ---------------------------------------------------------------- Kursbuch, Fächerfarben, Einstellungen
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct SubjectColorInfo {
+    pub subject: String,
+    /// Index in der Farbpalette der App
+    pub palette: i64,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Kursbuch: alle Stunden einer Lerngruppe im Zeitraum mit Thema, Status und Markierungen.
+    pub fn course_lessons(
+        &self,
+        course_id: String,
+        start: String,
+        end: String,
+    ) -> Result<Vec<LessonInfo>, NokusError> {
+        let store = self.lock()?;
+        store
+            .lessons_of_course(id(&course_id)?, date(&start)?, date(&end)?)?
+            .into_iter()
+            .map(|l| {
+                let marks = store.lesson_marks(l.id)?;
+                let mut info = lesson_info(l);
+                info.impressions = marks.impressions;
+                info.absent = marks.absent;
+                info.assessments = marks.assessments;
+                Ok(info)
+            })
+            .collect()
+    }
+
+    /// Fächerfarben (werden zwischen iPad und PC abgeglichen).
+    pub fn subject_colors(&self) -> Result<Vec<SubjectColorInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .subject_colors()?
+            .into_iter()
+            .map(|(subject, palette)| SubjectColorInfo { subject, palette })
+            .collect())
+    }
+
+    pub fn set_subject_color(
+        &self,
+        subject: String,
+        palette: Option<i64>,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_subject_color(&subject, palette)?)
+    }
+
+    /// Abgeglichene Einstellung, z. B. "webuntis_link".
+    pub fn setting(&self, key: String) -> Result<Option<String>, NokusError> {
+        Ok(self.lock()?.setting(&key)?)
+    }
+
+    pub fn set_setting(&self, key: String, value: Option<String>) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_setting(&key, value.as_deref())?)
+    }
 }
 
 // ---------------------------------------------------------------- Abgleich iPad ↔ PC

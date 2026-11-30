@@ -193,6 +193,8 @@ const MIGRATIONS: &[&str] = &[
     // 14: Ordner-Weg – zuletzt geschriebenes und gelesenes Paket je Partner
     "ALTER TABLE sync_peer ADD COLUMN last_written TEXT NOT NULL DEFAULT '';
      ALTER TABLE sync_peer ADD COLUMN last_read TEXT NOT NULL DEFAULT '';",
+    // 15: Fächerfarben und abgeglichene Einstellungen (SQL aus syncmeta.rs)
+    "-- sync15",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -282,6 +284,8 @@ impl Store {
             let tx = self.conn.transaction()?;
             if *sql == "-- syncmeta" {
                 tx.execute_batch(&syncmeta::migration_sql())?;
+            } else if *sql == "-- sync15" {
+                tx.execute_batch(&syncmeta::migration_15_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }
