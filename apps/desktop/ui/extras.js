@@ -309,3 +309,33 @@ async function renderSelfDoc() {
       el("span", { class: "muted small" }, "Im Druckdialog „Microsoft Print to PDF“ wählen. Name, Schule, Eigentum der Geräte und Unterschriften ergänzt du von Hand.")),
     page));
 }
+
+// ------------------------------------------------------------ Löschfristen (§ 9 Abs. 2 VO-DV I)
+
+async function renderRetention() {
+  const [groups, log] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log")]);
+  const due = groups.filter((g) => g.due).reduce((n, g) => n + g.persons, 0);
+  const result = el("p", { class: "toastline" });
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    section("Fristen",
+      groups.length ? groups.map((g) => el("div", { class: "row person" },
+        el("span", {}, el("strong", {}, g.school_year ? `Schuljahr ${g.school_year}` : "Ohne Lerngruppe"),
+          el("span", { class: "muted small" }, ` · ${g.persons} Personen · löschen spätestens am ${dateDe(g.deadline)}`),
+          g.courses.length ? el("div", { class: "muted small" }, g.courses.join(", ")) : null),
+        el("span", { class: `badge${g.due ? " over" : g.soon ? " soonb" : ""}` }, g.due ? "fällig" : g.soon ? "bald fällig" : `Frist ${dateDe(g.deadline)}`)))
+        : el("p", { class: "muted" }, "Keine Personen gespeichert."),
+      el("p", { class: "muted small" }, "Gelöscht wird ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.")),
+    due ? section("Löschen",
+      el("button", { class: "danger", onclick: async () => {
+        if (!confirm(`${due} Personen endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;
+        try {
+          const r = await invoke("delete_due");
+          toast(`Gelöscht: ${r.persons} Personen, ${r.courses} Lerngruppen, ${r.school_years} Schuljahre.`);
+          await refresh();
+          render();
+        } catch (e) { showError("#error", e); }
+      } }, `Jetzt löschen: ${due} Personen`),
+      el("p", { class: "muted small" }, "Gelöscht werden Namen, Noten, Leistungswerte, Eindrücke, Fehlzeiten, Vermerke und Sitzplätze dieser Personen, dazu Lerngruppen und Schuljahre, die dadurch leer sind. Über den Abgleich auch auf dem gekoppelten iPad. Selbst erstellte Sicherungsdateien löschst du selbst.")) : null,
+    result,
+    log.length ? section("Löschprotokoll", log.map((e) => el("div", { class: "small" }, `${dateDe(e.done_on)}: ${e.persons} Personen, ${e.courses} Lerngruppen, ${e.school_years} Schuljahre`))) : null));
+}

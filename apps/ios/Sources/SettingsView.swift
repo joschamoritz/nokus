@@ -77,6 +77,11 @@ struct SettingsView: View {
             }
             Section {
                 NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
+                NavigationLink {
+                    RetentionView(model: model)
+                } label: {
+                    LabeledContent("Löschfristen", value: model.retentionDue > 0 ? "\(model.retentionDue) fällig" : "")
+                }
                 NavigationLink("Rechtsgrundlagen") { LegalView() }
             } header: {
                 Text("Datenschutz und Recht")

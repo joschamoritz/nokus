@@ -1,0 +1,399 @@
+//! Löschfristen nach § 9 Abs. 2 VO-DV I: Daten auf privaten Geräten werden ein Jahr nach Ablauf
+//! des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt
+//! unterrichtet hat.
+//!
+//! Als „zuletzt unterrichtet“ gilt einheitlich das **Ende des Schuljahres**, in dem die Person
+//! zuletzt Mitglied einer eigenen Lerngruppe war (Entscheidung 30.11.2026). Frist = 31.12. des
+//! Folgejahres. NoKuS erinnert und löscht auf Knopfdruck; über den Abgleich auch auf dem anderen
+//! Gerät (Löschmarken). Das Löschprotokoll enthält keine Personendaten.
+
+use rusqlite::params;
+use serde::Serialize;
+use time::{Date, Duration, Month};
+
+use crate::store::Store;
+use crate::CoreError;
+
+/// So viele Tage vor der Frist erscheint sie als „bald fällig“.
+pub const SOON_DAYS: i64 = 90;
+
+/// Personen mit derselben Frist (alle, deren letztes Schuljahr gleich ist).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RetentionGroup {
+    /// Bezeichnung des Schuljahres; leer bei Personen ohne Lerngruppe
+    pub school_year: String,
+    pub school_year_end: Option<Date>,
+    /// Spätester Löschtermin
+    pub deadline: Date,
+    pub persons: u32,
+    /// Lerngruppen des Schuljahres (Namen, keine Personen)
+    pub courses: Vec<String>,
+    pub due: bool,
+    pub soon: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DeletionReport {
+    pub persons: u32,
+    pub courses: u32,
+    pub school_years: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeletionLogEntry {
+    pub done_on: String,
+    pub persons: u32,
+    pub courses: u32,
+    pub school_years: u32,
+}
+
+/// Frist zu einem Schuljahresende: 31.12. des Folgejahres.
+pub fn deadline_for(end: Date) -> Date {
+    Date::from_calendar_date(end.year() + 1, Month::December, 31).expect("gültiges Datum")
+}
+
+/// Person und (Ende, Kennung) ihres letzten Schuljahres.
+type PersonLastYear = (String, Option<(String, String)>);
+
+fn pd(s: &str) -> Result<Date, CoreError> {
+    Date::parse(s, time::macros::format_description!("[year]-[month]-[day]"))
+        .map_err(|_| CoreError::Data(format!("Datum „{s}“ unlesbar")))
+}
+
+impl Store {
+    /// (Person, Ende des letzten Schuljahres) – None bei Personen ohne Mitgliedschaft.
+    fn last_years(&self) -> Result<Vec<PersonLastYear>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT p.id,
+                    (SELECT sy.end FROM membership m JOIN course c ON c.id = m.course
+                       JOIN school_year sy ON sy.id = c.school_year
+                      WHERE m.person = p.id ORDER BY sy.end DESC LIMIT 1),
+                    (SELECT sy.id FROM membership m JOIN course c ON c.id = m.course
+                       JOIN school_year sy ON sy.id = c.school_year
+                      WHERE m.person = p.id ORDER BY sy.end DESC LIMIT 1)
+             FROM person p",
+        )?;
+        let rows = st
+            .query_map([], |r| {
+                let id: String = r.get(0)?;
+                let end: Option<String> = r.get(1)?;
+                let year: Option<String> = r.get(2)?;
+                Ok((id, end.zip(year)))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Überblick über die Löschfristen, früheste zuerst.
+    pub fn retention_overview(&self, today: Date) -> Result<Vec<RetentionGroup>, CoreError> {
+        let years = self.school_years()?;
+        let mut groups: Vec<RetentionGroup> = Vec::new();
+        for (_, last) in self.last_years()? {
+            let (label, end, year_id) = match &last {
+                Some((end, year)) => {
+                    let e = pd(end)?;
+                    let label = years
+                        .iter()
+                        .find(|y| y.id.to_string() == *year)
+                        .map(|y| y.label.clone())
+                        .unwrap_or_default();
+                    (label, Some(e), Some(year.clone()))
+                }
+                None => (String::new(), None, None),
+            };
+            let deadline = end.map(deadline_for).unwrap_or(today);
+            if let Some(g) = groups.iter_mut().find(|g| g.school_year_end == end) {
+                g.persons += 1;
+                continue;
+            }
+            let courses = match &year_id {
+                Some(y) => {
+                    let mut st = self.conn().prepare(
+                        "SELECT label FROM course WHERE school_year = ?1 ORDER BY label",
+                    )?;
+                    let v = st
+                        .query_map([y], |r| r.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    v
+                }
+                None => vec![],
+            };
+            groups.push(RetentionGroup {
+                school_year: label,
+                school_year_end: end,
+                deadline,
+                persons: 1,
+                courses,
+                due: deadline <= today,
+                soon: deadline > today && deadline - today <= Duration::days(SOON_DAYS),
+            });
+        }
+        groups.sort_by_key(|g| g.deadline);
+        Ok(groups)
+    }
+
+    /// Löscht alle Personen, deren Frist erreicht ist, samt allen Einträgen; danach Lerngruppen
+    /// und Schuljahre, die dadurch leer sind und deren Frist ebenfalls erreicht ist.
+    pub fn delete_due_data(&mut self, today: Date) -> Result<DeletionReport, CoreError> {
+        let due: Vec<String> = self
+            .last_years()?
+            .into_iter()
+            .filter(|(_, last)| match last {
+                Some((end, _)) => pd(end).map(|e| deadline_for(e) <= today).unwrap_or(false),
+                None => true,
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let years: Vec<(String, String)> = {
+            let mut st = self.conn().prepare("SELECT id, end FROM school_year")?;
+            let v = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            v
+        };
+        let due_years: Vec<String> = years
+            .into_iter()
+            .filter(|(_, end)| pd(end).map(|e| deadline_for(e) <= today).unwrap_or(false))
+            .map(|(id, _)| id)
+            .collect();
+
+        let tx = self.conn_mut().transaction()?;
+        tx.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS del_p (id TEXT PRIMARY KEY);
+             CREATE TEMP TABLE IF NOT EXISTS del_c (id TEXT PRIMARY KEY);
+             CREATE TEMP TABLE IF NOT EXISTS del_y (id TEXT PRIMARY KEY);
+             DELETE FROM del_p; DELETE FROM del_c; DELETE FROM del_y;",
+        )?;
+        for p in &due {
+            tx.execute("INSERT INTO del_p(id) VALUES (?1)", [p])?;
+        }
+        // Personen mit allen Einträgen
+        tx.execute_batch(
+            "DELETE FROM attendance WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM impression WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM quick_mark WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM seat WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM score WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM set_grade WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM set_part_grade WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM warning WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM year_grade WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM feedback_given WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
+             DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_p);
+             DELETE FROM person WHERE id IN (SELECT id FROM del_p);",
+        )?;
+        // Leere Lerngruppen, deren Schuljahr die Frist erreicht hat
+        for y in &due_years {
+            tx.execute(
+                "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1
+                   AND NOT EXISTS (SELECT 1 FROM membership m WHERE m.course = c.id)",
+                [y],
+            )?;
+        }
+        tx.execute_batch(
+            "DELETE FROM attendance WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM impression WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM quick_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM lesson WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM timetable_slot WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM seat WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM seat_layout WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM score WHERE assessment IN (SELECT a.id FROM assessment a JOIN grade_node n ON n.id = a.node
+                                                    WHERE n.course IN (SELECT id FROM del_c));
+             DELETE FROM assessment WHERE node IN (SELECT id FROM grade_node WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM grade_node WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM grade_book WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM set_grade WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM set_part_grade WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM warning WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM year_share WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM year_grade WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM feedback_given WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM period WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_c);
+             DELETE FROM course WHERE id IN (SELECT id FROM del_c);",
+        )?;
+        // Leere Schuljahre, deren Frist erreicht ist
+        for y in &due_years {
+            tx.execute(
+                "INSERT OR IGNORE INTO del_y(id) SELECT ?1 WHERE NOT EXISTS
+                   (SELECT 1 FROM course WHERE school_year = ?1)",
+                [y],
+            )?;
+        }
+        tx.execute_batch(
+            "DELETE FROM timetable_slot WHERE version IN (SELECT id FROM timetable_version WHERE school_year IN (SELECT id FROM del_y));
+             DELETE FROM timetable_version WHERE school_year IN (SELECT id FROM del_y);
+             DELETE FROM calendar_exception WHERE school_year IN (SELECT id FROM del_y);
+             DELETE FROM period WHERE school_year IN (SELECT id FROM del_y);
+             DELETE FROM school_year WHERE id IN (SELECT id FROM del_y);",
+        )?;
+        let count = |t: &str| -> Result<u32, CoreError> {
+            Ok(tx.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
+                r.get::<_, u32>(0)
+            })?)
+        };
+        let report = DeletionReport {
+            persons: count("del_p")?,
+            courses: count("del_c")?,
+            school_years: count("del_y")?,
+        };
+        if report != DeletionReport::default() {
+            tx.execute(
+                "INSERT INTO deletion_log(done_on, persons, courses, school_years) VALUES (?1, ?2, ?3, ?4)",
+                params![today.to_string(), report.persons, report.courses, report.school_years],
+            )?;
+        }
+        tx.execute_batch("DELETE FROM del_p; DELETE FROM del_c; DELETE FROM del_y;")?;
+        tx.commit()?;
+        Ok(report)
+    }
+
+    /// Löschprotokoll (ohne Personendaten), neueste zuerst.
+    pub fn deletion_log(&self) -> Result<Vec<DeletionLogEntry>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT done_on, persons, courses, school_years FROM deletion_log ORDER BY id DESC",
+        )?;
+        let rows = st
+            .query_map([], |r| {
+                Ok(DeletionLogEntry {
+                    done_on: r.get(0)?,
+                    persons: r.get(1)?,
+                    courses: r.get(2)?,
+                    school_years: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn demo() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[6; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        (dir, s)
+    }
+
+    fn n(s: &Store, t: &str) -> i64 {
+        s.conn()
+            .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn frist_ist_ende_des_folgejahres() {
+        assert_eq!(deadline_for(date!(2027 - 07 - 31)), date!(2028 - 12 - 31));
+        let (_d, s) = demo();
+        let g = s.retention_overview(date!(2026 - 11 - 30)).unwrap();
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].deadline, date!(2028 - 12 - 31));
+        assert_eq!(g[0].persons, 101);
+        assert!(!g[0].due && !g[0].soon);
+        assert_eq!(g[0].courses.len(), 5);
+        let soon = s.retention_overview(date!(2028 - 11 - 01)).unwrap();
+        assert!(soon[0].soon);
+        assert!(s.retention_overview(date!(2028 - 12 - 31)).unwrap()[0].due);
+    }
+
+    #[test]
+    fn vor_der_frist_wird_nichts_geloescht() {
+        let (_d, mut s) = demo();
+        let r = s.delete_due_data(date!(2028 - 12 - 30)).unwrap();
+        assert_eq!(r, DeletionReport::default());
+        assert_eq!(n(&s, "person"), 101);
+        assert!(s.deletion_log().unwrap().is_empty());
+    }
+
+    #[test]
+    fn nach_der_frist_ist_alles_weg_und_protokolliert() {
+        let (_d, mut s) = demo();
+        let r = s.delete_due_data(date!(2028 - 12 - 31)).unwrap();
+        assert_eq!((r.persons, r.courses, r.school_years), (101, 5, 1));
+        for t in [
+            "person",
+            "membership",
+            "score",
+            "impression",
+            "attendance",
+            "lesson",
+            "course",
+            "school_year",
+            "grade_node",
+            "assessment",
+            "set_grade",
+            "calendar_exception",
+            "timetable_version",
+        ] {
+            assert_eq!(n(&s, t), 0, "{t} nicht leer");
+        }
+        // Änderungsprotokoll ohne Inhalte, Löschprotokoll ohne Namen
+        let with_values: i64 = s
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM ops WHERE value IS NOT NULL AND value <> '1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(with_values, 0);
+        let log = s.deletion_log().unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].persons, 101);
+    }
+
+    #[test]
+    fn wer_im_neuen_schuljahr_bleibt_wird_nicht_geloescht() {
+        let (_d, mut s) = demo();
+        // neues Schuljahr, eine Person weiter unterrichtet
+        let y = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let c = s.create_course(y.id, "11a Deutsch", "", "", "").unwrap();
+        let old_year = s.school_years().unwrap()[0].id;
+        let old_course = s.courses(old_year).unwrap()[0].id;
+        let keep = s.members(old_course, date!(2026 - 11 - 30)).unwrap()[0].person_id;
+        s.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, '2027-08-15', 'test')",
+                params![uuid::Uuid::now_v7().to_string(), keep.to_string(), c.id.to_string()],
+            )
+            .unwrap();
+        let g = s.retention_overview(date!(2028 - 12 - 31)).unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].persons, g[0].due), (100, true));
+        assert_eq!((g[1].deadline, g[1].persons), (date!(2029 - 12 - 31), 1));
+        let r = s.delete_due_data(date!(2028 - 12 - 31)).unwrap();
+        assert_eq!(r.persons, 100);
+        // Die bleibende Person behält ihre alte Mitgliedschaft; Lerngruppe und Schuljahr bleiben
+        assert_eq!(n(&s, "person"), 1);
+        assert!(r.courses < 5);
+        assert_eq!(r.school_years, 0);
+    }
+
+    #[test]
+    fn loeschung_wandert_zum_anderen_geraet() {
+        let (dir, mut a) = demo();
+        let mut b = Store::open(&dir.path().join("b.db"), &[7; 32]).unwrap();
+        let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
+        b.apply_changes(&a.export_changes(&idb).unwrap()).unwrap();
+        a.apply_changes(&b.export_changes(&ida).unwrap()).unwrap();
+        a.delete_due_data(date!(2028 - 12 - 31)).unwrap();
+        b.apply_changes(&a.export_changes(&idb).unwrap()).unwrap();
+        assert_eq!(n(&b, "person"), 0);
+        assert_eq!(n(&b, "score"), 0);
+        assert_eq!(n(&b, "course"), 0);
+    }
+}

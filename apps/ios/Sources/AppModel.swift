@@ -53,6 +53,8 @@ final class AppModel {
             status = try store.status()
             try loadSubjectColors(store)
             try migrateWebUntisLink(store)
+            retentionDue = try store.retentionOverview(today: ISODay.string(.now))
+                .filter(\.due).reduce(0) { $0 + Int($1.persons) }
         } catch {
             message = error.localizedDescription
         }
@@ -204,6 +206,9 @@ final class AppModel {
         SubjectPalette.clearLegacy()
         subjectColors = map
     }
+
+    /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
+    private(set) var retentionDue = 0
 
     // MARK: WebUntis-Link (in der Datenbank, wird mit dem PC abgeglichen)
 

@@ -246,3 +246,6 @@ dialog:has(table.manual) { width: 900px; }
   .selfdoc { max-width: none; margin: 0; }
   .selfdoc section { break-inside: avoid; }
 }
+
+.badge.soonb { background: var(--neg-soft); color: var(--late); }
+.linkrow.neg { color: var(--neg); }

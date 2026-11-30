@@ -91,6 +91,8 @@ struct Overview {
     colors: Vec<(String, i64)>,
     /// WebUntis-Link eingetragen?
     webuntis: bool,
+    /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
+    retention_due: u32,
 }
 
 fn open_session(paths: &Paths) -> Result<Session, String> {
@@ -173,6 +175,14 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                 .setting(nokus_core::settings::WEBUNTIS_LINK)
                 .map_err(err)?
                 .is_some(),
+            retention_due: s
+                .store
+                .retention_overview(today())
+                .map_err(err)?
+                .iter()
+                .filter(|g| g.due)
+                .map(|g| g.persons)
+                .sum(),
         })
     })
 }
@@ -636,6 +646,8 @@ fn call_on(
         set_setting(key: String, value: Option<String>),
         dismiss_deviation(key: String),
         self_documentation(device: String, sync_mode: String, cloud_service: String, lock_minutes: Option<u32>, today: String),
+        retention_overview(today: String),
+        deletion_log(),
         set_lesson_room(lesson_id: String, room: String),
     )
 }
@@ -821,6 +833,18 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
     })
 }
 
+/// Fällige Daten löschen (§ 9 Abs. 2 VO-DV I); die Kopie „Stand vor dem letzten Abgleich“
+/// wird mit entfernt, weil sie die gelöschten Daten noch enthielte.
+#[tauri::command]
+fn delete_due(app: State<App>) -> Result<nokus_core::retention::DeletionReport, String> {
+    let r = with(&app, |s| s.store.delete_due_data(today()).map_err(err))?;
+    let snap = app.paths.snapshot();
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", snap.display()));
+    }
+    Ok(r)
+}
+
 /// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
@@ -872,6 +896,7 @@ fn main() {
             part_grades,
             read_text,
             fetch_webuntis,
+            delete_due,
             write_text
         ])
         .on_window_event(|window, event| {

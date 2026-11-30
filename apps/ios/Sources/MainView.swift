@@ -163,6 +163,20 @@ private struct TodayView: View {
                     Text("Abgleich mit dem PC")
                 }
             }
+            if !privacyOn, model.retentionDue > 0 {
+                Section {
+                    NavigationLink {
+                        RetentionView(model: model)
+                    } label: {
+                        Label("Löschfrist erreicht: \(model.retentionDue) Personen", systemImage: "trash")
+                            .foregroundStyle(Theme.neg)
+                    }
+                } header: {
+                    Text("Datenschutz")
+                } footer: {
+                    Text("§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")
+                }
+            }
             if !privacyOn {
                 DeadlinesSection(app: model)
             }

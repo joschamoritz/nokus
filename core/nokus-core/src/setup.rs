@@ -115,10 +115,9 @@ pub(crate) fn record<T: Serialize>(
     value: Option<&T>,
 ) -> Result<(), CoreError> {
     let now = OffsetDateTime::now_utc();
-    let json = match value {
-        Some(v) => Some(serde_json::to_string(v).map_err(|e| CoreError::Data(e.to_string()))?),
-        None => None,
-    };
+    // Nur ob geändert ("1") oder gelöscht (NULL), keine Inhalte: Das Protokoll ist Verlauf, keine
+    // zweite Kopie der Daten (Löschfristen, § 9 Abs. 2 VO-DV I). Abgeglichen wird über die Zeilen.
+    let json = value.map(|_| "1".to_string());
     // HLC (vereinfacht für v0.1): UTC-Zeitstempel in Nanosekunden + Gerät; der Sync (v0.2) baut darauf auf.
     let hlc = format!("{:020}-{device}", now.unix_timestamp_nanos());
     tx.execute(

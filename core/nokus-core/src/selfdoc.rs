@@ -256,13 +256,13 @@ impl Store {
 
         let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
         let deadline = year.as_ref().map(|y| y.end.year() + 1);
-        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien eingeschlossen.".into());
+        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien eingeschlossen. Als Zeitpunkt des letzten Unterrichts gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
         if let Some(d) = deadline {
             s.paragraphs.push(format!(
-                "Für Lerngruppen, die mit diesem Schuljahr enden, also spätestens am 31.12.{d}."
+                "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am 31.12.{d}."
             ));
         }
-        s.paragraphs.push("Gelöscht wird in der App auf jedem Gerät („Alles löschen“ in den Einstellungen); Sicherungsdateien löscht die Lehrkraft selbst. Eine Löschung je Lerngruppe mit Erinnerung an die Frist ist in Vorbereitung.".into());
+        s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien löscht die Lehrkraft.".into());
         sections.push(s);
 
         let mut s = section("10. Rechte der Betroffenen");

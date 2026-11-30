@@ -363,6 +363,7 @@ const SETTINGS_PAGES = {
   colors: "Fächerfarben",
   webuntis: "WebUntis-Kalender",
   selfdoc: "Selbstdokumentation für die Genehmigung",
+  retention: "Löschfristen",
   sync: "Abgleich mit dem iPad",
 };
 
@@ -382,6 +383,7 @@ async function renderSettings() {
   $("#title").textContent = page ? SETTINGS_PAGES[page] : "Einstellungen";
   if (page === "sync") return renderSync();
   if (page === "selfdoc") return renderSelfDoc();
+  if (page === "retention") return renderRetention();
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -422,6 +424,7 @@ async function renderSettings() {
     el("p", { class: "muted small" }, "Eine Sicherung erstellst du am iPad (Einstellungen → Sicherung erstellen). Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
   groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Datenschutz und Recht"),
     settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
+    settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
     el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt die Anlage dazu mit dem aktuellen Stand. Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen; Rechtsgrundlagen mit Wortlaut stehen in der iPad-App.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }
@@ -513,6 +516,12 @@ async function renderToday() {
     parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich mit dem iPad"),
       el("button", { class: "linkrow", onclick: () => { state.view = "settings"; state.settingsPage = "sync"; render(); } },
         `${state.overview.conflicts} Einträge: bitte entscheiden oder Hinweise ansehen ›`)));
+  }
+  if (state.overview.retention_due) {
+    parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Datenschutz"),
+      el("button", { class: "linkrow neg", onclick: () => { state.view = "settings"; state.settingsPage = "retention"; render(); } },
+        `Löschfrist erreicht: ${state.overview.retention_due} Personen – jetzt löschen ›`),
+      el("p", { class: "muted small" }, "§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")));
   }
   const dl = await deadlinesSection();
   if (dl) parts.push(dl);

@@ -2329,6 +2329,80 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Löschfristen (§ 9 Abs. 2 VO-DV I)
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct RetentionGroupInfo {
+    pub school_year: String,
+    pub school_year_end: Option<String>,
+    pub deadline: String,
+    pub persons: u32,
+    pub courses: Vec<String>,
+    pub due: bool,
+    pub soon: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DeletionReportInfo {
+    pub persons: u32,
+    pub courses: u32,
+    pub school_years: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DeletionLogInfo {
+    pub done_on: String,
+    pub persons: u32,
+    pub courses: u32,
+    pub school_years: u32,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Löschfristen je Schuljahr (früheste zuerst).
+    pub fn retention_overview(&self, today: String) -> Result<Vec<RetentionGroupInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .retention_overview(date(&today)?)?
+            .into_iter()
+            .map(|g| RetentionGroupInfo {
+                school_year: g.school_year,
+                school_year_end: g.school_year_end.map(|d| d.to_string()),
+                deadline: g.deadline.to_string(),
+                persons: g.persons,
+                courses: g.courses,
+                due: g.due,
+                soon: g.soon,
+            })
+            .collect())
+    }
+
+    /// Alles löschen, dessen Frist erreicht ist (auch auf dem gekoppelten Gerät, über den Abgleich).
+    pub fn delete_due_data(&self, today: String) -> Result<DeletionReportInfo, NokusError> {
+        let r = self.lock()?.delete_due_data(date(&today)?)?;
+        Ok(DeletionReportInfo {
+            persons: r.persons,
+            courses: r.courses,
+            school_years: r.school_years,
+        })
+    }
+
+    /// Löschprotokoll ohne Personendaten.
+    pub fn deletion_log(&self) -> Result<Vec<DeletionLogInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .deletion_log()?
+            .into_iter()
+            .map(|e| DeletionLogInfo {
+                done_on: e.done_on,
+                persons: e.persons,
+                courses: e.courses,
+                school_years: e.school_years,
+            })
+            .collect())
+    }
+}
+
 // ---------------------------------------------------------------- Selbstdokumentation (§ 2 Abs. 2 VO-DV I)
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]

@@ -24,6 +24,7 @@ pub mod pairing;
 pub mod periods;
 pub mod replica;
 pub mod report;
+pub mod retention;
 pub mod schedule;
 pub mod selfdoc;
 pub mod settings;

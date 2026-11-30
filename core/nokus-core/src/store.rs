@@ -195,6 +195,12 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE sync_peer ADD COLUMN last_read TEXT NOT NULL DEFAULT '';",
     // 15: Fächerfarben und abgeglichene Einstellungen (SQL aus syncmeta.rs)
     "-- sync15",
+    // 16: Löschfristen – Protokoll ohne Personendaten; Änderungsprotokoll ohne Inhalte
+    "CREATE TABLE deletion_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, done_on TEXT NOT NULL,
+        persons INTEGER NOT NULL, courses INTEGER NOT NULL, school_years INTEGER NOT NULL
+     );
+     UPDATE ops SET value = '1' WHERE value IS NOT NULL;",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
