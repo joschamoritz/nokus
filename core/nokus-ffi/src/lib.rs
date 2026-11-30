@@ -2704,6 +2704,60 @@ pub fn restore_sync_snapshot(
     )?)
 }
 
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LegalNormInfo {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub text: String,
+    pub in_app: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LegalGroupInfo {
+    pub title: String,
+    pub norms: Vec<LegalNormInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LegalBasisInfo {
+    pub note: String,
+    pub disclaimer: String,
+    pub checked: String,
+    pub sources: Vec<String>,
+    pub groups: Vec<LegalGroupInfo>,
+}
+
+/// Rechtsgrundlagen (NRW) mit Wortlaut – eine Quelle für iPad und PC.
+#[uniffi::export]
+pub fn legal_basis() -> LegalBasisInfo {
+    let b = nokus_core::legal::legal_basis();
+    LegalBasisInfo {
+        note: b.note,
+        disclaimer: b.disclaimer,
+        checked: b.checked,
+        sources: b.sources,
+        groups: b
+            .groups
+            .into_iter()
+            .map(|g| LegalGroupInfo {
+                title: g.title,
+                norms: g
+                    .norms
+                    .into_iter()
+                    .map(|n| LegalNormInfo {
+                        id: n.id,
+                        title: n.title,
+                        source: n.source,
+                        text: n.text,
+                        in_app: n.in_app,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 /// Bonjour-Diensttyp des PCs.
 #[uniffi::export]
 pub fn sync_service_type() -> String {

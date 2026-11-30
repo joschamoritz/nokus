@@ -22,6 +22,8 @@ const state = {
   pairPoll: null,
   asGrades: localStorage.getItem("pointsAsGrades") === "1", // Oberstufe: Punkte als Noten zeigen
   bookScale: null, // Skala des geöffneten Notenbuchs
+  privacy: false, // Sichtschutz: Namen, Noten und Markierungen verborgen
+  webuntis: null, // letzter WebUntis-Abruf
   day: null, // Unterrichtstag (JJJJ-MM-TT)
   lesson: null, // gewählte Stunde
 };
@@ -80,7 +82,10 @@ async function boot() {
     $("#start").classList.remove("hidden");
   }
   autoSync();
+  syncNotes(true);
 }
+
+$("#privacyBtn").addEventListener("click", () => setPrivacy(!state.privacy));
 
 function apply(o) {
   state.overview = o;
@@ -234,6 +239,7 @@ $("#moreBtn").addEventListener("click", (ev) => {
   ev.stopPropagation();
   $("#moreMenu").classList.toggle("hidden");
   $("#moreMenu").querySelector('[data-more="year"]').classList.toggle("hidden", state.bookScale === "Points");
+  $("#moreMenu").querySelector('[data-more="noten42"]').classList.toggle("hidden", state.bookScale !== "Points");
 });
 document.addEventListener("click", () => $("#moreMenu").classList.add("hidden"));
 $("#moreMenu").addEventListener("click", (ev) => {
@@ -245,6 +251,7 @@ $("#moreMenu").addEventListener("click", (ev) => {
   if (what === "periods") return periodsDialog();
   if (what === "members") return membersDialog({ id: state.course.id, label: state.course.label });
   if (what === "csv") return saveCsv();
+  if (what === "noten42") return noten42FillDialog();
   state.tab = what;
   state.lesson = null;
   render();
@@ -309,6 +316,12 @@ async function render() {
     if (!state.course) {
       $("#title").textContent = "";
       $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad."));
+      return;
+    }
+    if (state.privacy) {
+      $("#title").textContent = state.course.label;
+      $("#view").replaceChildren(el("div", { class: "empty" }, el("p", {}, "Sichtschutz an – Notenbuch und Namen sind verborgen."),
+        el("button", { class: "primary", onclick: () => setPrivacy(false) }, "Sichtschutz beenden")));
       return;
     }
     const sub = { matrix: "Anwesenheit und Eindrücke", absences: "Fehlzeiten", year: "Jahresnote", seats: "Sitzplan" }[state.tab];
@@ -578,8 +591,9 @@ async function showReport(person) {
     el("p", { class: "muted small" }, `${r.course_label} · Mitglied seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
     r.year_grade && el("p", {}, `Jahresnote: ${minus(r.year_grade)}`),
     blocks,
-    el("p", { class: "note" }, "Als PDF erzeugst du die Auskunft am iPad (Rechenweg-Blatt → Auskunft als PDF)."),
-    el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => printReport(r) }, "Drucken oder als PDF …"),
+      el("button", { class: "ghost", onclick: closeDetail }, "Schließen")));
 }
 
 // ------------------------------------------------------------ Stunden-Matrix

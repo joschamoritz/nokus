@@ -189,6 +189,7 @@ async function membersDialog(c) {
     el("h3", {}, `${c.label} · Namen`),
     el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, rows))),
     el("h4", {}, "Personen hinzufügen"),
+    el("div", { class: "row" }, el("button", { onclick: () => noten42ImportDialog(c) }, "Aus Noten42-Datei …")),
     names,
     el("label", { class: "check" }, lastFirst, " Nachname zuerst („Muster, Mia“ oder „Muster Mia“)"),
     el("label", {}, "Mitglied ab", from),
@@ -365,10 +366,12 @@ const SETTINGS_PAGES = {
   webuntis: "WebUntis-Kalender",
   selfdoc: "Selbstdokumentation für die Genehmigung",
   retention: "Löschfristen",
+  notes: "Thema aus Notizen",
+  legal: "Rechtsgrundlagen",
   sync: "Abgleich mit dem iPad",
 };
 /// Unterseiten von „Schuljahr einrichten“ führen dorthin zurück
-const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup" };
+const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup", notes: "setup" };
 
 function backBar() {
   const parent = SETTINGS_PARENT[state.settingsPage] ?? null;
@@ -395,6 +398,8 @@ async function renderSettings() {
   if (page === "selfdoc") return renderSelfDoc();
   if (page === "retention") return renderRetention();
   if (page === "setup") return renderSchoolSetup();
+  if (page === "notes") return renderNotes();
+  if (page === "legal") return renderLegal();
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -434,7 +439,8 @@ async function renderSettings() {
   groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Datenschutz und Recht"),
     settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
     settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
-    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen; Rechtsgrundlagen mit Wortlaut stehen in der iPad-App.")));
+    settingsRow("Rechtsgrundlagen", "", "legal"),
+    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")));
 
   // 5. Selten
   groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Gerät"),
@@ -463,7 +469,7 @@ async function renderSchoolSetup() {
       settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis")),
     el("div", { class: "setgroup" }, el("h4", {}, "Darstellung"),
       settingsRow("Fächerfarben", "", "colors"),
-      el("div", { class: "setrow static" }, el("span", {}, "Thema aus Notizen"), el("span", { class: "muted" }, "am iPad einrichten")))));
+      settingsRow("Thema aus Notizen", o.settings.notes_folder ? "Ordner gewählt" : "", "notes"))));
 }
 
 /// Sicherung erstellen: Passwort zweimal, Speicherort wählen.
@@ -544,6 +550,7 @@ async function startDay() {
 }
 
 function markers(l) {
+  if (state.privacy) return el("span", { class: "markers" }, l.assessments.map((a) => el("span", { class: "badge" }, a)));
   return el("span", { class: "markers" },
     l.assessments.map((a) => el("span", { class: "badge" }, a)),
     l.impressions ? el("span", { class: "pos small mono", title: `${l.impressions} Eindrücke erfasst` }, `✓ ${l.impressions}`) : null,
@@ -577,20 +584,20 @@ async function renderToday() {
   if (state.mode === "week") return renderWeek();
   const [lessons] = await Promise.all([call("lessons_on", { day: state.day }), loadWebUntis(false)]);
   const parts = [dayNav(1, longDate(state.day))];
-  const wu = webuntisSection();
+  const wu = state.privacy ? null : webuntisSection();
   if (wu) parts.push(wu);
-  if (state.overview.conflicts) {
+  if (state.overview.conflicts && !state.privacy) {
     parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich mit dem iPad"),
       el("button", { class: "linkrow", onclick: () => { state.view = "settings"; state.settingsPage = "sync"; render(); } },
         `${state.overview.conflicts} Einträge: bitte entscheiden oder Hinweise ansehen ›`)));
   }
-  if (state.overview.retention_due) {
+  if (state.overview.retention_due && !state.privacy) {
     parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Datenschutz"),
       el("button", { class: "linkrow neg", onclick: () => { state.view = "settings"; state.settingsPage = "retention"; render(); } },
         `Löschfrist erreicht: ${state.overview.retention_due} Personen – jetzt löschen ›`),
       el("p", { class: "muted small" }, "§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")));
   }
-  const dl = await deadlinesSection();
+  const dl = state.privacy ? null : await deadlinesSection();
   if (dl) parts.push(dl);
   parts.push(el("div", { class: "item" },
     lessons.length ? lessons.map((l) => el("button", { class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); } },

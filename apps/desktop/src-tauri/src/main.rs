@@ -70,11 +70,14 @@ struct PairOut {
 
 /// Abgleich-Einstellungen des PCs (Datei neben der Datenbank).
 #[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
 struct SyncSettings {
     /// "off" | "folder" | "wlan"
     mode: String,
     folder: Option<String>,
     cloud_accepted: bool,
+    /// Ordner mit Stundenentwürfen (Thema aus Notizen); nur gelesen
+    notes_folder: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -582,6 +585,16 @@ fn call_on(
             )
             .map_err(err);
         }
+        "preview_noten42" => {
+            #[derive(Deserialize)]
+            struct A {
+                data: Vec<u8>,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            return serde_json::to_value(nokus_ffi::preview_noten42(a.data).map_err(err)?)
+                .map_err(err);
+        }
+        "legal_basis" => return serde_json::to_value(nokus_ffi::legal_basis()).map_err(err),
         "preview_names" => {
             #[derive(Deserialize)]
             struct A {
@@ -649,6 +662,11 @@ fn call_on(
         retention_overview(today: String),
         deletion_log(),
         set_lesson_room(lesson_id: String, room: String),
+        import_noten42(course_id: String, data: Vec<u8>, take_gender: bool, valid_from: String),
+        noten42_export(course_id: String, half: u8, data: Vec<u8>, file_course: String),
+        apply_plan_topics(school_year_id: String, notes: Vec<nokus_ffi::PlanNoteInput>),
+        set_obsidian_name(course_id: String, name: String),
+        obsidian_name(course_id: String),
     )
 }
 
@@ -855,6 +873,101 @@ fn export_backup(app: State<App>, path: String, password: String) -> Result<(), 
     })
 }
 
+/// Binärdatei lesen (Noten42-Datei), die der Nutzer im Dialog gewählt hat.
+#[tauri::command]
+fn read_bytes(path: String) -> Result<Vec<u8>, String> {
+    std::fs::read(&path).map_err(err)
+}
+
+/// Binärdatei schreiben (gefüllte Noten42-Kopie) an den gewählten Ort.
+#[tauri::command]
+fn write_bytes(path: String, data: Vec<u8>) -> Result<(), String> {
+    std::fs::write(&path, data).map_err(err)
+}
+
+/// Kopf (Frontmatter) aller Markdown-Notizen unter `dir` – wie am iPad: nur die ersten 8 KB je
+/// Datei, YAML zwischen `---` oder Logseq-Eigenschaften `schlüssel:: wert`. Der Rest der Notiz
+/// wird nicht gelesen; NoKuS schreibt nie in den Ordner.
+fn note_heads(dir: &std::path::Path) -> Vec<nokus_ffi::PlanNoteInput> {
+    use std::io::Read;
+    fn walk(root: &std::path::Path, d: &std::path::Path, out: &mut Vec<nokus_ffi::PlanNoteInput>) {
+        let Ok(entries) = std::fs::read_dir(d) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                walk(root, &path, out);
+                continue;
+            }
+            if !name.to_lowercase().ends_with(".md") {
+                continue;
+            }
+            let mut buf = vec![0u8; 8192];
+            let n = std::fs::File::open(&path)
+                .and_then(|mut f| f.read(&mut buf))
+                .unwrap_or(0);
+            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+            let all: Vec<&str> = text.split('\n').collect();
+            let mut lines: Vec<&str> = Vec::new();
+            if text.starts_with("---") {
+                for (i, l) in all.iter().enumerate() {
+                    lines.push(l);
+                    if i > 0 && l.trim() == "---" {
+                        break;
+                    }
+                }
+            } else if all.first().is_some_and(|l| l.contains("::")) {
+                for l in &all {
+                    if !l.contains("::") {
+                        break;
+                    }
+                    lines.push(l);
+                }
+            } else {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push(nokus_ffi::PlanNoteInput {
+                path: rel,
+                frontmatter: lines.join("\n"),
+            });
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// Themen aus den Stundenentwürfen im eingestellten Notizordner übernehmen.
+#[tauri::command]
+fn sync_notes(app: State<App>) -> Result<serde_json::Value, String> {
+    let settings = load_settings(&app.paths);
+    let dir = settings.notes_folder.ok_or("Kein Notizordner gewählt.")?;
+    let notes = note_heads(&PathBuf::from(&dir));
+    let store = session(&app)?;
+    let year = store
+        .with_core(|s| s.school_years())
+        .map_err(err)?
+        .map_err(err)?
+        .pop()
+        .ok_or("Noch kein Schuljahr.")?;
+    serde_json::to_value(
+        store
+            .apply_plan_topics(year.id.to_string(), notes)
+            .map_err(err)?,
+    )
+    .map_err(err)
+}
+
 /// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
@@ -905,6 +1018,9 @@ fn main() {
             person_report,
             part_grades,
             read_text,
+            read_bytes,
+            write_bytes,
+            sync_notes,
             fetch_webuntis,
             delete_due,
             export_backup,
@@ -1044,6 +1160,33 @@ mod tests {
         assert!(call_on(&store, "gibt_es_nicht", json!({})).is_err());
         assert!(call_on(&store, "courses", json!({ "falsch": 1 })).is_err());
         drop(store);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn notizkoepfe_wie_am_ipad() {
+        let dir = std::env::temp_dir().join(format!("nokus-notes-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("9b")).unwrap();
+        std::fs::create_dir_all(dir.join(".obsidian")).unwrap();
+        std::fs::write(
+            dir.join("9b/DS1.md"),
+            "---\ntyp: Stundenentwurf\nkurs: 9b Deutsch\ndatum: 2026-12-01\n---\nGeheimer Text",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("logseq.md"),
+            "kurs:: 8a Geschichte\ndatum:: 2026-12-02\n\nText",
+        )
+        .unwrap();
+        std::fs::write(dir.join("ohne.md"), "Nur Text").unwrap();
+        std::fs::write(dir.join(".obsidian/x.md"), "---\nkurs: x\n---").unwrap();
+        let mut heads = note_heads(&dir);
+        heads.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(heads.len(), 2);
+        assert_eq!(heads[0].path, "9b/DS1.md");
+        assert!(heads[0].frontmatter.contains("kurs: 9b Deutsch"));
+        assert!(!heads[0].frontmatter.contains("Geheimer"));
+        assert!(heads[1].frontmatter.contains("datum:: 2026-12-02"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

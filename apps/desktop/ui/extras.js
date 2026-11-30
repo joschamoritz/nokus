@@ -339,3 +339,185 @@ async function renderRetention() {
     result,
     log.length ? section("Löschprotokoll", log.map((e) => el("div", { class: "small" }, `${dateDe(e.done_on)}: ${e.persons} Personen, ${e.courses} Lerngruppen, ${e.school_years} Schuljahre`))) : null));
 }
+
+// ------------------------------------------------------------ Drucken (Auskunft u. a.)
+
+/// Druckt nur `node` (Windows-Druckdialog: „Microsoft Print to PDF“ speichert als PDF).
+function printElement(node) {
+  const area = $("#printArea");
+  area.replaceChildren(node);
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); area.replaceChildren(); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+
+/// Auskunft je Person als Druckseite (§ 120 Abs. 9 SchulG, Art. 15 DSGVO) – Inhalt wie am iPad.
+function printReport(r) {
+  const part = (p) => (p === "somi_q1" ? "SoMi 1. Quartal" : p === "somi_q2" ? "SoMi 2. Quartal" : "SoMi Halbjahr");
+  const exc = { yes: "entschuldigt", no: "unentschuldigt", open: "offen" };
+  const doc = el("article", { class: "selfdoc" },
+    el("h1", {}, "Auskunft über gespeicherte Daten"),
+    el("p", {}, `${r.first_name} ${r.last_name} · ${r.course_label}`),
+    el("p", { class: "muted small" }, `nach § 120 Abs. 9 SchulG NRW und Art. 15 DSGVO · Stand ${dateDe(isoToday())}`),
+    el("p", {}, `Mitglied der Lerngruppe seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
+    r.year_grade ? el("p", {}, el("strong", {}, `Jahresnote: ${minus(r.year_grade)}`)) : null,
+    (r.warnings ?? []).map((w) => el("p", {}, w)),
+    r.halves.map((h) => el("section", {},
+      el("h2", {}, `${h.half}. Halbjahr (${dateDe(h.start)} – ${dateDe(h.end)})`),
+      h.set_grade ? el("p", {}, `Gesetzte Note: ${minus(h.set_grade)}`) : null,
+      h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `Teilnote ${part(p)}: ${v}`).join(" · ")) : null,
+      el("p", {}, el("strong", {}, "Leistungen: "), h.scores.length ? "" : "keine"),
+      h.scores.length ? el("ul", {}, h.scores.map((s) => el("li", {}, `${dateDe(s.date)} ${s.label}: ${minus(s.value)}`))) : null,
+      el("p", {}, el("strong", {}, `Eindrücke aus dem Unterricht (${h.impressions.length}): `), h.impressions.length ? "" : "keine"),
+      h.impressions.length ? el("ul", {}, h.impressions.map((i) => el("li", {}, `${dateDe(i.date)} ${minus(i.value)}${i.comment ? " – " + i.comment : ""}`))) : null,
+      el("p", {}, el("strong", {}, "Fehlzeiten: "), `${h.absence_totals.total} Stunden (entschuldigt ${h.absence_totals.excused}, unentschuldigt ${h.absence_totals.unexcused}, offen ${h.absence_totals.open})`),
+      (h.absences ?? []).length ? el("ul", {}, h.absences.map((a) => el("li", {}, `${dateDe(a.date)} ${a.start}, ${a.periods} Std., ${exc[a.excused] ?? a.excused}`))) : null)),
+    el("p", { class: "muted small" }, "Erstellt mit NoKuS. Eindrücke sind Beobachtungen der Lehrkraft, keine Noten."));
+  printElement(doc);
+}
+
+// ------------------------------------------------------------ Noten42
+
+async function pickNoten42() {
+  const path = await dialog.open({ multiple: false, filters: [{ name: "Noten42-Datei", extensions: ["not"] }, { name: "Alle Dateien", extensions: ["*"] }] });
+  if (!path) return null;
+  const data = await invoke("read_bytes", { path });
+  return { path, data };
+}
+
+/// Namen aus einer Noten42-Datei in eine Lerngruppe übernehmen (nur Name, Vorname, Kennung).
+async function noten42ImportDialog(c) {
+  const f = await guarded(pickNoten42);
+  if (!f) return;
+  const p = await guarded(() => call("preview_noten42", { data: f.data }));
+  if (!p) return;
+  const gender = el("input", { type: "checkbox" });
+  const from = el("input", { type: "date", value: isoToday() });
+  const errP = el("p", { class: "error" });
+  openDialog(el("h3", {}, `Noten42 → ${c.label}`),
+    el("p", { class: "small" }, `Datei: ${p.label} (${p.level}, ${p.term}) · ${p.people.length} Personen`),
+    el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, p.people.map((n) => el("tr", {}, el("td", {}, `${n.last_name}, ${n.first_name}`)))))),
+    el("label", { class: "check" }, gender, " Geschlecht übernehmen (Anlage 3 Nr. 3, nur wenn du es brauchst)"),
+    el("label", {}, "Mitglied ab", from),
+    errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: async () => {
+        try {
+          const n = await call("import_noten42", { course_id: c.id, data: f.data, take_gender: gender.checked, valid_from: from.value });
+          $("#dlg").close();
+          toast(`${n} Personen übernommen.`);
+          await refresh();
+          render();
+        } catch (e) { errP.textContent = String(e); }
+      } }, "Übernehmen"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")),
+    el("p", { class: "muted small" }, "Übernommen werden nur Name, Vorname und die Kennung aus Noten42 (zur Zuordnung beim späteren Füllen). Die Datei selbst bleibt unverändert."));
+}
+
+/// Noten42-Datei mit SoMi-Teilnoten und Fehlstunden füllen – gefüllte Kopie speichern (Probe).
+async function noten42FillDialog() {
+  const f = await guarded(pickNoten42);
+  if (!f) return;
+  const p = await guarded(() => call("preview_noten42", { data: f.data }));
+  if (!p) return;
+  const sel = el("select", {}, p.common_courses.map((k) => el("option", { value: k }, k)));
+  if (p.own_course) sel.value = p.own_course;
+  const box = el("div");
+  const errP = el("p", { class: "error" });
+  let result = null;
+  const preview = async () => {
+    try {
+      result = await call("noten42_export", { course_id: state.course.id, half: state.half, data: f.data, file_course: sel.value });
+      box.replaceChildren(
+        result.notes.length ? el("ul", { class: "small" }, result.notes.map((n) => el("li", {}, n))) : null,
+        el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, result.rows.filter((r) => r.internal_id !== null).map((r) =>
+          el("tr", {}, el("td", {}, `${r.last_name}, ${r.first_name}`), el("td", { class: "mono small" }, r.fields.length ? r.fields.join(" · ") : "nichts"))))))
+        , result.without_id.length || result.not_in_file.length
+          ? el("p", { class: "small" }, `Nicht zugeordnet: ${[...result.without_id, result.not_in_file.length ? result.not_in_file.length + " Personen fehlen in der Datei" : ""].filter(Boolean).join(", ")}`) : null);
+    } catch (e) { errP.textContent = String(e); }
+  };
+  sel.addEventListener("change", preview);
+  openDialog(el("h3", {}, "Noten42-Datei füllen"),
+    el("p", { class: "note" }, "Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, Fehl1 und Fehl; Klausuren und Kursnote folgen nach der Testrunde."),
+    el("label", {}, "Kurs in der Datei", sel),
+    box, errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: async () => {
+        if (!result) return;
+        const base = f.path.replace(/\.[^.\\/]+$/, "");
+        const path = await dialog.save({ defaultPath: `${base} (NoKuS).not`, filters: [{ name: "Noten42-Datei", extensions: ["not"] }] });
+        if (!path) return;
+        try { await invoke("write_bytes", { path, data: result.data }); $("#dlg").close(); toast("Gefüllte Kopie gespeichert. Das Original ist unverändert."); } catch (e) { errP.textContent = String(e); }
+      } }, "Gefüllte Kopie speichern …"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")),
+    el("p", { class: "muted small" }, "Die Kopie enthält wie das Original Namen, Geburtsdaten und Noten des Kurses. Gib sie nur auf dem dienstlich vorgesehenen Weg weiter."));
+  await preview();
+}
+
+// ------------------------------------------------------------ Thema aus Notizen
+
+async function syncNotes(quiet) {
+  if (!state.overview?.settings?.notes_folder || !yearId()) return null;
+  try {
+    const s = await invoke("sync_notes");
+    if (!quiet || s.set) toast(`Notizen: ${s.notes} Stundenentwürfe, ${s.set} Themen übernommen.`);
+    return s;
+  } catch (e) { if (!quiet) showError("#error", e); return null; }
+}
+
+async function renderNotes() {
+  const s = state.overview.settings;
+  const summary = state.notesSummary;
+  const courses = state.courses;
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    section("Ordner mit Stundenentwürfen",
+      el("p", { class: "small" }, s.notes_folder ? `Ordner: ${s.notes_folder}` : "Noch kein Ordner gewählt."),
+      el("div", { class: "row" },
+        el("button", { onclick: async () => {
+          const dir = await dialog.open({ directory: true, multiple: false });
+          if (!dir) return;
+          await saveSettings({ notes_folder: dir });
+          state.notesSummary = await syncNotes(false);
+          render();
+        } }, s.notes_folder ? "Anderen Ordner …" : "Ordner wählen …"),
+        s.notes_folder ? el("button", { class: "primary", onclick: async () => { state.notesSummary = await syncNotes(false); render(); } }, "Jetzt abgleichen") : null,
+        s.notes_folder ? el("button", { class: "ghost", onclick: async () => { await saveSettings({ notes_folder: null }); state.notesSummary = null; render(); } }, "Freigabe entfernen") : null),
+      el("p", { class: "muted small" }, "NoKuS liest nur den Kopf jeder Notiz (kurs, datum, typ, status, thema) und den Dateinamen und schreibt nichts in den Ordner. Von Hand gesetzte Themen bleiben unverändert. Abgeglichen wird beim Start und auf Knopfdruck.")),
+    summary ? section("Ergebnis",
+      el("p", {}, `${summary.notes} Stundenentwürfe erkannt, ${summary.set} Themen übernommen${summary.without_lesson ? `, ${summary.without_lesson} ohne Stunde an diesem Tag` : ""}.`),
+      summary.unknown_courses.length ? el("div", {},
+        el("p", { class: "small" }, "Kursnamen aus den Notizen ohne Lerngruppe – einmal zuordnen:"),
+        summary.unknown_courses.map((name) => {
+          const pick = el("select", { style: "width: auto" }, el("option", { value: "" }, "Lerngruppe wählen …"), courses.map((c) => el("option", { value: c.id }, c.label)));
+          pick.addEventListener("change", () => guarded(() => call("set_obsidian_name", { course_id: pick.value, name }), async () => { state.notesSummary = await syncNotes(false); render(); }));
+          return el("div", { class: "row person" }, el("span", {}, name), pick);
+        })) : null) : null,
+    section("So sieht ein Stundenentwurf aus",
+      el("pre", { class: "mono small" }, "---\ntyp: Stundenentwurf\nkurs: 9b Deutsch\ndatum: 2027-02-03\nthema: Erörterung – Argumente gewichten\n---"),
+      el("p", { class: "muted small" }, "Geeignet: Obsidian (empfohlen) und andere Markdown-Editoren, die Dateien in einem Ordner ablegen, auch Logseq. Nicht geeignet: Apple Notizen, GoodNotes, OneNote, Notion und andere Apps mit eigener Datenbank."))));
+}
+
+// ------------------------------------------------------------ Rechtsgrundlagen (aus dem Kern, wie am iPad)
+
+async function renderLegal() {
+  const b = await call("legal_basis");
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    el("p", {}, el("strong", {}, b.note)),
+    el("p", { class: "muted small" }, b.disclaimer),
+    b.groups.map((g) => section(g.title, g.norms.map((n) => el("div", { class: "norm", id: `norm-${n.id}` },
+      el("div", {}, el("span", { class: "badge" }, "NRW"), " ", el("strong", {}, n.title)),
+      el("p", {}, n.text),
+      el("p", { class: "small" }, "In NoKuS: ", n.in_app),
+      el("p", { class: "muted small" }, n.source))))),
+    section("Quellen und Stand", b.sources.map((s) => el("p", { class: "small" }, `NRW · ${s}`)), el("p", { class: "muted small" }, b.checked))));
+}
+
+// ------------------------------------------------------------ Sichtschutz
+
+function setPrivacy(on) {
+  state.privacy = on;
+  document.body.classList.toggle("privacy", on);
+  $("#privacyBtn").classList.toggle("on", on);
+  render();
+}

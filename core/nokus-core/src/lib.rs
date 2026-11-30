@@ -16,6 +16,7 @@ pub mod gradebook;
 pub mod grades;
 pub mod ical;
 pub mod import;
+pub mod legal;
 pub mod n42export;
 pub mod noten42;
 pub mod nrw;

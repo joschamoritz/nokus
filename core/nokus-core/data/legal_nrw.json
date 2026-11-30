@@ -1,0 +1,179 @@
+{
+  "note": "Diese Regeln gelten für Schulen in Nordrhein-Westfalen. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den amtlichen Texten (BASS, recht.nrw.de) am 24./25.11.2026. Für Jahrgänge nach der APO-GOSt 2027 (erstmals EF 2027/28) folgt eine eigene Fassung.",
+  "sources": [
+    "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
+    "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+    "VV zur APO-S I · BASS 13-21 Nr. 1.2 · Stand 29.01.2026",
+    "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+    "VO-DV I · Fassung ab 01.08.2022"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "schulg48-2",
+          "title": "§ 48 Abs. 2 SchulG",
+          "source": "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
+          "text": "„Grundlage der Leistungsbewertung sind alle … im Beurteilungsbereich ‚Schriftliche Arbeiten‘ und im Beurteilungsbereich ‚Sonstige Leistungen im Unterricht‘ erbrachten Leistungen. Beide Beurteilungsbereiche werden bei der Leistungsbewertung angemessen berücksichtigt.“",
+          "in_app": "Notenbaum mit den Bereichen Schriftlich und Sonstige Mitarbeit; die Gewichte legst du fest."
+        },
+        {
+          "id": "schulg48-3",
+          "title": "§ 48 Abs. 3 SchulG",
+          "source": "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
+          "text": "Notenstufen 1 bis 6 mit Definitionen, z. B. „gut (2) … wenn die Leistung den Anforderungen voll entspricht“.",
+          "in_app": "Notenskala mit Tendenzen in Sek I und EF."
+        },
+        {
+          "id": "apos1-6-2",
+          "title": "§ 6 Abs. 2 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "„Zum Beurteilungsbereich ‚Sonstige Leistungen‘ gehören alle im Zusammenhang mit dem Unterricht erbrachten mündlichen und praktischen Leistungen sowie gelegentliche kurze schriftliche Übungen … Die Leistungen bei der Mitarbeit im Unterricht sind bei der Beurteilung ebenso zu berücksichtigen wie die übrigen Leistungen.“",
+          "in_app": "Eindrücke aus den Stunden und weitere Leistungen im Bereich Sonstige Mitarbeit."
+        },
+        {
+          "id": "apos1-6-3",
+          "title": "§ 6 Abs. 3 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "Beide Beurteilungsbereiche „werden bei der Leistungsbewertung angemessen berücksichtigt.“",
+          "in_app": "Keine feste Quote in Sek I – die Gewichte der Vorlagen sind Vorschläge."
+        },
+        {
+          "id": "apos1-6-5",
+          "title": "§ 6 Abs. 5 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "Nicht erbrachte Leistungsnachweise sind „nach Entscheidung der Fachlehrerin oder des Fachlehrers nachzuholen oder durch eine Prüfung zu ersetzen, falls dies zur Feststellung des Leistungsstandes erforderlich ist“.",
+          "in_app": "Status „nachschreiben“: zählt wie leer, bis ein Wert da ist."
+        },
+        {
+          "id": "vv21-1-2",
+          "title": "VV 21.1.2 zur APO-S I",
+          "source": "VV zur APO-S I · BASS 13-21 Nr. 1.2 · Stand 29.01.2026",
+          "text": "„Die Fachlehrerin oder der Fachlehrer entscheidet über die Note in ihrem oder seinem Fach … Die Note kann durch Konferenzbeschluss nicht abgeändert werden …“",
+          "in_app": "„Die Note setzt du“: NoKuS speichert nur die gesetzte Note, nie den Vorschlag."
+        }
+      ]
+    },
+    {
+      "title": "Jahresnote Sek I und EF",
+      "norms": [
+        {
+          "id": "apos1-22-2",
+          "title": "§ 22 Abs. 2 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "„Die Entscheidung der Versetzungskonferenz beruht auf den Leistungen … im zweiten Schulhalbjahr. Die Gesamtentwicklung während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“",
+          "in_app": "Kursmenü → Jahresnote: Anteil des 2. Halbjahres zwischen 1/2 und 2/3, von dir festgelegt; Vorschlag mit Rechenweg, die Jahresnote setzt du."
+        },
+        {
+          "id": "gost-9-2",
+          "title": "§ 9 Abs. 2 und 3 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "„Die Gesamtentwicklung der Schülerin oder des Schülers während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“ Grundlage sind die Leistungen „im zweiten Halbjahr der Einführungsphase seit der letzten Zeugniserteilung“.",
+          "in_app": "Derselbe Regler gilt für die EF."
+        }
+      ]
+    },
+    {
+      "title": "Oberstufe",
+      "norms": [
+        {
+          "id": "gost-13-1",
+          "title": "§ 13 Abs. 1 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "„Die Kursabschlussnote wird gleichwertig aus den Endnoten beider Beurteilungsbereiche gebildet. Eine rein rechnerische Bildung der Kursabschlussnote ist unzulässig, vielmehr ist die Gesamtentwicklung … im Kurshalbjahr zu berücksichtigen. Bei Kursen ohne Klausuren ist die Endnote im Beurteilungsbereich ‚Sonstige Mitarbeit‘ die Kursabschlussnote.“",
+          "in_app": "Vorlage Oberstufe schriftlich: Klausuren und Sonstige Mitarbeit 50 : 50, gesperrt. Zusatzkurs: nur Sonstige Mitarbeit. Halbjahresprinzip. Der Vorschlag ist keine Note."
+        },
+        {
+          "id": "gost-13-3",
+          "title": "§ 13 Abs. 3 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "„Etwa in der Mitte des Kurshalbjahres unterrichtet die Lehrkraft die Schülerinnen und Schüler über den bis dahin erreichten Leistungsstand.“",
+          "in_app": "Quartale als Zwischenstand im Notenbuch."
+        },
+        {
+          "id": "gost-15-1",
+          "title": "§ 15 Abs. 1 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "„Zum Beurteilungsbereich ‚Sonstige Mitarbeit‘ gehören alle im Zusammenhang mit dem Unterricht erbrachten schriftlichen, mündlichen und praktischen Leistungen mit Ausnahme der Klausuren und der Facharbeit …“",
+          "in_app": "Bereich Sonstige Mitarbeit in den Oberstufen-Vorlagen."
+        },
+        {
+          "id": "gost-16",
+          "title": "§ 16 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "EF: Notenstufen nach § 48 Abs. 3 SchulG. Qualifikationsphase: Punkte, z. B. „sehr gut (15–13 Punkte)“, „gut (12–10)“, „befriedigend (9–7)“, „ausreichend (6–5)“.",
+          "in_app": "Skala Noten in der EF, Punkte 0–15 in Q1 und Q2."
+        },
+        {
+          "id": "vv-gost-13-4-2",
+          "title": "VV 13.4.2 zur APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "„Ein Kurs kann nur dann bewertet werden, wenn hinreichende Beurteilungsgrundlagen vorliegen.“",
+          "in_app": "Hinweis „unsicher“ bei zu wenigen Eindrücken."
+        }
+      ]
+    },
+    {
+      "title": "Mahnung und Zeugnisvermerk",
+      "norms": [
+        {
+          "id": "schulg-50-4",
+          "title": "§ 50 Abs. 4 SchulG",
+          "source": "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
+          "text": "„Ist die Versetzung … gefährdet, weil die Leistungen in einem Fach abweichend von den im letzten Zeugnis erteilten Noten nicht mehr ausreichen, so sind die Eltern schriftlich zu benachrichtigen.“",
+          "in_app": "Fristen unter „Heute“: Hinweis, wenn eine Note im 2. Halbjahr auf 5 oder 6 steht, die im Halbjahreszeugnis noch ausreichend war. „Mahnung verschickt“ vermerkt das Datum."
+        },
+        {
+          "id": "apos1-7-4",
+          "title": "§ 7 Abs. 4 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "„Die Eltern werden spätestens zehn Wochen vor dem Versetzungstermin schriftlich benachrichtigt.“",
+          "in_app": "Frist der Mahnung: zehn Wochen vor dem Ende des 2. Halbjahres."
+        },
+        {
+          "id": "apos1-7-3",
+          "title": "§ 7 Abs. 3 APO-S I",
+          "source": "APO-S I · BASS 13-21 Nr. 1.1 · Stand 29.01.2026",
+          "text": "Vermerk im Halbjahreszeugnis, wenn „die Versetzung … auf Grund der Leistungen im ersten Schulhalbjahr gefährdet“ ist.",
+          "in_app": "Fristen unter „Heute“ im 1. Halbjahr: „Zeugnisvermerk prüfen“ bei 5 oder 6."
+        },
+        {
+          "id": "gost-9-7",
+          "title": "§ 9 Abs. 7 APO-GOSt",
+          "source": "APO-GOSt (Fassung 2010) · BASS 13-32 Nr. 3.1 · Stand 02.04.2025",
+          "text": "Information der Eltern „in der Regel zehn Wochen vor der Zeugnisausgabe“.",
+          "in_app": "Frist der Mahnung in der Einführungsphase."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "vodv-2-2",
+          "title": "§ 2 Abs. 2 VO-DV I",
+          "source": "VO-DV I · Fassung ab 01.08.2022",
+          "text": "Die Verarbeitung auf privaten Geräten „bedarf der schriftlichen, ein Verzeichnis der Verarbeitungstätigkeiten … enthaltenden Genehmigung durch die Schulleiterin oder den Schulleiter … Die für die Verarbeitung zugelassenen Daten ergeben sich aus der Anlage 3.“",
+          "in_app": "NoKuS speichert nur Daten aus Anlage 3 (keine Geburtsdaten, Adressen, Gesundheitsdaten, Atteste); Datenbank verschlüsselt, nur auf diesem Gerät, nicht im iCloud-Backup."
+        },
+        {
+          "id": "vodv-9-2",
+          "title": "§ 9 Abs. 2 VO-DV I",
+          "source": "VO-DV I · Fassung ab 01.08.2022",
+          "text": "„Für auf privaten digitalen Geräten gespeicherte Daten … beträgt die Aufbewahrungsfrist ein Jahr. Sie beginnt … mit Ablauf des Kalenderjahres, in dem die Schülerin oder der Schüler von der Lehrerin oder dem Lehrer nicht mehr unterrichtet wird.“",
+          "in_app": "Löschfristen: Erinnerung und Löschen auf Knopfdruck; als Zeitpunkt des letzten Unterrichts gilt das Ende des Schuljahres (Einstellungen → Datenschutz → Löschfristen)."
+        },
+        {
+          "id": "schulg-120-9",
+          "title": "§ 120 Abs. 9 SchulG",
+          "source": "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
+          "text": "„Nur Eltern sowie die Schülerinnen und Schüler sind berechtigt, Einsicht in die sie betreffenden Unterlagen zu nehmen und Auskunft über die sie betreffenden Daten … zu erhalten …“",
+          "in_app": "Auskunft je Person als PDF mit allen gespeicherten Daten (Notenbuch → Rechenweg → Auskunft)."
+        }
+      ]
+    }
+  ]
+}

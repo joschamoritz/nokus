@@ -249,3 +249,17 @@ dialog:has(table.manual) { width: 900px; }
 
 .badge.soonb { background: var(--neg-soft); color: var(--late); }
 .linkrow.neg { color: var(--neg); }
+
+/* Drucken einzelner Seiten (Auskunft) */
+#printArea { display: none; }
+@media print {
+  body.printing > *:not(#printArea) { display: none !important; }
+  body.printing #printArea { display: block; }
+  body.printing #printArea ul { margin: 2px 0 6px 18px; padding: 0; }
+}
+
+/* Sichtschutz */
+#privacyBtn.on { background: var(--text); color: var(--bg); }
+body.privacy .wcard .sub { visibility: hidden; }
+.norm { padding: 8px 0; border-top: 1px dashed var(--line); }
+.norm p { margin: 4px 0; }
