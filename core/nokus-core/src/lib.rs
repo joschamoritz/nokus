@@ -7,6 +7,7 @@
 pub mod backup;
 pub mod calendar;
 pub mod classroom;
+pub mod demo;
 pub mod error;
 pub mod gradebook;
 pub mod grades;

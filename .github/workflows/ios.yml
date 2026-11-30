@@ -1,10 +1,8 @@
 name: iPad-App
 
-# Test läuft bei Änderungen an Kern oder App; TestFlight nur auf Knopfdruck.
+# Nur auf Knopfdruck (macOS-Minuten zählen zehnfach): mit testflight=false nur bauen und testen,
+# mit testflight=true zusätzlich nach TestFlight hochladen.
 on:
-  push:
-    branches: [main]
-    paths: ["core/**", "apps/ios/**", "scripts/build-ios-core.sh", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       testflight:

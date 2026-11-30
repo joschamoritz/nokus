@@ -43,11 +43,23 @@ enum ObsidianFolder {
                 continue
             }
             try? handle.close()
-            guard let text = String(data: data, encoding: .utf8), text.hasPrefix("---") else { continue }
+            guard let text = String(data: data, encoding: .utf8) else { continue }
             var lines: [Substring] = []
-            for (i, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-                lines.append(line)
-                if i > 0, line.trimmingCharacters(in: .whitespaces) == "---" { break }
+            let all = text.split(separator: "\n", omittingEmptySubsequences: false)
+            if text.hasPrefix("---") {
+                // YAML-Frontmatter (Obsidian, iA Writer …) bis zum zweiten ---
+                for (i, line) in all.enumerated() {
+                    lines.append(line)
+                    if i > 0, line.trimmingCharacters(in: .whitespaces) == "---" { break }
+                }
+            } else if all.first?.contains("::") == true {
+                // Logseq: Eigenschaften „schlüssel:: wert“ am Seitenanfang
+                for line in all {
+                    guard line.contains("::") else { break }
+                    lines.append(line)
+                }
+            } else {
+                continue
             }
             let relative = url.path.replacingOccurrences(of: root.path + "/", with: "")
             notes.append(PlanNoteInput(path: relative, frontmatter: lines.joined(separator: "\n")))
@@ -87,7 +99,10 @@ struct ObsidianSettingsView: View {
                     Button("Unterrichtsordner wählen …") { picking = true }
                 }
             } footer: {
-                Text("Wähle in der Dateien-App den Ordner mit deinen Stundenentwürfen (z. B. „2026-27_Unterricht“ im Obsidian-Vault). NoKuS liest nur das Frontmatter (kurs, datum, typ, status) und den Dateinamen und schreibt nichts in den Vault. Von Hand gesetzte Themen bleiben unverändert.")
+                Text("Wähle in der Dateien-App den Ordner mit deinen Stundenentwürfen (z. B. „2026-27_Unterricht“ in deinem Obsidian-Vault). NoKuS liest nur den Kopf jeder Notiz (kurs, datum, typ, status) und den Dateinamen und schreibt nichts in den Ordner. Von Hand gesetzte Themen bleiben unverändert.")
+            }
+            Section {
+                NavigationLink("Anleitung: Stundenentwürfe anlegen") { NotesGuideView() }
             }
             if let s = summary {
                 Section("Ergebnis") {
@@ -122,7 +137,7 @@ struct ObsidianSettingsView: View {
             }
             if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
         }
-        .navigationTitle("Thema aus Obsidian")
+        .navigationTitle("Thema aus Notizen")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             do {
@@ -133,5 +148,86 @@ struct ObsidianSettingsView: View {
                 app.message = error.localizedDescription
             }
         }
+    }
+}
+
+/// Anleitung für Lehrkräfte: welche Apps gehen, wie ein Stundenentwurf aussehen muss.
+struct NotesGuideView: View {
+    @State private var copied = false
+
+    static let template = """
+    ---
+    typ: Stundenentwurf
+    kurs: 9b Deutsch
+    datum: 2027-02-03
+    thema: Erörterung – Argumente gewichten
+    ---
+    """
+
+    var body: some View {
+        List {
+            Section {
+                Text("NoKuS kann das Thema jeder Stunde aus deinen Stundenentwürfen übernehmen. Dafür braucht es nur einen Ordner mit Notizen als Markdown-Dateien (.md), die oben einen kurzen Kopf mit Kurs und Datum haben.")
+            }
+            Section {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Obsidian").font(.headline)
+                        Text("Empfohlen. Kostenlos, speichert jede Notiz als Datei im iCloud-Drive-Ordner, Vorlagen mit dem Plugin „Templater“. NoKuS ist mit Obsidian getestet.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "star.fill").foregroundStyle(Theme.accent)
+                }
+                Label("iA Writer, 1Writer, Markor und andere Markdown-Editoren, die Dateien in einem Ordner ablegen", systemImage: "checkmark.circle")
+                Label("Logseq (Eigenschaften wie „kurs:: 9b Deutsch“ am Seitenanfang)", systemImage: "checkmark.circle")
+            } header: {
+                Text("Diese Apps funktionieren")
+            }
+            Section {
+                Label("Apple Notizen, GoodNotes, Notability, OneNote, Notion, Bear, Craft, Evernote", systemImage: "xmark.circle")
+                    .foregroundStyle(Theme.neg)
+            } header: {
+                Text("Diese Apps funktionieren nicht")
+            } footer: {
+                Text("Sie speichern Notizen in einer eigenen Datenbank oder in der Cloud des Anbieters, nicht als Dateien in einem Ordner. NoKuS kann sie deshalb nicht lesen.")
+            }
+            Section {
+                Text(Self.template)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                Button(copied ? "Kopiert" : "Vorlage kopieren") {
+                    UIPasteboard.general.string = Self.template
+                    copied = true
+                }
+            } header: {
+                Text("So sieht ein Stundenentwurf aus")
+            } footer: {
+                Text("Der Kopf steht ganz oben zwischen zwei Zeilen mit drei Strichen. Danach folgt dein Entwurf wie gewohnt – den liest NoKuS nicht.")
+            }
+            Section("Die Felder") {
+                LabeledContent("typ", value: "immer „Stundenentwurf“")
+                LabeledContent("kurs", value: "Name der Lerngruppe")
+                LabeledContent("datum", value: "JJJJ-MM-TT")
+                LabeledContent("thema", value: "optional, sonst der Dateiname")
+                LabeledContent("status", value: "„ersetzt“ blendet aus")
+            }
+            Section {
+                Text("Eine Stunde für zwei Lerngruppen an verschiedenen Tagen:")
+                Text("kurs: [8a Geschichte, 8e Geschichte]\ndatum: 2026-11-26\ndatum_8e: 2026-11-30")
+                    .font(.callout.monospaced())
+                Text("„datum_8e“ gilt für die Lerngruppe, deren Name mit „8e“ beginnt, „datum“ für alle anderen.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } header: {
+                Text("Mehrere Lerngruppen")
+            }
+            Section {
+                Text("Heißt eine Lerngruppe in deinen Notizen anders als in NoKuS (z. B. „Q1 Deutsch GK“ statt „Q1 Deutsch G3“), zeigt NoKuS den Namen nach dem Abgleich an. Ordne ihn dort einmal zu.")
+                Text("Ohne „thema“ wird der Dateiname zum Thema, ohne den Kursnamen und ohne das Wort „Stundenentwurf“: aus „9b Deutsch - D9.3 DS2 Stundenentwurf“ wird „D9.3 DS2“.")
+            } header: {
+                Text("Gut zu wissen")
+            }
+        }
+        .navigationTitle("Anleitung")
     }
 }

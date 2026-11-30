@@ -28,7 +28,7 @@ struct SettingsView: View {
                 NavigationLink("Stundenplan") {
                     TimetableSettingsView(model: model)
                 }
-                NavigationLink("Thema aus Obsidian") {
+                NavigationLink("Thema aus Notizen (Markdown-Ordner)") {
                     ObsidianSettingsView(app: model)
                 }
                 NavigationLink("Lerngruppen und Namenslisten") {

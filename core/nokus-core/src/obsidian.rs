@@ -23,11 +23,33 @@ pub struct PlanNote {
     pub dates: Vec<(String, Date)>,
 }
 
-/// Frontmatter (Text zwischen den ersten beiden `---`) als einfache Schlüssel/Wert-Liste.
+/// Logseq-Eigenschaften am Anfang einer Seite (`kurs:: 9b Deutsch`, `datum:: [[2027-02-03]]`).
+fn logseq_properties(text: &str) -> Option<HashMap<String, Vec<String>>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for line in text.lines() {
+        let line = line.trim_start_matches(['-', ' ']).trim();
+        let Some((k, v)) = line.split_once("::") else {
+            break;
+        };
+        let clean = |s: &str| {
+            s.trim()
+                .trim_start_matches("[[")
+                .trim_end_matches("]]")
+                .trim()
+                .to_string()
+        };
+        let values: Vec<String> = v.split(',').map(clean).filter(|s| !s.is_empty()).collect();
+        out.insert(k.trim().to_lowercase(), values);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Frontmatter (Text zwischen den ersten beiden `---`) als einfache Schlüssel/Wert-Liste;
+/// alternativ Logseq-Eigenschaften (`schlüssel:: wert`) am Seitenanfang.
 fn frontmatter(text: &str) -> Option<HashMap<String, Vec<String>>> {
     let mut lines = text.lines();
     if lines.next()?.trim() != "---" {
-        return None;
+        return logseq_properties(text);
     }
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut last: Option<String> = None;
@@ -271,6 +293,14 @@ mod tests {
         .is_none());
         assert!(parse_note("z.md", "---\ntyp: Reihenplanung\nkurs: 9b Deutsch\n---\n").is_none());
         assert!(parse_note("w.md", "# kein Frontmatter\n").is_none());
+        // Logseq: Eigenschaften mit „::“ am Seitenanfang
+        let l = parse_note(
+            "pages/9b Erörterung.md",
+            "typ:: Stundenentwurf\nkurs:: 9b Deutsch\ndatum:: [[2027-02-03]]\n\n- Inhalt\n",
+        )
+        .unwrap();
+        assert_eq!(l.dates, vec![("9b Deutsch".into(), date!(2027 - 02 - 03))]);
+        assert_eq!(l.topic, "9b Erörterung");
     }
 
     #[test]

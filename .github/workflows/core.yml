@@ -1,10 +1,7 @@
 name: Kern (Rust)
 
+# Nur auf Knopfdruck (Actions-Minuten sparen); vor dem Commit lokal cargo fmt, clippy und test.
 on:
-  push:
-    paths: ["core/**", ".github/workflows/core.yml", "scripts/check-no-schooldata.sh"]
-  pull_request:
-    paths: ["core/**", ".github/workflows/core.yml"]
   workflow_dispatch:
 
 permissions:
