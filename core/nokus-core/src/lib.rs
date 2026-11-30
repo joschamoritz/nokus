@@ -30,6 +30,7 @@ pub mod store;
 pub mod sync;
 pub mod syncmeta;
 pub mod teaching;
+pub mod wlan;
 pub mod yearly;
 
 pub use error::CoreError;

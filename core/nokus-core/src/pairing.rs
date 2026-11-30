@@ -398,6 +398,11 @@ impl Store {
         Ok((env.from, env.to))
     }
 
+    /// Ist das eine Hallo-Nachricht der Kopplung?
+    pub fn is_hello(bytes: &[u8]) -> bool {
+        parse(bytes).is_ok_and(|e| e.kind == KIND_HELLO)
+    }
+
     /// Verschlüsseltes Paket eines gekoppelten Geräts öffnen und übernehmen.
     pub fn apply_sealed(&mut self, bytes: &[u8]) -> Result<ApplyReport, CoreError> {
         let me = self.device_id()?;
