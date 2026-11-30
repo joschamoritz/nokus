@@ -313,3 +313,75 @@ mod tests {
         );
     }
 }
+
+/// Matrix einer Lerngruppe für die Desktop-Ansicht: eine Spalte je Stunde, je Person Eindruck
+/// bzw. Anwesenheit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LessonMatrix {
+    /// (Stunde, Datum, Beginn, Status)
+    pub lessons: Vec<(Uuid, Date, String, String)>,
+    /// (Person, Stunde) → Eindruck („++“ …), „fehlt“ oder „verspätet“
+    pub cells: Vec<(Uuid, Uuid, String)>,
+}
+
+impl Store {
+    pub fn lesson_matrix(
+        &self,
+        course: Uuid,
+        start: Date,
+        end: Date,
+    ) -> Result<LessonMatrix, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, date, start, status FROM lesson WHERE course = ?1 AND date >= ?2 AND date <= ?3
+             ORDER BY date, start",
+        )?;
+        let lessons = st
+            .query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|(id, date, s, status)| {
+                Ok((pu(&id)?, pd(&date)?, s.chars().take(5).collect(), status))
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?;
+        let mut cells = Vec::new();
+        for (sql, fixed) in [
+            (
+                "SELECT i.person, i.lesson, i.value FROM impression i JOIN lesson l ON l.id = i.lesson
+                 WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3",
+                None,
+            ),
+            (
+                "SELECT a.person, a.lesson, a.state FROM attendance a JOIN lesson l ON l.id = a.lesson
+                 WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3",
+                Some(()),
+            ),
+        ] {
+            let mut st = self.conn().prepare(sql)?;
+            let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (p, l, v) = row?;
+                let v = match (fixed, v.as_str()) {
+                    (Some(()), "absent") => "fehlt".to_string(),
+                    (Some(()), "late") => "verspätet".to_string(),
+                    (Some(()), _) => continue,
+                    (None, _) => v,
+                };
+                cells.push((pu(&p)?, pu(&l)?, v));
+            }
+        }
+        Ok(LessonMatrix { lessons, cells })
+    }
+}

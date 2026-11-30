@@ -1,0 +1,91 @@
+/* NoKuS Desktop – Sprache C „Arbeitsfläche“ (DESIGN.md): Graustufen, Tintenblau als Akzent,
+   Werte in Mono, ruhige Flächen. Hell und dunkel über prefers-color-scheme. */
+:root {
+  --bg: #ffffff; --sunk: #f1f1f3; --hover: #ededf0; --line: #e4e4e7; --line-strong: #d1d1d6;
+  --text: #18181b; --text2: #52525b; --text3: #6b6b74;
+  --accent: #3a4fb0; --accent-soft: #edf0fa;
+  --pos: #2d6a4f; --pos-soft: #e8f2ec; --neg: #9a4420; --neg-soft: #f7ece5; --late: #7a5a00;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113; --sunk: #18181b; --hover: #212126; --line: #26262b; --line-strong: #34343b;
+    --text: #f4f4f5; --text2: #a8a8b0; --text3: #8c8c95;
+    --accent: #93a6f2; --accent-soft: #1d2240;
+    --pos: #82c7a2; --pos-soft: #16271e; --neg: #e6a47f; --neg-soft: #2c1c14; --late: #e0c068;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.ghost { border-color: transparent; color: var(--text2); }
+input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; width: 100%; margin-top: 4px; }
+.hidden { display: none !important; }
+.muted { color: var(--text2); } .small { font-size: 12px; }
+.error { color: var(--neg); margin: 0 16px; min-height: 0; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Start */
+.start { height: 100%; display: grid; place-items: center; background: var(--sunk); }
+.card { width: 460px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 32px; }
+.card h1 { margin: 12px 0 0; font-size: 28px; }
+.card form { margin-top: 16px; }
+.card .row { display: flex; gap: 8px; margin-top: 12px; }
+.file { font-family: var(--mono); font-size: 12px; color: var(--text2); word-break: break-all; }
+.logo { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); border-radius: 14px; padding: 14px 16px; height: 56px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: inline-block; }
+.dot.l2 { transform: translateY(-8px); } .dot.l1 { transform: translateY(-4px); }
+.dot.ring { background: transparent; border: 2px solid #fff; }
+
+/* Hauptansicht */
+.main { display: flex; height: 100%; }
+.sidebar { width: 250px; border-right: 1px solid var(--line); background: var(--sunk); display: flex; flex-direction: column; padding: 12px; }
+.side-head { display: flex; flex-direction: column; margin-bottom: 12px; }
+.sidebar nav { flex: 1; overflow: auto; }
+.sidebar h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); margin: 16px 8px 6px; }
+.navitem { display: flex; width: 100%; justify-content: space-between; border: none; background: transparent; text-align: left; padding: 7px 8px; border-radius: 8px; }
+.navitem.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.navitem .count { color: var(--text3); font-family: var(--mono); }
+.content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.toolbar h2 { margin: 0 8px 0 0; font-size: 18px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 5px 10px; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--text); color: var(--bg); }
+.split { flex: 1; display: flex; min-height: 0; }
+.view { flex: 1; overflow: auto; padding: 0 0 24px; }
+.detail { width: 380px; border-left: 1px solid var(--line); overflow: auto; padding: 16px; background: var(--bg); }
+.detail h3 { margin-top: 0; }
+.detail pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--sunk); padding: 10px; border-radius: 8px; }
+.note { font-size: 12px; color: var(--text2); border-left: 3px solid var(--accent); padding-left: 8px; }
+
+/* Tabellen */
+table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--sunk); font-weight: 600; color: var(--text2); text-align: center; z-index: 2; }
+th.name, td.name { position: sticky; left: 0; background: var(--bg); text-align: left; z-index: 1; min-width: 190px; }
+th.name { z-index: 3; background: var(--sunk); }
+td.val { text-align: center; font-family: var(--mono); }
+td.sum { text-align: center; font-family: var(--mono); color: var(--text2); background: var(--sunk); }
+td.prop { text-align: center; font-family: var(--mono); color: var(--text2); cursor: pointer; }
+td.grade { text-align: center; font-family: var(--mono); font-weight: 700; }
+td.dim, th.dim { color: var(--text3); text-decoration: line-through; }
+tr:hover td { background: var(--hover); }
+tr.sel td { background: var(--accent-soft); }
+.unc { color: var(--late); font-weight: 700; }
+.pos { color: var(--pos); } .neg { color: var(--neg); }
+.cell-abs { color: var(--neg); font-size: 11px; }
+.cell-late { color: var(--late); font-size: 11px; }
+th.lesson { font-size: 11px; font-weight: 500; min-width: 34px; padding: 6px 4px; }
+th.lesson.cancel { color: var(--text3); text-decoration: line-through; }
+.empty { padding: 40px; color: var(--text2); }
+.list { padding: 0 16px; }
+.item { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.item .h { font-weight: 600; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-left: 6px; }
+.badge.done { background: var(--pos-soft); color: var(--pos); }
+.badge.over { background: var(--neg-soft); color: var(--neg); }

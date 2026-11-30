@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>NoKuS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Start: Sicherung öffnen -->
+  <section id="start" class="start">
+    <div class="card">
+      <div class="logo" aria-hidden="true">
+        <span class="dot l1"></span><span class="dot l0 ring"></span><span class="dot l2"></span><span class="dot l1"></span><span class="dot l2"></span>
+      </div>
+      <h1>NoKuS</h1>
+      <p class="muted">Noten- und Kurssystem · Desktop</p>
+      <p>Öffne eine Sicherung vom iPad (Einstellungen → Sicherung erstellen). Sie wird nur für diese Sitzung entschlüsselt und beim Schließen wieder gelöscht.</p>
+      <button id="pick" class="primary">Sicherung öffnen …</button>
+      <form id="pwform" class="hidden">
+        <p class="file" id="pickedName"></p>
+        <label>Passwort der Sicherung
+          <input id="pw" type="password" autocomplete="off" required>
+        </label>
+        <div class="row">
+          <button type="submit" class="primary">Öffnen</button>
+          <button type="button" id="cancelPw">Abbrechen</button>
+        </div>
+      </form>
+      <p id="startError" class="error"></p>
+      <p class="muted small">Diese Regeln gelten für Schulen in Nordrhein-Westfalen. Nur lesend – Änderungen machst du am iPad.</p>
+    </div>
+  </section>
+
+  <!-- Hauptansicht -->
+  <section id="main" class="main hidden">
+    <aside class="sidebar">
+      <div class="side-head">
+        <strong id="yearLabel"></strong>
+        <span class="muted small" id="fileLabel"></span>
+      </div>
+      <nav>
+        <button class="navitem" data-view="deadlines">Fristen</button>
+        <h3>Lerngruppen</h3>
+        <div id="courses"></div>
+      </nav>
+      <button id="close" class="ghost">Sicherung schließen</button>
+    </aside>
+
+    <div class="content">
+      <header class="toolbar">
+        <h2 id="title"></h2>
+        <div class="seg" id="halfSeg">
+          <button data-half="1" class="on">1. Halbjahr</button>
+          <button data-half="2">2. Halbjahr</button>
+        </div>
+        <div class="seg" id="partSeg">
+          <button data-part="0" class="on">Halbjahr</button>
+          <button data-part="1">1. Quartal</button>
+          <button data-part="2">2. Quartal</button>
+        </div>
+        <div class="seg" id="tabSeg">
+          <button data-tab="book" class="on">Notenbuch</button>
+          <button data-tab="matrix">Stunden</button>
+          <button data-tab="absences">Fehlzeiten</button>
+          <button data-tab="year">Jahresnote</button>
+        </div>
+        <button id="csv">CSV …</button>
+      </header>
+      <p id="error" class="error"></p>
+      <div class="split">
+        <div id="view" class="view"></div>
+        <aside id="detail" class="detail hidden"></aside>
+      </div>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
