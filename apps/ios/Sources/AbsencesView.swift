@@ -139,9 +139,9 @@ struct DeadlinesSection: View {
     private func row(_ i: DeadlineInfo) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Image(systemName: i.kind == "mahnung" ? "envelope.badge" : "doc.text.magnifyingglass")
+                Image(systemName: i.kind == "mahnung" ? "envelope.badge" : i.kind == "rueckmeldung" ? "bubble.left.and.text.bubble.right" : "doc.text.magnifyingglass")
                     .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
-                Text(i.kind == "mahnung" ? "Mahnung" : "Zeugnisvermerk prüfen").font(.headline)
+                Text(i.kind == "mahnung" ? "Mahnung" : i.kind == "rueckmeldung" ? "Quartalsrückmeldung" : "Zeugnisvermerk prüfen").font(.headline)
                 Text("· \(i.courseLabel) · \(i.lastName), \(i.firstName)")
             }
             Text(detail(i)).font(.subheadline).foregroundStyle(.secondary)
@@ -154,7 +154,7 @@ struct DeadlinesSection: View {
                     }
                     .buttonStyle(.borderless)
                 } else {
-                    Button(i.kind == "mahnung" ? "Mahnung verschickt" : "Erledigt") {
+                    Button(i.kind == "mahnung" ? "Mahnung verschickt" : i.kind == "rueckmeldung" ? "Gegeben" : "Erledigt") {
                         app.perform {
                             try $0.recordWarning(courseId: i.courseId, personId: i.personId, half: i.half,
                                                  kind: i.kind, doneOn: ISODay.string(.now))
@@ -165,7 +165,7 @@ struct DeadlinesSection: View {
                 }
                 Spacer()
                 NavigationLink {
-                    LegalView(highlight: i.kind == "mahnung" ? "schulg-50-4" : "apos1-7-3")
+                    LegalView(highlight: i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3")
                 } label: {
                     Text("NRW · \(i.norm)").font(.caption)
                 }
@@ -175,7 +175,9 @@ struct DeadlinesSection: View {
     }
 
     private func detail(_ i: DeadlineInfo) -> String {
-        var s = "steht auf \(Theme.glyph(i.current))"
+        var s = i.kind == "rueckmeldung"
+            ? "Leistungsstand mitteilen\(i.current.isEmpty ? "" : " (Vorschlag ≈ \(Theme.glyph(i.current)) P)")"
+            : "steht auf \(Theme.glyph(i.current))"
         if let f = i.firstHalf { s += " (Halbjahreszeugnis: \(Theme.glyph(f)))" }
         if i.kind == "mahnung" && i.firstHalf == nil { s += " · Halbjahresnote nicht gesetzt" }
         let when = i.daysLeft < 0 ? "überschritten seit \(-i.daysLeft) Tagen" : "noch \(i.daysLeft) Tage"

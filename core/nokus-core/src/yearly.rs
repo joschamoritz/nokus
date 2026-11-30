@@ -1,0 +1,397 @@
+//! Jahresnote Sek I und EF (Notenbuch.md, Abschnitt 3, „Zeugnisnote am Schuljahresende“):
+//! Grundlage ist das 2. Halbjahr; die Gesamtentwicklung und die Zeugnisnote des 1. Halbjahres sind
+//! zu berücksichtigen (§ 22 Abs. 2 APO-S I, VV 21.1.2; EF: § 9 Abs. 2–3 APO-GOSt).
+//!
+//! Umsetzung: Regler „Anteil 2. Halbjahr“ zwischen 1/2 und 2/3, **einmal je Lerngruppe von der
+//! Lehrkraft gesetzt** (keine stille Voreinstellung). Der Rest ist die **gesetzte**
+//! Halbjahresnote, nicht ihr Vorschlag. Die Jahresnote setzt die Lehrkraft.
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::grades::{self, GradingKey, Proposal, Template};
+use crate::setup::{d, pd, pu, record};
+use crate::store::Store;
+use crate::CoreError;
+
+pub const MIN_SHARE: f64 = 0.5;
+pub const MAX_SHARE: f64 = 2.0 / 3.0;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct YearRow {
+    pub person: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    /// Gesetzte Note des 1. Halbjahres (Zeugnisnote)
+    pub half1: Option<String>,
+    /// 2. Halbjahr: gesetzte Note, sonst Vorschlag
+    pub half2: Option<String>,
+    pub half2_is_set: bool,
+    pub proposal: Option<Proposal>,
+    pub year_grade: Option<String>,
+    pub explanation: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct YearOverview {
+    /// Nur Sek I und EF; in der Q-Phase gilt das Halbjahresprinzip
+    pub applicable: bool,
+    /// Anteil des 2. Halbjahres und Datum der Festlegung
+    pub share: Option<(f64, Date)>,
+    pub norm_title: String,
+    pub norm_text: String,
+    pub rows: Vec<YearRow>,
+}
+
+fn fmt2(v: f64) -> String {
+    format!("{v:.2}").replace('.', ",")
+}
+
+fn pct(v: f64) -> String {
+    format!("{:.0} %", v * 100.0)
+}
+
+impl Store {
+    /// Anteil des 2. Halbjahres festlegen (1/2 bis 2/3).
+    pub fn set_year_share(
+        &mut self,
+        course: Uuid,
+        share: f64,
+        today: Date,
+    ) -> Result<(), CoreError> {
+        if !(MIN_SHARE - 1e-9..=MAX_SHARE + 1e-9).contains(&share) {
+            return Err(CoreError::Data(
+                "Der Anteil des 2. Halbjahres liegt zwischen 1/2 und 2/3.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO year_share(course, share, set_on) VALUES (?1, ?2, ?3)
+             ON CONFLICT(course) DO UPDATE SET share = excluded.share, set_on = excluded.set_on",
+            params![course.to_string(), share, d(&today)],
+        )?;
+        record(
+            &tx,
+            &device,
+            "year_share",
+            &course,
+            Some(&(share, d(&today))),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Jahresnote setzen (Notenskala mit Tendenz); `None` entfernt sie.
+    pub fn set_year_grade(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        value: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let key = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{course}{person}year").as_bytes(),
+        );
+        let device = self.device_id()?;
+        let v = value.map(str::trim).filter(|v| !v.is_empty());
+        if let Some(v) = v {
+            if grades::parse_tendency(v).is_none() {
+                return Err(CoreError::Data(format!("„{v}“ ist keine gültige Note.")));
+            }
+        }
+        let tx = self.conn_mut().transaction()?;
+        match v {
+            None => {
+                tx.execute(
+                    "DELETE FROM year_grade WHERE course = ?1 AND person = ?2",
+                    params![course.to_string(), person.to_string()],
+                )?;
+                record::<()>(&tx, &device, "year_grade", &key, None)?;
+            }
+            Some(v) => {
+                tx.execute(
+                    "INSERT INTO year_grade(course, person, value, set_at) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(course, person) DO UPDATE SET value = excluded.value, set_at = excluded.set_at",
+                    params![course.to_string(), person.to_string(), v, OffsetDateTime::now_utc().to_string()],
+                )?;
+                record(&tx, &device, "year_grade", &key, Some(&v))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Übersicht Jahresnote einer Lerngruppe.
+    pub fn year_overview(&mut self, course: Uuid, today: Date) -> Result<YearOverview, CoreError> {
+        let label: String = self.conn().query_row(
+            "SELECT label FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        let ef = label.to_uppercase().starts_with("EF");
+        let (norm_title, norm_text) = if ef {
+            (
+                "NRW · § 9 Abs. 2 und 3 APO-GOSt".to_string(),
+                "„Die Gesamtentwicklung der Schülerin oder des Schülers während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“ Grundlage sind die Leistungen „im zweiten Halbjahr der Einführungsphase seit der letzten Zeugniserteilung“.".to_string(),
+            )
+        } else {
+            (
+                "NRW · § 22 Abs. 2 APO-S I".to_string(),
+                "„Die Entscheidung der Versetzungskonferenz beruht auf den Leistungen … im zweiten Schulhalbjahr. Die Gesamtentwicklung während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“".to_string(),
+            )
+        };
+        let b2 = self.gradebook(course, 2, 0, today)?;
+        let applicable = matches!(
+            b2.template,
+            Template::DeutschSek1 | Template::GeschichteSek1
+        );
+        let b1 = self.gradebook(course, 1, 0, today)?;
+        let share: Option<(f64, Date)> = self
+            .conn()
+            .query_row(
+                "SELECT share, set_on FROM year_share WHERE course = ?1",
+                [course.to_string()],
+                |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+            .map(|(s, on)| pd(&on).map(|d| (s, d)))
+            .transpose()?;
+        let mut year: std::collections::HashMap<Uuid, String> = std::collections::HashMap::new();
+        {
+            let mut st = self
+                .conn()
+                .prepare("SELECT person, value FROM year_grade WHERE course = ?1")?;
+            let rows = st.query_map([course.to_string()], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (p, v) = row?;
+                year.insert(pu(&p)?, v);
+            }
+        }
+        let key = GradingKey::deutsch_sek1();
+        let mut rows = Vec::new();
+        for r in &b2.rows {
+            let half1 = b1
+                .rows
+                .iter()
+                .find(|x| x.person_id == r.person_id)
+                .and_then(|x| x.set_grade.clone());
+            let h2_set = r
+                .set_grade
+                .as_deref()
+                .and_then(|g| grades::score_value(g, b2.scale, &key));
+            let h2 = h2_set.or(r.evaluation.value);
+            let h1 = half1.as_deref().and_then(grades::parse_tendency);
+            let mut explanation = Vec::new();
+            let proposal = match (share, h1, h2) {
+                (Some((s, on)), Some(a), Some(b)) => {
+                    let v = s * b + (1.0 - s) * a;
+                    explanation.push(format!(
+                        "2. Halbjahr {} ({}) × {} + Halbjahreszeugnis {} × {} = {}",
+                        fmt2(b),
+                        if h2_set.is_some() {
+                            "gesetzt"
+                        } else {
+                            "Vorschlag"
+                        },
+                        pct(s),
+                        fmt2(a),
+                        pct(1.0 - s),
+                        fmt2(v)
+                    ));
+                    explanation.push(format!(
+                        "Anteil von dir festgelegt am {}.{}.{}",
+                        on.day(),
+                        on.month() as u8,
+                        on.year()
+                    ));
+                    Some(grades::propose_tendency(v))
+                }
+                (None, _, _) => {
+                    explanation.push("Anteil des 2. Halbjahres noch nicht festgelegt".into());
+                    None
+                }
+                (_, None, _) => {
+                    explanation.push("Halbjahresnote (1. Halbjahr) nicht gesetzt".into());
+                    None
+                }
+                (_, _, None) => {
+                    explanation.push("2. Halbjahr noch ohne Wert".into());
+                    None
+                }
+            };
+            rows.push(YearRow {
+                person: r.person_id,
+                last_name: r.last_name.clone(),
+                first_name: r.first_name.clone(),
+                half1,
+                half2: h2.map(|v| {
+                    r.set_grade
+                        .clone()
+                        .unwrap_or_else(|| grades::tendency_label(v))
+                }),
+                half2_is_set: h2_set.is_some(),
+                proposal,
+                year_grade: year.remove(&r.person_id),
+                explanation,
+            });
+        }
+        Ok(YearOverview {
+            applicable,
+            share,
+            norm_title,
+            norm_text,
+            rows,
+        })
+    }
+
+    // ------------------------------------------------------------ Quartalsrückmeldung
+
+    /// Vermerkt, dass die Quartalsrückmeldung gegeben wurde (§ 13 Abs. 3 APO-GOSt); `None` nimmt zurück.
+    pub fn set_feedback_given(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        person: Uuid,
+        on: Option<Date>,
+    ) -> Result<(), CoreError> {
+        let key = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{course}{half}{person}fb").as_bytes(),
+        );
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        match on {
+            None => {
+                tx.execute(
+                    "DELETE FROM feedback_given WHERE course = ?1 AND half = ?2 AND person = ?3",
+                    params![course.to_string(), half, person.to_string()],
+                )?;
+                record::<()>(&tx, &device, "feedback_given", &key, None)?;
+            }
+            Some(day) => {
+                tx.execute(
+                    "INSERT INTO feedback_given(course, half, person, given_on) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(course, half, person) DO UPDATE SET given_on = excluded.given_on",
+                    params![course.to_string(), half, person.to_string(), d(&day)],
+                )?;
+                record(&tx, &device, "feedback_given", &key, Some(&d(&day)))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Person → Datum der Quartalsrückmeldung im Halbjahr.
+    pub fn feedback_given(
+        &self,
+        course: Uuid,
+        half: u8,
+    ) -> Result<std::collections::HashMap<Uuid, Date>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT person, given_on FROM feedback_given WHERE course = ?1 AND half = ?2",
+        )?;
+        let rows = st.query_map(params![course.to_string(), half], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let (p, on) = row?;
+            out.insert(pu(&p)?, pd(&on)?);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grades::{NodeKind, Scale, ScoreStatus};
+    use crate::setup::ImportPerson;
+    use time::macros::date;
+
+    #[test]
+    fn jahresnote_mit_regler() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[5; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 06 - 20);
+
+        // Ohne Anteil, ohne Halbjahresnote: kein Vorschlag, aber Hinweis
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && o.share.is_none());
+        assert!(o.rows[0].proposal.is_none());
+        assert!(o.norm_title.contains("§ 22 Abs. 2 APO-S I"));
+
+        s.set_grade(c.id, 1, anna, Some("3")).unwrap(); // Halbjahreszeugnis 3
+        let b2 = s.gradebook(c.id, 2, 0, today).unwrap();
+        let node = b2
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(node, "KA 3", date!(2027 - 05 - 01), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "2", ScoreStatus::Value).unwrap(); // 2. Hj. 2,0 (Vorschlag)
+
+        assert!(s.set_year_share(c.id, 0.4, today).is_err());
+        assert!(s.set_year_share(c.id, 0.7, today).is_err());
+        s.set_year_share(c.id, 0.6, today).unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        let r = &o.rows[0];
+        // 0,6 × 2,0 + 0,4 × 3,0 = 2,4 → 2−
+        assert_eq!(r.proposal.as_ref().unwrap().label, "2\u{2212}");
+        assert!(r.explanation[0].contains("× 60 %"));
+        assert!(!r.half2_is_set);
+
+        assert!(s.set_year_grade(c.id, anna, Some("x")).is_err());
+        s.set_year_grade(c.id, anna, Some("2-")).unwrap();
+        assert_eq!(
+            s.year_overview(c.id, today).unwrap().rows[0]
+                .year_grade
+                .as_deref(),
+            Some("2-")
+        );
+
+        // Q-Phase: nicht anwendbar
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+
+        // Quartalsrückmeldung
+        s.set_feedback_given(q.id, 1, anna, Some(date!(2026 - 11 - 20)))
+            .unwrap();
+        assert_eq!(
+            s.feedback_given(q.id, 1).unwrap()[&anna],
+            date!(2026 - 11 - 20)
+        );
+        s.set_feedback_given(q.id, 1, anna, None).unwrap();
+        assert!(s.feedback_given(q.id, 1).unwrap().is_empty());
+    }
+}

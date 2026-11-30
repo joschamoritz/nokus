@@ -27,6 +27,8 @@ pub enum DeadlineKind {
     Mahnung,
     /// Vermerk im Halbjahreszeugnis
     Vermerk,
+    /// Quartalsrückmeldung in der Oberstufe (§ 13 Abs. 3 APO-GOSt)
+    Rueckmeldung,
 }
 
 impl DeadlineKind {
@@ -34,6 +36,7 @@ impl DeadlineKind {
         match self {
             DeadlineKind::Mahnung => "mahnung",
             DeadlineKind::Vermerk => "vermerk",
+            DeadlineKind::Rueckmeldung => "rueckmeldung",
         }
     }
 }
@@ -73,6 +76,9 @@ impl Store {
         done_on: Date,
         note: &str,
     ) -> Result<(), CoreError> {
+        if kind == DeadlineKind::Rueckmeldung {
+            return self.set_feedback_given(course, half, person, Some(done_on));
+        }
         let id = Uuid::now_v7();
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
@@ -102,6 +108,9 @@ impl Store {
         half: u8,
         kind: DeadlineKind,
     ) -> Result<(), CoreError> {
+        if kind == DeadlineKind::Rueckmeldung {
+            return self.set_feedback_given(course, half, person, None);
+        }
         self.conn().execute(
             "DELETE FROM warning WHERE course = ?1 AND person = ?2 AND half = ?3 AND kind = ?4",
             params![course.to_string(), person.to_string(), half, kind.as_str()],
@@ -151,7 +160,35 @@ impl Store {
                 book.template,
                 Template::DeutschSek1 | Template::GeschichteSek1
             ) {
-                continue; // Qualifikationsphase: keine Mahnung nach APO-S I
+                // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
+                if let Some(split) = periods.quarter_split {
+                    let mid = split[half as usize - 1];
+                    let end = if half == 1 { e1 } else { e2 };
+                    if today + Duration::weeks(1) >= mid && today <= end {
+                        let given = self.feedback_given(c.id, half)?;
+                        for r in &book.rows {
+                            out.push(DeadlineItem {
+                                course: c.id,
+                                course_label: c.label.clone(),
+                                person: r.person_id,
+                                last_name: r.last_name.clone(),
+                                first_name: r.first_name.clone(),
+                                kind: DeadlineKind::Rueckmeldung,
+                                half,
+                                current: r
+                                    .proposal
+                                    .as_ref()
+                                    .map(|p| p.label.clone())
+                                    .unwrap_or_default(),
+                                first_half: None,
+                                deadline: mid + Duration::weeks(2),
+                                done_on: given.get(&r.person_id).copied(),
+                                norm: "§ 13 Abs. 3 APO-GOSt".into(),
+                            });
+                        }
+                    }
+                }
+                continue;
             }
             let ef = c.label.to_uppercase().starts_with("EF");
             let first = if half == 2 {
@@ -328,5 +365,74 @@ mod tests {
             s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap()[0].done_on,
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod feedback {
+    use super::*;
+    use crate::setup::ImportPerson;
+    use time::macros::date;
+
+    #[test]
+    fn quartalsrueckmeldung_q_phase() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[6; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_periods(
+            y.id,
+            None,
+            [
+                (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
+                (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
+            ],
+            Some([date!(2026 - 11 - 13), date!(2027 - 04 - 16)]),
+        )
+        .unwrap();
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        s.add_people(
+            q.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(q.id, date!(2026 - 11 - 01)).unwrap()[0].person_id;
+        // Zu früh: nichts
+        assert!(s.deadlines(y.id, date!(2026 - 10 - 01)).unwrap().is_empty());
+        // Ab einer Woche vor Quartalsende: Rückmeldung fällig bis zwei Wochen danach
+        let d = s.deadlines(y.id, date!(2026 - 11 - 10)).unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            (d[0].kind, d[0].deadline),
+            (DeadlineKind::Rueckmeldung, date!(2026 - 11 - 27))
+        );
+        s.record_warning(
+            q.id,
+            anna,
+            1,
+            DeadlineKind::Rueckmeldung,
+            date!(2026 - 11 - 18),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            s.deadlines(y.id, date!(2026 - 11 - 20)).unwrap()[0].done_on,
+            Some(date!(2026 - 11 - 18))
+        );
+        s.remove_warning(q.id, anna, 1, DeadlineKind::Rueckmeldung)
+            .unwrap();
+        assert!(s.feedback_given(q.id, 1).unwrap().is_empty());
     }
 }

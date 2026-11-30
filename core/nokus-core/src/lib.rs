@@ -20,11 +20,13 @@ pub mod noten42;
 pub mod nrw;
 pub mod obsidian;
 pub mod periods;
+pub mod report;
 pub mod schedule;
 pub mod setup;
 pub mod store;
 pub mod sync;
 pub mod teaching;
+pub mod yearly;
 
 pub use error::CoreError;
 pub use store::{Store, StoreStatus, KEY_LEN};

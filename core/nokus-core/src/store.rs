@@ -153,6 +153,20 @@ const MIGRATIONS: &[&str] = &[
         person TEXT NOT NULL REFERENCES person(id), half INTEGER NOT NULL, kind TEXT NOT NULL,
         done_on TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
      );",
+    // 10: Jahresnote (Sek I/EF: Anteil 2. Halbjahr, gesetzte Jahresnote), Quartalsrückmeldung (Q-Phase)
+    "CREATE TABLE year_share (
+        course TEXT PRIMARY KEY REFERENCES course(id), share REAL NOT NULL, set_on TEXT NOT NULL
+     );
+     CREATE TABLE year_grade (
+        course TEXT NOT NULL REFERENCES course(id), person TEXT NOT NULL REFERENCES person(id),
+        value TEXT NOT NULL, set_at TEXT NOT NULL,
+        PRIMARY KEY (course, person)
+     );
+     CREATE TABLE feedback_given (
+        course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL,
+        person TEXT NOT NULL REFERENCES person(id), given_on TEXT NOT NULL,
+        PRIMARY KEY (course, half, person)
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

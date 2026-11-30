@@ -203,6 +203,7 @@ struct GradebookView: View {
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
     @State private var showAbsences = false
+    @State private var showYear = false
     @State private var showPeriods = false
 
     struct EntryTarget: Identifiable {
@@ -282,6 +283,9 @@ struct GradebookView: View {
                     Section("Lerngruppe") {
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
                         Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
+                        if !model.isOberstufe {
+                            Button { showYear = true } label: { Label("Jahresnote …", systemImage: "calendar.badge.checkmark") }
+                        }
                         Button { importing = true } label: { Label("Namen hinzufügen …", systemImage: "person.badge.plus") }
                         Button { showPeriods = true } label: { Label("Zeiträume dieser Lerngruppe …", systemImage: "calendar") }
                     }
@@ -306,6 +310,7 @@ struct GradebookView: View {
             AssessmentEditor(model: model, assessment: a)
         }
         .sheet(isPresented: $showTree) { TreeSheet(model: model) }
+        .sheet(isPresented: $showYear) { YearGradeSheet(app: model.app, course: model.course) }
         .sheet(isPresented: $showAbsences) {
             if let b = model.book {
                 AbsencesSheet(app: model.app, course: model.course, start: b.start, end: b.end,
@@ -624,6 +629,11 @@ private struct ExplanationSheet: View {
                         Text("Note")
                     } footer: {
                         Text("Die Note setzt du. NoKuS speichert nur die gesetzte Note, nie den Vorschlag.")
+                    }
+                    Section {
+                        PersonReportButton(app: model.app, courseId: model.course.id, personId: personId)
+                    } footer: {
+                        Text("Alles, was NoKuS zu dieser Person in der Lerngruppe gespeichert hat – für Auskunftsanfragen von Eltern oder Schülerinnen und Schülern.")
                     }
                     Section {
                         if model.book?.template == "oberstufe_schriftlich" || model.book?.template == "oberstufe_muendlich" {

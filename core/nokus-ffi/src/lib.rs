@@ -1090,6 +1090,8 @@ pub struct GradeRowInfo {
     pub set_grade: Option<String>,
     /// Gesetzte Teilnoten (SoMi je Quartal und Halbjahr)
     pub part_grades: Vec<PartGradeInfo>,
+    /// Quartalsrückmeldung gegeben am (Oberstufe)
+    pub feedback_given: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1147,6 +1149,7 @@ impl NokusStore {
         let mut store = self.lock()?;
         let b = store.gradebook(course, half, part, date(&today)?)?;
         let parts = store.part_grades(course, half)?;
+        let feedback = store.feedback_given(course, half)?;
         drop(store);
         let linear = grades::Curve::linear();
         let tt = grades::Curve::teachertool();
@@ -1252,6 +1255,7 @@ impl NokusStore {
                     uncertain: r.evaluation.uncertain,
                     explanation: r.evaluation.explanation,
                     set_grade: r.set_grade,
+                    feedback_given: feedback.get(&r.person_id).map(|d| d.to_string()),
                     part_grades: parts
                         .iter()
                         .filter(|((p, _), _)| *p == r.person_id)
@@ -1839,6 +1843,7 @@ fn deadline_kind(s: &str) -> Result<nokus_core::deadlines::DeadlineKind, NokusEr
     match s {
         "mahnung" => Ok(nokus_core::deadlines::DeadlineKind::Mahnung),
         "vermerk" => Ok(nokus_core::deadlines::DeadlineKind::Vermerk),
+        "rueckmeldung" => Ok(nokus_core::deadlines::DeadlineKind::Rueckmeldung),
         _ => Err(invalid("Unbekannte Art.")),
     }
 }
@@ -1970,6 +1975,213 @@ impl NokusStore {
             half,
             deadline_kind(&kind)?,
         )?)
+    }
+}
+
+// ---------------------------------------------------------------- Jahresnote, Auskunft
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct YearRowInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub half1: Option<String>,
+    pub half2: Option<String>,
+    pub half2_is_set: bool,
+    pub proposal: Option<String>,
+    pub proposal_alternative: Option<String>,
+    pub year_grade: Option<String>,
+    pub explanation: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct YearOverviewInfo {
+    pub applicable: bool,
+    /// Anteil 2. Halbjahr (0,5 … 0,667), leer = noch nicht festgelegt
+    pub share: Option<f64>,
+    pub share_set_on: Option<String>,
+    pub norm_title: String,
+    pub norm_text: String,
+    pub rows: Vec<YearRowInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReportLineInfo {
+    pub date: String,
+    pub title: String,
+    pub value: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReportHalfInfo {
+    pub half: u8,
+    pub start: String,
+    pub end: String,
+    pub impressions: Vec<ReportLineInfo>,
+    pub scores: Vec<ReportLineInfo>,
+    pub set_grade: Option<String>,
+    pub part_grades: Vec<PartGradeInfo>,
+    pub absences: Vec<AbsenceEntryInfo>,
+    pub absence_total: u32,
+    pub absence_excused: u32,
+    pub absence_unexcused: u32,
+    pub absence_open: u32,
+    pub feedback_given: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PersonReportInfo {
+    pub last_name: String,
+    pub first_name: String,
+    pub course_label: String,
+    pub member_from: String,
+    pub member_to: Option<String>,
+    pub halves: Vec<ReportHalfInfo>,
+    pub year_grade: Option<String>,
+    /// z. B. „Mahnung (2. Halbjahr) am 2027-03-10“
+    pub warnings: Vec<String>,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    pub fn year_overview(
+        &self,
+        course_id: String,
+        today: String,
+    ) -> Result<YearOverviewInfo, NokusError> {
+        let o = self.lock()?.year_overview(id(&course_id)?, date(&today)?)?;
+        Ok(YearOverviewInfo {
+            applicable: o.applicable,
+            share: o.share.map(|s| s.0),
+            share_set_on: o.share.map(|s| s.1.to_string()),
+            norm_title: o.norm_title,
+            norm_text: o.norm_text,
+            rows: o
+                .rows
+                .into_iter()
+                .map(|r| YearRowInfo {
+                    person_id: r.person.to_string(),
+                    last_name: r.last_name,
+                    first_name: r.first_name,
+                    half1: r.half1,
+                    half2: r.half2,
+                    half2_is_set: r.half2_is_set,
+                    proposal: r.proposal.as_ref().map(|p| p.label.clone()),
+                    proposal_alternative: r.proposal.and_then(|p| p.alternative),
+                    year_grade: r.year_grade,
+                    explanation: r.explanation,
+                })
+                .collect(),
+        })
+    }
+
+    pub fn set_year_share(
+        &self,
+        course_id: String,
+        share: f64,
+        today: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_year_share(id(&course_id)?, share, date(&today)?)?)
+    }
+
+    pub fn set_year_grade(
+        &self,
+        course_id: String,
+        person_id: String,
+        value: Option<String>,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_year_grade(id(&course_id)?, id(&person_id)?, value.as_deref())?)
+    }
+
+    /// Auskunft je Person (§ 120 Abs. 9 SchulG, Art. 15 DSGVO).
+    pub fn person_report(
+        &self,
+        course_id: String,
+        person_id: String,
+    ) -> Result<PersonReportInfo, NokusError> {
+        let r = self
+            .lock()?
+            .person_report(id(&course_id)?, id(&person_id)?)?;
+        Ok(PersonReportInfo {
+            last_name: r.last_name,
+            first_name: r.first_name,
+            course_label: r.course_label,
+            member_from: r.member_from.to_string(),
+            member_to: r.member_to.map(|d| d.to_string()),
+            halves: r
+                .halves
+                .into_iter()
+                .map(|h| ReportHalfInfo {
+                    half: h.half,
+                    start: h.start.to_string(),
+                    end: h.end.to_string(),
+                    impressions: h
+                        .impressions
+                        .into_iter()
+                        .map(|i| ReportLineInfo {
+                            date: i.date.to_string(),
+                            title: String::new(),
+                            value: i.value,
+                            detail: i.comment,
+                        })
+                        .collect(),
+                    scores: h
+                        .scores
+                        .into_iter()
+                        .map(|s| ReportLineInfo {
+                            date: s.date.to_string(),
+                            title: s.label,
+                            value: s.value,
+                            detail: if s.counts {
+                                s.area
+                            } else {
+                                format!("{} (zählt nicht)", s.area)
+                            },
+                        })
+                        .collect(),
+                    set_grade: h.set_grade,
+                    part_grades: h
+                        .part_grades
+                        .into_iter()
+                        .map(|(part, value)| PartGradeInfo { part, value })
+                        .collect(),
+                    absences: h
+                        .absences
+                        .into_iter()
+                        .map(|a| AbsenceEntryInfo {
+                            lesson_id: a.lesson.to_string(),
+                            date: a.date.to_string(),
+                            start: a.start,
+                            periods: a.periods,
+                            excused: a.excused.as_str().into(),
+                        })
+                        .collect(),
+                    absence_total: h.absence_totals.total,
+                    absence_excused: h.absence_totals.excused,
+                    absence_unexcused: h.absence_totals.unexcused,
+                    absence_open: h.absence_totals.open,
+                    feedback_given: h.feedback_given.map(|d| d.to_string()),
+                })
+                .collect(),
+            year_grade: r.year_grade,
+            warnings: r
+                .warnings
+                .into_iter()
+                .map(|(k, h, d)| {
+                    let what = if k == "mahnung" {
+                        "Mahnung"
+                    } else {
+                        "Zeugnisvermerk"
+                    };
+                    format!("{what} ({h}. Halbjahr) am {d}")
+                })
+                .collect(),
+        })
     }
 }
 

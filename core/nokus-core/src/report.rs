@@ -1,0 +1,302 @@
+//! Auskunft je Person (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): alles, was NoKuS zu einer Person in
+//! einer Lerngruppe gespeichert hat – Mitgliedschaft, Eindrücke mit Kommentaren, Leistungen,
+//! gesetzte Noten, Fehlzeiten, Vermerke. Daraus erzeugt die App ein PDF für Eltern bzw. Schüler.
+
+use rusqlite::params;
+use serde::Serialize;
+use time::Date;
+use uuid::Uuid;
+
+use crate::absences::{AbsenceEntry, AbsenceTotals};
+use crate::setup::pd;
+use crate::store::Store;
+use crate::CoreError;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImpressionLine {
+    pub date: Date,
+    pub value: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScoreLine {
+    pub label: String,
+    pub area: String,
+    pub date: Date,
+    /// Wert wie eingegeben, „nachschreiben“ oder „befreit“
+    pub value: String,
+    pub counts: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HalfReport {
+    pub half: u8,
+    pub start: Date,
+    pub end: Date,
+    pub impressions: Vec<ImpressionLine>,
+    pub scores: Vec<ScoreLine>,
+    pub set_grade: Option<String>,
+    /// (Teil, Wert), z. B. ("somi_q1", "11")
+    pub part_grades: Vec<(String, String)>,
+    pub absences: Vec<AbsenceEntry>,
+    pub absence_totals: AbsenceTotals,
+    pub feedback_given: Option<Date>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PersonReport {
+    pub last_name: String,
+    pub first_name: String,
+    pub course_label: String,
+    pub member_from: Date,
+    pub member_to: Option<Date>,
+    pub halves: Vec<HalfReport>,
+    pub year_grade: Option<String>,
+    /// (Art, Halbjahr, erledigt am)
+    pub warnings: Vec<(String, u8, Date)>,
+}
+
+impl Store {
+    pub fn person_report(&mut self, course: Uuid, person: Uuid) -> Result<PersonReport, CoreError> {
+        let course_label: String = self.conn().query_row(
+            "SELECT label FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        let m = self
+            .memberships(course)?
+            .into_iter()
+            .find(|m| m.person_id == person)
+            .ok_or_else(|| CoreError::Data("Person ist nicht in der Lerngruppe.".into()))?;
+        let periods = self.periods_for(course)?;
+        let mut halves = Vec::new();
+        for half in [1u8, 2] {
+            let (start, end) = periods.halves[half as usize - 1];
+            let impressions = {
+                let mut st = self.conn().prepare(
+                    "SELECT l.date, i.value, i.comment FROM impression i JOIN lesson l ON l.id = i.lesson
+                     WHERE l.course = ?1 AND i.person = ?2 AND l.date >= ?3 AND l.date <= ?4
+                     ORDER BY l.date, l.start",
+                )?;
+                let rows = st.query_map(
+                    params![
+                        course.to_string(),
+                        person.to_string(),
+                        start.to_string(),
+                        end.to_string()
+                    ],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )?;
+                rows.map(|row| {
+                    let (d, v, c) = row?;
+                    Ok(ImpressionLine {
+                        date: pd(&d)?,
+                        value: v,
+                        comment: c,
+                    })
+                })
+                .collect::<Result<Vec<_>, CoreError>>()?
+            };
+            let scores = {
+                let mut st = self.conn().prepare(
+                    "SELECT a.label, g.label, a.date, s.raw, s.status, a.counts FROM score s
+                     JOIN assessment a ON a.id = s.assessment JOIN grade_node g ON g.id = a.node
+                     WHERE g.course = ?1 AND g.half = ?2 AND s.person = ?3 ORDER BY a.date, a.position",
+                )?;
+                let rows =
+                    st.query_map(params![course.to_string(), half, person.to_string()], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, String>(4)?,
+                            r.get::<_, i64>(5)?,
+                        ))
+                    })?;
+                rows.map(|row| {
+                    let (label, area, d, raw, status, counts) = row?;
+                    let value = match status.as_str() {
+                        "makeup_pending" => "nachschreiben".to_string(),
+                        "exempt" => "befreit".to_string(),
+                        _ => raw,
+                    };
+                    Ok(ScoreLine {
+                        label,
+                        area,
+                        date: pd(&d)?,
+                        value,
+                        counts: counts != 0,
+                    })
+                })
+                .collect::<Result<Vec<_>, CoreError>>()?
+            };
+            let set_grade: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT value FROM set_grade WHERE course = ?1 AND half = ?2 AND person = ?3",
+                    params![course.to_string(), half, person.to_string()],
+                    |r| r.get(0),
+                )
+                .ok();
+            let mut part_grades: Vec<(String, String)> = self
+                .part_grades(course, half)?
+                .into_iter()
+                .filter(|((p, _), _)| *p == person)
+                .map(|((_, part), v)| (part, v))
+                .collect();
+            part_grades.sort();
+            let absences = self.absence_entries(course, person, start, end)?;
+            let absence_totals = self
+                .absence_totals(course, start, end)?
+                .remove(&person)
+                .unwrap_or_default();
+            let feedback_given = self.feedback_given(course, half)?.remove(&person);
+            halves.push(HalfReport {
+                half,
+                start,
+                end,
+                impressions,
+                scores,
+                set_grade,
+                part_grades,
+                absences,
+                absence_totals,
+                feedback_given,
+            });
+        }
+        let year_grade: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT value FROM year_grade WHERE course = ?1 AND person = ?2",
+                params![course.to_string(), person.to_string()],
+                |r| r.get(0),
+            )
+            .ok();
+        let warnings = {
+            let mut st = self.conn().prepare(
+                "SELECT kind, half, done_on FROM warning WHERE course = ?1 AND person = ?2 ORDER BY done_on",
+            )?;
+            let rows = st.query_map(params![course.to_string(), person.to_string()], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u8>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            rows.map(|row| {
+                let (k, h, d) = row?;
+                Ok((k, h, pd(&d)?))
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?
+        };
+        Ok(PersonReport {
+            last_name: m.last_name,
+            first_name: m.first_name,
+            course_label,
+            member_from: m.valid_from,
+            member_to: m.valid_to,
+            halves,
+            year_grade,
+            warnings,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::WeekPattern;
+    use crate::grades::{NodeKind, Scale, ScoreStatus};
+    use crate::schedule::Slot;
+    use crate::setup::ImportPerson;
+    use time::macros::{date, time};
+    use time::Weekday;
+
+    #[test]
+    fn auskunft_enthaelt_alles() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 11 - 01)).unwrap()[0].person_id;
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Friday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: vec![3, 4],
+            pattern: WeekPattern::All,
+            room: "B104".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 02), &[slot], "t")
+            .unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 02)).unwrap();
+        let l1 = s.lessons_on(date!(2026 - 11 - 06)).unwrap()[0].id;
+        let l2 = s.lessons_on(date!(2026 - 11 - 13)).unwrap()[0].id;
+        s.set_impression(
+            l1,
+            anna,
+            Some("+"),
+            Some("gute Beiträge zur Figurenanalyse"),
+        )
+        .unwrap();
+        s.cycle_attendance(l2, anna, 0).unwrap();
+        let b = s.gradebook(c.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        let node = b
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(node, "KA 1", date!(2026 - 11 - 20), Scale::Percent)
+            .unwrap();
+        s.set_score(ka, anna, "73", ScoreStatus::Value).unwrap();
+        s.set_grade(c.id, 1, anna, Some("2-")).unwrap();
+
+        let r = s.person_report(c.id, anna).unwrap();
+        assert_eq!(
+            (r.first_name.as_str(), r.course_label.as_str()),
+            ("Anna", "9b Deutsch")
+        );
+        let h1 = &r.halves[0];
+        assert_eq!(h1.impressions.len(), 1);
+        assert_eq!(
+            h1.impressions[0].comment,
+            "gute Beiträge zur Figurenanalyse"
+        );
+        assert_eq!(h1.scores[0].value, "73");
+        assert_eq!(h1.scores[0].area, "Schriftlich");
+        assert_eq!(h1.set_grade.as_deref(), Some("2-"));
+        assert_eq!(h1.absence_totals.total, 2);
+        assert!(r.halves[1].impressions.is_empty());
+    }
+}
