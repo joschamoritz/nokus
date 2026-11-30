@@ -1,92 +1,96 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Einstellungen: jeder Bereich der Einrichtung einzeln erreichbar, ohne den Assistenten.
+/// Einstellungen, geordnet nach Häufigkeit im Schulalltag: Abgleich, im Schuljahr, einmal
+/// einrichten (eine Zeile, Details dahinter), Datenschutz, Gerät (selten).
 struct SettingsView: View {
     @Bindable var model: AppModel
     @State private var confirmDelete = false
     @State private var deleteWord = ""
     @AppStorage(AppLock.minutesKey) private var lockMinutes = 5
+    @AppStorage(SyncMode.key) private var syncModeRaw = SyncMode.off.rawValue
     @State private var backupSheet = false
     @State private var pickingBackup = false
     @State private var restoreFile: URL?
 
+    /// Kurzstatus des Abgleichs, z. B. „WLAN · zuletzt 18:42 · 2 offen“
+    private var syncStatus: String {
+        let mode = SyncMode(rawValue: syncModeRaw) ?? .off
+        guard mode != .off else { return "aus" }
+        var parts = [mode == .wlan ? "WLAN" : "Cloud-Ordner"]
+        if let t = model.pcSyncLast { parts.append("zuletzt \(t.formatted(.dateTime.hour().minute()))") }
+        if !model.pcConflicts.isEmpty { parts.append("\(model.pcConflicts.count) offen") }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         Form {
-            Section("Schuljahr") {
-                if let y = model.schoolYear {
-                    LabeledContent("Schuljahr", value: y.label)
-                    LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
-                }
-                NavigationLink("Ferien und freie Tage") {
-                    CalendarView(model: model)
-                        .navigationTitle("Ferien und freie Tage")
-                }
-                NavigationLink("Zeiträume (Halbjahre, Quartale)") {
-                    SchoolPeriodsView(app: model)
-                }
-                NavigationLink("Stundenplan") {
-                    TimetableSettingsView(model: model)
-                }
-                NavigationLink("Thema aus Notizen (Markdown-Ordner)") {
-                    ObsidianSettingsView(app: model)
-                }
-                NavigationLink("Lerngruppen und Namenslisten") {
-                    CoursesSettingsView(model: model)
+            // 1. Am häufigsten
+            Section {
+                NavigationLink { SyncSettingsView(model: model) } label: {
+                    LabeledContent("Abgleich mit dem PC", value: syncStatus)
                 }
             }
+
+            // 2. Gelegentlich im Schuljahr
             Section {
-                NavigationLink("Abgleich mit dem PC") { SyncSettingsView(model: model) }
-            } footer: {
-                Text("iPad und PC gleichen Noten und Unterricht verschlüsselt ab – im WLAN oder über einen Cloud-Ordner.")
-            }
-            Section {
-                Picker("Sperren nach", selection: $lockMinutes) {
-                    ForEach(AppLock.choices, id: \.self) { m in
-                        Text(m == 0 ? "sofort" : "\(m) Min. im Hintergrund").tag(m)
-                    }
-                }
-            } header: {
-                Text("App-Sperre")
-            } footer: {
-                Text("NoKuS fragt beim Start und nach dieser Zeit im Hintergrund nach Face ID oder dem Gerätecode. Höchstens 15 Minuten.")
-            }
-            Section {
+                NavigationLink("Lerngruppen und Namen") { CoursesSettingsView(model: model) }
+                NavigationLink("Stundenplan ändern") { TimetableSettingsView(model: model) }
                 Button("Sicherung erstellen …") { backupSheet = true }
-                Button("Sicherung wiederherstellen …") { pickingBackup = true }
             } header: {
-                Text("Sicherung")
+                Text("Im Schuljahr")
             } footer: {
-                Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle deshalb regelmäßig eine Sicherung und lege sie auf einem Dienstspeicher oder USB-Stick ab. Sie ist mit deinem Passwort verschlüsselt; ohne das Passwort lässt sie sich nicht öffnen.")
+                Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")
             }
-            Section("Datenbank") {
-                LabeledContent("Kern", value: model.coreVersion)
-                if let s = model.status {
-                    LabeledContent("Verschlüsselung", value: "SQLCipher \(s.cipherVersion)")
-                    LabeledContent("Schema-Version", value: "\(s.schemaVersion)")
-                    LabeledContent("Änderungen im Protokoll", value: "\(s.opCount)")
-                }
-            }
+
+            // 3. Einmal am Anfang: eine Zeile, Details dahinter
             Section {
-                Button("Alles löschen …", role: .destructive) {
-                    deleteWord = ""
-                    confirmDelete = true
+                NavigationLink { SchoolSetupSettingsView(model: model) } label: {
+                    LabeledContent("Schuljahr einrichten", value: model.schoolYear?.label ?? "")
                 }
             } footer: {
-                Text("Löscht Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen. Danach startet die Einrichtung neu.")
+                Text("Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, Thema aus Notizen, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")
             }
+
+            // 4. Datenschutz und Recht
             Section {
-                NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
                 NavigationLink {
                     RetentionView(model: model)
                 } label: {
                     LabeledContent("Löschfristen", value: model.retentionDue > 0 ? "\(model.retentionDue) fällig" : "")
                 }
+                Picker("App-Sperre nach", selection: $lockMinutes) {
+                    ForEach(AppLock.choices, id: \.self) { m in
+                        Text(m == 0 ? "sofort" : "\(m) Min.").tag(m)
+                    }
+                }
+                NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
                 NavigationLink("Rechtsgrundlagen") { LegalView() }
             } header: {
                 Text("Datenschutz und Recht")
             } footer: {
-                Text("Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt die Anlage dazu mit dem aktuellen Stand. Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen.")
+                Text("Die App-Sperre fragt nach Face ID oder Gerätecode, höchstens nach 15 Minuten im Hintergrund. Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")
+            }
+
+            // 5. Selten
+            Section {
+                Button("Sicherung wiederherstellen …") { pickingBackup = true }
+                DisclosureGroup("Angaben zur Datenbank") {
+                    LabeledContent("Kern", value: model.coreVersion)
+                    if let s = model.status {
+                        LabeledContent("Verschlüsselung", value: "SQLCipher \(s.cipherVersion)")
+                        LabeledContent("Schema-Version", value: "\(s.schemaVersion)")
+                        LabeledContent("Änderungen im Protokoll", value: "\(s.opCount)")
+                    }
+                }
+                Button("Alles löschen …", role: .destructive) {
+                    deleteWord = ""
+                    confirmDelete = true
+                }
+            } header: {
+                Text("Gerät")
+            } footer: {
+                Text("„Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
             }
         }
         .navigationTitle("Einstellungen")
@@ -273,6 +277,52 @@ struct CoursesSettingsView: View {
             } footer: {
                 Text("Neue Lerngruppen entstehen beim Einlesen des Stundenplans.")
             }
+        }
+        .navigationTitle("Lerngruppen und Namen")
+        .sheet(item: $selected) { course in
+            NamesImportView(model: model, course: course)
+        }
+    }
+}
+
+/// Einmal zu Beginn des Schuljahres: alles, was das Jahr festlegt, auf einer Seite.
+struct SchoolSetupSettingsView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Form {
+            if let y = model.schoolYear {
+                Section("Schuljahr") {
+                    LabeledContent("Schuljahr", value: y.label)
+                    LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
+                }
+            }
+            Section {
+                NavigationLink("Ferien und freie Tage") {
+                    CalendarView(model: model).navigationTitle("Ferien und freie Tage")
+                }
+                NavigationLink("Halbjahre und Quartale") { SchoolPeriodsView(app: model) }
+                NavigationLink("Stundenplan einlesen (WebUntis oder von Hand)") { TimetableSettingsView(model: model) }
+            } header: {
+                Text("Kalender und Stundenplan")
+            }
+            Section {
+                NavigationLink("Thema aus Notizen (Markdown-Ordner)") { ObsidianSettingsView(app: model) }
+                NavigationLink("Fächerfarben") { SubjectColorsView(model: model) }
+            } header: {
+                Text("Darstellung")
+            }
+        }
+        .navigationTitle("Schuljahr einrichten")
+    }
+}
+
+/// Farbe je Fach (mit dem PC abgeglichen).
+struct SubjectColorsView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Form {
             Section {
                 ForEach(model.subjects, id: \.self) { subject in
                     HStack {
@@ -293,15 +343,10 @@ struct CoursesSettingsView: View {
                         }
                     }
                 }
-            } header: {
-                Text("Fächerfarben")
             } footer: {
-                Text("Die Farbe erscheint in der Kursliste, unter „Heute“ und im Wochenraster. Das Fach ergibt sich aus dem Namen der Lerngruppe („9b Deutsch“ → Deutsch).")
+                Text("Die Farbe erscheint in der Kursliste, unter „Heute“ und im Wochenraster – am iPad und am PC gleich. Das Fach ergibt sich aus dem Namen der Lerngruppe („9b Deutsch“ → Deutsch).")
             }
         }
-        .navigationTitle("Lerngruppen")
-        .sheet(item: $selected) { course in
-            NamesImportView(model: model, course: course)
-        }
+        .navigationTitle("Fächerfarben")
     }
 }

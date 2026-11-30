@@ -845,6 +845,16 @@ fn delete_due(app: State<App>) -> Result<nokus_core::retention::DeletionReport, 
     Ok(r)
 }
 
+/// Sicherung mit Passwort verschlüsselt an den gewählten Ort schreiben (wie am iPad).
+#[tauri::command]
+fn export_backup(app: State<App>, path: String, password: String) -> Result<(), String> {
+    with(&app, |s| {
+        s.store
+            .export_backup(&PathBuf::from(&path), &password)
+            .map_err(err)
+    })
+}
+
 /// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
@@ -897,6 +907,7 @@ fn main() {
             read_text,
             fetch_webuntis,
             delete_due,
+            export_backup,
             write_text
         ])
         .on_window_event(|window, event| {

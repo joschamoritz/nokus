@@ -356,20 +356,25 @@ async function yearShareDialog(current) {
 // ------------------------------------------------------------ Einstellungen (wie am iPad)
 
 const SETTINGS_PAGES = {
+  setup: "Schuljahr einrichten",
   calendar: "Ferien und freie Tage",
-  periods: "Zeiträume (Halbjahre, Quartale)",
+  periods: "Halbjahre und Quartale",
   timetable: "Stundenplan",
-  courses: "Lerngruppen und Namenslisten",
+  courses: "Lerngruppen und Namen",
   colors: "Fächerfarben",
   webuntis: "WebUntis-Kalender",
   selfdoc: "Selbstdokumentation für die Genehmigung",
   retention: "Löschfristen",
   sync: "Abgleich mit dem iPad",
 };
+/// Unterseiten von „Schuljahr einrichten“ führen dorthin zurück
+const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup" };
 
 function backBar() {
+  const parent = SETTINGS_PARENT[state.settingsPage] ?? null;
   return el("div", { class: "backbar" },
-    el("button", { class: "ghost", onclick: () => { state.settingsPage = null; render(); } }, "‹ Einstellungen"));
+    el("button", { class: "ghost", onclick: () => { state.settingsPage = parent; render(); } },
+      parent ? `‹ ${SETTINGS_PAGES[parent]}` : "‹ Einstellungen"));
 }
 
 function settingsRow(label, value, page) {
@@ -377,6 +382,11 @@ function settingsRow(label, value, page) {
     el("span", {}, label), el("span", { class: "muted" }, value ?? "", " ›"));
 }
 
+function actionRow(label, onclick) {
+  return el("button", { class: "setrow", onclick }, el("span", {}, label), el("span", {}));
+}
+
+/// Einstellungen, geordnet nach Häufigkeit im Schulalltag (wie am iPad).
 async function renderSettings() {
   const page = state.settingsPage;
   const y = yearId();
@@ -384,6 +394,7 @@ async function renderSettings() {
   if (page === "sync") return renderSync();
   if (page === "selfdoc") return renderSelfDoc();
   if (page === "retention") return renderRetention();
+  if (page === "setup") return renderSchoolSetup();
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -396,37 +407,93 @@ async function renderSettings() {
   }
   const o = state.overview;
   const groups = [];
-  if (!y) {
-    groups.push(yearForm());
-  } else {
+  if (!y) groups.push(yearForm());
+
+  // 1. Am häufigsten: Abgleich mit Kurzstatus
+  const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
+  groups.push(el("div", { class: "setgroup" },
+    settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync")));
+
+  // 2. Gelegentlich im Schuljahr
+  if (y) {
+    groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Im Schuljahr"),
+      settingsRow("Lerngruppen und Namen", `${o.courses.length}`, "courses"),
+      settingsRow("Stundenplan ändern", "", "timetable"),
+      actionRow("Sicherung erstellen …", backupDialog),
+      el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")));
+
+    // 3. Einmal am Anfang
     const years = await call("school_years");
     const sy = years.find((x) => x.id === y);
-    groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
-      el("div", { class: "setrow static" }, el("span", {}, "Schuljahr"), el("span", { class: "muted" }, sy?.label ?? "")),
-      el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : "")),
-      settingsRow("Ferien und freie Tage", "", "calendar"),
-      settingsRow("Zeiträume (Halbjahre, Quartale)", "", "periods"),
-      settingsRow("Stundenplan", "", "timetable"),
-      settingsRow("Lerngruppen und Namenslisten", `${o.courses.length}`, "courses"),
-      settingsRow("Fächerfarben", "", "colors"),
-      settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis"),
-      el("div", { class: "setrow static" }, el("span", {}, "Thema aus Notizen"), el("span", { class: "muted" }, "am iPad einrichten"))));
+    groups.push(el("div", { class: "setgroup" },
+      settingsRow("Schuljahr einrichten", sy?.label ?? "", "setup"),
+      el("p", { class: "muted small" }, "Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, WebUntis, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")));
   }
-  const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
-  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Abgleich"),
-    settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync"),
-    el("p", { class: "muted small" }, "iPad und PC gleichen Noten und Unterricht verschlüsselt ab – im WLAN oder über einen Cloud-Ordner.")));
-  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Sicherung"),
-    el("button", { class: "setrow", onclick: () => {
+
+  // 4. Datenschutz und Recht
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Datenschutz und Recht"),
+    settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
+    settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
+    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen; Rechtsgrundlagen mit Wortlaut stehen in der iPad-App.")));
+
+  // 5. Selten
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Gerät"),
+    actionRow("Sicherung vom iPad übernehmen …", () => {
       if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
       pickBackup();
-    } }, el("span", {}, "Sicherung vom iPad übernehmen …"), el("span", {})),
-    el("p", { class: "muted small" }, "Eine Sicherung erstellst du am iPad (Einstellungen → Sicherung erstellen). Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
-  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Datenschutz und Recht"),
-    settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
-    settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
-    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt die Anlage dazu mit dem aktuellen Stand. Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen; Rechtsgrundlagen mit Wortlaut stehen in der iPad-App.")));
+    }),
+    el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
+}
+
+/// Einmal zu Beginn des Schuljahres: alles, was das Jahr festlegt.
+async function renderSchoolSetup() {
+  const y = yearId();
+  const years = await call("school_years");
+  const sy = years.find((x) => x.id === y);
+  const o = state.overview;
+  $("#view").replaceChildren(backBar(), el("div", { class: "list settings" },
+    el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
+      el("div", { class: "setrow static" }, el("span", {}, "Schuljahr"), el("span", { class: "muted" }, sy?.label ?? "")),
+      el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : ""))),
+    el("div", { class: "setgroup" }, el("h4", {}, "Kalender und Stundenplan"),
+      settingsRow("Ferien und freie Tage", "", "calendar"),
+      settingsRow("Halbjahre und Quartale", "", "periods"),
+      settingsRow("Stundenplan einlesen (WebUntis oder von Hand)", "", "timetable"),
+      settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis")),
+    el("div", { class: "setgroup" }, el("h4", {}, "Darstellung"),
+      settingsRow("Fächerfarben", "", "colors"),
+      el("div", { class: "setrow static" }, el("span", {}, "Thema aus Notizen"), el("span", { class: "muted" }, "am iPad einrichten")))));
+}
+
+/// Sicherung erstellen: Passwort zweimal, Speicherort wählen.
+function backupDialog() {
+  const pw = el("input", { type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const pw2 = el("input", { type: "password", autocomplete: "new-password", required: true });
+  const errP = el("p", { class: "error" });
+  const form = el("form", {},
+    el("h3", {}, "Sicherung erstellen"),
+    el("p", { class: "muted small" }, "Die Sicherung ist mit diesem Passwort verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – auch nicht von dir."),
+    el("label", {}, "Passwort (mindestens 8 Zeichen)", pw),
+    el("label", {}, "Passwort wiederholen", pw2),
+    errP,
+    el("div", { class: "row" },
+      el("button", { type: "submit", class: "primary" }, "Speichern unter …"),
+      el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (pw.value.length < 8) { errP.textContent = "Mindestens 8 Zeichen."; return; }
+    if (pw.value !== pw2.value) { errP.textContent = "Die Passwörter stimmen nicht überein."; return; }
+    const path = await dialog.save({ defaultPath: `NoKuS-Sicherung ${isoToday()}.nokus-backup`, filters: [{ name: "NoKuS-Sicherung", extensions: ["nokus-backup"] }] });
+    if (!path) return;
+    try {
+      await invoke("export_backup", { path, password: pw.value });
+      $("#dlg").close();
+      toast("Sicherung gespeichert.");
+    } catch (x) { errP.textContent = String(x); }
+  });
+  openDialog(form);
+  pw.focus();
 }
 
 // ------------------------------------------------------------ Heute → Stunden (Tag / Woche)
