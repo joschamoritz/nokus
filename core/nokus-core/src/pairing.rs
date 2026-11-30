@@ -382,9 +382,13 @@ impl Store {
 
     /// Verschlüsseltes Paket mit allen unbestätigten Änderungen für `peer`.
     pub fn export_sealed(&self, peer: &str) -> Result<Vec<u8>, CoreError> {
-        let key = self.pairing_key(peer)?;
-        let pkg = self.export_changes(peer)?;
-        seal(&key, KIND_PACKAGE, &pkg.from, peer, &pkg.to_json()?)
+        self.seal_package(&self.export_changes(peer)?)
+    }
+
+    /// Paket für seinen Empfänger verschlüsseln.
+    pub fn seal_package(&self, pkg: &Package) -> Result<Vec<u8>, CoreError> {
+        let key = self.pairing_key(&pkg.to)?;
+        seal(&key, KIND_PACKAGE, &pkg.from, &pkg.to, &pkg.to_json()?)
     }
 
     /// Absender eines verschlüsselten Pakets (ohne es zu öffnen), z. B. um Pakete im Ordner

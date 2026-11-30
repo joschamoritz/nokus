@@ -11,6 +11,7 @@ pub mod classroom;
 pub mod deadlines;
 pub mod demo;
 pub mod error;
+pub mod folder;
 pub mod gradebook;
 pub mod grades;
 pub mod ical;

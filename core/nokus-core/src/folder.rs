@@ -1,0 +1,549 @@
+//! Ordner-Weg (Sync.md, Weg B): Abgleich über einen Ordner, den beide Geräte sehen
+//! (iCloud Drive, OneDrive, Nextcloud …). Im Ordner liegen nur verschlüsselte Dateien.
+//!
+//! - **Eine Datei je Richtung:** `<Absender>__<Empfänger>.nokus-sync`. Da jedes Paket alles
+//!   Unbestätigte enthält, ersetzt die neue Datei die alte; jede Datei schreibt nur ihr Absender
+//!   (keine Konfliktkopien durch gleichzeitiges Schreiben).
+//! - **Hallo-Nachricht** der Kopplung: `<Absender>__<Empfänger>.nokus-hello`.
+//! - Dateinamen enthalten nur die zufälligen Gerätekennungen, keine Namen.
+//! - Schreiben erst in eine `.tmp`-Datei, dann umbenennen (keine halben Dateien im Ordner).
+//! - Vor dem Zusammenführen kann eine **Sicherung** des eigenen Stands angelegt werden
+//!   (`snapshot`), verschlüsselt mit dem Geräteschlüssel; ein Schritt zurück.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, OptionalExtension};
+use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+
+use crate::backup::{path_str, remove_db_files};
+use crate::pairing::PairingInfo;
+use crate::replica::ApplyReport;
+use crate::store::{to_hex, Store};
+use crate::CoreError;
+
+pub const EXT_PACKAGE: &str = "nokus-sync";
+pub const EXT_HELLO: &str = "nokus-hello";
+/// Löschmarken ohne Partner werden nach dieser Zeit entfernt.
+pub const TOMBSTONE_KEEP_DAYS: i64 = 90;
+
+/// Ergebnis eines Abgleichs über den Ordner.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct FolderReport {
+    /// Kopplung, die durch eine Hallo-Nachricht im Ordner abgeschlossen wurde
+    pub paired: Option<PairingInfo>,
+    /// übernommene Pakete: (Name des Partners, Ergebnis)
+    pub received: Vec<(String, ApplyReport)>,
+    /// geschriebene Pakete
+    pub written: u32,
+    /// aufgeräumte Dateien
+    pub removed: u32,
+    /// Sicherung vor dem Zusammenführen angelegt
+    pub snapshot: bool,
+    /// Dateien, die der Cloud-Dienst noch nicht heruntergeladen hat (iCloud-Platzhalter)
+    pub pending_downloads: Vec<PathBuf>,
+    /// Fehler je Partner (der Abgleich mit anderen läuft trotzdem)
+    pub errors: Vec<String>,
+}
+
+fn io(e: std::io::Error) -> CoreError {
+    CoreError::Data(format!("Abgleichordner: {e}"))
+}
+
+fn file_name(from: &str, to: &str, ext: &str) -> String {
+    format!("{from}__{to}.{ext}")
+}
+
+/// Zerlegt einen Dateinamen: (Absender, Empfänger, Endung, Konfliktkopie?)
+fn parse_name(name: &str) -> Option<(String, String, String, bool)> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    let (from, to) = stem.split_once("__")?;
+    let copy = to.contains(' ') || from.contains(' ');
+    let to = to.split(' ').next().unwrap_or(to);
+    Some((from.to_string(), to.to_string(), ext.to_string(), copy))
+}
+
+fn sha_hex(bytes: &[u8]) -> String {
+    to_hex(&Sha256::digest(bytes))
+}
+
+/// Atomar schreiben: erst `.tmp`, dann umbenennen.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(io)?;
+    Ok(())
+}
+
+/// Hallo-Nachricht der Kopplung in den Ordner legen.
+pub fn write_hello(dir: &Path, hello: &[u8]) -> Result<PathBuf, CoreError> {
+    let (from, to) = Store::sealed_sender(hello)?;
+    let path = dir.join(file_name(&from, &to, EXT_HELLO));
+    write_atomic(&path, hello)?;
+    Ok(path)
+}
+
+/// Stand vor dem letzten Abgleich zurückholen: ersetzt die Datenbank `db` durch die Sicherung.
+/// Vorher müssen alle Verbindungen zu `db` geschlossen sein. Danach den Abgleich anhalten,
+/// sonst kommen dieselben Änderungen beim nächsten Mal wieder.
+pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), CoreError> {
+    drop(Store::open(snapshot, key)?);
+    remove_db_files(db)?;
+    std::fs::copy(snapshot, db).map_err(io)?;
+    Ok(())
+}
+
+impl Store {
+    /// Verschlüsselte Kopie des eigenen Stands (gleicher Schlüssel wie die Datenbank).
+    pub fn snapshot_to(&self, path: &Path) -> Result<(), CoreError> {
+        remove_db_files(path)?;
+        self.conn().execute("VACUUM INTO ?1", [path_str(path)?])?;
+        Ok(())
+    }
+
+    /// Abgleich über den Ordner `dir`: Hallo-Nachrichten, eingehende Pakete übernehmen,
+    /// eigene Pakete schreiben, aufräumen. `snapshot`: wohin die Sicherung vor dem
+    /// Zusammenführen geht (nur wenn ein neues Paket ansteht).
+    pub fn sync_folder(
+        &mut self,
+        dir: &Path,
+        snapshot: Option<&Path>,
+    ) -> Result<FolderReport, CoreError> {
+        if !dir.is_dir() {
+            return Err(CoreError::Data(
+                "Der Abgleichordner ist nicht erreichbar.".into(),
+            ));
+        }
+        let me = self.device_id()?;
+        let mut rep = FolderReport::default();
+        let names = list(dir)?;
+
+        // 1. Hallo-Nachrichten an dieses Gerät (nur während einer angefangenen Kopplung)
+        let pending: bool =
+            self.conn()
+                .query_row("SELECT count(*) FROM sync_pairing_pending", [], |r| {
+                    r.get::<_, i64>(0)
+                })?
+                > 0;
+        if pending {
+            for name in &names {
+                let Some((_, to, ext, false)) = parse_name(name) else {
+                    continue;
+                };
+                if to != me || ext != EXT_HELLO {
+                    continue;
+                }
+                let path = dir.join(name);
+                let bytes = std::fs::read(&path).map_err(io)?;
+                match self.complete_pairing(&bytes) {
+                    Ok(info) => rep.paired = Some(info),
+                    Err(e) => rep.errors.push(e.to_string()),
+                }
+                std::fs::remove_file(&path).map_err(io)?;
+                rep.removed += 1;
+                if rep.paired.is_some() {
+                    break;
+                }
+            }
+        }
+
+        let pairings = self.pairings()?;
+
+        // 2. Eingehende Pakete
+        for p in &pairings {
+            let name = file_name(&p.peer, &me, EXT_PACKAGE);
+            let path = dir.join(&name);
+            if !path.exists() {
+                if dir.join(format!(".{name}.icloud")).exists() {
+                    rep.pending_downloads.push(path);
+                }
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(io)?;
+            let hash = sha_hex(&bytes);
+            let last: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT last_read FROM sync_peer WHERE device = ?1",
+                    [&p.peer],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if last.as_deref() == Some(hash.as_str()) {
+                continue;
+            }
+            if let (Some(snap), false) = (snapshot, rep.snapshot) {
+                self.snapshot_to(snap)?;
+                rep.snapshot = true;
+            }
+            match self.apply_sealed(&bytes) {
+                Ok(r) => {
+                    self.conn().execute(
+                        "UPDATE sync_peer SET last_read = ?2 WHERE device = ?1",
+                        params![p.peer, hash],
+                    )?;
+                    rep.received.push((p.label.clone(), r));
+                }
+                Err(e) => rep.errors.push(format!("{}: {e}", p.label)),
+            }
+        }
+
+        // 3. Eigene Pakete (nur wenn sich etwas geändert hat oder die Datei fehlt)
+        for p in &pairings {
+            let pkg = self.export_changes(&p.peer)?;
+            let (sent, last): (String, String) = self
+                .conn()
+                .query_row(
+                    "SELECT sent_upto, last_written FROM sync_peer WHERE device = ?1",
+                    [&p.peer],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or_default();
+            let sig = format!("{}|{}|{}", pkg.upto, pkg.ack, sent);
+            let path = dir.join(file_name(&me, &p.peer, EXT_PACKAGE));
+            if sig == last && path.exists() {
+                continue;
+            }
+            write_atomic(&path, &self.seal_package(&pkg)?)?;
+            self.conn().execute(
+                "INSERT INTO sync_peer(device, last_written) VALUES (?1, ?2)
+                 ON CONFLICT(device) DO UPDATE SET last_written = excluded.last_written",
+                params![p.peer, sig],
+            )?;
+            rep.written += 1;
+        }
+
+        // 4. Aufräumen
+        rep.removed += self.clean_folder(dir, &me, &pairings)?;
+        self.purge_tombstones()?;
+        Ok(rep)
+    }
+
+    /// Entfernt Dateien dieses Geräts, die niemand mehr braucht: an oder von Geräten ohne
+    /// Kopplung, eigene Konfliktkopien und Reste, eigene Hallo-Nachrichten nach dem ersten
+    /// Paket des Partners. Dateien anderer Gerätepaare bleiben unberührt.
+    fn clean_folder(
+        &self,
+        dir: &Path,
+        me: &str,
+        pairings: &[PairingInfo],
+    ) -> Result<u32, CoreError> {
+        let peers: HashSet<&str> = pairings.iter().map(|p| p.peer.as_str()).collect();
+        let pending: bool =
+            self.conn()
+                .query_row("SELECT count(*) FROM sync_pairing_pending", [], |r| {
+                    r.get::<_, i64>(0)
+                })?
+                > 0;
+        let mut removed = 0;
+        for name in list(dir)? {
+            let Some((from, to, ext, copy)) = parse_name(&name) else {
+                continue;
+            };
+            if from != me && to != me {
+                continue;
+            }
+            let other = if from == me { &to } else { &from };
+            let remove = if ext == "tmp" || copy {
+                from == me
+            } else if ext == EXT_HELLO {
+                if to == me {
+                    !pending
+                } else {
+                    // eigene Hallo-Nachricht: weg, sobald der Partner geantwortet hat
+                    let heard: Option<String> = self
+                        .conn()
+                        .query_row(
+                            "SELECT last_read FROM sync_peer WHERE device = ?1",
+                            [other],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    !peers.contains(other.as_str()) || heard.is_some_and(|h| !h.is_empty())
+                }
+            } else if ext == EXT_PACKAGE {
+                !peers.contains(other.as_str())
+            } else {
+                false
+            };
+            if remove {
+                std::fs::remove_file(dir.join(&name)).map_err(io)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Löschmarken entfernen, die jeder Partner bestätigt hat; ohne Partner nach
+    /// `TOMBSTONE_KEEP_DAYS` Tagen.
+    pub fn purge_tombstones(&self) -> Result<u32, CoreError> {
+        let peers: i64 = self
+            .conn()
+            .query_row("SELECT count(*) FROM sync_pairing", [], |r| r.get(0))?;
+        let n = if peers > 0 {
+            let min: Option<String> = self.conn().query_row(
+                "SELECT min(p.sent_upto) FROM sync_pairing k LEFT JOIN sync_peer p ON p.device = k.peer",
+                [],
+                |r| r.get(0),
+            )?;
+            match min {
+                Some(m) if !m.is_empty() => self
+                    .conn()
+                    .execute("DELETE FROM tombstone WHERE hlc <= ?1", [m])?,
+                _ => 0,
+            }
+        } else {
+            let cutoff_ms =
+                (OffsetDateTime::now_utc().unix_timestamp() - TOMBSTONE_KEEP_DAYS * 86_400) * 1000;
+            self.conn().execute(
+                "DELETE FROM tombstone WHERE hlc < ?1",
+                [format!("{cutoff_ms:013}")],
+            )?
+        };
+        Ok(n as u32)
+    }
+}
+
+fn list(dir: &Path) -> Result<Vec<String>, CoreError> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).map_err(io)? {
+        let e = e.map_err(io)?;
+        if let Some(n) = e.file_name().to_str() {
+            out.push(n.to_string());
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    struct Setup {
+        tmp: tempfile::TempDir,
+        pc: Store,
+        ipad: Store,
+    }
+
+    impl Setup {
+        fn cloud(&self) -> PathBuf {
+            self.tmp.path().join("cloud")
+        }
+        fn snap(&self, who: &str) -> PathBuf {
+            self.tmp.path().join(format!("{who}-vor-abgleich.db"))
+        }
+    }
+
+    fn setup() -> Setup {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("cloud")).unwrap();
+        let pc = Store::open(&tmp.path().join("pc.db"), &[7u8; 32]).unwrap();
+        let ipad = Store::open(&tmp.path().join("ipad.db"), &[8u8; 32]).unwrap();
+        Setup { tmp, pc, ipad }
+    }
+
+    /// Kopplung komplett über den Ordner: PC zeigt QR, iPad scannt und legt Hallo ab.
+    fn paired() -> Setup {
+        let mut s = setup();
+        let qr = s.pc.start_pairing("iPad").unwrap();
+        let (_, hello) = s.ipad.accept_pairing(&qr, "PC").unwrap();
+        write_hello(&s.cloud(), &hello).unwrap();
+        let rep = s.pc.sync_folder(&s.cloud(), None).unwrap();
+        assert_eq!(rep.paired.as_ref().unwrap().label, "iPad");
+        s
+    }
+
+    fn files(dir: &Path) -> Vec<String> {
+        list(dir).unwrap()
+    }
+
+    #[test]
+    fn kopplung_und_abgleich_ueber_den_ordner() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+
+        // iPad: schreibt sein Paket (das Hallo hat der PC beim Koppeln schon entfernt)
+        let r = s.ipad.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.written, 1);
+        assert_eq!(files(&cloud).len(), 2);
+        assert!(files(&cloud).iter().all(|f| !f.contains("Q2")));
+
+        // PC: übernimmt, schreibt Antwort mit Bestätigung, legt Sicherung an
+        let snap = s.snap("pc");
+        let r = s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+        assert!(r.snapshot);
+        assert_eq!(r.received.len(), 1);
+        assert!(r.received[0].1.rows > 1000);
+        assert_eq!(r.written, 1);
+        assert!(r.errors.is_empty());
+        // die Sicherung ist der leere Stand vor dem Zusammenführen und verschlüsselt
+        assert!(!std::fs::read(&snap)
+            .unwrap()
+            .starts_with(b"SQLite format 3"));
+        let old = Store::open(&snap, &[7u8; 32]).unwrap();
+        assert_eq!(old.school_years().unwrap().len(), 0);
+
+        // iPad: liest die Antwort
+        let r = s.ipad.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.received.len(), 1);
+        assert_eq!(files(&cloud).len(), 2, "{:?}", files(&cloud));
+
+        // Nichts Neues: niemand schreibt oder liest erneut
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        let r2 = s.ipad.sync_folder(&cloud, None).unwrap();
+        let r3 = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(
+            r3.written + r3.received.len() as u32,
+            0,
+            "{r:?} {r2:?} {r3:?}"
+        );
+        assert_eq!(
+            s.pc.school_years().unwrap().len(),
+            s.ipad.school_years().unwrap().len()
+        );
+    }
+
+    #[test]
+    fn aenderungen_wandern_hin_und_her() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            s.pc.sync_folder(&cloud, None).unwrap();
+        }
+        s.pc.conn()
+            .execute(
+                "UPDATE lesson SET topic = 'vom PC' WHERE rowid = (SELECT min(rowid) FROM lesson)",
+                [],
+            )
+            .unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.written, 1);
+        let r = s.ipad.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.received[0].1.rows, 1);
+        let n: i64 = s
+            .ipad
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM lesson WHERE topic = 'vom PC'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn loeschmarken_werden_nach_bestaetigung_entfernt() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        s.ipad
+            .conn()
+            .execute(
+                "DELETE FROM score WHERE rowid = (SELECT min(rowid) FROM score)",
+                [],
+            )
+            .unwrap();
+        let tomb = |st: &Store| -> i64 {
+            st.conn()
+                .query_row("SELECT count(*) FROM tombstone", [], |r| r.get(0))
+                .unwrap()
+        };
+        // demo::build löscht beim Aufbau selbst schon einiges; mindestens die eine Marke
+        assert!(tomb(&s.ipad) >= 1);
+        for _ in 0..3 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            s.pc.sync_folder(&cloud, None).unwrap();
+        }
+        assert_eq!(tomb(&s.ipad), 0);
+        assert_eq!(tomb(&s.pc), 0);
+    }
+
+    #[test]
+    fn aufraeumen_und_fremde_dateien() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        s.pc.sync_folder(&cloud, None).unwrap();
+        // Dateien anderer Gerätepaare, eigene Konfliktkopie, verwaistes Paket an altes Gerät
+        let other = cloud.join("aaaa__bbbb.nokus-sync");
+        std::fs::write(&other, b"x").unwrap();
+        let copy = cloud.join(format!("{pc_id}__{ipad_id} 2.nokus-sync"));
+        std::fs::write(&copy, b"x").unwrap();
+        let stale = cloud.join(format!("{pc_id}__altes-geraet.nokus-sync"));
+        std::fs::write(&stale, b"x").unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.removed, 2);
+        assert!(other.exists());
+        assert!(!copy.exists() && !stale.exists());
+
+        // Kopplung aufheben: eigene Dateien für dieses Gerät verschwinden
+        s.pc.unpair(&ipad_id).unwrap();
+        s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(!cloud
+            .join(format!("{pc_id}__{ipad_id}.nokus-sync"))
+            .exists());
+        assert!(!cloud
+            .join(format!("{ipad_id}__{pc_id}.nokus-sync"))
+            .exists());
+    }
+
+    #[test]
+    fn fehler_bei_einem_paket_bricht_nicht_ab() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        std::fs::write(
+            cloud.join(format!("{ipad_id}__{pc_id}.nokus-sync")),
+            b"kaputt",
+        )
+        .unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.errors.len(), 1);
+        assert!(r.errors[0].starts_with("iPad:"));
+        // das eigene Paket liegt trotzdem im Ordner
+        assert!(cloud
+            .join(format!("{pc_id}__{ipad_id}.nokus-sync"))
+            .exists());
+        // iCloud-Platzhalter: noch nicht geladen
+        std::fs::remove_file(cloud.join(format!("{ipad_id}__{pc_id}.nokus-sync"))).unwrap();
+        std::fs::write(
+            cloud.join(format!(".{ipad_id}__{pc_id}.nokus-sync.icloud")),
+            b"",
+        )
+        .unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.pending_downloads.len(), 1);
+        // Ordner weg
+        assert!(s.pc.sync_folder(&s.tmp.path().join("fehlt"), None).is_err());
+    }
+
+    #[test]
+    fn sicherung_zurueckholen() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let snap = s.snap("pc");
+        s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+        assert!(!s.pc.school_years().unwrap().is_empty());
+        let db = s.tmp.path().join("pc.db");
+        let Setup { tmp, pc, ipad } = s;
+        drop(pc);
+        restore_snapshot(&db, &snap, &[7u8; 32]).unwrap();
+        let pc = Store::open(&db, &[7u8; 32]).unwrap();
+        assert!(pc.school_years().unwrap().is_empty());
+        assert_eq!(pc.pairings().unwrap().len(), 1);
+        drop((tmp, ipad));
+    }
+}

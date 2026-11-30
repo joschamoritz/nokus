@@ -21,13 +21,13 @@ fn check_password(password: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn path_str(p: &Path) -> Result<String, CoreError> {
+pub(crate) fn path_str(p: &Path) -> Result<String, CoreError> {
     p.to_str()
         .map(str::to_string)
         .ok_or_else(|| CoreError::Data("Ungültiger Dateipfad.".into()))
 }
 
-fn remove_db_files(p: &Path) -> Result<(), CoreError> {
+pub(crate) fn remove_db_files(p: &Path) -> Result<(), CoreError> {
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let f = PathBuf::from(format!("{}{suffix}", p.display()));
         if f.exists() {

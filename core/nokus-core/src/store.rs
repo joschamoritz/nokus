@@ -190,6 +190,9 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY CHECK (id = 1), secret BLOB NOT NULL, pair_secret BLOB NOT NULL,
         label TEXT NOT NULL, created TEXT NOT NULL
      );",
+    // 14: Ordner-Weg – zuletzt geschriebenes und gelesenes Paket je Partner
+    "ALTER TABLE sync_peer ADD COLUMN last_written TEXT NOT NULL DEFAULT '';
+     ALTER TABLE sync_peer ADD COLUMN last_read TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
