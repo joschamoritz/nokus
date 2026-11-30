@@ -89,3 +89,27 @@ th.lesson.cancel { color: var(--text3); text-decoration: line-through; }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-left: 6px; }
 .badge.done { background: var(--pos-soft); color: var(--pos); }
 .badge.over { background: var(--neg-soft); color: var(--neg); }
+
+/* Start: zweite Schaltfläche */
+.card > button { margin: 8px 8px 0 0; }
+
+/* Bearbeiten */
+td.edit, th.edit { cursor: cell; }
+td.edit:hover { outline: 1px dashed var(--line-strong); outline-offset: -3px; }
+input.cell { width: 5.5em; margin: 0; padding: 2px 4px; text-align: center; font-family: var(--mono); border-color: var(--accent); }
+button.danger { color: var(--neg); border-color: var(--neg); }
+select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 8px; width: 100%; margin-top: 4px; }
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; width: 440px; background: var(--bg); color: var(--text); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog h3 { margin-top: 0; }
+dialog label, .item label { display: block; margin: 10px 0; }
+label.check { display: flex; align-items: center; gap: 8px; }
+label.check input { width: auto; margin: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* Abgleich */
+.toast { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.qr { width: 280px; margin: 12px 0; background: #fff; border-radius: 8px; padding: 6px; }
+.qr svg { width: 100%; height: auto; display: block; }
+.conflict { padding: 8px 0; border-top: 1px dashed var(--line); }
+.item p { margin: 6px 0; }

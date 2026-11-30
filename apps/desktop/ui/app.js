@@ -1,18 +1,23 @@
-// NoKuS Desktop – lesende Ansicht einer Sicherung vom iPad.
+// NoKuS Desktop – eigene Datenbank, Abgleich mit dem iPad, Bearbeiten am Schreibtisch.
 "use strict";
 
 const { invoke } = window.__TAURI__.core;
 const dialog = window.__TAURI__.dialog;
+const events = window.__TAURI__.event;
 
 const state = {
+  overview: null, // Antwort von init(): Schuljahr, Lerngruppen, Kopplung, Einstellungen
   courses: [],
   course: null, // { id, label }
-  view: "course", // "course" | "deadlines"
+  view: "course", // "course" | "deadlines" | "sync"
   half: 1,
   part: 0,
   tab: "book",
   table: null, // aktuelle Tabelle für CSV: { name, rows: [[...]] }
+  book: null, // zuletzt geladenes Notenbuch (für „+ Leistung“)
   picked: null,
+  pairing: null, // { code, svg } während einer Kopplung
+  pairPoll: null,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -36,11 +41,69 @@ const dateDe = (iso) => {
   const [y, m, d] = iso.split("-");
   return `${d}.${m}.${y}`;
 };
+const isoToday = () => new Date().toISOString().slice(0, 10);
 const showError = (target, e) => { $(target).textContent = e ? String(e) : ""; };
+let toastTimer = null;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 6000);
+}
 
 // ------------------------------------------------------------ Start
 
-$("#pick").addEventListener("click", async () => {
+async function boot() {
+  try {
+    apply(await invoke("init"));
+  } catch (e) {
+    $("#start").classList.remove("hidden");
+    showError("#startError", e);
+    return;
+  }
+  if (state.overview.school_year) {
+    showMain();
+    if (state.courses.length) selectCourse(state.courses[0]);
+  } else {
+    $("#start").classList.remove("hidden");
+  }
+  autoSync();
+}
+
+function apply(o) {
+  state.overview = o;
+  state.courses = o.courses;
+  $("#yearLabel").textContent = o.school_year ? `Schuljahr ${o.school_year}` : "Noch keine Daten";
+  const mode = { off: "Abgleich aus", folder: "Abgleich: Cloud-Ordner", wlan: "Abgleich: WLAN" }[o.settings.mode] ?? "";
+  $("#syncLabel").textContent = o.pairings.length ? mode : "nicht gekoppelt";
+  $("#conflictCount").textContent = o.conflicts || "";
+  renderCourses();
+  markNav();
+}
+
+function showMain() {
+  $("#start").classList.add("hidden");
+  $("#main").classList.remove("hidden");
+}
+
+async function refresh() {
+  apply(await invoke("init"));
+  if (state.overview.school_year && !$("#start").classList.contains("hidden")) {
+    showMain();
+    if (state.courses.length) return selectCourse(state.courses[0]);
+  }
+}
+
+$("#startPair").addEventListener("click", () => {
+  showMain();
+  state.view = "sync";
+  render();
+});
+
+$("#startImport").addEventListener("click", pickBackup);
+
+async function pickBackup() {
   showError("#startError", "");
   const path = await dialog.open({
     multiple: false,
@@ -48,44 +111,63 @@ $("#pick").addEventListener("click", async () => {
   });
   if (!path) return;
   state.picked = path;
+  $("#main").classList.add("hidden");
+  $("#start").classList.remove("hidden");
   $("#pickedName").textContent = path;
   $("#pwform").classList.remove("hidden");
-  $("#pick").classList.add("hidden");
   $("#pw").focus();
-});
+}
 
 $("#cancelPw").addEventListener("click", () => {
   state.picked = null;
   $("#pwform").classList.add("hidden");
-  $("#pick").classList.remove("hidden");
+  if (state.overview?.school_year) showMain();
 });
 
 $("#pwform").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   showError("#startError", "");
   try {
-    const opened = await invoke("open_backup", { path: state.picked, password: $("#pw").value });
+    apply(await invoke("import_backup", { path: state.picked, password: $("#pw").value }));
     $("#pw").value = "";
-    state.courses = opened.courses;
-    $("#yearLabel").textContent = `Schuljahr ${opened.school_year}`;
-    $("#fileLabel").textContent = opened.file_name;
-    renderCourses();
-    $("#start").classList.add("hidden");
-    $("#main").classList.remove("hidden");
+    $("#pwform").classList.add("hidden");
+    showMain();
     if (state.courses.length) selectCourse(state.courses[0]);
+    toast("Sicherung übernommen. Zum Abgleich den PC jetzt mit dem iPad koppeln.");
   } catch (e) {
     showError("#startError", e);
   }
 });
 
-$("#close").addEventListener("click", async () => {
-  await invoke("close_backup");
-  state.course = null;
-  $("#main").classList.add("hidden");
-  $("#start").classList.remove("hidden");
-  $("#pwform").classList.add("hidden");
-  $("#pick").classList.remove("hidden");
+// Abgleich im Hintergrund (WLAN): Ergebnis anzeigen und neu laden
+events.listen("nokus-synced", async (ev) => {
+  toast(ev.payload.message);
+  await refresh();
+  if (state.view !== "course" || state.course) render();
 });
+
+// Cloud-Ordner: beim Start und alle zwei Minuten
+let autoTimer = null;
+function autoSync() {
+  clearInterval(autoTimer);
+  const o = state.overview;
+  if (o.settings.mode !== "folder" || !o.settings.folder) return;
+  const run = async () => {
+    try {
+      const msg = await invoke("sync_folder");
+      const before = state.overview.school_year;
+      await refresh();
+      if (!msg.startsWith("nichts Neues") || !before) {
+        toast(msg);
+        if (state.view !== "sync") render();
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+  run();
+  autoTimer = setInterval(run, 120000);
+}
 
 // ------------------------------------------------------------ Navigation
 
@@ -101,12 +183,13 @@ function renderCourses() {
 
 function markNav() {
   document.querySelectorAll(".navitem").forEach((b) => {
-    const on = state.view === "deadlines" ? b.dataset.view === "deadlines" : b.dataset.id === state.course?.id;
+    const on = state.view === "course" ? b.dataset.id === state.course?.id : b.dataset.view === state.view;
     b.classList.toggle("on", on);
   });
-  const courseView = state.view === "course";
+  const courseView = state.view === "course" && !!state.course;
   for (const id of ["#halfSeg", "#partSeg", "#tabSeg", "#csv"]) $(id).classList.toggle("hidden", !courseView);
   $("#partSeg").classList.toggle("hidden", !courseView || state.tab !== "book");
+  $("#addAssessment").classList.toggle("hidden", !courseView || state.tab !== "book");
 }
 
 function selectCourse(c) {
@@ -115,10 +198,12 @@ function selectCourse(c) {
   render();
 }
 
-document.querySelector('[data-view="deadlines"]').addEventListener("click", () => {
-  state.view = "deadlines";
-  render();
-});
+for (const v of ["deadlines", "sync"]) {
+  document.querySelector(`[data-view="${v}"]`).addEventListener("click", () => {
+    state.view = v;
+    render();
+  });
+}
 
 const segs = [["#halfSeg", "half"], ["#partSeg", "part"], ["#tabSeg", "tab"]];
 for (const [sel, key] of segs) {
@@ -153,10 +238,20 @@ async function render() {
   showError("#error", "");
   closeDetail();
   state.table = null;
+  if (state.view !== "sync") stopPairPoll();
   try {
+    if (state.view === "sync") {
+      $("#title").textContent = "Abgleich mit dem iPad";
+      return await renderSync();
+    }
     if (state.view === "deadlines") {
       $("#title").textContent = "Fristen";
       return await renderDeadlines();
+    }
+    if (!state.course) {
+      $("#title").textContent = "";
+      $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad."));
+      return;
     }
     $("#title").textContent = state.course.label;
     if (state.tab === "book") return await renderBook();
@@ -168,6 +263,118 @@ async function render() {
   }
 }
 
+// ------------------------------------------------------------ Bearbeiten: Zelle direkt ändern
+
+/// Macht eine Tabellenzelle per Doppelklick editierbar; `save(text)` speichert (leer = löschen).
+function editable(td, current, save, hint) {
+  td.classList.add("edit");
+  td.title = hint ?? "Doppelklick zum Ändern";
+  td.addEventListener("dblclick", (ev) => {
+    ev.stopPropagation();
+    if (td.querySelector("input")) return;
+    const input = el("input", { class: "cell", value: current ?? "" });
+    td.replaceChildren(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = async (commit) => {
+      if (done) return;
+      done = true;
+      const value = input.value.trim().replaceAll("−", "-");
+      if (commit && value !== (current ?? "")) {
+        try {
+          await save(value);
+          await render();
+          return;
+        } catch (e) {
+          showError("#error", e);
+        }
+      }
+      await render();
+    };
+    input.addEventListener("keydown", (k) => {
+      if (k.key === "Enter") finish(true);
+      if (k.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+  });
+}
+
+function openDialog(...children) {
+  const d = $("#dlg");
+  d.replaceChildren(...children);
+  d.showModal();
+  return d;
+}
+
+$("#addAssessment").addEventListener("click", () => {
+  const b = state.book;
+  if (!b) return;
+  const nodes = b.nodes.filter((n) => n.kind === "Assessments");
+  if (!nodes.length) return showError("#error", "Dieses Notenbuch hat keinen Bereich für Leistungen.");
+  const label = el("input", { required: true, placeholder: "z. B. Klausur 2" });
+  const on = el("input", { type: "date", value: isoToday(), required: true });
+  const node = el("select", {}, nodes.map((n) => el("option", { value: n.id }, n.label)));
+  const scale = el("select", {},
+    el("option", { value: b.scale }, b.scale === "Points" ? "Punkte (0–15)" : "Noten mit Tendenz"),
+    b.scale !== "Points" && el("option", { value: "Percent" }, "Prozent (über den Notenschlüssel)"));
+  const errP = el("p", { class: "error" });
+  const form = el("form", { method: "dialog" },
+    el("h3", {}, "Neue Leistung"),
+    el("label", {}, "Bezeichnung", label),
+    el("label", {}, "Datum", on),
+    el("label", {}, "Bereich", node),
+    el("label", {}, "Skala", scale),
+    errP,
+    el("div", { class: "row" },
+      el("button", { type: "submit", class: "primary" }, "Anlegen"),
+      el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await invoke("add_assessment", { node: node.value, label: label.value, on: on.value, scale: scale.value });
+      $("#dlg").close();
+      render();
+    } catch (e) {
+      errP.textContent = String(e);
+    }
+  });
+  openDialog(form);
+  label.focus();
+});
+
+function editAssessment(a, d) {
+  const label = el("input", { value: a.label, required: true });
+  const on = el("input", { type: "date", value: d, required: true });
+  const counts = el("input", { type: "checkbox" });
+  counts.checked = a.counts;
+  const errP = el("p", { class: "error" });
+  const form = el("form", { method: "dialog" },
+    el("h3", {}, "Leistung bearbeiten"),
+    el("label", {}, "Bezeichnung", label),
+    el("label", {}, "Datum", on),
+    el("label", { class: "check" }, counts, " zählt für die Note"),
+    errP,
+    el("div", { class: "row" },
+      el("button", { type: "submit", class: "primary" }, "Speichern"),
+      el("button", { type: "button", class: "danger", onclick: async () => {
+        if (!confirm(`„${a.label}“ samt allen eingetragenen Werten löschen?`)) return;
+        try { await invoke("delete_assessment", { assessment: a.id }); $("#dlg").close(); render(); } catch (e) { errP.textContent = String(e); }
+      } }, "Löschen"),
+      el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await invoke("update_assessment", { assessment: a.id, label: label.value, on: on.value, counts: counts.checked });
+      $("#dlg").close();
+      render();
+    } catch (e) {
+      errP.textContent = String(e);
+    }
+  });
+  openDialog(form);
+}
+
 // ------------------------------------------------------------ Notenbuch
 
 function display(v, scale) {
@@ -177,6 +384,7 @@ function display(v, scale) {
 
 async function renderBook() {
   const b = await invoke("gradebook", { course: state.course.id, half: state.half, part: state.part });
+  state.book = b;
   const parts = b.scale === "Points" ? await invoke("part_grades", { course: state.course.id, half: state.half }) : [];
   const partKey = state.part === 1 ? "somi_q1" : state.part === 2 ? "somi_q2" : "somi";
   const partOf = (p) => parts.find(([q, k]) => q === p && k === partKey)?.[2] ?? "";
@@ -194,7 +402,7 @@ async function renderBook() {
   const head = el("tr", {},
     el("th", { class: "name" }, "Name"),
     hasImp && el("th", {}, "Eindrücke"),
-    cols.map(({ a, d, node }) => el("th", { class: a.counts ? "" : "dim", title: `${node.label} · ${dateDe(d)}` }, a.label)),
+    cols.map(({ a, d, node }) => el("th", { class: `edit${a.counts ? "" : " dim"}`, title: `${node.label} · ${dateDe(d)} · Doppelklick zum Bearbeiten`, ondblclick: () => editAssessment(a, d) }, a.label)),
     top.map((n) => el("th", {}, `Σ ${n.label}`)),
     el("th", {}, "Vorschlag"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"));
 
@@ -205,10 +413,15 @@ async function renderBook() {
     const imp = r.impression_result;
     const cells = cols.map(({ a }) => {
       const s = r.scores[a.id];
-      if (!s) return el("td", { class: "val" }, "");
-      const [raw, status] = s;
-      const txt = status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit" : a.scale === "Percent" ? `${raw} %` : minus(raw);
-      return el("td", { class: `val${a.counts ? "" : " dim"}` }, txt);
+      const [raw, status] = s ?? ["", "Value"];
+      const txt = !s ? "" : status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit" : a.scale === "Percent" ? `${raw} %` : minus(raw);
+      const td = el("td", { class: `val${a.counts ? "" : " dim"}` }, txt);
+      const current = status === "MakeupPending" ? "n" : status === "Exempt" ? "b" : raw;
+      editable(td, current, (v) => {
+        const st = v.toLowerCase() === "n" ? "MakeupPending" : v.toLowerCase() === "b" ? "Exempt" : "Value";
+        return invoke("set_score", { assessment: a.id, person: r.person_id, raw: st === "Value" ? v : "", status: st });
+      }, "Doppelklick: Wert eintragen (n = nachschreiben, b = befreit, leer = löschen)");
+      return td;
     });
     const sums = top.map((n) => {
       const nv = r.evaluation.nodes.find((x) => x.node === n.id);
@@ -225,8 +438,16 @@ async function renderBook() {
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, sums,
       el("td", { class: "prop", title: "So wurde gerechnet" }, prop, r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
-      showPart && el("td", { class: "grade" }, partOf(r.person_id)),
-      state.part === 0 && el("td", { class: "grade" }, minus(r.set_grade ?? "")));
+      showPart && (() => {
+        const td = el("td", { class: "grade" }, partOf(r.person_id));
+        editable(td, partOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: partKey, person: r.person_id, value: v || null }), "Doppelklick: Teilnote setzen (leer = löschen)");
+        return td;
+      })(),
+      state.part === 0 && (() => {
+        const td = el("td", { class: "grade" }, minus(r.set_grade ?? ""));
+        editable(td, r.set_grade ?? "", (v) => invoke("set_grade", { course: state.course.id, half: state.half, person: r.person_id, value: v || null }), "Doppelklick: Note setzen (leer = löschen)");
+        return td;
+      })());
     tr.addEventListener("click", () => {
       document.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
       tr.classList.add("sel");
@@ -238,7 +459,7 @@ async function renderBook() {
   state.table = { name: `Notenliste ${state.course.label} ${state.half}. Hj`, rows: csv };
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
-    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Zeile anklicken für „So wurde gerechnet“ und die Auskunft`),
+    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
     b.rows.length ? el("table", {}, el("thead", {}, head), el("tbody", {}, rows)) : el("p", { class: "empty" }, "Keine Personen."));
 }
 
@@ -345,7 +566,11 @@ async function renderYear() {
     const tr = el("tr", {}, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
       el("td", { class: "val" }, minus(r.half1 ?? "–")),
       el("td", { class: "val" }, minus(r.half2 ?? "–"), r.half2_is_set ? "" : el("span", { class: "muted" }, "*")),
-      el("td", { class: "prop" }, prop ? `≈ ${prop}` : ""), el("td", { class: "grade" }, minus(r.year_grade ?? "")));
+      el("td", { class: "prop" }, prop ? `≈ ${prop}` : ""), (() => {
+        const td = el("td", { class: "grade" }, minus(r.year_grade ?? ""));
+        editable(td, r.year_grade ?? "", (v) => invoke("set_year_grade", { course: state.course.id, person: r.person_id, value: v || null }), "Doppelklick: Jahresnote setzen (leer = löschen)");
+        return td;
+      })());
     tr.addEventListener("click", () => {
       const d = $("#detail");
       d.classList.remove("hidden");
@@ -397,5 +622,182 @@ async function renderDeadlines() {
       el("div", { class: "muted small" }, `${done ? done + " erledigt · " : ""}NRW · ${first.norm}`));
   });
   $("#view").replaceChildren(el("div", { class: "list" }, blocks,
-    el("p", { class: "note" }, "NoKuS erinnert nur. Erledigt vermerkst du am iPad.")));
+    el("p", { class: "note" }, "NoKuS erinnert nur. Erledigt vermerkst du am iPad; nach dem Abgleich steht es auch hier.")));
 }
+
+// ------------------------------------------------------------ Abgleich mit dem iPad
+
+const CLOUD_HINT = "Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten wie iCloud oder OneDrive. NoKuS legt dort nur Ende-zu-Ende-verschlüsselte Pakete ab; der Anbieter kann sie nicht lesen. Ob das an deiner Schule zulässig ist, entscheidet die Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten. Hole die Zustimmung vorher ein und nenne den Dienst in deiner Genehmigung nach § 2 Abs. 2 VO-DV I. Ohne Zustimmung nutze den Abgleich im WLAN.";
+
+function stopPairPoll() {
+  clearInterval(state.pairPoll);
+  state.pairPoll = null;
+}
+
+async function saveSettings(patch) {
+  const settings = { ...state.overview.settings, ...patch };
+  apply(await invoke("set_sync_settings", { settings }));
+  autoSync();
+}
+
+async function startPairing() {
+  try {
+    const o = state.overview;
+    // Im WLAN muss der PC warten, damit das iPad seine Hallo-Nachricht loswird
+    if (o.settings.mode === "wlan" && !o.wlan_port) apply(await invoke("wlan", { on: true }));
+    state.pairing = await invoke("start_pairing");
+    const before = state.overview.pairings.length;
+    stopPairPoll();
+    state.pairPoll = setInterval(async () => {
+      try {
+        if (state.overview.settings.mode === "folder" && state.overview.settings.folder) await invoke("sync_folder");
+        apply(await invoke("init"));
+        if (state.overview.pairings.length > before || (before && state.overview.pairings[0]?.check_code !== o.pairings[0]?.check_code)) {
+          stopPairPoll();
+          state.pairing = null;
+          toast(`Gekoppelt. Prüfcode ${state.overview.pairings[0].check_code} – steht am iPad derselbe?`);
+          renderSync();
+        }
+      } catch (e) {
+        showError("#error", e);
+      }
+    }, 3000);
+    renderSync();
+  } catch (e) {
+    showError("#error", e);
+  }
+}
+
+async function cancelPairing() {
+  stopPairPoll();
+  state.pairing = null;
+  try { await invoke("cancel_pairing"); } catch (_) { /* egal */ }
+  renderSync();
+}
+
+function cloudHint(onAccept) {
+  const consent = el("input", { type: "checkbox" });
+  const ok = el("button", { type: "button", class: "primary", disabled: true, onclick: () => { $("#dlg").close(); onAccept(); } }, "Einschalten");
+  consent.addEventListener("change", () => { ok.disabled = !consent.checked; });
+  openDialog(
+    el("h3", {}, "Cloud-Ordner"),
+    el("p", {}, CLOUD_HINT),
+    el("label", { class: "check" }, consent, " Die Zustimmung liegt vor"),
+    el("div", { class: "row" }, ok, el("button", { type: "button", onclick: () => { $("#dlg").close(); renderSync(); } }, "Abbrechen")));
+}
+
+async function chooseMode(mode) {
+  const s = state.overview.settings;
+  if (mode === "folder" && !s.cloud_accepted) {
+    return cloudHint(() => saveSettings({ mode, cloud_accepted: true }).then(renderSync));
+  }
+  await saveSettings({ mode });
+  renderSync();
+}
+
+async function chooseFolder() {
+  const dir = await dialog.open({ directory: true, multiple: false });
+  if (!dir) return;
+  await saveSettings({ folder: dir });
+  renderSync();
+}
+
+async function renderSync() {
+  const o = state.overview;
+  const pair = o.pairings[0];
+  const blocks = [];
+
+  // Kopplung
+  if (state.pairing) {
+    const qr = el("div", { class: "qr" });
+    qr.innerHTML = state.pairing.svg; // SVG aus dem Kern (nur Pfade, kein Skript)
+    blocks.push(el("div", { class: "item" },
+      el("div", { class: "h" }, "QR-Code am iPad scannen"),
+      el("p", { class: "small" }, "iPad: Einstellungen → Abgleich mit dem PC → Mit PC koppeln. Der Code gilt 15 Minuten."),
+      qr,
+      el("details", {}, el("summary", { class: "small" }, "Code als Text (zum Einfügen am iPad)"),
+        el("code", { class: "small mono", style: "word-break: break-all" }, state.pairing.code)),
+      el("p", { class: "muted small" }, o.settings.mode === "folder"
+        ? "Nach dem Scannen: am iPad „Jetzt abgleichen“ – der PC sieht die Kopplung im Ordner."
+        : o.settings.mode === "wlan"
+          ? "Nach dem Scannen: am iPad „Jetzt abgleichen“ – der PC wartet im WLAN."
+          : "Wähle unten zuerst einen Weg (WLAN oder Cloud-Ordner), damit die Kopplung beim PC ankommt."),
+      el("button", { onclick: cancelPairing }, "Abbrechen")));
+  } else if (pair) {
+    blocks.push(el("div", { class: "item" },
+      el("div", { class: "h" }, `Gekoppelt mit ${pair.label}`, el("span", { class: "badge done" }, `Prüfcode ${pair.check_code}`)),
+      el("div", { class: "row" },
+        el("button", { onclick: startPairing }, "Neu koppeln …"),
+        el("button", { class: "danger", onclick: async () => {
+          if (!confirm("Kopplung aufheben? Danach gleicht dieser PC nicht mehr mit dem iPad ab. Die Daten auf beiden Geräten bleiben.")) return;
+          apply(await invoke("unpair", { peer: pair.peer }));
+          renderSync();
+        } }, "Kopplung aufheben"))));
+  } else {
+    blocks.push(el("div", { class: "item" },
+      el("div", { class: "h" }, "Noch nicht gekoppelt"),
+      el("p", { class: "small" }, "Der PC zeigt einen QR-Code, das iPad scannt ihn. Danach ist alles, was zwischen iPad und PC wandert, Ende-zu-Ende verschlüsselt."),
+      el("button", { class: "primary", onclick: startPairing }, "Mit iPad koppeln …")));
+  }
+
+  // Weg
+  const radio = (value, label) => {
+    const r = el("input", { type: "radio", name: "mode", value });
+    r.checked = o.settings.mode === value;
+    r.addEventListener("change", () => chooseMode(value));
+    return el("label", { class: "check" }, r, " ", label);
+  };
+  const way = [el("div", { class: "h" }, "Weg"), radio("off", "Aus"), radio("wlan", "WLAN (ohne Cloud)"), radio("folder", "Cloud-Ordner (verschlüsselt)")];
+  if (o.settings.mode === "wlan") {
+    way.push(el("p", { class: "small" }, o.wlan_port
+      ? `Der PC wartet auf das iPad (Port ${o.wlan_port}${o.wlan_visible ? ", im Netz sichtbar" : ", Bonjour nicht verfügbar"}). Am iPad „Jetzt abgleichen“.`
+      : "Zum Abgleichen den PC warten lassen und am iPad „Jetzt abgleichen“ tippen."),
+      el("button", { class: o.wlan_port ? "" : "primary", onclick: async () => { apply(await invoke("wlan", { on: !o.wlan_port })); renderSync(); } },
+        o.wlan_port ? "Warten beenden" : "Mit iPad abgleichen (warten)"),
+      el("p", { class: "muted small" }, "Beide Geräte im selben Netz, kein öffentliches WLAN. Windows fragt beim ersten Mal nach der Firewall: nur „Private Netzwerke“ erlauben. Schul-WLANs trennen Geräte oft voneinander – dann den Cloud-Ordner nehmen."));
+  }
+  if (o.settings.mode === "folder") {
+    way.push(el("p", { class: "small" }, o.settings.folder ? `Ordner: ${o.settings.folder}` : "Noch kein Ordner gewählt."),
+      el("div", { class: "row" },
+        el("button", { onclick: chooseFolder }, o.settings.folder ? "Anderen Ordner …" : "Ordner wählen …"),
+        o.settings.folder && pair && el("button", { class: "primary", onclick: async () => {
+          try { toast(await invoke("sync_folder")); await refresh(); renderSync(); } catch (e) { showError("#error", e); }
+        } }, "Jetzt abgleichen")),
+      el("p", { class: "muted small" }, "Am iPad denselben Ordner wählen (z. B. iCloud Drive/NoKuS). Dort liegen nur verschlüsselte Dateien. Der PC gleicht beim Start und alle zwei Minuten ab."));
+  }
+  blocks.push(el("div", { class: "item" }, way));
+
+  // Bitte entscheiden
+  const list = await invoke("conflicts");
+  const decide = list.filter((c) => c.needs_decision);
+  const notes = list.filter((c) => !c.needs_decision);
+  const after = async () => { await refresh(); renderSync(); };
+  blocks.push(el("div", { class: "item" },
+    el("div", { class: "h" }, "Bitte entscheiden", decide.length ? el("span", { class: "badge over" }, decide.length) : el("span", { class: "badge done" }, "nichts offen")),
+    decide.map((c) => el("div", { class: "conflict" },
+      el("strong", {}, c.subject), el("div", { class: "muted small" }, c.text),
+      el("div", { class: "row" },
+        el("button", { onclick: async () => { await invoke("resolve_conflict", { id: c.id, keepLocal: true }); after(); } }, `Hier: ${minus(c.local_value)}`),
+        el("button", { onclick: async () => { await invoke("resolve_conflict", { id: c.id, keepLocal: false }); after(); } }, `Vom iPad: ${minus(c.remote_value)}`)))),
+    notes.length ? el("div", { class: "h", style: "margin-top: 12px" }, "Hinweise") : null,
+    notes.map((c) => el("div", { class: "conflict" },
+      el("strong", {}, c.subject), el("div", { class: "muted small" }, c.text),
+      el("button", { class: "ghost", onclick: async () => { await invoke("dismiss_conflict", { id: c.id }); after(); } }, "Ausblenden")))));
+
+  // Notbremse und Sicherung
+  blocks.push(el("div", { class: "item" },
+    el("div", { class: "h" }, "Weitere"),
+    el("div", { class: "row" },
+      el("button", { onclick: async () => {
+        if (!confirm("Stand vor dem letzten Abgleich zurückholen? Alles, was seitdem auf diesem PC geändert wurde, geht verloren. Der Abgleich wird ausgeschaltet.")) return;
+        try { apply(await invoke("restore_snapshot")); toast("Stand vor dem letzten Abgleich wiederhergestellt. Abgleich ist aus."); render(); } catch (e) { showError("#error", e); }
+      } }, "Stand vor dem letzten Abgleich …"),
+      el("button", { onclick: () => {
+        if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
+        pickBackup();
+      } }, "Sicherung vom iPad übernehmen …"))));
+
+  $("#view").replaceChildren(el("div", { class: "list" }, blocks));
+}
+
+boot();

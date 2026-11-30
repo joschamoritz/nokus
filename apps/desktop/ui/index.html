@@ -6,28 +6,29 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Start: Sicherung öffnen -->
-  <section id="start" class="start">
+  <!-- Start: noch keine Daten auf diesem PC -->
+  <section id="start" class="start hidden">
     <div class="card">
       <div class="logo" aria-hidden="true">
         <span class="dot l1"></span><span class="dot l0 ring"></span><span class="dot l2"></span><span class="dot l1"></span><span class="dot l2"></span>
       </div>
       <h1>NoKuS</h1>
       <p class="muted">Noten- und Kurssystem · Desktop</p>
-      <p>Öffne eine Sicherung vom iPad (Einstellungen → Sicherung erstellen). Sie wird nur für diese Sitzung entschlüsselt und beim Schließen wieder gelöscht.</p>
-      <button id="pick" class="primary">Sicherung öffnen …</button>
+      <p>Auf diesem PC sind noch keine Daten. Am einfachsten koppelst du den PC mit deinem iPad: Beim ersten Abgleich kommt alles vom iPad hierher.</p>
+      <button id="startPair" class="primary">Mit iPad koppeln …</button>
+      <button id="startImport">Sicherung vom iPad übernehmen …</button>
       <form id="pwform" class="hidden">
         <p class="file" id="pickedName"></p>
         <label>Passwort der Sicherung
           <input id="pw" type="password" autocomplete="off" required>
         </label>
         <div class="row">
-          <button type="submit" class="primary">Öffnen</button>
+          <button type="submit" class="primary">Übernehmen</button>
           <button type="button" id="cancelPw">Abbrechen</button>
         </div>
       </form>
       <p id="startError" class="error"></p>
-      <p class="muted small">Diese Regeln gelten für Schulen in Nordrhein-Westfalen. Nur lesend – Änderungen machst du am iPad.</p>
+      <p class="muted small">Die Daten liegen verschlüsselt unter %LOCALAPPDATA%\NoKuS, der Schlüssel ist an deine Windows-Anmeldung gebunden. Diese Regeln gelten für Schulen in Nordrhein-Westfalen.</p>
     </div>
   </section>
 
@@ -36,14 +37,14 @@
     <aside class="sidebar">
       <div class="side-head">
         <strong id="yearLabel"></strong>
-        <span class="muted small" id="fileLabel"></span>
+        <span class="muted small" id="syncLabel"></span>
       </div>
       <nav>
+        <button class="navitem" data-view="sync">Abgleich <span class="count" id="conflictCount"></span></button>
         <button class="navitem" data-view="deadlines">Fristen</button>
         <h3>Lerngruppen</h3>
         <div id="courses"></div>
       </nav>
-      <button id="close" class="ghost">Sicherung schließen</button>
     </aside>
 
     <div class="content">
@@ -64,15 +65,19 @@
           <button data-tab="absences">Fehlzeiten</button>
           <button data-tab="year">Jahresnote</button>
         </div>
+        <button id="addAssessment">+ Leistung</button>
         <button id="csv">CSV …</button>
       </header>
       <p id="error" class="error"></p>
+      <p id="toast" class="toast hidden"></p>
       <div class="split">
         <div id="view" class="view"></div>
         <aside id="detail" class="detail hidden"></aside>
       </div>
     </div>
   </section>
+
+  <dialog id="dlg"></dialog>
 
   <script src="app.js"></script>
 </body>

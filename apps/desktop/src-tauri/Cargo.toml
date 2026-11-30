@@ -2,7 +2,7 @@
 name = "nokus-desktop"
 version = "0.1.0"
 edition = "2021"
-description = "NoKuS – Desktop-App (Windows): Sicherung vom iPad öffnen und lesend anzeigen"
+description = "NoKuS – Desktop-App (Windows): eigene Datenbank, Abgleich mit dem iPad, Bearbeiten"
 publish = false
 
 [build-dependencies]
@@ -17,3 +17,10 @@ serde_json = "1"
 # Datumswerte als „JJJJ-MM-TT“ an die Oberfläche (statt als Zahlenpaar)
 time = { version = "0.3", features = ["serde-human-readable", "macros", "formatting", "parsing"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+# QR-Code der Kopplung, Bonjour für den WLAN-Abgleich
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+mdns-sd = "0.13"
+
+[target.'cfg(windows)'.dependencies]
+# Datenschlüssel mit Windows DPAPI schützen
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
