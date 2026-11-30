@@ -139,6 +139,12 @@ const MIGRATIONS: &[&str] = &[
         course TEXT PRIMARY KEY REFERENCES course(id), cols INTEGER NOT NULL, rows INTEGER NOT NULL,
         board TEXT NOT NULL, desk TEXT NOT NULL
      );",
+    // 7: Gesetzte Teilnoten (Oberstufe: SoMi 1./2. Quartal und SoMi Halbjahr für Noten42)
+    "CREATE TABLE set_part_grade (
+        course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL, part TEXT NOT NULL,
+        person TEXT NOT NULL REFERENCES person(id), value TEXT NOT NULL, set_at TEXT NOT NULL,
+        PRIMARY KEY (course, half, part, person)
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

@@ -72,6 +72,47 @@ final class GradebookModel {
         return ok
     }
 
+    /// Oberstufe: SoMi-Teilnote für Noten42 (So1/So2/SoG)
+    var isOberstufe: Bool { book?.template.hasPrefix("oberstufe") ?? false }
+
+    /// Teilnote der aktuellen Ansicht; im Zusatzkurs ist die Halbjahres-SoMi die Kursnote (keine eigene Spalte).
+    var partKey: String? {
+        guard isOberstufe else { return nil }
+        switch part {
+        case 1: return "somi_q1"
+        case 2: return "somi_q2"
+        default: return book?.template == "oberstufe_schriftlich" ? "somi" : nil
+        }
+    }
+
+    var partTitle: String {
+        switch part {
+        case 1: return "SoMi \(half == 1 ? 1 : 3). Q."
+        case 2: return "SoMi \(half == 1 ? 2 : 4). Q."
+        default: return "SoMi Hj."
+        }
+    }
+
+    func partGrade(_ r: GradeRowInfo) -> String? {
+        guard let k = partKey else { return nil }
+        return r.partGrades.first { $0.part == k }?.value
+    }
+
+    /// Vorschlag für die SoMi-Teilnote aus dem Zwischenergebnis „Sonstige Mitarbeit“ (Punkte, gerundet).
+    func partProposal(_ r: GradeRowInfo) -> String? {
+        guard let node = topNodes.first(where: { $0.label.contains("Sonstige") }) ?? topNodes.last,
+              let disp = nodeValue(r, node)?.display else { return nil }
+        let num = disp.replacingOccurrences(of: " P", with: "").replacingOccurrences(of: ",", with: ".")
+        return Double(num).map { String(Int($0.rounded())) }
+    }
+
+    func setPartGrade(person: String, value: String?) -> Bool {
+        guard let k = partKey else { return false }
+        let ok = app.perform { try $0.setPartGrade(courseId: course.id, half: half, part: k, personId: person, value: value) } != nil
+        if ok { reload() }
+        return ok
+    }
+
     func setGrade(person: String, value: String?) {
         app.perform { try $0.setGrade(courseId: course.id, half: half, personId: person, value: value) }
         reload()
@@ -157,6 +198,8 @@ struct GradebookView: View {
     @State private var importing = false
     @State private var showTree = false
     @State private var exportList = false
+    @State private var partEntry: GradeRowInfo?
+    @State private var noten42 = false
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
     @State private var showPeriods = false
@@ -231,6 +274,9 @@ struct GradebookView: View {
                         Button { showTree = true } label: { Label("Notenbaum und Gewichte …", systemImage: "list.bullet.indent") }
                         Button { settings = true } label: { Label("Kennlinie und Vorlage …", systemImage: "slider.horizontal.3") }
                         Button { exportList = true } label: { Label("Notenliste exportieren …", systemImage: "square.and.arrow.up") }
+                        if model.isOberstufe {
+                            Button { noten42 = true } label: { Label("Noten42-Datei füllen …", systemImage: "doc.badge.arrow.up") }
+                        }
                     }
                     Section("Lerngruppe") {
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
@@ -259,6 +305,10 @@ struct GradebookView: View {
         }
         .sheet(isPresented: $showTree) { TreeSheet(model: model) }
         .sheet(isPresented: $exportList) { GradeListExportSheet(model: model) }
+        .sheet(isPresented: $noten42) { Noten42ExportSheet(model: model) }
+        .sheet(item: Binding(get: { partEntry.map { IdentifiedRow(row: $0) } }, set: { partEntry = $0?.row })) { box in
+            PartGradeSheet(model: model, personId: box.row.personId)
+        }
         .sheet(isPresented: $showMembers, onDismiss: { model.reload() }) {
             MembersSheet(app: model.app, course: model.course)
         }
@@ -310,7 +360,8 @@ struct GradebookView: View {
                             }
                             ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96) }
                             headerCell("Vorschlag", width: 104)
-                            headerCell("Note", width: 80)
+                            if model.partKey != nil { headerCell(model.partTitle, width: 90) }
+                            if model.part == 0 { headerCell("Note", width: 80) }
                         }
                         .background(Theme.sunk)
                         ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
@@ -355,6 +406,19 @@ struct GradebookView: View {
                                     .foregroundStyle(Theme.text2)
                                     .frame(width: 104, height: rowHeight)
                                 }
+                                if model.partKey != nil {
+                                    Button { partEntry = r } label: {
+                                        Text(model.partGrade(r) ?? "")
+                                            .font(.body.monospacedDigit().bold())
+                                            .frame(width: 56, height: 32)
+                                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                                model.partGrade(r) == nil ? Theme.lineStrong : Color.clear,
+                                                style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                                            .frame(width: 90, height: rowHeight)
+                                    }
+                                    .foregroundStyle(.primary)
+                                }
+                                if model.part == 0 {
                                 Button { explain = r } label: {
                                     Text(r.setGrade.map(Theme.glyph) ?? "")
                                         .font(.body.monospacedDigit().bold())
@@ -365,6 +429,7 @@ struct GradebookView: View {
                                         .frame(width: 80, height: rowHeight)
                                 }
                                 .foregroundStyle(.primary)
+                                }
                             }
                             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                         }

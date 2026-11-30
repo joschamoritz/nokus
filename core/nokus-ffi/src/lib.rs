@@ -338,6 +338,8 @@ pub struct Noten42Preview {
     pub term: String,
     /// Kurs, den alle Personen gemeinsam haben (meist der eigene), z. B. „GE-ZK2“
     pub own_course: Option<String>,
+    /// Kurse, die alle Personen der Datei haben (Auswahl für den Export)
+    pub common_courses: Vec<String>,
     pub people: Vec<NameProposal>,
 }
 
@@ -345,7 +347,14 @@ pub struct Noten42Preview {
 #[uniffi::export]
 pub fn preview_noten42(data: Vec<u8>) -> Result<Noten42Preview, NokusError> {
     let f = nokus_core::noten42::parse(&data).map_err(|e| invalid(e.to_string()))?;
+    let common_courses = f
+        .courses
+        .iter()
+        .filter(|(_, n)| *n == f.students.len())
+        .map(|(c, _)| c.clone())
+        .collect();
     Ok(Noten42Preview {
+        common_courses,
         term: f
             .term
             .map(|(y, h)| format!("{}/{:02}, {}. Halbjahr", y, (y + 1) % 100, h))
@@ -1079,6 +1088,8 @@ pub struct GradeRowInfo {
     /// „So wurde gerechnet“
     pub explanation: Vec<String>,
     pub set_grade: Option<String>,
+    /// Gesetzte Teilnoten (SoMi je Quartal und Halbjahr)
+    pub part_grades: Vec<PartGradeInfo>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1132,9 +1143,11 @@ impl NokusStore {
         if !(1..=2).contains(&half) {
             return Err(invalid("Halbjahr 1 oder 2."));
         }
-        let b = self
-            .lock()?
-            .gradebook(id(&course_id)?, half, part, date(&today)?)?;
+        let course = id(&course_id)?;
+        let mut store = self.lock()?;
+        let b = store.gradebook(course, half, part, date(&today)?)?;
+        let parts = store.part_grades(course, half)?;
+        drop(store);
         let linear = grades::Curve::linear();
         let tt = grades::Curve::teachertool();
         let kind = if b.curve.values == linear.values {
@@ -1239,6 +1252,14 @@ impl NokusStore {
                     uncertain: r.evaluation.uncertain,
                     explanation: r.evaluation.explanation,
                     set_grade: r.set_grade,
+                    part_grades: parts
+                        .iter()
+                        .filter(|((p, _), _)| *p == r.person_id)
+                        .map(|((_, part), v)| PartGradeInfo {
+                            part: part.clone(),
+                            value: v.clone(),
+                        })
+                        .collect(),
                 })
                 .collect(),
         })
@@ -1620,6 +1641,101 @@ impl NokusStore {
             makeup: s.makeup,
             exempt: s.exempt,
             missing: s.missing,
+        })
+    }
+}
+
+// ---------------------------------------------------------------- Noten42-Export
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PartGradeInfo {
+    /// "somi_q1", "somi_q2", "somi"
+    pub part: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Noten42RowInfo {
+    pub last_name: String,
+    pub first_name: String,
+    pub internal_id: Option<u32>,
+    /// z. B. ["So1 11", "SoG 12", "Fehl 4"]
+    pub fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Noten42ExportInfo {
+    pub file_course: String,
+    pub rows: Vec<Noten42RowInfo>,
+    pub without_id: Vec<String>,
+    pub not_in_file: Vec<u32>,
+    pub notes: Vec<String>,
+    /// Gefüllte Kopie der Datei
+    pub data: Vec<u8>,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Teilnote setzen: `part` "somi_q1", "somi_q2" oder "somi"; `None` entfernt sie.
+    pub fn set_part_grade(
+        &self,
+        course_id: String,
+        half: u8,
+        part: String,
+        person_id: String,
+        value: Option<String>,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_part_grade(
+            id(&course_id)?,
+            half,
+            &part,
+            id(&person_id)?,
+            value.as_deref(),
+        )?)
+    }
+
+    /// Füllt eine Kopie der Noten42-Datei mit So1, So2, SoG, Fehl1 und Fehl dieses Halbjahres.
+    pub fn noten42_export(
+        &self,
+        course_id: String,
+        half: u8,
+        data: Vec<u8>,
+        file_course: String,
+    ) -> Result<Noten42ExportInfo, NokusError> {
+        let e = self
+            .lock()?
+            .noten42_export(id(&course_id)?, half, &data, &file_course)?;
+        Ok(Noten42ExportInfo {
+            file_course: e.file_course,
+            rows: e
+                .rows
+                .into_iter()
+                .map(|r| {
+                    let v = r.values;
+                    let mut fields = Vec::new();
+                    for (n, x) in [("So1", v.so1), ("So2", v.so2), ("SoG", v.sog)] {
+                        if let Some(p) = x {
+                            fields.push(format!("{n} {p}"));
+                        }
+                    }
+                    if let Some(f) = v.fehl1 {
+                        fields.push(format!("Fehl1 {f}"));
+                    }
+                    if let Some(f) = v.fehl {
+                        fields.push(format!("Fehl {f}"));
+                    }
+                    Noten42RowInfo {
+                        last_name: r.last_name,
+                        first_name: r.first_name,
+                        internal_id: r.internal_id,
+                        fields,
+                    }
+                })
+                .collect(),
+            without_id: e.without_id,
+            not_in_file: e.not_in_file,
+            notes: e.notes,
+            data: e.data,
         })
     }
 }

@@ -234,6 +234,164 @@ fn positions(hay: &[u8], needle: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+// ---------------------------------------------------------------- Schreiben (Kopie füllen)
+
+/// Offsets relativ zum Längenbyte der Kursbezeichnung im Fach-Record
+/// (bestätigt per Unterschiedsanalyse am 24.11.2026, siehe Formatnotiz).
+const FIELD_FEHL1: isize = -77;
+const FIELD_SO1: isize = -70;
+const FIELD_SO2: isize = -60;
+const FIELD_SOG: isize = -50;
+const FIELD_FEHL: isize = 33;
+
+/// Werte, die NoKuS in eine Noten42-Datei schreibt. `None` = Feld bleibt unverändert.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct N42Values {
+    /// Punkte 0–15
+    pub so1: Option<u8>,
+    pub so2: Option<u8>,
+    pub sog: Option<u8>,
+    /// Fehlstunden
+    pub fehl1: Option<u8>,
+    pub fehl: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct FillReport {
+    /// Interne ID → geschriebene Felder (z. B. „So1 11“)
+    pub written: Vec<(u32, Vec<String>)>,
+    /// IDs mit Werten in NoKuS, die in der Datei nicht vorkommen oder den Kurs nicht haben
+    pub not_in_file: Vec<u32>,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum FillError {
+    #[error(transparent)]
+    Read(#[from] N42Error),
+    #[error("Der Aufbau der Datei weicht vom bekannten Muster ab (Person {0}). NoKuS schreibt deshalb nichts.")]
+    UnknownLayout(u32),
+    #[error("Ungültiger Punktwert {0}.")]
+    BadPoints(u8),
+}
+
+/// Schreibt Noten (Punkte, Code = 17 − P) und Fehlstunden für den Kurs `course_label` in eine
+/// **Kopie** der Datei. Vor dem Schreiben wird je Person geprüft, dass die Notenslots dem bekannten
+/// Muster entsprechen (Flag 0/1, acht Nullbytes); sonst wird gar nichts geschrieben.
+pub fn fill(
+    data: &[u8],
+    course_label: &str,
+    values: &BTreeMap<u32, N42Values>,
+) -> Result<(Vec<u8>, FillReport), FillError> {
+    parse(data)?;
+    let mut needle = vec![course_label.len() as u8];
+    needle.extend_from_slice(course_label.as_bytes());
+    let mut out = data.to_vec();
+    let mut report = FillReport::default();
+    let starts = positions(data, STUDENT_HEADER);
+    let mut seen = Vec::new();
+
+    // Erst alles prüfen und planen, dann schreiben
+    let mut plan: Vec<(usize, u8, Option<u8>)> = Vec::new(); // (Position, Wert, Flag)
+    for (i, &start) in starts.iter().enumerate() {
+        let end = starts.get(i + 1).copied().unwrap_or(data.len());
+        let id_pos = start + STUDENT_HEADER.len();
+        let Some(id_bytes) = data.get(id_pos..id_pos + 4) else {
+            continue;
+        };
+        let id = u32::from_le_bytes([id_bytes[0], id_bytes[1], id_bytes[2], id_bytes[3]]);
+        let Some(v) = values.get(&id) else { continue };
+        let Some(rel) = data[start..end]
+            .windows(needle.len())
+            .position(|w| w == needle.as_slice())
+        else {
+            continue;
+        };
+        let p = start + rel;
+        let at = |off: isize| p.checked_add_signed(off).filter(|x| *x < data.len());
+        // Plausibilität: drei Notenslots mit Flag 0/1 und acht Nullbytes
+        for off in [FIELD_SO1, FIELD_SO2, FIELD_SOG] {
+            let ok = at(off)
+                .and_then(|s| data.get(s..s + 10))
+                .is_some_and(|slot| {
+                    slot[0] <= 17 && slot[1] <= 1 && slot[2..].iter().all(|b| *b == 0)
+                });
+            if !ok {
+                return Err(FillError::UnknownLayout(id));
+            }
+        }
+        let (Some(f1), Some(f)) = (at(FIELD_FEHL1), at(FIELD_FEHL)) else {
+            return Err(FillError::UnknownLayout(id));
+        };
+        let mut fields = Vec::new();
+        for (name, off, points) in [
+            ("So1", FIELD_SO1, v.so1),
+            ("So2", FIELD_SO2, v.so2),
+            ("SoG", FIELD_SOG, v.sog),
+        ] {
+            if let Some(pts) = points {
+                if pts > 15 {
+                    return Err(FillError::BadPoints(pts));
+                }
+                plan.push((at(off).expect("geprüft"), 17 - pts, Some(1)));
+                fields.push(format!("{name} {pts}"));
+            }
+        }
+        if let Some(n) = v.fehl1 {
+            plan.push((f1, n, None));
+            fields.push(format!("Fehl1 {n}"));
+        }
+        if let Some(n) = v.fehl {
+            plan.push((f, n, None));
+            fields.push(format!("Fehl {n}"));
+        }
+        seen.push(id);
+        if !fields.is_empty() {
+            report.written.push((id, fields));
+        }
+    }
+    for (pos, value, flag) in plan {
+        out[pos] = value;
+        if let Some(fl) = flag {
+            out[pos + 1] = fl;
+        }
+    }
+    report.not_in_file = values
+        .keys()
+        .filter(|id| !seen.contains(id))
+        .copied()
+        .collect();
+    Ok((out, report))
+}
+
+/// Liest die geschriebenen Felder einer Person zurück (für Tests und die Kontrolle nach dem Füllen).
+pub fn read_values(data: &[u8], course_label: &str, id: u32) -> Option<N42Values> {
+    let mut needle = vec![course_label.len() as u8];
+    needle.extend_from_slice(course_label.as_bytes());
+    let starts = positions(data, STUDENT_HEADER);
+    for (i, &start) in starts.iter().enumerate() {
+        let end = starts.get(i + 1).copied().unwrap_or(data.len());
+        let id_pos = start + STUDENT_HEADER.len();
+        let b = data.get(id_pos..id_pos + 4)?;
+        if u32::from_le_bytes([b[0], b[1], b[2], b[3]]) != id {
+            continue;
+        }
+        let p = start
+            + data[start..end]
+                .windows(needle.len())
+                .position(|w| w == needle.as_slice())?;
+        let byte = |off: isize| p.checked_add_signed(off).and_then(|x| data.get(x)).copied();
+        let pts = |off: isize| byte(off).filter(|c| (2..=17).contains(c)).map(|c| 17 - c);
+        return Some(N42Values {
+            so1: pts(FIELD_SO1),
+            so2: pts(FIELD_SO2),
+            sog: pts(FIELD_SOG),
+            fehl1: byte(FIELD_FEHL1),
+            fehl: byte(FIELD_FEHL),
+        });
+    }
+    None
+}
+
 /// Erzeugt eine Noten42-ähnliche Datei mit **erfundenen** Personen – für Tests.
 /// Nachgebaut nach dem echten Aufbau: Kopf, Schüler-Records, Fächerlisten mit Kursbezeichnungen,
 /// Restmüll in Puffern und E-Mail-Feld am Ende (das der Leser ignorieren muss).
@@ -272,9 +430,21 @@ pub fn fixture(students: &[(&str, &str, u8, u32, &[&str])]) -> Vec<u8> {
             out.extend_from_slice(&[0xe8, 0x00, 0x14, 0, 0, 0, 0x77, 0x01]);
             short(&mut out, "GE");
             out.extend_from_slice(b"chuelerListe\x00"); // Restmüll wie im Original
-            out.extend_from_slice(&[0x05, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]); // Notenslot
+                                                        // 79 Byte vor der Kursbezeichnung (Offsets wie in der echten Datei, siehe FIELD_*)
+            out.extend_from_slice(&[0x34, 0x12]); // Zeiger
+            out.push(0); // Fehl1
+            out.extend_from_slice(&[0; 6]); // vermutlich Fehl2, uFehl1, uFehl2
+            for _ in 0..6 {
+                out.extend_from_slice(&[0; 10]); // Notenslots So1, So2, SoG, K1, K2, KG (leer)
+            }
+            out.push(0); // vermutlich Endnote
+            out.extend_from_slice(&300u16.to_le_bytes());
+            out.extend_from_slice(&[0; 7]);
             short(&mut out, c);
-            out.extend_from_slice(&[0x95, 0x3d, 0xfe, 0xff, 0xff, 0xff]); // Zeiger
+            // bis +33 Zeiger, dann Fehl (gesamt)
+            out.extend(std::iter::repeat_n(0x95u8, 33 - (1 + c.len())));
+            out.push(0);
+            out.extend_from_slice(&[0, 0, 0]);
             short(&mut out, "GK");
         }
         short(&mut out, "erfunden@example.org");
@@ -298,6 +468,73 @@ mod tests {
             ),
             ("Probe", "Clara", 0, 103, &["GE-ZK2", "D-GK2"]),
         ])
+    }
+
+    /// Kopie füllen: nur die eigenen Felder ändern sich, andere Kurse und Personen bleiben gleich.
+    #[test]
+    fn kopie_fuellen() {
+        let data = sample();
+        let mut values = BTreeMap::new();
+        values.insert(
+            101,
+            N42Values {
+                so1: Some(11),
+                so2: Some(12),
+                sog: Some(12),
+                fehl1: Some(2),
+                fehl: Some(4),
+            },
+        );
+        values.insert(
+            103,
+            N42Values {
+                so1: Some(7),
+                ..Default::default()
+            },
+        );
+        values.insert(
+            999,
+            N42Values {
+                sog: Some(5),
+                ..Default::default()
+            },
+        );
+        let (out, report) = fill(&data, "GE-ZK2", &values).unwrap();
+        assert_eq!(out.len(), data.len());
+        assert_eq!(report.not_in_file, vec![999]);
+        assert_eq!(report.written.len(), 2);
+        assert_eq!(read_values(&out, "GE-ZK2", 101).unwrap(), values[&101]);
+        let clara = read_values(&out, "GE-ZK2", 103).unwrap();
+        assert_eq!((clara.so1, clara.so2, clara.fehl), (Some(7), None, Some(0)));
+        // Ben unverändert, Annas anderer Kurs unverändert
+        assert_eq!(
+            read_values(&out, "GE-ZK2", 102),
+            read_values(&data, "GE-ZK2", 102)
+        );
+        assert_eq!(
+            read_values(&out, "D-GK2", 101),
+            read_values(&data, "D-GK2", 101)
+        );
+        // Die gefüllte Datei bleibt lesbar
+        assert_eq!(parse(&out).unwrap().students.len(), 3);
+        // Ungültige Punkte
+        let mut bad = BTreeMap::new();
+        bad.insert(
+            101,
+            N42Values {
+                so1: Some(16),
+                ..Default::default()
+            },
+        );
+        assert!(fill(&data, "GE-ZK2", &bad).is_err());
+        // Unbekannter Aufbau → nichts schreiben
+        let mut broken = data.clone();
+        let p = broken.windows(7).position(|w| w == b"\x06GE-ZK2").unwrap();
+        broken[p - 65] = 0xff; // mitten im So1-Slot
+        assert!(matches!(
+            fill(&broken, "GE-ZK2", &values),
+            Err(FillError::UnknownLayout(101))
+        ));
     }
 
     #[test]

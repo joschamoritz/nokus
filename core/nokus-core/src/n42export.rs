@@ -1,0 +1,397 @@
+//! Noten42-Export (Notenbuch.md, Abschnitt 5): gesetzte Teilnoten der Oberstufe und Fehlstunden
+//! in eine **Kopie** der importierten Noten42-Datei schreiben.
+//!
+//! Zuordnung: Noten42 → NoKuS über die interne Kennung, die beim Import als `noten42:<ID>`
+//! gespeichert wurde. Geschrieben werden nur **gesetzte** Noten, nie Vorschläge.
+//! Felder (bestätigt): So1, So2, SoG, Fehl1, Fehl. Klausuren, Kursnote und unentschuldigte
+//! Fehlstunden folgen nach der Testrunde mit einer GK-Datei.
+
+use std::collections::{BTreeMap, HashMap};
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::grades::{self, GradingKey, Scale, Template};
+use crate::noten42::{self, N42Values};
+use crate::setup::{d, pu, record};
+use crate::store::Store;
+use crate::CoreError;
+
+/// Teilnoten, die gesetzt werden können.
+pub const PARTS: [&str; 3] = ["somi_q1", "somi_q2", "somi"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct N42Row {
+    pub person_id: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    /// Noten42-Kennung, falls die Person aus Noten42 importiert wurde
+    pub internal_id: Option<u32>,
+    pub values: N42Values,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct N42Export {
+    /// Kursbezeichnung in der Datei, in die geschrieben wird (z. B. „GE-ZK2“)
+    pub file_course: String,
+    pub rows: Vec<N42Row>,
+    /// Personen ohne Noten42-Kennung (von Hand oder aus einer Liste aufgenommen)
+    pub without_id: Vec<String>,
+    /// Kennungen aus NoKuS, die in der Datei fehlen
+    pub not_in_file: Vec<u32>,
+    /// Hinweise, z. B. fehlende Quartalsgrenze
+    pub notes: Vec<String>,
+    /// Gefüllte Kopie
+    pub data: Vec<u8>,
+}
+
+fn data_err(m: impl Into<String>) -> CoreError {
+    CoreError::Data(m.into())
+}
+
+/// Note (Rohwert in der Skala des Notenbuchs) → Punkte 0–15.
+fn to_points(raw: &str, scale: Scale) -> Option<u8> {
+    let v = grades::score_value(raw, scale, &GradingKey::deutsch_sek1())?;
+    Some((17.0 - 3.0 * v).round().clamp(0.0, 15.0) as u8)
+}
+
+impl Store {
+    fn book_meta(&self, course: Uuid, half: u8) -> Result<(Template, Scale), CoreError> {
+        let (t, s): (String, String) = self
+            .conn()
+            .query_row(
+                "SELECT template, scale FROM grade_book WHERE course = ?1 AND half = ?2",
+                params![course.to_string(), half],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| data_err("Das Notenbuch dieses Halbjahres ist noch nicht angelegt."))?;
+        Ok((
+            Template::parse(&t).unwrap_or(Template::DeutschSek1),
+            Scale::parse(&s).unwrap_or(Scale::GradesTendency),
+        ))
+    }
+
+    /// Teilnote setzen (`part`: "somi_q1", "somi_q2", "somi"); `None` entfernt sie.
+    pub fn set_part_grade(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        part: &str,
+        person: Uuid,
+        value: Option<&str>,
+    ) -> Result<(), CoreError> {
+        if !PARTS.contains(&part) {
+            return Err(data_err("Unbekannte Teilnote."));
+        }
+        let (_, scale) = self.book_meta(course, half)?;
+        let key = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{course}{half}{part}{person}").as_bytes(),
+        );
+        let device = self.device_id()?;
+        let v = value.map(str::trim).filter(|v| !v.is_empty());
+        if let Some(v) = v {
+            if grades::score_value(v, scale, &GradingKey::deutsch_sek1()).is_none() {
+                return Err(data_err(format!("„{v}“ ist keine gültige Note.")));
+            }
+        }
+        let tx = self.conn_mut().transaction()?;
+        match v {
+            None => {
+                tx.execute(
+                    "DELETE FROM set_part_grade WHERE course = ?1 AND half = ?2 AND part = ?3 AND person = ?4",
+                    params![course.to_string(), half, part, person.to_string()],
+                )?;
+                record::<()>(&tx, &device, "set_part_grade", &key, None)?;
+            }
+            Some(v) => {
+                tx.execute(
+                    "INSERT INTO set_part_grade(course, half, part, person, value, set_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     ON CONFLICT(course, half, part, person) DO UPDATE SET value = excluded.value, set_at = excluded.set_at",
+                    params![course.to_string(), half, part, person.to_string(), v, OffsetDateTime::now_utc().to_string()],
+                )?;
+                record(&tx, &device, "set_part_grade", &key, Some(&v))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Alle gesetzten Teilnoten eines Halbjahres: (Person, Teil) → Wert.
+    pub fn part_grades(
+        &self,
+        course: Uuid,
+        half: u8,
+    ) -> Result<HashMap<(Uuid, String), String>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT person, part, value FROM set_part_grade WHERE course = ?1 AND half = ?2",
+        )?;
+        let rows = st.query_map(params![course.to_string(), half], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (p, part, v) = row?;
+            out.insert((pu(&p)?, part), v);
+        }
+        Ok(out)
+    }
+
+    /// Fehlstunden (Einzelstunden) je Person in einem Zeitraum; Doppelstunde = zwei.
+    pub fn absences(
+        &self,
+        course: Uuid,
+        start: Date,
+        end: Date,
+    ) -> Result<HashMap<Uuid, u32>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT a.person, a.periods_missed, l.periods FROM attendance a JOIN lesson l ON l.id = a.lesson
+             WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 AND a.state = 'absent'",
+        )?;
+        let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out: HashMap<Uuid, u32> = HashMap::new();
+        for row in rows {
+            let (p, missed, periods) = row?;
+            let count = |s: &str| {
+                serde_json::from_str::<Vec<u8>>(s)
+                    .map(|v| v.len())
+                    .unwrap_or(0)
+            };
+            let n = match count(&missed) {
+                0 => count(&periods),
+                n => n,
+            };
+            *out.entry(pu(&p)?).or_default() += n as u32;
+        }
+        Ok(out)
+    }
+
+    /// Füllt eine Kopie der Noten42-Datei mit den gesetzten Teilnoten und Fehlstunden eines Halbjahres.
+    pub fn noten42_export(
+        &self,
+        course: Uuid,
+        half: u8,
+        file: &[u8],
+        file_course: &str,
+    ) -> Result<N42Export, CoreError> {
+        let parsed = noten42::parse(file).map_err(|e| data_err(e.to_string()))?;
+        if !parsed.courses.iter().any(|(c, _)| c == file_course) {
+            return Err(data_err(format!(
+                "Der Kurs „{file_course}“ steht nicht in der Datei."
+            )));
+        }
+        let mut notes = Vec::new();
+        if let Some((_, h)) = parsed.term {
+            if h != half {
+                notes.push(format!(
+                    "Die Datei gehört zum {h}. Halbjahr, geschrieben werden die Noten des {half}. Halbjahres."
+                ));
+            }
+        }
+        let (template, scale) = self.book_meta(course, half)?;
+        let periods = self.periods_for(course)?;
+        let (hs, he) = periods
+            .range(half, 0)
+            .ok_or_else(|| data_err("Halbjahresgrenzen fehlen."))?;
+        let fehl = self.absences(course, hs, he)?;
+        let fehl1 = match periods.range(half, 1) {
+            Some((qs, qe)) => Some(self.absences(course, qs, qe)?),
+            None => {
+                notes.push("Ohne Quartalsgrenze werden die Fehlstunden des 1. Quartals (Fehl1) nicht geschrieben.".into());
+                None
+            }
+        };
+        let parts = self.part_grades(course, half)?;
+        let set: HashMap<Uuid, String> = {
+            let mut st = self
+                .conn()
+                .prepare("SELECT person, value FROM set_grade WHERE course = ?1 AND half = ?2")?;
+            let rows = st.query_map(params![course.to_string(), half], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            let mut m = HashMap::new();
+            for row in rows {
+                let (p, v) = row?;
+                m.insert(pu(&p)?, v);
+            }
+            m
+        };
+
+        let mut rows = Vec::new();
+        let mut without_id = Vec::new();
+        let mut values: BTreeMap<u32, N42Values> = BTreeMap::new();
+        for m in self.members(course, he.min(OffsetDateTime::now_utc().date()).max(hs))? {
+            let source: String = self.conn().query_row(
+                "SELECT source_ref FROM person WHERE id = ?1",
+                [m.person_id.to_string()],
+                |r| r.get(0),
+            )?;
+            let internal_id = source
+                .strip_prefix("noten42:")
+                .and_then(|s| s.parse::<u32>().ok());
+            let part = |p: &str| {
+                parts
+                    .get(&(m.person_id, p.to_string()))
+                    .and_then(|v| to_points(v, scale))
+            };
+            // Zusatzkurs: die SoMi-Note ist die Kursabschlussnote (§ 13 Abs. 1 APO-GOSt)
+            let sog = part("somi").or_else(|| {
+                (template == Template::OberstufeMuendlich)
+                    .then(|| set.get(&m.person_id).and_then(|v| to_points(v, scale)))
+                    .flatten()
+            });
+            let v = N42Values {
+                so1: part("somi_q1"),
+                so2: part("somi_q2"),
+                sog,
+                fehl1: fehl1
+                    .as_ref()
+                    .map(|f| f.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
+                fehl: Some(fehl.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
+            };
+            match internal_id {
+                Some(id) => {
+                    values.insert(id, v.clone());
+                }
+                None => without_id.push(format!("{}, {}", m.last_name, m.first_name)),
+            }
+            rows.push(N42Row {
+                person_id: m.person_id,
+                last_name: m.last_name,
+                first_name: m.first_name,
+                internal_id,
+                values: v,
+            });
+        }
+        let (data, report) =
+            noten42::fill(file, file_course, &values).map_err(|e| data_err(e.to_string()))?;
+        Ok(N42Export {
+            file_course: file_course.to_string(),
+            rows,
+            without_id,
+            not_in_file: report.not_in_file,
+            notes,
+            data,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::WeekPattern;
+    use crate::schedule::Slot;
+    use crate::setup::ImportPerson;
+    use time::macros::{date, time};
+    use time::Weekday;
+
+    #[test]
+    fn noten42_kopie_aus_dem_notenbuch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_periods(
+            y.id,
+            None,
+            [
+                (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
+                (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
+            ],
+            Some([date!(2026 - 11 - 13), date!(2027 - 04 - 16)]),
+        )
+        .unwrap();
+        let c = s
+            .create_course(y.id, "Q2 Geschichte Z2", "", "", "")
+            .unwrap();
+        // Erfundene Personen wie aus Noten42 importiert (Kennungen 101, 103) und eine von Hand
+        let p = |l: &str, f: &str, r: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: f.into(),
+            gender: String::new(),
+            source_ref: r.into(),
+        };
+        s.add_people(
+            c.id,
+            &[
+                p("Muster", "Anna", "noten42:101"),
+                p("Probe", "Clara", "noten42:103"),
+                p("Neu", "Nina", ""),
+            ],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let members = s.members(c.id, date!(2026 - 12 - 01)).unwrap();
+        let anna = members
+            .iter()
+            .find(|m| m.first_name == "Anna")
+            .unwrap()
+            .person_id;
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Monday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: vec![3, 4],
+            pattern: WeekPattern::All,
+            room: "C104".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 02), &[slot], "t")
+            .unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 02)).unwrap();
+        // Anna fehlt am 09.11. (1. Quartal) und 30.11. (2. Quartal): je Doppelstunde = 2
+        for day in [date!(2026 - 11 - 09), date!(2026 - 11 - 30)] {
+            let l = s.lessons_on(day).unwrap()[0].id;
+            s.cycle_attendance(l, anna, 0).unwrap();
+        }
+        s.gradebook(c.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        assert!(s
+            .set_part_grade(c.id, 1, "somi_q1", anna, Some("16"))
+            .is_err());
+        s.set_part_grade(c.id, 1, "somi_q1", anna, Some("11"))
+            .unwrap();
+        s.set_grade(c.id, 1, anna, Some("12")).unwrap(); // Zusatzkurs: Kursnote → SoG
+
+        let file = noten42::fixture(&[
+            ("Muster", "Anna", 4, 101, &["GE-ZK2"]),
+            ("Beispiel", "Ben", 3, 102, &["GE-ZK2"]),
+            ("Probe", "Clara", 4, 103, &["GE-ZK2"]),
+        ]);
+        let e = s.noten42_export(c.id, 1, &file, "GE-ZK2").unwrap();
+        assert_eq!(e.without_id, vec!["Neu, Nina".to_string()]);
+        assert!(e.not_in_file.is_empty());
+        let a = noten42::read_values(&e.data, "GE-ZK2", 101).unwrap();
+        assert_eq!(
+            (a.so1, a.so2, a.sog, a.fehl1, a.fehl),
+            (Some(11), None, Some(12), Some(2), Some(4))
+        );
+        // Clara ohne Noten: nur Fehlstunden 0; Ben (nicht in NoKuS) unverändert
+        let cl = noten42::read_values(&e.data, "GE-ZK2", 103).unwrap();
+        assert_eq!((cl.so1, cl.sog, cl.fehl), (None, None, Some(0)));
+        assert_eq!(
+            noten42::read_values(&e.data, "GE-ZK2", 102),
+            noten42::read_values(&file, "GE-ZK2", 102)
+        );
+        assert!(s.noten42_export(c.id, 1, &file, "D-GK9").is_err());
+    }
+}
