@@ -646,6 +646,7 @@ name = "nokus-ffi"
 version = "0.1.0"
 dependencies = [
  "nokus-core",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

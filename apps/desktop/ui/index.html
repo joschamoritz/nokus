@@ -41,7 +41,9 @@
       </div>
       <nav>
         <button class="navitem" data-view="sync">Abgleich <span class="count" id="conflictCount"></span></button>
+        <button class="navitem" data-view="day">Unterricht</button>
         <button class="navitem" data-view="deadlines">Fristen</button>
+        <button class="navitem" data-view="setup">Einrichtung</button>
         <h3>Lerngruppen</h3>
         <div id="courses"></div>
       </nav>
@@ -66,6 +68,8 @@
           <button data-tab="year">Jahresnote</button>
         </div>
         <button id="addAssessment">+ Leistung</button>
+        <button id="weights">Gewichte …</button>
+        <button id="coursePeriods">Zeiträume …</button>
         <button id="csv">CSV …</button>
       </header>
       <p id="error" class="error"></p>
@@ -79,6 +83,7 @@
 
   <dialog id="dlg"></dialog>
 
+  <script src="edit.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

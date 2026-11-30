@@ -102,14 +102,14 @@ fn weekday(n: u8) -> Result<Weekday, NokusError> {
 
 // ---------------------------------------------------------------- Datensätze für Swift
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct StoreStatus {
     pub schema_version: u32,
     pub cipher_version: String,
     pub op_count: u64,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SchoolYearInfo {
     pub id: String,
     pub label: String,
@@ -130,14 +130,14 @@ impl From<setup::SchoolYear> for SchoolYearInfo {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CourseInfo {
     pub id: String,
     pub label: String,
     pub code_prefix: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SlotProposal {
     /// Titel aus WebUntis, z. B. „D“ oder „GE Z2“
     pub summary: String,
@@ -162,7 +162,7 @@ pub struct SlotProposal {
 }
 
 /// Ein bestätigter Slot aus der Vorschau, einer Lerngruppe zugeordnet.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SlotAssignment {
     /// Name der Lerngruppe, z. B. „9b Deutsch“ – existiert sie nicht, wird sie angelegt
     pub course_label: String,
@@ -175,7 +175,7 @@ pub struct SlotAssignment {
 }
 
 /// Ergebnis von `load_official_calendar`.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CalendarSummary {
     pub holidays: u32,
     pub public_holidays: u32,
@@ -184,14 +184,14 @@ pub struct CalendarSummary {
 }
 
 /// Vorschlag für einen beweglichen Ferientag.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct FreeDayProposal {
     pub day: String,
     pub label: String,
 }
 
 /// Ein Kalendereintrag. `kind`: "holiday", "public_holiday", "movable_day", "pedagogical_day", "event"
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CalendarEntryInfo {
     pub id: String,
     pub kind: String,
@@ -201,13 +201,13 @@ pub struct CalendarEntryInfo {
 }
 
 /// Ein gespeicherter Stundenplan.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct TimetableInfo {
     pub valid_from: String,
     pub slots: Vec<SlotAssignment>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct ScheduleSummary {
     pub added: u32,
     pub kept: u32,
@@ -215,7 +215,7 @@ pub struct ScheduleSummary {
     pub to_review: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct NameProposal {
     pub last_name: String,
     pub first_name: String,
@@ -223,14 +223,14 @@ pub struct NameProposal {
     pub notes: Vec<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct MemberInfo {
     pub person_id: String,
     pub last_name: String,
     pub first_name: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct LessonInfo {
     pub id: String,
     pub course_id: String,
@@ -330,7 +330,7 @@ pub fn preview_timetable(
 }
 
 /// Vorschau einer Noten42-Datei (ohne Geburtsdatum, E-Mails oder Noten).
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct Noten42Preview {
     pub label: String,
     pub level: String,
@@ -403,6 +403,22 @@ pub struct NokusStore {
 }
 
 impl NokusStore {
+    /// Für die Desktop-App (Rust): vorhandenen Kern-Speicher übernehmen.
+    pub fn from_core(store: nokus_core::Store) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(store),
+        })
+    }
+
+    /// Für die Desktop-App (Rust): direkt mit dem Kern-Speicher arbeiten.
+    pub fn with_core<T>(
+        &self,
+        f: impl FnOnce(&mut nokus_core::Store) -> T,
+    ) -> Result<T, NokusError> {
+        let mut guard = self.lock()?;
+        Ok(f(&mut guard))
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, nokus_core::Store>, NokusError> {
         self.inner.lock().map_err(|_| NokusError::Storage {
             message: "Interner Sperrfehler".into(),
@@ -937,7 +953,7 @@ impl NokusStore {
 
 /// Eine Abweichung zwischen gespeicherten Stunden und WebUntis.
 /// `kind`: "missing" (entfällt?), "back" (findet wieder statt?), "room", "extra" (Zusatztermin)
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct DeviationInfo {
     pub key: String,
     pub kind: String,
@@ -950,7 +966,7 @@ pub struct DeviationInfo {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct RosterEntryInfo {
     pub person_id: String,
     pub last_name: String,
@@ -967,7 +983,7 @@ pub struct RosterEntryInfo {
     pub history: Vec<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct RosterInfo {
     pub lesson: LessonInfo,
     pub entries: Vec<RosterEntryInfo>,
@@ -1027,7 +1043,7 @@ fn undo_token(u: &teaching::Undo) -> Result<String, NokusError> {
 
 // ---------------------------------------------------------------- Notenbuch (M3)
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct GradeNodeInfo {
     pub id: String,
     pub parent: Option<String>,
@@ -1042,7 +1058,7 @@ pub struct GradeNodeInfo {
     pub position: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct AssessmentInfo {
     pub id: String,
     pub node_id: String,
@@ -1053,7 +1069,7 @@ pub struct AssessmentInfo {
     pub counts: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct ScoreInfo {
     pub assessment_id: String,
     pub raw: String,
@@ -1061,7 +1077,7 @@ pub struct ScoreInfo {
     pub status: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct NodeValueInfo {
     pub node_id: String,
     /// Anzeige („2,17“ bzw. „10,5 P“), leer ohne Wert
@@ -1069,7 +1085,7 @@ pub struct NodeValueInfo {
     pub uncertain: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct GradeRowInfo {
     pub person_id: String,
     pub last_name: String,
@@ -1094,7 +1110,7 @@ pub struct GradeRowInfo {
     pub feedback_given: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CurveInfo {
     /// "linear", "teachertool" oder "custom"
     pub kind: String,
@@ -1103,7 +1119,7 @@ pub struct CurveInfo {
     pub min_count: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct GradeBookInfo {
     pub course_id: String,
     pub half: u8,
@@ -1387,7 +1403,7 @@ impl NokusStore {
 // ---------------------------------------------------------------- Zeiträume, Ereignisse, Personen, Sitzplan
 
 /// Halbjahre und Quartalsgrenzen (letzter Tag des 1. bzw. 3. Quartals).
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PeriodsInfo {
     pub half1_start: String,
     pub half1_end: String,
@@ -1411,7 +1427,7 @@ fn periods_info(p: nokus_core::periods::Periods) -> PeriodsInfo {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct MembershipInfo {
     pub person_id: String,
     pub last_name: String,
@@ -1421,7 +1437,7 @@ pub struct MembershipInfo {
     pub valid_to: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SeatLayoutInfo {
     pub cols: u32,
     pub rows: u32,
@@ -1611,7 +1627,7 @@ impl NokusStore {
 // ---------------------------------------------------------------- Notenspiegel
 
 /// Notenspiegel einer Leistung.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct AssessmentStatsInfo {
     pub label: String,
     pub course_label: String,
@@ -1651,14 +1667,14 @@ impl NokusStore {
 
 // ---------------------------------------------------------------- Noten42-Export
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PartGradeInfo {
     /// "somi_q1", "somi_q2", "somi"
     pub part: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct Noten42RowInfo {
     pub last_name: String,
     pub first_name: String,
@@ -1667,7 +1683,7 @@ pub struct Noten42RowInfo {
     pub fields: Vec<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct Noten42ExportInfo {
     pub file_course: String,
     pub rows: Vec<Noten42RowInfo>,
@@ -1747,13 +1763,13 @@ impl NokusStore {
 // ---------------------------------------------------------------- Thema aus Obsidian
 
 /// Ein Stundenentwurf aus dem Vault: Pfad und **nur das Frontmatter** (mit den `---`-Zeilen).
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PlanNoteInput {
     pub path: String,
     pub frontmatter: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct TopicSummaryInfo {
     /// Erkannte Stundenentwürfe
     pub notes: u32,
@@ -1799,7 +1815,7 @@ impl NokusStore {
 
 // ---------------------------------------------------------------- Fehlzeiten, Fristen
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct AbsenceTotalsInfo {
     pub person_id: String,
     pub last_name: String,
@@ -1811,7 +1827,7 @@ pub struct AbsenceTotalsInfo {
     pub open: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct AbsenceEntryInfo {
     pub lesson_id: String,
     pub date: String,
@@ -1821,7 +1837,7 @@ pub struct AbsenceEntryInfo {
     pub excused: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct DeadlineInfo {
     pub course_id: String,
     pub course_label: String,
@@ -1980,7 +1996,7 @@ impl NokusStore {
 
 // ---------------------------------------------------------------- Jahresnote, Auskunft
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct YearRowInfo {
     pub person_id: String,
     pub last_name: String,
@@ -1994,7 +2010,7 @@ pub struct YearRowInfo {
     pub explanation: Vec<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct YearOverviewInfo {
     pub applicable: bool,
     /// Anteil 2. Halbjahr (0,5 … 0,667), leer = noch nicht festgelegt
@@ -2005,7 +2021,7 @@ pub struct YearOverviewInfo {
     pub rows: Vec<YearRowInfo>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct ReportLineInfo {
     pub date: String,
     pub title: String,
@@ -2013,7 +2029,7 @@ pub struct ReportLineInfo {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct ReportHalfInfo {
     pub half: u8,
     pub start: String,
@@ -2030,7 +2046,7 @@ pub struct ReportHalfInfo {
     pub feedback_given: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PersonReportInfo {
     pub last_name: String,
     pub first_name: String,
@@ -2216,7 +2232,7 @@ pub fn restore_backup(
 
 // ---------------------------------------------------------------- Abgleich iPad ↔ PC
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PairingRecord {
     pub peer: String,
     pub label: String,
@@ -2235,14 +2251,14 @@ impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PairingAccepted {
     pub pairing: PairingRecord,
     /// Hallo-Nachricht: über den Ordner (`write_sync_hello`) oder beim ersten WLAN-Abgleich mitgeben
     pub hello: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Default, uniffi::Record)]
+#[derive(Debug, Clone, Default, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SyncResult {
     pub received_rows: u32,
     pub received_deletes: u32,
@@ -2264,7 +2280,7 @@ fn add_apply(r: &mut SyncResult, a: &nokus_core::replica::ApplyReport) {
     r.notices += a.notices;
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct ConflictRecord {
     pub id: i64,
     /// grade | changed_here_deleted_there | deleted_here_changed_there | orphan | duplicate | timetable

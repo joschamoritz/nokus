@@ -8,10 +8,11 @@ mod keystore;
 mod wlan_server;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use nokus_core::grades::{Scale, ScoreStatus};
 use nokus_core::{backup, Store};
+use nokus_ffi::NokusStore;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use time::OffsetDateTime;
@@ -20,9 +21,14 @@ use uuid::Uuid;
 use keystore::Paths;
 use wlan_server::Server;
 
+/// Geöffnete Datenbank. Über `NokusStore` nutzt der PC dieselben Anwendungsfälle wie das iPad.
 struct Session {
-    store: Store,
-    school_year: Option<Uuid>,
+    ffi: Arc<NokusStore>,
+}
+
+/// Zugriff auf den Kern-Speicher innerhalb eines Befehls.
+struct Ctx<'a> {
+    store: &'a mut Store,
 }
 
 struct App {
@@ -74,6 +80,7 @@ struct SyncSettings {
 #[derive(Serialize)]
 struct Overview {
     school_year: Option<String>,
+    school_year_id: Option<String>,
     courses: Vec<CourseRow>,
     pairings: Vec<PairOut>,
     settings: SyncSettings,
@@ -85,8 +92,9 @@ struct Overview {
 fn open_session(paths: &Paths) -> Result<Session, String> {
     let key = keystore::data_key(&paths.key())?;
     let store = Store::open(&paths.db(), &key).map_err(err)?;
-    let school_year = store.school_years().map_err(err)?.pop().map(|y| y.id);
-    Ok(Session { store, school_year })
+    Ok(Session {
+        ffi: NokusStore::from_core(store),
+    })
 }
 
 fn load_settings(paths: &Paths) -> SyncSettings {
@@ -99,15 +107,18 @@ fn load_settings(paths: &Paths) -> SyncSettings {
         })
 }
 
-fn with<T>(
-    app: &State<App>,
-    f: impl FnOnce(&mut Session) -> Result<T, String>,
-) -> Result<T, String> {
+fn with<T>(app: &State<App>, f: impl FnOnce(&mut Ctx) -> Result<T, String>) -> Result<T, String> {
+    let ffi = session(app)?;
+    ffi.with_core(|store| f(&mut Ctx { store })).map_err(err)?
+}
+
+/// Geöffnete Datenbank (beim ersten Zugriff öffnen).
+fn session(app: &State<App>) -> Result<Arc<NokusStore>, String> {
     let mut guard = app.session.lock().map_err(err)?;
     if guard.is_none() {
         *guard = Some(open_session(&app.paths)?);
     }
-    f(guard.as_mut().expect("eben geöffnet"))
+    Ok(guard.as_ref().expect("eben geöffnet").ffi.clone())
 }
 
 fn overview(app: &State<App>) -> Result<Overview, String> {
@@ -117,7 +128,6 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
     };
     let settings = load_settings(&app.paths);
     with(app, |s| {
-        s.school_year = s.store.school_years().map_err(err)?.pop().map(|y| y.id);
         let year = s.store.school_years().map_err(err)?.pop();
         let mut courses: Vec<CourseRow> = match &year {
             Some(y) => s
@@ -135,6 +145,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
         };
         courses.sort_by_key(|c| sort_key(&c.label));
         Ok(Overview {
+            school_year_id: year.as_ref().map(|y| y.id.to_string()),
             school_year: year.map(|y| y.label),
             courses,
             pairings: s
@@ -501,6 +512,115 @@ fn delete_assessment(app: State<App>, assessment: String) -> Result<(), String> 
     })
 }
 
+// ------------------------------------------------------------ Anwendungsfälle wie am iPad
+
+/// Ruft einen Anwendungsfall von `NokusStore` mit benannten Argumenten auf (Name wie in Rust,
+/// Argumente als JSON-Objekt mit denselben Feldnamen). So nutzt der PC genau die Logik der
+/// iPad-App, ohne sie zu doppeln.
+macro_rules! dispatch {
+    ($store:expr, $name:expr, $args:expr; $( $m:ident ( $( $a:ident : $t:ty ),* ) ),* $(,)?) => {
+        match $name {
+            $( stringify!($m) => {
+                #[derive(serde::Deserialize)]
+                struct A { $( $a: $t ),* }
+                let A { $( $a ),* } = serde_json::from_value::<A>($args)
+                    .map_err(|e| format!("Aufruf {}: {e}", stringify!($m)))?;
+                let r = $store.$m($( $a ),*).map_err(err)?;
+                serde_json::to_value(r).map_err(err)
+            } )*
+            other => Err(format!("Unbekannter Aufruf „{other}“")),
+        }
+    };
+}
+
+#[tauri::command]
+fn call(
+    app: State<App>,
+    name: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let store = session(&app)?;
+    call_on(&store, &name, args)
+}
+
+fn call_on(
+    store: &NokusStore,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    use nokus_ffi::{NameProposal, SeatLayoutInfo, SlotAssignment};
+    match name {
+        "preview_timetable" => {
+            #[derive(Deserialize)]
+            struct A {
+                ics_text: String,
+                valid_from: String,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            return serde_json::to_value(
+                nokus_ffi::preview_timetable(a.ics_text, a.valid_from).map_err(err)?,
+            )
+            .map_err(err);
+        }
+        "preview_names" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+                last_name_first: bool,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            return serde_json::to_value(nokus_ffi::preview_names(a.text, a.last_name_first))
+                .map_err(err);
+        }
+        _ => {}
+    }
+    dispatch!(store, name, args;
+        school_years(),
+        create_school_year(label: String, start: String, end: String, second_half_start: String, land: String),
+        load_official_calendar(school_year_id: String),
+        import_holidays(school_year_id: String, ics_text: String),
+        movable_day_suggestions(school_year_id: String),
+        calendar_entries(school_year_id: String),
+        remove_calendar_entry(school_year_id: String, entry_id: String),
+        add_free_day(school_year_id: String, day: String, label: String, pedagogical: bool),
+        timetables(school_year_id: String),
+        apply_timetable(school_year_id: String, valid_from: String, assignments: Vec<SlotAssignment>),
+        courses(school_year_id: String),
+        members(course_id: String, on: String),
+        add_members(course_id: String, names: Vec<NameProposal>, valid_from: String),
+        memberships(course_id: String),
+        add_person(course_id: String, last_name: String, first_name: String, valid_from: String),
+        end_membership(course_id: String, person_id: String, last_day: Option<String>),
+        rename_person(person_id: String, last_name: String, first_name: String),
+        lessons_on(day: String),
+        roster(lesson_id: String),
+        cycle_attendance(lesson_id: String, person_id: String, late_minutes: u32),
+        set_impression(lesson_id: String, person_id: String, value: Option<String>, comment: Option<String>),
+        toggle_mark(lesson_id: String, person_id: String, kind: String),
+        set_lesson_status(lesson_id: String, status: String, note: Option<String>),
+        seat_layout(course_id: String),
+        set_seat_layout(course_id: String, layout: SeatLayoutInfo),
+        move_seat(course_id: String, person_id: String, col: u32, row: u32, on: String),
+        absence_entries(course_id: String, person_id: String, start: String, end: String),
+        set_excused(lesson_id: String, person_id: String, excused: String),
+        deadlines(school_year_id: String, today: String),
+        record_warning(course_id: String, person_id: String, half: u8, kind: String, done_on: String),
+        remove_warning(course_id: String, person_id: String, half: u8, kind: String),
+        periods(course_id: String),
+        school_periods(school_year_id: String),
+        set_periods(school_year_id: String, course_id: Option<String>, half1_start: String, half1_end: String,
+                    half2_start: String, half2_end: String, q1_end: Option<String>, q3_end: Option<String>),
+        clear_course_periods(course_id: String),
+        add_course_event(school_year_id: String, course_ids: Vec<String>, start: String, end: String, label: String),
+        gradebook(course_id: String, half: u8, part: u8, today: String),
+        set_node_weight(node_id: String, weight: f64),
+        set_node_method(node_id: String, method: String),
+        set_curve(course_id: String, half: u8, kind: String, dampen_outliers: bool, develop: bool, min_count: u32),
+        apply_template(course_id: String, half: u8, template: String),
+        set_year_share(course_id: String, share: f64, today: String),
+    )
+}
+
 // ------------------------------------------------------------ Lesen
 
 #[tauri::command]
@@ -578,7 +698,13 @@ fn absences(app: State<App>, course: String, half: u8) -> Result<Vec<AbsenceRow>
 #[tauri::command]
 fn deadlines(app: State<App>) -> Result<Vec<nokus_core::deadlines::DeadlineItem>, String> {
     with(&app, |s| {
-        let y = s.school_year.ok_or("Noch kein Schuljahr.")?;
+        let y = s
+            .store
+            .school_years()
+            .map_err(err)?
+            .pop()
+            .ok_or("Noch kein Schuljahr.")?
+            .id;
         s.store.deadlines(y, today()).map_err(err)
     })
 }
@@ -623,6 +749,12 @@ fn part_grades(
     })
 }
 
+/// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
+#[tauri::command]
+fn read_text(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(err)
+}
+
 /// Text (CSV) an einen vom Nutzer gewählten Ort schreiben.
 #[tauri::command]
 fn write_text(path: String, content: String) -> Result<(), String> {
@@ -639,6 +771,7 @@ fn main() {
             paths,
         })
         .invoke_handler(tauri::generate_handler![
+            call,
             init,
             import_backup,
             start_pairing,
@@ -665,6 +798,7 @@ fn main() {
             year_overview,
             person_report,
             part_grades,
+            read_text,
             write_text
         ])
         .on_window_event(|window, event| {
@@ -686,6 +820,100 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    /// Die Oberfläche ruft die Anwendungsfälle mit diesen Namen und Feldern auf.
+    #[test]
+    fn aufrufe_passen_zum_kern() {
+        let dir = std::env::temp_dir().join(format!("nokus-call-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut core = Store::open(&dir.join("c.db"), &[5; 32]).unwrap();
+        nokus_core::demo::build(&mut core, time::macros::date!(2026 - 11 - 30)).unwrap();
+        let store = NokusStore::from_core(core);
+        let years = call_on(&store, "school_years", json!({})).unwrap();
+        let y = years[0]["id"].as_str().unwrap().to_string();
+        let courses = call_on(&store, "courses", json!({ "school_year_id": y })).unwrap();
+        let c = courses[0]["id"].as_str().unwrap().to_string();
+        for (name, args) in [
+            ("school_periods", json!({ "school_year_id": y })),
+            ("periods", json!({ "course_id": c })),
+            ("calendar_entries", json!({ "school_year_id": y })),
+            ("movable_day_suggestions", json!({ "school_year_id": y })),
+            ("timetables", json!({ "school_year_id": y })),
+            ("memberships", json!({ "course_id": c })),
+            (
+                "deadlines",
+                json!({ "school_year_id": y, "today": "2026-11-30" }),
+            ),
+            (
+                "gradebook",
+                json!({ "course_id": c, "half": 1, "part": 0, "today": "2026-11-30" }),
+            ),
+        ] {
+            call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        // Stunde: Eindruck, Vermerk, Anwesenheit, entschuldigen
+        let mut lesson = None;
+        for d in 23..=30 {
+            let l = call_on(
+                &store,
+                "lessons_on",
+                json!({ "day": format!("2026-11-{d}") }),
+            )
+            .unwrap();
+            if let Some(first) = l.as_array().and_then(|a| a.first()) {
+                lesson = Some(first["id"].as_str().unwrap().to_string());
+                break;
+            }
+        }
+        let lesson = lesson.expect("Testdaten haben Stunden");
+        let roster = call_on(&store, "roster", json!({ "lesson_id": lesson })).unwrap();
+        let p = roster["entries"][0]["person_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let p2 = roster["entries"][1]["person_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        for (name, args) in [
+            (
+                "set_impression",
+                json!({ "lesson_id": lesson, "person_id": p, "value": "+", "comment": null }),
+            ),
+            (
+                "toggle_mark",
+                json!({ "lesson_id": lesson, "person_id": p, "kind": "homework_missing" }),
+            ),
+            (
+                "cycle_attendance",
+                json!({ "lesson_id": lesson, "person_id": p2, "late_minutes": 5 }),
+            ),
+            (
+                "absence_entries",
+                json!({ "course_id": c, "person_id": p, "start": "2026-08-01", "end": "2027-01-31" }),
+            ),
+        ] {
+            call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        let names = call_on(
+            &store,
+            "preview_names",
+            json!({ "text": "Neu, Nina", "last_name_first": true }),
+        )
+        .unwrap();
+        let n = call_on(
+            &store,
+            "add_members",
+            json!({ "course_id": c, "names": names, "valid_from": "2026-11-30" }),
+        )
+        .unwrap();
+        assert_eq!(n, 1);
+        assert!(call_on(&store, "gibt_es_nicht", json!({})).is_err());
+        assert!(call_on(&store, "courses", json!({ "falsch": 1 })).is_err());
+        drop(store);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn reihenfolge_der_kurse() {

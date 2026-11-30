@@ -113,3 +113,21 @@ label.check input { width: auto; margin: 0; }
 .qr svg { width: 100%; height: auto; display: block; }
 .conflict { padding: 8px 0; border-top: 1px dashed var(--line); }
 .item p { margin: 6px 0; }
+
+/* Bearbeiten am PC (S6b) */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+table.plain td { border-bottom: 1px solid var(--line); padding: 4px 8px; white-space: normal; }
+table.plain input { margin: 0; padding: 4px 6px; }
+.scroll { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; width: 100%; }
+dialog { max-height: 90vh; overflow: auto; width: 620px; }
+.lessons { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.lesson-btn { text-align: left; }
+.lesson-btn.on { border-color: var(--accent); background: var(--accent-soft); }
+.lesson-btn.cancel strong { text-decoration: line-through; color: var(--text3); }
+button.att { min-width: 90px; }
+button.att.absent { color: var(--neg); border-color: var(--neg); }
+button.att.late { color: var(--late); border-color: var(--late); }
+td.imp button, td button { padding: 3px 8px; margin-right: 2px; font-family: var(--mono); }
+td button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.row.person { justify-content: space-between; align-items: center; margin-top: 4px; }

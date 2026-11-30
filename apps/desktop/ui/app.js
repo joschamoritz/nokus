@@ -18,6 +18,8 @@ const state = {
   picked: null,
   pairing: null, // { code, svg } während einer Kopplung
   pairPoll: null,
+  day: null, // Unterrichtstag (JJJJ-MM-TT)
+  lesson: null, // gewählte Stunde
 };
 
 const $ = (s) => document.querySelector(s);
@@ -41,7 +43,10 @@ const dateDe = (iso) => {
   const [y, m, d] = iso.split("-");
   return `${d}.${m}.${y}`;
 };
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const showError = (target, e) => { $(target).textContent = e ? String(e) : ""; };
 let toastTimer = null;
 function toast(msg) {
@@ -190,6 +195,8 @@ function markNav() {
   for (const id of ["#halfSeg", "#partSeg", "#tabSeg", "#csv"]) $(id).classList.toggle("hidden", !courseView);
   $("#partSeg").classList.toggle("hidden", !courseView || state.tab !== "book");
   $("#addAssessment").classList.toggle("hidden", !courseView || state.tab !== "book");
+  $("#weights").classList.toggle("hidden", !courseView || state.tab !== "book");
+  $("#coursePeriods").classList.toggle("hidden", !courseView);
 }
 
 function selectCourse(c) {
@@ -198,7 +205,7 @@ function selectCourse(c) {
   render();
 }
 
-for (const v of ["deadlines", "sync"]) {
+for (const v of ["deadlines", "sync", "day", "setup"]) {
   document.querySelector(`[data-view="${v}"]`).addEventListener("click", () => {
     state.view = v;
     render();
@@ -246,7 +253,15 @@ async function render() {
     }
     if (state.view === "deadlines") {
       $("#title").textContent = "Fristen";
-      return await renderDeadlines();
+      return await renderDeadlinesEdit();
+    }
+    if (state.view === "day") {
+      $("#title").textContent = "Unterricht";
+      return await renderDay();
+    }
+    if (state.view === "setup") {
+      $("#title").textContent = "Einrichtung";
+      return await renderSetup();
     }
     if (!state.course) {
       $("#title").textContent = "";
@@ -306,6 +321,9 @@ function openDialog(...children) {
   d.showModal();
   return d;
 }
+
+$("#weights").addEventListener("click", () => weightsDialog());
+$("#coursePeriods").addEventListener("click", () => periodsDialog());
 
 $("#addAssessment").addEventListener("click", () => {
   const b = state.book;
@@ -540,13 +558,14 @@ async function renderAbsences() {
   const tr = rows.map((r) => {
     const t = r.totals;
     csv.push([r.last_name, r.first_name, t.total, t.excused, t.unexcused, t.open]);
-    return el("tr", {}, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
+    const row = el("tr", { onclick: () => absenceDetail(r) }, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
       el("td", { class: "val" }, t.total || "–"), el("td", { class: "val" }, t.excused || ""),
       el("td", { class: "val neg" }, t.unexcused || ""), el("td", { class: "val unc" }, t.open || ""));
+    return row;
   });
   state.table = { name: `Fehlzeiten ${state.course.label} ${state.half}. Hj`, rows: csv };
   $("#view").replaceChildren(
-    el("p", { class: "muted small", style: "margin: 8px 16px" }, "Einzelstunden (Doppelstunde = 2). Gründe und Atteste speichert NoKuS nicht."),
+    el("p", { class: "muted small", style: "margin: 8px 16px" }, "Einzelstunden (Doppelstunde = 2). Zeile anklicken zum Entschuldigen. Gründe und Atteste speichert NoKuS nicht."),
     el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Stunden"),
       el("th", {}, "entschuldigt"), el("th", {}, "unentschuldigt"), el("th", {}, "offen"))), el("tbody", {}, tr)));
 }
@@ -580,49 +599,12 @@ async function renderYear() {
     return tr;
   });
   state.table = { name: `Jahresnoten ${state.course.label}`, rows: csv };
-  const share = o.share ? `Anteil 2. Halbjahr: ${Math.round(o.share[0] * 100)} % (festgelegt am ${dateDe(o.share[1])})` : "Anteil 2. Halbjahr noch nicht festgelegt (am iPad: Kursmenü → Jahresnote).";
+  const share = o.share ? `Anteil 2. Halbjahr: ${Math.round(o.share[0] * 100)} % (festgelegt am ${dateDe(o.share[1])})` : "Anteil 2. Halbjahr noch nicht festgelegt.";
   $("#view").replaceChildren(
     el("div", { class: "list" }, el("p", { class: "note" }, el("strong", {}, o.norm_title), el("br"), o.norm_text),
-      el("p", {}, share), el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
+      el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0]) }, o.share ? "Ändern …" : "Festlegen …")), el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
     el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. Halbjahr"),
       el("th", {}, "2. Halbjahr"), el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)));
-}
-
-// ------------------------------------------------------------ Fristen
-
-async function renderDeadlines() {
-  const items = await invoke("deadlines");
-  if (!items.length) {
-    $("#view").replaceChildren(el("p", { class: "empty" }, "Keine Fristen im aktuellen Halbjahr."));
-    return;
-  }
-  const kind = { Mahnung: "Mahnung", Vermerk: "Zeugnisvermerk prüfen", Rueckmeldung: "Quartalsrückmeldung" };
-  const today = new Date().toISOString().slice(0, 10);
-  // Gruppen je Lerngruppe und Art: offene Personen aufgelistet, erledigte gezählt
-  const groups = new Map();
-  for (const i of items) {
-    const k = `${i.course_label}|${i.kind}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(i);
-  }
-  const blocks = [...groups.values()].map((g) => {
-    const first = g[0];
-    const open = g.filter((i) => !i.done_on);
-    const done = g.length - open.length;
-    const over = open.length && first.deadline < today;
-    const people = open.map((i) => i.kind === "Rueckmeldung"
-      ? `${i.last_name}, ${i.first_name}`
-      : `${i.last_name}, ${i.first_name} (${minus(i.current)}${i.first_half ? ", Hj. " + minus(i.first_half) : ""})`);
-    return el("div", { class: "item" },
-      el("div", { class: "h" }, `${kind[first.kind]} · ${first.course_label}`,
-        open.length === 0 ? el("span", { class: "badge done" }, "alle erledigt")
-          : over ? el("span", { class: "badge over" }, `Frist ${dateDe(first.deadline)} überschritten`)
-          : el("span", { class: "badge" }, `Frist ${dateDe(first.deadline)}`)),
-      el("div", { class: "small" }, open.length ? `offen (${open.length}): ${people.join(" · ")}` : ""),
-      el("div", { class: "muted small" }, `${done ? done + " erledigt · " : ""}NRW · ${first.norm}`));
-  });
-  $("#view").replaceChildren(el("div", { class: "list" }, blocks,
-    el("p", { class: "note" }, "NoKuS erinnert nur. Erledigt vermerkst du am iPad; nach dem Abgleich steht es auch hier.")));
 }
 
 // ------------------------------------------------------------ Abgleich mit dem iPad

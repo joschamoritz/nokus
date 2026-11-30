@@ -70,15 +70,15 @@ impl Server {
                         let result = {
                             let state = app.state::<App>();
                             let snapshot = state.paths.snapshot();
-                            let mut guard = match state.session.lock() {
-                                Ok(g) => g,
+                            let ffi = match state.session.lock() {
+                                Ok(g) => g.as_ref().map(|s| s.ffi.clone()),
                                 Err(_) => continue,
                             };
-                            match guard.as_mut() {
-                                Some(s) => s
-                                    .store
-                                    .serve_stream(&mut stream, Some(&snapshot))
-                                    .map_err(|e| e.to_string()),
+                            match ffi {
+                                Some(f) => f
+                                    .with_core(|st| st.serve_stream(&mut stream, Some(&snapshot)))
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|r| r.map_err(|e| e.to_string())),
                                 None => Err("Datenbank nicht geöffnet.".into()),
                             }
                         };

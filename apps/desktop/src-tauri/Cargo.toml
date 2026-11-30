@@ -10,6 +10,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 nokus-core = { path = "../../../core/nokus-core" }
+# dieselben Anwendungsfälle wie am iPad (Rust-seitig genutzt, ohne Swift)
+nokus-ffi = { path = "../../../core/nokus-ffi" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

@@ -17,6 +17,8 @@ uniffi = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
 serde_json = { workspace = true }
+# Datensätze auch für die Desktop-App (Tauri) serialisierbar
+serde = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
