@@ -43,10 +43,10 @@ enum LegalNorms {
         ("Jahresnote Sek I und EF", [
             LegalNorm(id: "apos1-22-2", title: "§ 22 Abs. 2 APO-S I", source: LegalSources.apoS1,
                       text: "„Die Entscheidung der Versetzungskonferenz beruht auf den Leistungen … im zweiten Schulhalbjahr. Die Gesamtentwicklung während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“",
-                      inApp: "Geplant (v0.2): Regler „Anteil 2. Halbjahr“ zwischen 1/2 und 2/3, von dir festgelegt."),
+                      inApp: "Kursmenü → Jahresnote: Anteil des 2. Halbjahres zwischen 1/2 und 2/3, von dir festgelegt; Vorschlag mit Rechenweg, die Jahresnote setzt du."),
             LegalNorm(id: "gost-9-2", title: "§ 9 Abs. 2 und 3 APO-GOSt", source: LegalSources.apoGOSt,
                       text: "„Die Gesamtentwicklung der Schülerin oder des Schülers während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“ Grundlage sind die Leistungen „im zweiten Halbjahr der Einführungsphase seit der letzten Zeugniserteilung“.",
-                      inApp: "Geplant (v0.2): derselbe Regler für die EF."),
+                      inApp: "Derselbe Regler gilt für die EF."),
         ]),
         ("Oberstufe", [
             LegalNorm(id: "gost-13-1", title: "§ 13 Abs. 1 APO-GOSt", source: LegalSources.apoGOSt,

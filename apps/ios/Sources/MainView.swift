@@ -155,7 +155,9 @@ private struct TodayView: View {
                     NavigationLink {
                         SyncConflictsView(model: model)
                     } label: {
-                        Label("(model.pcConflicts.filter(.needsDecision).count) bitte entscheiden, (model.pcConflicts.filter { !$0.needsDecision }.count) Hinweise", systemImage: "arrow.triangle.2.circlepath")
+                        let decide = model.pcConflicts.filter(\.needsDecision).count
+                        let notes = model.pcConflicts.count - decide
+                        Label("\(decide) bitte entscheiden, \(notes) Hinweise", systemImage: "arrow.triangle.2.circlepath")
                     }
                 } header: {
                     Text("Abgleich mit dem PC")
