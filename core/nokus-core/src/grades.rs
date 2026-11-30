@@ -631,17 +631,18 @@ impl Template {
     }
 
     /// Baum der Vorlage (Gewichte sind Vorschläge; Q-Phase 50 : 50 gesperrt).
-    pub fn nodes(self) -> Vec<Node> {
-        fn n(
-            parent: Option<Uuid>,
-            label: &str,
-            weight: f64,
-            kind: NodeKind,
-            locked: bool,
-            pos: u32,
-        ) -> Node {
+    /// `seed` macht die Kennungen fest (z. B. „<Lerngruppe>|<Halbjahr>“), damit derselbe Baum
+    /// auf jedem Gerät dieselben IDs hat.
+    pub fn nodes(self, seed: &str) -> Vec<Node> {
+        let n = |parent: Option<Uuid>,
+                 label: &str,
+                 weight: f64,
+                 kind: NodeKind,
+                 locked: bool,
+                 pos: u32|
+         -> Node {
             Node {
-                id: Uuid::now_v7(),
+                id: crate::syncmeta::stable_id(&format!("node|{seed}|{label}")),
                 parent,
                 label: label.into(),
                 weight,
@@ -650,7 +651,7 @@ impl Template {
                 locked,
                 position: pos,
             }
-        }
+        };
         use NodeKind::*;
         match self {
             Template::DeutschSek1 => {
@@ -797,7 +798,7 @@ mod tests {
     impl Book {
         fn new(t: Template) -> Self {
             Book {
-                nodes: t.nodes(),
+                nodes: t.nodes("test"),
                 assessments: vec![],
                 scores: HashMap::new(),
             }

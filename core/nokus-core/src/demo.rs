@@ -176,7 +176,7 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
         store.add_exceptions(
             y.id,
             &[crate::calendar::CalendarException {
-                id: Uuid::now_v7(),
+                id: crate::syncmeta::stable_id(&format!("free_day|{}|{day}", y.id)),
                 kind: crate::calendar::ExceptionKind::MovableDay,
                 start: day,
                 end: day,

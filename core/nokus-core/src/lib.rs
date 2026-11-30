@@ -25,6 +25,7 @@ pub mod schedule;
 pub mod setup;
 pub mod store;
 pub mod sync;
+pub mod syncmeta;
 pub mod teaching;
 pub mod yearly;
 

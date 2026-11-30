@@ -166,7 +166,7 @@ impl Store {
                 curve
             ],
         )?;
-        for nd in template.nodes() {
+        for nd in template.nodes(&format!("{course}|{half}")) {
             tx.execute(
                 "INSERT INTO grade_node(id, course, half, parent, label, weight, method, kind, locked, position)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",

@@ -6,9 +6,11 @@
 //! - Jede Schreiboperation wird ab v0.1 im Änderungsprotokoll `ops` festgehalten.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::syncmeta::{self, Hlc};
 use crate::CoreError;
 
 /// Länge des Datenschlüssels in Byte (256 Bit).
@@ -167,6 +169,8 @@ const MIGRATIONS: &[&str] = &[
         person TEXT NOT NULL REFERENCES person(id), given_on TEXT NOT NULL,
         PRIMARY KEY (course, half, person)
      );",
+    // 11: Sync-Grundlage – Zeilenversion (hlc, origin), Löschmarken, Trigger (SQL aus syncmeta.rs)
+    "-- syncmeta",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -182,6 +186,7 @@ pub struct StoreStatus {
 
 pub struct Store {
     conn: Connection,
+    clock: Arc<Mutex<Hlc>>,
 }
 
 impl Store {
@@ -208,8 +213,22 @@ impl Store {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
 
-        let mut store = Store { conn };
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )?;
+        let mut store = Store {
+            conn,
+            clock: Arc::new(Mutex::new(Hlc::default())),
+        };
+        // Uhr und Gerät als SQL-Funktionen, bevor Migration und Trigger sie brauchen
+        let device = store.device_id()?;
+        syncmeta::register(&store.conn, device, store.clock.clone())?;
         store.migrate()?;
+        if let Some(h) = syncmeta::max_hlc(&store.conn)? {
+            if let Ok(mut c) = store.clock.lock() {
+                c.observe(&h);
+            }
+        }
         Ok(store)
     }
 
@@ -239,7 +258,11 @@ impl Store {
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
             let version = (i + 1) as u32;
             let tx = self.conn.transaction()?;
-            tx.execute_batch(sql)?;
+            if *sql == "-- syncmeta" {
+                tx.execute_batch(&syncmeta::migration_sql())?;
+            } else {
+                tx.execute_batch(sql)?;
+            }
             tx.execute(
                 "INSERT INTO meta(key, value) VALUES ('schema_version', ?1)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -366,6 +389,41 @@ mod tests {
                 actual: 16
             })
         ));
+    }
+
+    #[test]
+    fn alte_datenbank_bekommt_zeilenversionen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("alt.db");
+        {
+            // Stand vor der Sync-Grundlage (Schema 10) mit einem Schuljahr
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", to_hex(&key(5))))
+                .unwrap();
+            conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+                .unwrap();
+            for sql in &MIGRATIONS[..10] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO meta VALUES ('schema_version', '10');
+                 INSERT INTO school_year(id, label, start, end, land)
+                 VALUES ('y1', '2025/26', '2025-08-01', '2026-07-31', 'NW');",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path, &key(5)).unwrap();
+        assert_eq!(store.status().unwrap().schema_version, SCHEMA_VERSION);
+        let (hlc, origin): (String, String) = store
+            .conn()
+            .query_row(
+                "SELECT hlc, origin FROM school_year WHERE id = 'y1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(!hlc.is_empty());
+        assert_eq!(origin, store.device_id().unwrap());
     }
 
     #[test]

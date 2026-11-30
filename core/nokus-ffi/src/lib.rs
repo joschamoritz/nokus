@@ -626,7 +626,7 @@ impl NokusStore {
         store.add_exceptions(
             y,
             &[nokus_core::calendar::CalendarException {
-                id: Uuid::now_v7(),
+                id: nokus_core::syncmeta::stable_id(&format!("free_day|{y}|{d}")),
                 kind,
                 start: d,
                 end: d,

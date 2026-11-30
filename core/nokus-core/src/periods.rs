@@ -189,7 +189,10 @@ impl Store {
             ]);
         }
         for (kind, idx, s, e) in rows {
-            let id = Uuid::now_v7();
+            let id = crate::syncmeta::stable_id(&format!(
+                "period|{school_year}|{}|{kind}|{idx}",
+                scope.as_deref().unwrap_or("global")
+            ));
             tx.execute(
                 "INSERT INTO period(id, school_year, kind, idx, start, end, course) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![id.to_string(), school_year.to_string(), kind, idx, d(&s), d(&e), scope],

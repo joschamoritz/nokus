@@ -1,0 +1,326 @@
+//! Sync-Grundlage (Sync.md, Abschnitt 4): Zeilenversion und Löschmarken.
+//!
+//! - Jede abzugleichende Tabelle hat die Spalten `hlc` (hybride logische Uhr der letzten Änderung)
+//!   und `origin` (Gerät). **Trigger** setzen sie bei jedem INSERT und UPDATE automatisch – die
+//!   bestehenden Schreibstellen müssen dafür nichts wissen.
+//! - Gelöschte Zeilen hinterlassen eine **Löschmarke** in `tombstone` (Tabelle, Schlüssel, HLC);
+//!   wird dieselbe Zeile wieder angelegt, verschwindet die Marke. Abfragen bleiben unverändert.
+//! - Die Uhr läuft als SQL-Funktion `nokus_hlc()`, das Gerät als `nokus_origin()`.
+//!
+//! HLC-Format: `<Millisekunden, 13 Stellen>-<Zähler, 4 Stellen>-<Gerät>` – als Text sortierbar.
+
+use std::sync::{Arc, Mutex};
+
+use rusqlite::functions::FunctionFlags;
+use rusqlite::Connection;
+use time::OffsetDateTime;
+
+use crate::CoreError;
+
+/// Abzugleichende Tabellen mit ihren Schlüsselspalten.
+pub const SYNC_TABLES: &[(&str, &[&str])] = &[
+    ("school_year", &["id"]),
+    ("period", &["id"]),
+    ("calendar_exception", &["id"]),
+    ("course", &["id"]),
+    ("person", &["id"]),
+    ("membership", &["id"]),
+    ("timetable_version", &["id"]),
+    ("timetable_slot", &["id"]),
+    ("lesson", &["id"]),
+    ("attendance", &["lesson", "person"]),
+    ("impression", &["lesson", "person"]),
+    ("quick_mark", &["lesson", "person", "kind"]),
+    ("seat", &["course", "person"]),
+    ("sync_dismissed", &["key"]),
+    ("grade_book", &["course", "half"]),
+    ("grade_node", &["id"]),
+    ("assessment", &["id"]),
+    ("score", &["assessment", "person"]),
+    ("set_grade", &["course", "half", "person"]),
+    ("seat_layout", &["course"]),
+    ("set_part_grade", &["course", "half", "part", "person"]),
+    ("warning", &["id"]),
+    ("year_share", &["course"]),
+    ("year_grade", &["course", "person"]),
+    ("feedback_given", &["course", "half", "person"]),
+];
+
+/// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
+#[derive(Debug, Default)]
+pub struct Hlc {
+    last_ms: u64,
+    counter: u32,
+}
+
+impl Hlc {
+    pub fn next(&mut self, device: &str) -> String {
+        let now = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as u64;
+        if now > self.last_ms {
+            self.last_ms = now;
+            self.counter = 0;
+        } else {
+            self.counter += 1;
+        }
+        format!("{:013}-{:04}-{device}", self.last_ms, self.counter)
+    }
+
+    /// Fremde oder gespeicherte Zeitstempel berücksichtigen, damit die Uhr nie zurückläuft.
+    pub fn observe(&mut self, hlc: &str) {
+        let mut parts = hlc.splitn(3, '-');
+        let (Some(ms), Some(c)) = (parts.next(), parts.next()) else {
+            return;
+        };
+        let (Ok(ms), Ok(c)) = (ms.parse::<u64>(), c.parse::<u32>()) else {
+            return;
+        };
+        if ms > self.last_ms || (ms == self.last_ms && c > self.counter) {
+            self.last_ms = ms;
+            self.counter = c;
+        }
+    }
+}
+
+/// Registriert `nokus_hlc()` und `nokus_origin()` an einer Verbindung.
+pub fn register(
+    conn: &Connection,
+    device: String,
+    clock: Arc<Mutex<Hlc>>,
+) -> Result<(), CoreError> {
+    let dev = device.clone();
+    conn.create_scalar_function("nokus_hlc", 0, FunctionFlags::SQLITE_UTF8, move |_| {
+        let mut c = clock
+            .lock()
+            .map_err(|_| rusqlite::Error::UserFunctionError("Uhr gesperrt".into()))?;
+        Ok(c.next(&dev))
+    })?;
+    conn.create_scalar_function(
+        "nokus_origin",
+        0,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        move |_| Ok(device.clone()),
+    )?;
+    Ok(())
+}
+
+fn pk_expr(prefix: &str, cols: &[&str]) -> String {
+    let inner: Vec<String> = cols.iter().map(|c| format!("{prefix}.{c}")).collect();
+    format!("json_array({})", inner.join(", "))
+}
+
+/// SQL der Migration: Spalten, Löschmarken-Tabelle, Trigger, Erstversion aller Zeilen.
+pub fn migration_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE tombstone (
+            tbl TEXT NOT NULL, pk TEXT NOT NULL, hlc TEXT NOT NULL, origin TEXT NOT NULL,
+            PRIMARY KEY (tbl, pk)
+         );
+         CREATE INDEX tombstone_by_hlc ON tombstone(hlc);\n",
+    );
+    for (t, cols) in SYNC_TABLES {
+        let new_pk = pk_expr("NEW", cols);
+        let old_pk = pk_expr("OLD", cols);
+        sql.push_str(&format!(
+            "ALTER TABLE {t} ADD COLUMN hlc TEXT NOT NULL DEFAULT '';
+             ALTER TABLE {t} ADD COLUMN origin TEXT NOT NULL DEFAULT '';
+             UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin();
+             CREATE INDEX {t}_by_hlc ON {t}(hlc);
+             CREATE TRIGGER sync_{t}_ins AFTER INSERT ON {t} FOR EACH ROW BEGIN
+                DELETE FROM tombstone WHERE tbl = '{t}' AND pk = {new_pk};
+                UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin()
+                 WHERE rowid = NEW.rowid AND NEW.hlc = '';
+             END;
+             CREATE TRIGGER sync_{t}_upd AFTER UPDATE ON {t} FOR EACH ROW WHEN NEW.hlc IS OLD.hlc BEGIN
+                UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin() WHERE rowid = NEW.rowid;
+             END;
+             CREATE TRIGGER sync_{t}_del AFTER DELETE ON {t} FOR EACH ROW BEGIN
+                INSERT INTO tombstone(tbl, pk, hlc, origin) VALUES ('{t}', {old_pk}, nokus_hlc(), nokus_origin())
+                ON CONFLICT(tbl, pk) DO UPDATE SET hlc = excluded.hlc, origin = excluded.origin;
+             END;\n"
+        ));
+    }
+    sql
+}
+
+/// Größte gespeicherte HLC (um die Uhr nach dem Öffnen nicht zurücklaufen zu lassen).
+pub fn max_hlc(conn: &Connection) -> Result<Option<String>, CoreError> {
+    let mut parts: Vec<String> = SYNC_TABLES
+        .iter()
+        .map(|(t, _)| format!("SELECT max(hlc) AS h FROM {t}"))
+        .collect();
+    parts.push("SELECT max(hlc) AS h FROM tombstone".into());
+    let sql = format!("SELECT max(h) FROM ({})", parts.join(" UNION ALL "));
+    Ok(conn.query_row(&sql, [], |r| r.get::<_, Option<String>>(0))?)
+}
+
+/// Feste Kennung für Erzeugtes: auf jedem Gerät gleich, wenn dieselben Merkmale vorliegen
+/// (z. B. Stunde = Lerngruppe + Datum + Beginn). Verhindert Dubletten nach dem Abgleich.
+pub fn stable_id(parts: &str) -> uuid::Uuid {
+    uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("nokus|{parts}").as_bytes(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+    use time::macros::date;
+
+    fn open(dir: &tempfile::TempDir, name: &str) -> Store {
+        Store::open(&dir.path().join(name), &[3u8; 32]).unwrap()
+    }
+
+    fn row(store: &Store, id: &str) -> (String, String) {
+        store
+            .conn()
+            .query_row(
+                "SELECT hlc, origin FROM school_year WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn tombstones(store: &Store) -> i64 {
+        store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM tombstone WHERE tbl = 'school_year'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn uhr_laeuft_nie_zurueck() {
+        let mut c = Hlc::default();
+        let a = c.next("A");
+        c.observe("9999999999999-0005-B");
+        let b = c.next("A");
+        assert!(b > a);
+        assert!(b.starts_with("9999999999999-0006-"));
+    }
+
+    #[test]
+    fn trigger_setzen_version_und_loeschmarke() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = open(&dir, "a.db");
+        let device = s.device_id().unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let id = y.id.to_string();
+        let (h1, origin) = row(&s, &id);
+        assert!(!h1.is_empty());
+        assert_eq!(origin, device);
+
+        s.conn()
+            .execute("UPDATE school_year SET land = 'NRW' WHERE id = ?1", [&id])
+            .unwrap();
+        let (h2, _) = row(&s, &id);
+        assert!(h2 > h1, "Änderung muss die Version erhöhen");
+
+        s.conn()
+            .execute("DELETE FROM school_year WHERE id = ?1", [&id])
+            .unwrap();
+        assert_eq!(tombstones(&s), 1);
+        let pk: String = s
+            .conn()
+            .query_row("SELECT pk FROM tombstone", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pk, format!("[\"{id}\"]"));
+
+        // Wieder angelegt: Löschmarke verschwindet, Version ist neuer als vorher
+        s.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        assert_eq!(tombstones(&s), 0);
+        assert!(row(&s, &id).0 > h2);
+    }
+
+    #[test]
+    fn uhr_setzt_nach_dem_oeffnen_fort() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = open(&dir, "a.db");
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let id = y.id.to_string();
+        // Version weit in der Zukunft (z. B. von einem Gerät mit vorgehender Uhr)
+        s.conn()
+            .execute(
+                "UPDATE school_year SET hlc = '9999999999999-0000-X' WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        drop(s);
+        let s = open(&dir, "a.db");
+        s.conn()
+            .execute("UPDATE school_year SET land = 'NRW' WHERE id = ?1", [&id])
+            .unwrap();
+        assert!(row(&s, &id).0.as_str() > "9999999999999-0000-X");
+    }
+
+    fn ids(store: &Store, table: &str) -> Vec<String> {
+        let mut st = store
+            .conn()
+            .prepare(&format!("SELECT id FROM {table} ORDER BY id"))
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn zwei_geraete_erzeugen_dieselben_kennungen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = open(&dir, "a.db");
+        let mut b = open(&dir, "b.db");
+        assert_ne!(a.device_id().unwrap(), b.device_id().unwrap());
+        let today = date!(2026 - 11 - 30);
+        crate::demo::build(&mut a, today).unwrap();
+        crate::demo::build(&mut b, today).unwrap();
+        for t in [
+            "school_year",
+            "period",
+            "calendar_exception",
+            "course",
+            "lesson",
+            "grade_node",
+        ] {
+            let (ia, ib) = (ids(&a, t), ids(&b, t));
+            assert!(!ia.is_empty(), "{t}: keine Daten");
+            assert_eq!(ia, ib, "{t}: Kennungen unterscheiden sich");
+        }
+    }
+
+    #[test]
+    fn feste_kennung_ist_reproduzierbar() {
+        assert_eq!(
+            stable_id("course|x|Q1 D GK1"),
+            stable_id("course|x|Q1 D GK1")
+        );
+        assert_ne!(
+            stable_id("course|x|Q1 D GK1"),
+            stable_id("course|x|Q1 D GK2")
+        );
+    }
+}

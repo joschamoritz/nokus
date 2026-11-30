@@ -217,7 +217,7 @@ impl Store {
     ) -> Result<SchoolYear, CoreError> {
         let device = self.device_id()?;
         let y = SchoolYear {
-            id: Uuid::now_v7(),
+            id: crate::syncmeta::stable_id(&format!("school_year|{}", label.trim())),
             label: label.into(),
             start,
             end,
@@ -287,7 +287,11 @@ impl Store {
         .into_iter()
         .enumerate()
         {
-            let id = Uuid::now_v7();
+            let id = crate::syncmeta::stable_id(&format!(
+                "period|{}|global|half|{}",
+                school_year.id,
+                idx + 1
+            ));
             tx.execute(
                 "INSERT INTO period(id, school_year, kind, idx, start, end) VALUES (?1, ?2, 'half', ?3, ?4, ?5)",
                 params![id.to_string(), school_year.id.to_string(), idx as i64 + 1, d(&s), d(&e)],
@@ -395,7 +399,7 @@ impl Store {
     ) -> Result<Course, CoreError> {
         let device = self.device_id()?;
         let c = Course {
-            id: Uuid::now_v7(),
+            id: crate::syncmeta::stable_id(&format!("course|{school_year}|{}", label.trim())),
             school_year,
             label: label.trim().into(),
             subject: subject.into(),
@@ -507,8 +511,13 @@ impl Store {
             {
                 continue;
             }
-            let pid = Uuid::now_v7();
-            let mid = Uuid::now_v7();
+            // Personen aus Noten42 haben eine feste Kennung (gleich auf allen Geräten)
+            let pid = if n.source_ref.is_empty() {
+                Uuid::now_v7()
+            } else {
+                crate::syncmeta::stable_id(&format!("person|{}", n.source_ref))
+            };
+            let mid = crate::syncmeta::stable_id(&format!("membership|{pid}|{course}"));
             tx.execute(
                 "INSERT INTO person(id, last_name, first_name, gender, source_ref, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -743,7 +752,13 @@ impl Store {
             record::<()>(&tx, &device, "lesson", id, None)?;
         }
         for l in &r.add {
-            let id = Uuid::now_v7();
+            // Feste Kennung: dieselbe Stunde hat auf jedem Gerät dieselbe ID
+            let id = crate::syncmeta::stable_id(&format!(
+                "lesson|{}|{}|{}",
+                l.course_id,
+                d(&l.date),
+                t(&l.start)
+            ));
             tx.execute(
                 "INSERT INTO lesson(id, course, date, start, end, periods, slot, room, status, status_note)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",

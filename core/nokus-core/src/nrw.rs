@@ -3,7 +3,6 @@
 //! Vorschläge für bewegliche Ferientage.
 
 use time::{Date, Duration, Month, Weekday};
-use uuid::Uuid;
 
 use crate::calendar::{CalendarException, ExceptionKind};
 use crate::{ical, import};
@@ -38,6 +37,7 @@ pub fn holidays(start: Date, end: Date) -> Option<Vec<CalendarException>> {
                 .filter(|h| h.end >= start && h.start <= end)
                 .map(|mut h| {
                     h.label = h.label.trim_end_matches(" NRW").to_string();
+                    h.id = crate::syncmeta::stable_id(&format!("holiday|{}|{}", h.start, h.end));
                     h
                 }),
         );
@@ -49,7 +49,7 @@ pub fn holidays(start: Date, end: Date) -> Option<Vec<CalendarException>> {
         let present = out.iter().any(|h| h.contains(tuesday));
         if tuesday >= start && tuesday <= end && !present {
             out.push(CalendarException {
-                id: Uuid::now_v7(),
+                id: crate::syncmeta::stable_id(&format!("holiday|{tuesday}|{tuesday}")),
                 kind: ExceptionKind::Holiday,
                 start: tuesday,
                 end: tuesday,
@@ -113,7 +113,7 @@ pub fn public_holidays(start: Date, end: Date) -> Vec<CalendarException> {
             days.into_iter()
                 .filter(|(d, _)| *d >= start && *d <= end)
                 .map(|(d, label)| CalendarException {
-                    id: Uuid::now_v7(),
+                    id: crate::syncmeta::stable_id(&format!("public_holiday|{d}")),
                     kind: ExceptionKind::PublicHoliday,
                     start: d,
                     end: d,

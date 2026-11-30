@@ -72,6 +72,13 @@ pub fn restore_backup(
     }
     let src = Connection::open(backup)?;
     src.execute_batch(&format!("PRAGMA key = '{}';", password.replace('\'', "''")))?;
+    // Die Trigger der Sicherung rufen nokus_hlc()/nokus_origin() auf; beim Export in die
+    // Zieldatenbank müssen die Funktionen vorhanden sein (die Werte werden dabei übernommen).
+    crate::syncmeta::register(
+        &src,
+        "wiederherstellung".into(),
+        std::sync::Arc::new(std::sync::Mutex::new(crate::syncmeta::Hlc::default())),
+    )?;
     let version: Option<String> = src
         .query_row(
             "SELECT value FROM meta WHERE key = 'schema_version'",

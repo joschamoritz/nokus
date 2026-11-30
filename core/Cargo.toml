@@ -9,7 +9,7 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher", "functions"] }
 thiserror = "1"
 uniffi = "0.28"
 tempfile = "3"
