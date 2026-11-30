@@ -1,0 +1,194 @@
+import SwiftUI
+
+enum ExcusedLabels {
+    static func text(_ s: String) -> String {
+        switch s {
+        case "yes": "entschuldigt"
+        case "no": "unentschuldigt"
+        default: "offen"
+        }
+    }
+}
+
+/// Fehlzeiten einer Lerngruppe im Halbjahr: Summen je Person, antippen für die einzelnen Fehltage.
+struct AbsencesSheet: View {
+    let app: AppModel
+    let course: CourseInfo
+    let start: String
+    let end: String
+    let title: String
+    @State private var rows: [AbsenceTotalsInfo] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(rows, id: \.personId) { r in
+                        NavigationLink {
+                            AbsenceDetail(app: app, course: course, person: r, start: start, end: end)
+                        } label: {
+                            HStack {
+                                Text("\(r.lastName), \(r.firstName)")
+                                Spacer()
+                                if r.total == 0 {
+                                    Text("–").foregroundStyle(Theme.text3)
+                                } else {
+                                    Text("\(r.total) Std.").monospacedDigit().bold()
+                                    if r.open > 0 {
+                                        Text("\(r.open) offen").font(.caption).foregroundStyle(Theme.late)
+                                    }
+                                    if r.unexcused > 0 {
+                                        Text("\(r.unexcused) unent.").font(.caption).foregroundStyle(Theme.neg)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Gezählt werden Einzelstunden (eine Doppelstunde = 2). Gründe oder Atteste speichert NoKuS bewusst nicht (Anlage 3 VO-DV I).")
+                }
+            }
+            .navigationTitle("Fehlzeiten · \(title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .onAppear(perform: refresh)
+        }
+    }
+
+    private func refresh() {
+        rows = app.perform { try $0.absenceTotals(courseId: course.id, start: start, end: end) } ?? []
+    }
+}
+
+private struct AbsenceDetail: View {
+    let app: AppModel
+    let course: CourseInfo
+    let person: AbsenceTotalsInfo
+    let start: String
+    let end: String
+    @State private var entries: [AbsenceEntryInfo] = []
+
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text("Keine Fehlzeiten in diesem Zeitraum.").foregroundStyle(.secondary)
+            }
+            ForEach(entries, id: \.lessonId) { e in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(ISODay.short(e.date))
+                        Text("\(e.start) · \(e.periods) Std.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Status", selection: Binding(get: { e.excused }, set: { set(e, $0) })) {
+                        Text("offen").tag("open")
+                        Text("entschuldigt").tag("yes")
+                        Text("unentschuldigt").tag("no")
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
+        .navigationTitle("\(person.firstName) \(person.lastName)")
+        .onAppear(perform: refresh)
+    }
+
+    private func set(_ e: AbsenceEntryInfo, _ state: String) {
+        app.perform { try $0.setExcused(lessonId: e.lessonId, personId: person.personId, excused: state) }
+        refresh()
+    }
+
+    private func refresh() {
+        entries = app.perform {
+            try $0.absenceEntries(courseId: course.id, personId: person.personId, start: start, end: end)
+        } ?? []
+    }
+}
+
+// MARK: - Fristen
+
+/// Fristen unter „Heute“: Mahnungen (2. Halbjahr) und Zeugnisvermerke (1. Halbjahr), Sek I und EF.
+struct DeadlinesSection: View {
+    let app: AppModel
+    @State private var items: [DeadlineInfo] = []
+    @State private var showDone = false
+
+    var body: some View {
+        let open = items.filter { $0.doneOn == nil }
+        let done = items.filter { $0.doneOn != nil }
+        Group {
+            if !items.isEmpty {
+                Section {
+                    ForEach(open, id: \.id) { i in row(i) }
+                    if !done.isEmpty {
+                        DisclosureGroup("\(done.count) erledigt", isExpanded: $showDone) {
+                            ForEach(done, id: \.id) { i in row(i) }
+                        }
+                    }
+                } header: {
+                    Text("Fristen")
+                } footer: {
+                    Text("NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
+                }
+            }
+        }
+        .onAppear(perform: refresh)
+    }
+
+    private func row(_ i: DeadlineInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: i.kind == "mahnung" ? "envelope.badge" : "doc.text.magnifyingglass")
+                    .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
+                Text(i.kind == "mahnung" ? "Mahnung" : "Zeugnisvermerk prüfen").font(.headline)
+                Text("· \(i.courseLabel) · \(i.lastName), \(i.firstName)")
+            }
+            Text(detail(i)).font(.subheadline).foregroundStyle(.secondary)
+            HStack {
+                if let d = i.doneOn {
+                    Label("erledigt am \(ISODay.short(d))", systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
+                    Button("Zurücknehmen") {
+                        app.perform { try $0.removeWarning(courseId: i.courseId, personId: i.personId, half: i.half, kind: i.kind) }
+                        refresh()
+                    }
+                    .buttonStyle(.borderless)
+                } else {
+                    Button(i.kind == "mahnung" ? "Mahnung verschickt" : "Erledigt") {
+                        app.perform {
+                            try $0.recordWarning(courseId: i.courseId, personId: i.personId, half: i.half,
+                                                 kind: i.kind, doneOn: ISODay.string(.now))
+                        }
+                        refresh()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Spacer()
+                NavigationLink {
+                    LegalView(highlight: i.kind == "mahnung" ? "schulg-50-4" : "apos1-7-3")
+                } label: {
+                    Text("NRW · \(i.norm)").font(.caption)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func detail(_ i: DeadlineInfo) -> String {
+        var s = "steht auf \(Theme.glyph(i.current))"
+        if let f = i.firstHalf { s += " (Halbjahreszeugnis: \(Theme.glyph(f)))" }
+        if i.kind == "mahnung" && i.firstHalf == nil { s += " · Halbjahresnote nicht gesetzt" }
+        let when = i.daysLeft < 0 ? "überschritten seit \(-i.daysLeft) Tagen" : "noch \(i.daysLeft) Tage"
+        s += " · Frist \(ISODay.short(i.deadline)) (\(when))"
+        return s
+    }
+
+    private func refresh() {
+        guard let y = app.schoolYear else { return }
+        items = app.perform { try $0.deadlines(schoolYearId: y.id, today: ISODay.string(.now)) } ?? []
+    }
+}
+
+extension DeadlineInfo {
+    var id: String { "\(courseId)-\(personId)-\(half)-\(kind)" }
+}

@@ -1793,6 +1793,186 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Fehlzeiten, Fristen
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AbsenceTotalsInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// Einzelstunden
+    pub total: u32,
+    pub excused: u32,
+    pub unexcused: u32,
+    pub open: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AbsenceEntryInfo {
+    pub lesson_id: String,
+    pub date: String,
+    pub start: String,
+    pub periods: u32,
+    /// "open", "yes", "no"
+    pub excused: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeadlineInfo {
+    pub course_id: String,
+    pub course_label: String,
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// "mahnung" oder "vermerk"
+    pub kind: String,
+    pub half: u8,
+    pub current: String,
+    pub first_half: Option<String>,
+    pub deadline: String,
+    pub days_left: i64,
+    pub done_on: Option<String>,
+    pub norm: String,
+}
+
+fn deadline_kind(s: &str) -> Result<nokus_core::deadlines::DeadlineKind, NokusError> {
+    match s {
+        "mahnung" => Ok(nokus_core::deadlines::DeadlineKind::Mahnung),
+        "vermerk" => Ok(nokus_core::deadlines::DeadlineKind::Vermerk),
+        _ => Err(invalid("Unbekannte Art.")),
+    }
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Entschuldigt-Status: "open", "yes", "no".
+    pub fn set_excused(
+        &self,
+        lesson_id: String,
+        person_id: String,
+        excused: String,
+    ) -> Result<(), NokusError> {
+        let e = nokus_core::absences::Excused::parse(&excused)
+            .ok_or_else(|| invalid("Unbekannter Status."))?;
+        Ok(self
+            .lock()?
+            .set_excused(id(&lesson_id)?, id(&person_id)?, e)?)
+    }
+
+    /// Fehlstunden je Person im Zeitraum (alle Mitglieder, auch ohne Fehlen).
+    pub fn absence_totals(
+        &self,
+        course_id: String,
+        start: String,
+        end: String,
+    ) -> Result<Vec<AbsenceTotalsInfo>, NokusError> {
+        let (c, s, e) = (id(&course_id)?, date(&start)?, date(&end)?);
+        let store = self.lock()?;
+        let totals = store.absence_totals(c, s, e)?;
+        Ok(store
+            .memberships(c)?
+            .into_iter()
+            .filter(|m| m.valid_from <= e && m.valid_to.is_none_or(|t| t >= s))
+            .map(|m| {
+                let t = totals.get(&m.person_id).cloned().unwrap_or_default();
+                AbsenceTotalsInfo {
+                    person_id: m.person_id.to_string(),
+                    last_name: m.last_name,
+                    first_name: m.first_name,
+                    total: t.total,
+                    excused: t.excused,
+                    unexcused: t.unexcused,
+                    open: t.open,
+                }
+            })
+            .collect())
+    }
+
+    pub fn absence_entries(
+        &self,
+        course_id: String,
+        person_id: String,
+        start: String,
+        end: String,
+    ) -> Result<Vec<AbsenceEntryInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .absence_entries(id(&course_id)?, id(&person_id)?, date(&start)?, date(&end)?)?
+            .into_iter()
+            .map(|a| AbsenceEntryInfo {
+                lesson_id: a.lesson.to_string(),
+                date: a.date.to_string(),
+                start: a.start,
+                periods: a.periods,
+                excused: a.excused.as_str().into(),
+            })
+            .collect())
+    }
+
+    /// Fristen des aktuellen Halbjahres (Mahnung, Zeugnisvermerk) für Sek I und EF.
+    pub fn deadlines(
+        &self,
+        school_year_id: String,
+        today: String,
+    ) -> Result<Vec<DeadlineInfo>, NokusError> {
+        let t = date(&today)?;
+        Ok(self
+            .lock()?
+            .deadlines(id(&school_year_id)?, t)?
+            .into_iter()
+            .map(|i| DeadlineInfo {
+                course_id: i.course.to_string(),
+                course_label: i.course_label,
+                person_id: i.person.to_string(),
+                last_name: i.last_name,
+                first_name: i.first_name,
+                kind: i.kind.as_str().into(),
+                half: i.half,
+                current: i.current,
+                first_half: i.first_half,
+                deadline: i.deadline.to_string(),
+                days_left: (i.deadline - t).whole_days(),
+                done_on: i.done_on.map(|d| d.to_string()),
+                norm: i.norm,
+            })
+            .collect())
+    }
+
+    /// Vermerkt eine erledigte Mahnung bzw. einen Zeugnisvermerk.
+    pub fn record_warning(
+        &self,
+        course_id: String,
+        person_id: String,
+        half: u8,
+        kind: String,
+        done_on: String,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.record_warning(
+            id(&course_id)?,
+            id(&person_id)?,
+            half,
+            deadline_kind(&kind)?,
+            date(&done_on)?,
+            "",
+        )?)
+    }
+
+    pub fn remove_warning(
+        &self,
+        course_id: String,
+        person_id: String,
+        half: u8,
+        kind: String,
+    ) -> Result<(), NokusError> {
+        Ok(self.lock()?.remove_warning(
+            id(&course_id)?,
+            id(&person_id)?,
+            half,
+            deadline_kind(&kind)?,
+        )?)
+    }
+}
+
 // ---------------------------------------------------------------- Sicherung
 
 #[uniffi::export]

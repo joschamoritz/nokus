@@ -122,6 +122,13 @@ struct LessonView: View {
                         .onTapGesture { model.tapPerson(e.personId) }
                         .listRowBackground(model.selected == e.personId ? Theme.accentSoft : Color.clear)
                         .id(e.personId)
+                        .contextMenu {
+                            if e.attendance == "absent" {
+                                Button("Entschuldigt") { model.setExcused(e.personId, "yes") }
+                                Button("Unentschuldigt") { model.setExcused(e.personId, "no") }
+                                Button("Offen") { model.setExcused(e.personId, "open") }
+                            }
+                        }
                         .swipeActions(edge: .trailing) {
                             Button("Kommentar") {
                                 model.selected = e.personId

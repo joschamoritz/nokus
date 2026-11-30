@@ -150,6 +150,9 @@ private struct TodayView: View {
                     }
                 }
             }
+            if !privacyOn {
+                DeadlinesSection(app: model)
+            }
             Section {
                 if lessons.isEmpty {
                     Text("An diesem Tag hast du keinen Unterricht.")

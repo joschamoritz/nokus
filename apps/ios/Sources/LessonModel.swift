@@ -164,6 +164,13 @@ final class LessonModel {
         return diff > 0 && diff < 90 ? UInt32(diff) : 0
     }
 
+    /// Entschuldigt-Status eines Fehlens ("yes", "no", "open").
+    func setExcused(_ person: String, _ state: String) {
+        if app.perform({ try $0.setExcused(lessonId: lessonId, personId: person, excused: state) }) != nil {
+            show("Fehlen: \(ExcusedLabels.text(state))")
+        }
+    }
+
     func undo() {
         guard let last = undoStack.popLast() else { return }
         app.perform { try $0.undo(token: last.token) }

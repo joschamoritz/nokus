@@ -1,0 +1,332 @@
+//! Fristen-Radar für Sek I und EF (Rechtsquellen in der App.md, „Mahnung und Zeugnisvermerk“):
+//!
+//! - **Mahnung** (2. Halbjahr): Reichen die Leistungen abweichend von der Note im letzten Zeugnis
+//!   nicht mehr aus, sind die Eltern schriftlich zu benachrichtigen (§ 50 Abs. 4 SchulG),
+//!   spätestens zehn Wochen vor dem Versetzungstermin (§ 7 Abs. 4 APO-S I; EF: § 9 Abs. 7
+//!   APO-GOSt, „in der Regel“).
+//! - **Zeugnisvermerk** (1. Halbjahr): Ist die Versetzung auf Grund der Leistungen im ersten
+//!   Halbjahr gefährdet, steht ein Vermerk im Halbjahreszeugnis (§ 7 Abs. 3 APO-S I).
+//!
+//! NoKuS erinnert nur und vermerkt, dass die Lehrkraft gehandelt hat. Ob eine Benachrichtigung
+//! nötig ist, entscheidet die Lehrkraft. In der Qualifikationsphase gelten andere Regeln; dort
+//! erscheint nichts.
+
+use rusqlite::params;
+use serde::Serialize;
+use time::{Date, Duration};
+use uuid::Uuid;
+
+use crate::grades::{self, GradingKey, Scale, Template};
+use crate::setup::{d, pd, record};
+use crate::store::Store;
+use crate::CoreError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum DeadlineKind {
+    /// Benachrichtigung der Eltern im 2. Halbjahr
+    Mahnung,
+    /// Vermerk im Halbjahreszeugnis
+    Vermerk,
+}
+
+impl DeadlineKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeadlineKind::Mahnung => "mahnung",
+            DeadlineKind::Vermerk => "vermerk",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeadlineItem {
+    pub course: Uuid,
+    pub course_label: String,
+    pub person: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    pub kind: DeadlineKind,
+    pub half: u8,
+    /// Aktueller Stand (gesetzte Note oder Vorschlag), z. B. „5+“
+    pub current: String,
+    /// Zeugnisnote des 1. Halbjahres (nur bei Mahnung), falls gesetzt
+    pub first_half: Option<String>,
+    pub deadline: Date,
+    /// Vermerkt erledigt am …
+    pub done_on: Option<Date>,
+    /// Kurzangabe der Norm, z. B. „§ 50 Abs. 4 SchulG, § 7 Abs. 4 APO-S I“
+    pub norm: String,
+}
+
+fn is_deficient(v: f64) -> bool {
+    grades::whole_grade(v) >= 5
+}
+
+impl Store {
+    /// Vermerkt, dass die Benachrichtigung bzw. der Vermerk erledigt ist.
+    pub fn record_warning(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        half: u8,
+        kind: DeadlineKind,
+        done_on: Date,
+        note: &str,
+    ) -> Result<(), CoreError> {
+        let id = Uuid::now_v7();
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM warning WHERE course = ?1 AND person = ?2 AND half = ?3 AND kind = ?4",
+            params![course.to_string(), person.to_string(), half, kind.as_str()],
+        )?;
+        tx.execute(
+            "INSERT INTO warning(id, course, person, half, kind, done_on, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id.to_string(), course.to_string(), person.to_string(), half, kind.as_str(), d(&done_on), note],
+        )?;
+        record(
+            &tx,
+            &device,
+            "warning",
+            &id,
+            Some(&(course, person, half, kind.as_str(), d(&done_on))),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn remove_warning(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        half: u8,
+        kind: DeadlineKind,
+    ) -> Result<(), CoreError> {
+        self.conn().execute(
+            "DELETE FROM warning WHERE course = ?1 AND person = ?2 AND half = ?3 AND kind = ?4",
+            params![course.to_string(), person.to_string(), half, kind.as_str()],
+        )?;
+        Ok(())
+    }
+
+    fn warning_done(
+        &self,
+        course: Uuid,
+        person: Uuid,
+        half: u8,
+        kind: DeadlineKind,
+    ) -> Result<Option<Date>, CoreError> {
+        let v: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT done_on FROM warning WHERE course = ?1 AND person = ?2 AND half = ?3 AND kind = ?4",
+                params![course.to_string(), person.to_string(), half, kind.as_str()],
+                |r| r.get(0),
+            )
+            .ok();
+        v.map(|s| pd(&s)).transpose()
+    }
+
+    /// Alle Fristen des aktuellen Halbjahres (Sek I und EF).
+    pub fn deadlines(
+        &mut self,
+        school_year: Uuid,
+        today: Date,
+    ) -> Result<Vec<DeadlineItem>, CoreError> {
+        let courses = self.courses(school_year)?;
+        let key = GradingKey::deutsch_sek1();
+        let mut out = Vec::new();
+        for c in courses {
+            let periods = self.periods_for(c.id)?;
+            let [(s1, e1), (s2, e2)] = periods.halves;
+            let half = if today >= s2 && today <= e2 {
+                2
+            } else if today >= s1 && today <= e1 {
+                1
+            } else {
+                continue;
+            };
+            let book = self.gradebook(c.id, half, 0, today)?;
+            if !matches!(
+                book.template,
+                Template::DeutschSek1 | Template::GeschichteSek1
+            ) {
+                continue; // Qualifikationsphase: keine Mahnung nach APO-S I
+            }
+            let ef = c.label.to_uppercase().starts_with("EF");
+            let first = if half == 2 {
+                Some(self.gradebook(c.id, 1, 0, today)?)
+            } else {
+                None
+            };
+            for r in &book.rows {
+                let set_value = r
+                    .set_grade
+                    .as_deref()
+                    .and_then(|g| grades::score_value(g, book.scale, &key));
+                let Some(v) = set_value.or(r.evaluation.value) else {
+                    continue;
+                };
+                if !is_deficient(v) {
+                    continue;
+                }
+                let current = r
+                    .set_grade
+                    .clone()
+                    .unwrap_or_else(|| grades::tendency_label(v));
+                let item =
+                    |kind, first_half: Option<String>, deadline: Date, norm: &str| DeadlineItem {
+                        course: c.id,
+                        course_label: c.label.clone(),
+                        person: r.person_id,
+                        last_name: r.last_name.clone(),
+                        first_name: r.first_name.clone(),
+                        kind,
+                        half,
+                        current: current.clone(),
+                        first_half,
+                        deadline,
+                        done_on: None,
+                        norm: norm.to_string(),
+                    };
+                let mut it = if half == 2 {
+                    // Mahnung nur, wenn die Note im letzten Zeugnis noch ausreichend war (oder fehlt)
+                    let fh = first.as_ref().and_then(|b| {
+                        b.rows
+                            .iter()
+                            .find(|x| x.person_id == r.person_id)
+                            .and_then(|x| x.set_grade.clone())
+                    });
+                    let was_deficient = fh
+                        .as_deref()
+                        .and_then(|g| grades::score_value(g, Scale::GradesTendency, &key))
+                        .is_some_and(is_deficient);
+                    if was_deficient {
+                        continue;
+                    }
+                    let norm = if ef {
+                        "§ 50 Abs. 4 SchulG, § 9 Abs. 7 APO-GOSt"
+                    } else {
+                        "§ 50 Abs. 4 SchulG, § 7 Abs. 4 APO-S I"
+                    };
+                    item(DeadlineKind::Mahnung, fh, e2 - Duration::weeks(10), norm)
+                } else {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 3 APO-S I")
+                };
+                it.done_on = self.warning_done(c.id, r.person_id, half, it.kind)?;
+                out.push(it);
+            }
+        }
+        out.sort_by_key(|i| (i.done_on.is_some(), i.deadline, i.course_label.clone()));
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grades::{NodeKind, ScoreStatus};
+    use crate::setup::ImportPerson;
+    use time::macros::date;
+
+    #[test]
+    fn mahnung_und_vermerk() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[1; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(
+            c.id,
+            &[p("Anna"), p("Ben"), p("Cem")],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        s.add_people(q.id, &[p("Dora")], date!(2026 - 09 - 01))
+            .unwrap();
+        let m = s.members(c.id, date!(2026 - 12 - 01)).unwrap();
+        let id = |l: &str| m.iter().find(|x| x.last_name == l).unwrap().person_id;
+        let (anna, ben, cem) = (id("Anna"), id("Ben"), id("Cem"));
+
+        // 1. Halbjahr: Anna steht auf 5 → Vermerk prüfen
+        let b1 = s.gradebook(c.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        let node = b1
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(node, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        s.set_score(ka, ben, "2", ScoreStatus::Value).unwrap();
+        s.set_score(ka, cem, "5-", ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 2);
+        assert!(d1
+            .iter()
+            .all(|i| i.kind == DeadlineKind::Vermerk && i.deadline == date!(2027 - 01 - 31)));
+
+        // Halbjahresnoten: Anna 4 (also ausreichend), Ben 2, Cem 5
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        s.set_grade(c.id, 1, ben, Some("2")).unwrap();
+        s.set_grade(c.id, 1, cem, Some("5")).unwrap();
+
+        // 2. Halbjahr: Anna und Cem stehen auf 5, Ben auf 3
+        let b2 = s.gradebook(c.id, 2, 0, date!(2027 - 03 - 01)).unwrap();
+        let node2 = b2
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka2 = s
+            .add_assessment(node2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5+", ScoreStatus::Value).unwrap();
+        s.set_score(ka2, ben, "3", ScoreStatus::Value).unwrap();
+        s.set_score(ka2, cem, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        // Nur Anna: Cem stand schon im Halbjahreszeugnis auf 5, Ben reicht aus, Q1 zählt nicht
+        assert_eq!(d2.len(), 1);
+        let it = &d2[0];
+        assert_eq!((it.person, it.kind), (anna, DeadlineKind::Mahnung));
+        assert_eq!(it.first_half.as_deref(), Some("4"));
+        assert_eq!(it.deadline, date!(2027 - 07 - 31) - Duration::weeks(10));
+        assert!(it.norm.contains("§ 7 Abs. 4 APO-S I"));
+
+        // Mahnung vermerken
+        s.record_warning(
+            c.id,
+            anna,
+            2,
+            DeadlineKind::Mahnung,
+            date!(2027 - 03 - 10),
+            "",
+        )
+        .unwrap();
+        let d3 = s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap();
+        assert_eq!(d3[0].done_on, Some(date!(2027 - 03 - 10)));
+        s.remove_warning(c.id, anna, 2, DeadlineKind::Mahnung)
+            .unwrap();
+        assert_eq!(
+            s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap()[0].done_on,
+            None
+        );
+    }
+}

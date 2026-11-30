@@ -202,6 +202,7 @@ struct GradebookView: View {
     @State private var noten42 = false
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
+    @State private var showAbsences = false
     @State private var showPeriods = false
 
     struct EntryTarget: Identifiable {
@@ -280,6 +281,7 @@ struct GradebookView: View {
                     }
                     Section("Lerngruppe") {
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
+                        Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
                         Button { importing = true } label: { Label("Namen hinzufügen …", systemImage: "person.badge.plus") }
                         Button { showPeriods = true } label: { Label("Zeiträume dieser Lerngruppe …", systemImage: "calendar") }
                     }
@@ -304,6 +306,12 @@ struct GradebookView: View {
             AssessmentEditor(model: model, assessment: a)
         }
         .sheet(isPresented: $showTree) { TreeSheet(model: model) }
+        .sheet(isPresented: $showAbsences) {
+            if let b = model.book {
+                AbsencesSheet(app: model.app, course: model.course, start: b.start, end: b.end,
+                              title: "\(model.course.label) · \(ISODay.short(b.start)) – \(ISODay.short(b.end))")
+            }
+        }
         .sheet(isPresented: $exportList) { GradeListExportSheet(model: model) }
         .sheet(isPresented: $noten42) { Noten42ExportSheet(model: model) }
         .sheet(item: Binding(get: { partEntry.map { IdentifiedRow(row: $0) } }, set: { partEntry = $0?.row })) { box in

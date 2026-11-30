@@ -147,6 +147,12 @@ const MIGRATIONS: &[&str] = &[
      );",
     // 8: Name der Lerngruppe in Obsidian (für das Thema der Stunde aus den Stundenentwürfen)
     "ALTER TABLE course ADD COLUMN obsidian_name TEXT NOT NULL DEFAULT '';",
+    // 9: Vermerkte Benachrichtigungen (Mahnung nach § 50 Abs. 4 SchulG, Zeugnisvermerk)
+    "CREATE TABLE warning (
+        id TEXT PRIMARY KEY, course TEXT NOT NULL REFERENCES course(id),
+        person TEXT NOT NULL REFERENCES person(id), half INTEGER NOT NULL, kind TEXT NOT NULL,
+        done_on TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
