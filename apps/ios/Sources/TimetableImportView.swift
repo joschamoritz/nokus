@@ -18,7 +18,8 @@ struct TimetableImportView: View {
         var room: String
     }
 
-    @AppStorage("webuntisLink") private var link = ""
+    @State private var link = ""
+    @State private var addingManual = false
     @State private var validFrom = Date.now
     @State private var importing = false
     @State private var loading = false
@@ -41,13 +42,15 @@ struct TimetableImportView: View {
                         .disabled(link.isEmpty || loading)
                     Spacer()
                     Button("Datei wählen") { importing = true }
+                    Spacer()
+                    Button("Von Hand eintragen") { addingManual = true }
                 }
                 DatePicker("Plan gilt ab", selection: $validFrom, displayedComponents: .date)
                 if loading { ProgressView() }
             } header: {
                 Text("Quelle")
             } footer: {
-                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er bleibt auf diesem Gerät gespeichert, damit du einen neuen Plan später schnell einlesen kannst.")
+                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem PC abgeglichen. Ohne WebUntis trägst du die Stunden von Hand ein.")
             }
 
             if !rows.isEmpty {
@@ -56,8 +59,9 @@ struct TimetableImportView: View {
                         editing = rows.first { $0.id == e.id }
                     }
                     .padding(.vertical, 6)
+                    Button("Stunde hinzufügen …") { addingManual = true }
                 } header: {
-                    Text("Erkannter Stundenplan")
+                    Text("Stundenplan")
                 } footer: {
                     Text("Tippe eine Stunde an, um Lerngruppe, Woche oder Raum zu ändern. Gestrichelt: wird nicht übernommen (Aufsicht, Bereitschaft, Einzeltermin). Der Kalender reicht nur einige Wochen voraus – prüfe besonders uW/gW.")
                 }
@@ -107,6 +111,14 @@ struct TimetableImportView: View {
                 editing = nil
             }
         }
+        .sheet(isPresented: $addingManual) {
+            ManualSlotSheet(knownLabels: knownLabels) { proposal in
+                rows.append(Row(proposal: proposal, include: true, courseLabel: proposal.courseLabel,
+                                pattern: proposal.pattern, room: proposal.room))
+                summary = nil
+            }
+        }
+        .onAppear { if link.isEmpty { link = model.webUntisLink } }
     }
 
     private var knownLabels: [String] {
@@ -128,6 +140,7 @@ struct TimetableImportView: View {
         defer { loading = false }
         do {
             preview(try await fetchCalendar(link))
+            model.setWebUntisLink(link)
         } catch {
             model.message = "Der Kalender konnte nicht geladen werden: \(error.localizedDescription)"
         }
@@ -156,6 +169,101 @@ struct TimetableImportView: View {
             try $0.applyTimetable(schoolYearId: y.id, validFrom: ISODay.string(validFrom), assignments: assignments)
         }
         model.reload()
+    }
+}
+
+/// Eine Stunde von Hand eintragen (ohne WebUntis).
+private struct ManualSlotSheet: View {
+    let knownLabels: [String]
+    let add: (SlotProposal) -> Void
+    @State private var courseLabel = ""
+    @State private var weekday: UInt8 = 0
+    @State private var start = ManualSlotSheet.time(7, 55)
+    @State private var end = ManualSlotSheet.time(9, 25)
+    @State private var periods = ""
+    @State private var room = ""
+    @State private var pattern = "all"
+    @State private var added = 0
+    @Environment(\.dismiss) private var dismiss
+
+    static func time(_ h: Int, _ m: Int) -> Date {
+        Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) ?? .now
+    }
+
+    private static func hm(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    /// „3./4.“, „3-4“ oder „3, 4“ → [3, 4]
+    private var periodNumbers: [UInt32] {
+        let nums = periods.split(whereSeparator: { !$0.isNumber }).compactMap { UInt32($0) }
+        if periods.contains("-"), nums.count == 2, nums[0] < nums[1] { return Array(nums[0]...nums[1]) }
+        return nums
+    }
+
+    private var valid: Bool {
+        !courseLabel.trimmingCharacters(in: .whitespaces).isEmpty && Self.hm(start) < Self.hm(end)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("z. B. 9b Deutsch", text: $courseLabel)
+                    if !knownLabels.isEmpty {
+                        Menu("Vorhandene Lerngruppe wählen") {
+                            ForEach(knownLabels, id: \.self) { l in Button(l) { courseLabel = l } }
+                        }
+                    }
+                } header: {
+                    Text("Lerngruppe")
+                } footer: {
+                    Text("Klasse oder Stufe, dann Fach (z. B. „Q1 Deutsch G3“). Gleiche Namen ergeben eine Lerngruppe.")
+                }
+                Section("Wann") {
+                    Picker("Tag", selection: $weekday) {
+                        ForEach(0..<5, id: \.self) { d in Text(Labels.weekday(UInt8(d))).tag(UInt8(d)) }
+                    }
+                    DatePicker("Beginn", selection: $start, displayedComponents: .hourAndMinute)
+                    DatePicker("Ende", selection: $end, displayedComponents: .hourAndMinute)
+                    TextField("Stunde(n), z. B. 3./4.", text: $periods)
+                        .keyboardType(.numbersAndPunctuation)
+                    Picker("Woche", selection: $pattern) {
+                        Text("jede Woche").tag("all")
+                        Text("nur ungerade (uW)").tag("odd")
+                        Text("nur gerade (gW)").tag("even")
+                    }
+                }
+                Section("Raum") {
+                    TextField("Raum", text: $room)
+                }
+                if added > 0 {
+                    Section { Label("\(added) Stunden hinzugefügt", systemImage: "checkmark.circle") }
+                }
+            }
+            .navigationTitle("Stunde eintragen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Hinzufügen") {
+                        add(SlotProposal(summary: "", className: "", subject: "",
+                                         courseLabel: courseLabel.trimmingCharacters(in: .whitespaces),
+                                         skipReason: nil, room: room, weekday: weekday,
+                                         start: Self.hm(start), end: Self.hm(end), periods: periodNumbers,
+                                         pattern: pattern, occurrences: 0, notes: []))
+                        added += 1
+                        // Für die nächste Stunde: gleicher Tag, Beginn = bisheriges Ende
+                        let length = end.timeIntervalSince(start)
+                        start = end
+                        end = end.addingTimeInterval(length)
+                        periods = ""
+                    }
+                    .disabled(!valid)
+                }
+            }
+        }
     }
 }
 
@@ -197,7 +305,7 @@ private struct SlotEditor: View {
                         TextField("Raum", text: $row.room)
                     }
                 }
-                Section("Aus WebUntis") {
+                Section(row.proposal.occurrences > 0 ? "Aus WebUntis" : "Von Hand eingetragen") {
                     LabeledContent("Termin", value: "\(Labels.weekday(row.proposal.weekday)) \(row.proposal.start)–\(row.proposal.end) · \(Labels.periods(row.proposal.periods))")
                     LabeledContent("Titel", value: row.proposal.summary.isEmpty ? "–" : row.proposal.summary)
                     LabeledContent("Klasse", value: row.proposal.className.isEmpty ? "–" : row.proposal.className)

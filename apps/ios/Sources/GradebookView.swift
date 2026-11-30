@@ -183,6 +183,36 @@ enum GradeLabels {
         default: return Theme.glyph(s.raw)
         }
     }
+
+    /// Wert für die Tabelle: Prozent mit errechneter Note, Punkte auf Wunsch als Note.
+    static func cell(_ s: ScoreInfo?, scale: String, asGrades: Bool) -> String {
+        guard let s, s.status == "value" else { return score(s) }
+        switch scale {
+        case "percent":
+            return "\(s.raw) %" + (s.percentGrade.map { " · \(Theme.glyph($0))" } ?? "")
+        case "points" where asGrades:
+            return PointsGrade.display(s.raw)
+        default:
+            return Theme.glyph(s.raw)
+        }
+    }
+}
+
+/// Oberstufe: Punkte als Note mit Tendenz anzeigen (nur Anzeige; gerechnet wird in Punkten).
+enum PointsGrade {
+    private static let labels = ["6", "5-", "5", "5+", "4-", "4", "4+", "3-", "3", "3+",
+                                 "2-", "2", "2+", "1-", "1", "1+"]
+
+    /// „12“ → „2+“; „12,4 P“ → „2,20“ (Notenwert); alles andere unverändert.
+    static func display(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if let p = Int(t), (0...15).contains(p) { return Theme.glyph(labels[p]) }
+        if t.hasSuffix("P"), let p = Double(t.dropLast().trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: ",", with: ".")) {
+            return String(format: "%.2f", (17 - p) / 3).replacingOccurrences(of: ".", with: ",")
+        }
+        return Theme.glyph(t)
+    }
 }
 
 // MARK: - Ansicht
@@ -205,6 +235,10 @@ struct GradebookView: View {
     @State private var showAbsences = false
     @State private var showYear = false
     @State private var showPeriods = false
+    /// Notenbuch (täglich) oder Kursbuch
+    @State private var page = "book"
+    /// Oberstufe: Punkte als Noten mit Tendenz zeigen
+    @AppStorage("pointsAsGrades") private var asGrades = false
 
     struct EntryTarget: Identifiable {
         let assessment: AssessmentInfo
@@ -222,21 +256,41 @@ struct GradebookView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.quartersAvailable {
-                Picker("Zeitraum", selection: Binding(get: { model.part }, set: { model.part = $0; model.reload() })) {
-                    Text("\(model.half == 1 ? 1 : 3). Quartal").tag(UInt8(1))
-                    Text("\(model.half == 1 ? 2 : 4). Quartal").tag(UInt8(2))
-                    Text("Halbjahr").tag(UInt8(0))
+            // Zeitraum und Anzeige: Halbjahr, Quartal, Punkte/Noten
+            HStack(spacing: 12) {
+                Picker("Halbjahr", selection: Binding(get: { model.half }, set: { model.half = $0; model.reload() })) {
+                    Text("1. Halbjahr").tag(UInt8(1))
+                    Text("2. Halbjahr").tag(UInt8(2))
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 420)
-                .padding(.vertical, 8)
-                if model.part != 0, let b = model.book {
-                    Text("Zwischenstand \(ISODay.short(b.start)) – \(ISODay.short(b.end)): nur Eindrücke und Leistungen aus diesem Quartal")
-                        .font(.footnote).foregroundStyle(Theme.text2).padding(.bottom, 6)
+                .frame(width: 240)
+                if model.quartersAvailable && page == "book" {
+                    Picker("Zeitraum", selection: Binding(get: { model.part }, set: { model.part = $0; model.reload() })) {
+                        Text("Halbjahr").tag(UInt8(0))
+                        Text("\(model.half == 1 ? 1 : 3). Quartal").tag(UInt8(1))
+                        Text("\(model.half == 1 ? 2 : 4). Quartal").tag(UInt8(2))
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 360)
+                }
+                Spacer()
+                if model.isOberstufe && page == "book" {
+                    Picker("Anzeige", selection: $asGrades) {
+                        Text("Punkte").tag(false)
+                        Text("Noten").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
                 }
             }
-            if model.app.privacyManual || monitor.screenShared {
+            .padding(.horizontal).padding(.vertical, 8)
+            if page == "book", model.part != 0, let b = model.book {
+                Text("Zwischenstand \(ISODay.short(b.start)) – \(ISODay.short(b.end)): nur Eindrücke und Leistungen aus diesem Quartal")
+                    .font(.footnote).foregroundStyle(Theme.text2).padding(.bottom, 6)
+            }
+            if page == "course" {
+                CourseBookView(model: model)
+            } else if model.app.privacyManual || monitor.screenShared {
                 ContentUnavailableView {
                     Label("Sichtschutz an", systemImage: "eye.slash")
                 } description: {
@@ -262,35 +316,39 @@ struct GradebookView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Halbjahr", selection: Binding(get: { model.half }, set: { model.half = $0; model.reload() })) {
-                    Text("1. Halbjahr").tag(UInt8(1))
-                    Text("2. Halbjahr").tag(UInt8(2))
+                Picker("Ansicht", selection: $page) {
+                    Text("Notenbuch").tag("book")
+                    Text("Kursbuch").tag("course")
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 260)
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { adding = true } label: { Label("Leistung", systemImage: "plus") }
+                if page == "book" {
+                    Button { adding = true } label: { Label("Leistung", systemImage: "plus") }
+                }
                 Menu {
-                    Section("Notenbuch") {
-                        Button { showTree = true } label: { Label("Notenbaum und Gewichte …", systemImage: "list.bullet.indent") }
-                        Button { settings = true } label: { Label("Kennlinie und Vorlage …", systemImage: "slider.horizontal.3") }
+                    // Reihenfolge nach Häufigkeit im Schulalltag
+                    Section {
+                        Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
+                        Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
+                    }
+                    Section("Zum Halbjahresende") {
                         Button { exportList = true } label: { Label("Notenliste exportieren …", systemImage: "square.and.arrow.up") }
                         if model.isOberstufe {
                             Button { noten42 = true } label: { Label("Noten42-Datei füllen …", systemImage: "doc.badge.arrow.up") }
-                        }
-                    }
-                    Section("Lerngruppe") {
-                        Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
-                        Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
-                        if !model.isOberstufe {
+                        } else {
                             Button { showYear = true } label: { Label("Jahresnote …", systemImage: "calendar.badge.checkmark") }
                         }
+                    }
+                    Section("Einrichten") {
+                        Button { showTree = true } label: { Label("Notenbaum und Gewichte …", systemImage: "list.bullet.indent") }
+                        Button { settings = true } label: { Label("Kennlinie und Vorlage …", systemImage: "slider.horizontal.3") }
                         Button { importing = true } label: { Label("Namen hinzufügen …", systemImage: "person.badge.plus") }
                         Button { showPeriods = true } label: { Label("Zeiträume dieser Lerngruppe …", systemImage: "calendar") }
                     }
                 } label: {
-                    Label("Kurseinstellungen", systemImage: "ellipsis.circle")
+                    Label("Mehr", systemImage: "ellipsis.circle")
                 }
             }
         }
@@ -337,114 +395,140 @@ struct GradebookView: View {
 
     // MARK: Tabelle
 
+    /// Abwechselnd schattierte Zeilen für die Zuordnung über die ganze Breite.
+    private func zebra(_ idx: Int) -> Color {
+        idx % 2 == 1 ? Theme.sunk.opacity(0.7) : Color.clear
+    }
+
     private func table(_ book: GradeBookInfo) -> some View {
         let cols = model.columns
         let impNode = book.nodes.first { $0.kind == "impressions" }
-        return ScrollView(.vertical) {
-            HStack(alignment: .top, spacing: 0) {
-                // feste Namensspalte
-                VStack(spacing: 0) {
-                    headerCell("Name", width: nameWidth, alignment: .leading)
-                    ForEach(book.rows, id: \.personId) { r in
-                        Text("\(r.lastName), \(r.firstName)")
-                            .font(.body).lineLimit(1)
-                            .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-                    }
-                }
-                .background(Color(uiColor: .systemBackground))
-                Divider()
-                ScrollView(.horizontal) {
+        let grades = model.isOberstufe && asGrades
+        let points = book.scale == "points"
+        // Gerechnet wird in Punkten; in der Notenansicht nur anders angezeigt
+        let shown: (String) -> String = { grades ? PointsGrade.display($0) : Theme.glyph($0) }
+        // Natürliche Breite der rechten Spalten; reicht der Platz, wird alles gleichmäßig gestreckt
+        let natural = (impNode != nil ? 170 : 0) + CGFloat(cols.count) * colWidth + 44
+            + CGFloat(model.topNodes.count) * 96 + 104
+            + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? 80 : 0)
+        return GeometryReader { geo in
+            let k = max(1, (geo.size.width - nameWidth - 1) / natural)
+            ScrollView(.vertical) {
+                HStack(alignment: .top, spacing: 0) {
+                    // feste Namensspalte
                     VStack(spacing: 0) {
-                        // Kopfzeile
-                        HStack(spacing: 0) {
-                            if impNode != nil { headerCell("Eindrücke", width: 170) }
-                            ForEach(cols, id: \.assessment.id) { c in
-                                Button { editColumn = c.assessment } label: {
-                                    VStack(spacing: 1) {
-                                        Text(c.assessment.label).font(.footnote.weight(.semibold))
-                                            .strikethrough(!c.assessment.counts).lineLimit(1)
-                                        Text(c.node.label).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1)
-                                    }
-                                    .frame(width: colWidth, height: 44)
-                                }
-                                .foregroundStyle(.primary)
-                            }
-                            ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96) }
-                            headerCell("Vorschlag", width: 104)
-                            if model.partKey != nil { headerCell(model.partTitle, width: 90) }
-                            if model.part == 0 { headerCell("Note", width: 80) }
-                        }
-                        .background(Theme.sunk)
+                        headerCell("Name", width: nameWidth, alignment: .leading)
                         ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
+                            Text("\(r.lastName), \(r.firstName)")
+                                .font(.body).lineLimit(1)
+                                .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .background(zebra(idx))
+                                .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+                        }
+                    }
+                    .background(Color(uiColor: .systemBackground))
+                    Divider()
+                    ScrollView(.horizontal) {
+                        VStack(spacing: 0) {
+                            // Kopfzeile
                             HStack(spacing: 0) {
-                                if impNode != nil {
-                                    HStack(spacing: 6) {
-                                        DotTrack(history: r.impressions, maxDots: 12).frame(width: 96, height: 26)
-                                        Text(r.impressionDisplay ?? "–").font(.footnote.monospacedDigit())
-                                            .foregroundStyle(Theme.text2)
-                                        if r.impressionsBelowThreshold {
-                                            Text("!").font(.footnote.bold()).foregroundStyle(Theme.late)
+                                if impNode != nil { headerCell("Eindrücke", width: 170 * k) }
+                                ForEach(cols, id: \.assessment.id) { c in
+                                    Button { editColumn = c.assessment } label: {
+                                        VStack(spacing: 1) {
+                                            Text(c.assessment.label).font(.footnote.weight(.semibold))
+                                                .strikethrough(!c.assessment.counts).lineLimit(1)
+                                            Text(c.node.label).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1)
+                                        }
+                                        .frame(width: colWidth * k, height: 44)
+                                    }
+                                    .foregroundStyle(.primary)
+                                }
+                                // Leistung direkt in der Kopfzeile anlegen
+                                Button { adding = true } label: {
+                                    Image(systemName: "plus.circle").font(.title3)
+                                        .frame(width: 44 * k, height: 44)
+                                }
+                                .accessibilityLabel(Text("Leistung hinzufügen"))
+                                ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k) }
+                                headerCell("Vorschlag", width: 104 * k)
+                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * k) }
+                                if model.part == 0 { headerCell("Note", width: 80 * k) }
+                            }
+                            .background(Theme.sunk)
+                            ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
+                                HStack(spacing: 0) {
+                                    if impNode != nil {
+                                        HStack(spacing: 6) {
+                                            DotTrack(history: r.impressions, maxDots: 12).frame(width: 96, height: 26)
+                                            Text(r.impressionDisplay.map(shown) ?? "–").font(.footnote.monospacedDigit())
+                                                .foregroundStyle(Theme.text2)
+                                            if r.impressionsBelowThreshold {
+                                                Text("!").font(.footnote.bold()).foregroundStyle(Theme.late)
+                                            }
+                                        }
+                                        .frame(width: 170 * k, height: rowHeight)
+                                    }
+                                    ForEach(cols, id: \.assessment.id) { c in
+                                        let s = model.score(r, c.assessment)
+                                        Button { entry = EntryTarget(assessment: c.assessment, personIndex: idx) } label: {
+                                            Text(GradeLabels.cell(s, scale: c.assessment.scale, asGrades: grades))
+                                                .font(s?.status == "value" ? .body.monospacedDigit().weight(.medium) : .caption)
+                                                .foregroundStyle(s?.status == "value" ? Color.primary : Theme.text3)
+                                                .lineLimit(1).minimumScaleFactor(0.8)
+                                                .frame(width: colWidth * k, height: rowHeight)
+                                                .background(c.assessment.counts ? Color.clear : Theme.sunk)
+                                        }
+                                        .foregroundStyle(.primary)
+                                    }
+                                    Color.clear.frame(width: 44 * k, height: rowHeight)
+                                    ForEach(model.topNodes, id: \.id) { n in
+                                        let v = model.nodeValue(r, n)
+                                        Button { explain = r } label: {
+                                            Text(v?.display.map(shown) ?? "–").font(.footnote.monospacedDigit())
+                                                .foregroundStyle(Theme.text2)
+                                                .frame(width: 96 * k, height: rowHeight)
                                         }
                                     }
-                                    .frame(width: 170, height: rowHeight)
-                                }
-                                ForEach(cols, id: \.assessment.id) { c in
-                                    let s = model.score(r, c.assessment)
-                                    Button { entry = EntryTarget(assessment: c.assessment, personIndex: idx) } label: {
-                                        Text(GradeLabels.score(s))
-                                            .font(s?.status == "value" ? .body.monospacedDigit().weight(.medium) : .caption)
-                                            .foregroundStyle(s?.status == "value" ? Color.primary : Theme.text3)
-                                            .frame(width: colWidth, height: rowHeight)
-                                            .background(c.assessment.counts ? Color.clear : Theme.sunk)
-                                    }
-                                    .foregroundStyle(.primary)
-                                }
-                                ForEach(model.topNodes, id: \.id) { n in
-                                    let v = model.nodeValue(r, n)
                                     Button { explain = r } label: {
-                                        Text(v?.display ?? "–").font(.footnote.monospacedDigit())
-                                            .foregroundStyle(Theme.text2)
-                                            .frame(width: 96, height: rowHeight)
+                                        HStack(spacing: 2) {
+                                            Text(r.proposal.map { "≈ \(points ? shown($0) : Theme.glyph($0))" } ?? "–")
+                                            if let alt = r.proposalAlternative { Text("/ \(points ? shown(alt) : Theme.glyph(alt))") }
+                                            if r.uncertain { Text("!").bold().foregroundStyle(Theme.late) }
+                                        }
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundStyle(Theme.text2)
+                                        .frame(width: 104 * k, height: rowHeight)
+                                    }
+                                    if model.partKey != nil {
+                                        Button { partEntry = r } label: {
+                                            Text(model.partGrade(r).map(shown) ?? "")
+                                                .font(.body.monospacedDigit().bold())
+                                                .frame(width: 56, height: 32)
+                                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                                    model.partGrade(r) == nil ? Theme.lineStrong : Color.clear,
+                                                    style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                                                .frame(width: 90 * k, height: rowHeight)
+                                        }
+                                        .foregroundStyle(.primary)
+                                    }
+                                    if model.part == 0 {
+                                        Button { explain = r } label: {
+                                            Text(r.setGrade.map { points ? shown($0) : Theme.glyph($0) } ?? "")
+                                                .font(.body.monospacedDigit().bold())
+                                                .frame(width: 56, height: 32)
+                                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                                    r.setGrade == nil ? Theme.lineStrong : Color.clear,
+                                                    style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                                                .frame(width: 80 * k, height: rowHeight)
+                                        }
+                                        .foregroundStyle(.primary)
                                     }
                                 }
-                                Button { explain = r } label: {
-                                    HStack(spacing: 2) {
-                                        Text(r.proposal.map { "≈ \(Theme.glyph($0))" } ?? "–")
-                                        if let alt = r.proposalAlternative { Text("/ \(Theme.glyph(alt))") }
-                                        if r.uncertain { Text("!").bold().foregroundStyle(Theme.late) }
-                                    }
-                                    .font(.callout.monospacedDigit())
-                                    .foregroundStyle(Theme.text2)
-                                    .frame(width: 104, height: rowHeight)
-                                }
-                                if model.partKey != nil {
-                                    Button { partEntry = r } label: {
-                                        Text(model.partGrade(r) ?? "")
-                                            .font(.body.monospacedDigit().bold())
-                                            .frame(width: 56, height: 32)
-                                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(
-                                                model.partGrade(r) == nil ? Theme.lineStrong : Color.clear,
-                                                style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                                            .frame(width: 90, height: rowHeight)
-                                    }
-                                    .foregroundStyle(.primary)
-                                }
-                                if model.part == 0 {
-                                Button { explain = r } label: {
-                                    Text(r.setGrade.map(Theme.glyph) ?? "")
-                                        .font(.body.monospacedDigit().bold())
-                                        .frame(width: 56, height: 32)
-                                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(
-                                            r.setGrade == nil ? Theme.lineStrong : Color.clear,
-                                            style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                                        .frame(width: 80, height: rowHeight)
-                                }
-                                .foregroundStyle(.primary)
-                                }
+                                .background(zebra(idx))
+                                .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                             }
-                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                         }
                     }
                 }
@@ -863,5 +947,75 @@ private struct GradebookSettings: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Kursbuch
+
+/// Kursbuch: alle Stunden der Lerngruppe im Halbjahr nacheinander – Datum, Thema, Entfall,
+/// erfasste Eindrücke, Fehlende, Arbeiten. Antippen öffnet die Stunde.
+private struct CourseBookView: View {
+    let model: GradebookModel
+    @State private var lessons: [LessonInfo] = []
+
+    private var today: String { ISODay.string(.now) }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List {
+                if lessons.isEmpty {
+                    Text("Keine Stunden in diesem Halbjahr.").foregroundStyle(.secondary)
+                }
+                ForEach(lessons, id: \.id) { l in
+                    NavigationLink {
+                        LessonView(app: model.app, lessonId: l.id)
+                    } label: {
+                        row(l)
+                    }
+                    .id(l.id)
+                }
+            }
+            .listStyle(.plain)
+            .task(id: model.half) {
+                refresh()
+                // zur nächsten anstehenden Stunde springen
+                if let next = lessons.first(where: { $0.date >= today }) {
+                    proxy.scrollTo(next.id, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private func row(_ l: LessonInfo) -> some View {
+        let future = l.date > today
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ISODay.short(l.date)).font(.subheadline.monospacedDigit().weight(.semibold))
+                Text(Labels.periods(l.periods)).font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
+            }
+            .frame(width: 92, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                if l.status == "cancelled" {
+                    Text([Labels.status(l.status), l.statusNote].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(Theme.neg)
+                } else if l.topic.isEmpty {
+                    Text(future ? "noch ohne Thema" : "ohne Thema").foregroundStyle(Theme.text3)
+                } else {
+                    Text(l.topic).lineLimit(2)
+                }
+            }
+            .strikethrough(l.status == "cancelled")
+            Spacer()
+            LessonMarkers(lesson: l, hidden: false)
+        }
+        .opacity(future ? 0.6 : 1)
+        .padding(.vertical, 2)
+    }
+
+    private func refresh() {
+        guard let b = model.book else { return }
+        lessons = model.app.perform {
+            try $0.courseLessons(courseId: model.course.id, start: b.start, end: b.end)
+        } ?? []
     }
 }

@@ -203,7 +203,7 @@ private struct TodayView: View {
         .navigationTitle(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
         .refreshable { await model.syncWebUntis(force: true) }
         .toolbar {
-            if UserDefaults.standard.string(forKey: "webuntisLink")?.isEmpty == false {
+            if !model.webUntisLink.isEmpty {
                 Button {
                     Task { await model.syncWebUntis(force: true) }
                 } label: {

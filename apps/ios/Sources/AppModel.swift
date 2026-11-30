@@ -51,6 +51,8 @@ final class AppModel {
                 phase = .setup
             }
             status = try store.status()
+            try loadSubjectColors(store)
+            try migrateWebUntisLink(store)
         } catch {
             message = error.localizedDescription
         }
@@ -175,16 +177,53 @@ final class AppModel {
     /// Lerngruppen in natürlicher Reihenfolge (6e, 8a, … 10d, EF, Q1, Q2)
     var sortedCourses: [CourseInfo] { CourseName.sorted(courses) }
 
-    /// Fach → Index in `SubjectPalette`
-    private(set) var subjectColors: [String: Int] = SubjectPalette.load()
+    /// Fach → Index in `SubjectPalette` (in der Datenbank, wird mit dem PC abgeglichen)
+    private(set) var subjectColors: [String: Int] = [:]
 
     func color(forCourse label: String) -> Color? {
         subjectColors[CourseName.subject(label)].map(SubjectPalette.color)
     }
 
     func setColor(_ index: Int?, forSubject subject: String) {
-        subjectColors[subject] = index
-        SubjectPalette.save(subjectColors)
+        if perform({ try $0.setSubjectColor(subject: subject, palette: index.map(Int64.init)) }) != nil {
+            subjectColors[subject] = index
+        }
+    }
+
+    /// Farben aus der Datenbank lesen; ältere Fassungen hatten sie in den App-Einstellungen.
+    private func loadSubjectColors(_ store: NokusStore) throws {
+        var map: [String: Int] = [:]
+        for c in try store.subjectColors() { map[c.subject] = Int(c.palette) }
+        let old = SubjectPalette.loadLegacy()
+        if map.isEmpty, !old.isEmpty {
+            for (subject, index) in old {
+                try store.setSubjectColor(subject: subject, palette: Int64(index))
+            }
+            map = old
+        }
+        SubjectPalette.clearLegacy()
+        subjectColors = map
+    }
+
+    // MARK: WebUntis-Link (in der Datenbank, wird mit dem PC abgeglichen)
+
+    private(set) var webUntisLink = ""
+
+    func setWebUntisLink(_ link: String) {
+        let clean = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if perform({ try $0.setSetting(key: "webuntis_link", value: clean.isEmpty ? nil : clean) }) != nil {
+            webUntisLink = clean
+        }
+    }
+
+    /// Ältere Fassungen hatten den Link in den App-Einstellungen: einmal übernehmen.
+    private func migrateWebUntisLink(_ store: NokusStore) throws {
+        let old = UserDefaults.standard.string(forKey: "webuntisLink") ?? ""
+        if try store.setting(key: "webuntis_link") == nil, !old.isEmpty {
+            try store.setSetting(key: "webuntis_link", value: old)
+        }
+        UserDefaults.standard.removeObject(forKey: "webuntisLink")
+        webUntisLink = try store.setting(key: "webuntis_link") ?? ""
     }
 
     var subjects: [String] {
@@ -202,7 +241,7 @@ final class AppModel {
     /// Ruft den WebUntis-Kalender ab (höchstens einmal je Stunde, außer `force`) und gleicht ab.
     func syncWebUntis(force: Bool = false) async {
         guard case .ready = phase, store != nil, !syncing else { return }
-        let link = UserDefaults.standard.string(forKey: "webuntisLink") ?? ""
+        let link = webUntisLink
         guard !link.isEmpty else { return }
         if !force, let last = lastSync, Date.now.timeIntervalSince(last) < 3600 { return }
         syncing = true

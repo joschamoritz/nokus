@@ -37,7 +37,8 @@ enum CourseName {
     }
 }
 
-/// Fächerfarben: frei wählbar je Fach, gespeichert in den App-Einstellungen (keine Personendaten).
+/// Fächerfarben: frei wählbar je Fach, gespeichert in der Datenbank und mit dem PC abgeglichen
+/// (keine Personendaten). Die Palette ist am PC gleich (apps/desktop/ui, PALETTE).
 enum SubjectPalette {
     static let colors: [(name: String, light: UInt32, dark: UInt32)] = [
         ("Tinte", 0x3A4FB0, 0x93A6F2),
@@ -59,14 +60,15 @@ enum SubjectPalette {
         })
     }
 
-    private static let key = "subjectColors"
+    /// Frühere Ablage in den App-Einstellungen (nur noch zum einmaligen Übernehmen in die Datenbank).
+    private static let legacyKey = "subjectColors"
 
-    static func load() -> [String: Int] {
-        (UserDefaults.standard.dictionary(forKey: key) as? [String: Int]) ?? [:]
+    static func loadLegacy() -> [String: Int] {
+        (UserDefaults.standard.dictionary(forKey: legacyKey) as? [String: Int]) ?? [:]
     }
 
-    static func save(_ map: [String: Int]) {
-        UserDefaults.standard.set(map, forKey: key)
+    static func clearLegacy() {
+        UserDefaults.standard.removeObject(forKey: legacyKey)
     }
 }
 
