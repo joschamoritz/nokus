@@ -18,6 +18,7 @@ struct NoKuSApp: App {
                     model.load()
                     await lock.unlock()
                     model.syncObsidian()
+                    await model.syncWithPc()
                     await model.syncWebUntis()
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -27,7 +28,10 @@ struct NoKuSApp: App {
                     case .active:
                         lock.becameActive()
                         model.syncObsidian()
-                        Task { await model.syncWebUntis() }
+                        Task {
+                            await model.syncWithPc()
+                            await model.syncWebUntis()
+                        }
                     default:
                         break
                     }

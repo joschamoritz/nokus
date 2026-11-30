@@ -36,6 +36,11 @@ struct SettingsView: View {
                 }
             }
             Section {
+                NavigationLink("Abgleich mit dem PC") { SyncSettingsView(model: model) }
+            } footer: {
+                Text("iPad und PC gleichen Noten und Unterricht verschlüsselt ab – im WLAN oder über einen Cloud-Ordner.")
+            }
+            Section {
                 Picker("Sperren nach", selection: $lockMinutes) {
                     ForEach(AppLock.choices, id: \.self) { m in
                         Text(m == 0 ? "sofort" : "\(m) Min. im Hintergrund").tag(m)

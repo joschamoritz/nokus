@@ -150,6 +150,17 @@ private struct TodayView: View {
                     }
                 }
             }
+            if !privacyOn, !model.pcConflicts.isEmpty {
+                Section {
+                    NavigationLink {
+                        SyncConflictsView(model: model)
+                    } label: {
+                        Label("(model.pcConflicts.filter(.needsDecision).count) bitte entscheiden, (model.pcConflicts.filter { !$0.needsDecision }.count) Hinweise", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } header: {
+                    Text("Abgleich mit dem PC")
+                }
+            }
             if !privacyOn {
                 DeadlinesSection(app: model)
             }

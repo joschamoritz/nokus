@@ -311,7 +311,7 @@ impl Store {
     }
 
     /// Geräte-ID für das Änderungsprotokoll (beim ersten Aufruf erzeugt).
-    pub(crate) fn device_id(&self) -> Result<String, CoreError> {
+    pub fn device_id(&self) -> Result<String, CoreError> {
         let id: Option<String> = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {

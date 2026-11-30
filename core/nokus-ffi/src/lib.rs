@@ -2214,6 +2214,243 @@ pub fn restore_backup(
     )?)
 }
 
+// ---------------------------------------------------------------- Abgleich iPad ↔ PC
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PairingRecord {
+    pub peer: String,
+    pub label: String,
+    pub created: String,
+    pub check_code: String,
+}
+
+impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
+    fn from(p: nokus_core::pairing::PairingInfo) -> Self {
+        Self {
+            peer: p.peer,
+            label: p.label,
+            created: p.created,
+            check_code: p.check_code,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PairingAccepted {
+    pub pairing: PairingRecord,
+    /// Hallo-Nachricht: über den Ordner (`write_sync_hello`) oder beim ersten WLAN-Abgleich mitgeben
+    pub hello: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct SyncResult {
+    pub received_rows: u32,
+    pub received_deletes: u32,
+    pub conflicts: u32,
+    pub notices: u32,
+    pub written: u32,
+    pub removed: u32,
+    pub snapshot: bool,
+    pub paired: Option<PairingRecord>,
+    /// Dateien, die iCloud noch nicht geladen hat (Pfade); die App stößt das Laden an
+    pub pending_downloads: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+fn add_apply(r: &mut SyncResult, a: &nokus_core::replica::ApplyReport) {
+    r.received_rows += a.rows;
+    r.received_deletes += a.deletes;
+    r.conflicts += a.conflicts;
+    r.notices += a.notices;
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ConflictRecord {
+    pub id: i64,
+    /// grade | changed_here_deleted_there | deleted_here_changed_there | orphan | duplicate | timetable
+    pub kind: String,
+    /// true: bitte entscheiden (Note); false: Hinweis zum Ausblenden
+    pub needs_decision: bool,
+    pub subject: String,
+    pub text: String,
+    pub local_value: String,
+    pub remote_value: String,
+    pub created: String,
+}
+
+fn conflict_kind(k: nokus_core::replica::ConflictKind) -> &'static str {
+    use nokus_core::replica::ConflictKind as K;
+    match k {
+        K::Grade => "grade",
+        K::ChangedHereDeletedThere => "changed_here_deleted_there",
+        K::DeletedHereChangedThere => "deleted_here_changed_there",
+        K::Orphan => "orphan",
+        K::Duplicate => "duplicate",
+        K::Timetable => "timetable",
+    }
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Gerätekennung (zufällig, ohne Personenbezug).
+    pub fn device_id(&self) -> Result<String, NokusError> {
+        Ok(self.lock()?.device_id()?)
+    }
+
+    /// Kopplung beginnen: Inhalt für den QR-Code (15 Minuten gültig).
+    pub fn start_pairing(&self, label: String) -> Result<String, NokusError> {
+        Ok(self.lock()?.start_pairing(&label)?)
+    }
+
+    pub fn cancel_pairing(&self) -> Result<(), NokusError> {
+        Ok(self.lock()?.cancel_pairing()?)
+    }
+
+    /// Gescannten QR-Code übernehmen.
+    pub fn accept_pairing(&self, qr: String, label: String) -> Result<PairingAccepted, NokusError> {
+        let (info, hello) = self.lock()?.accept_pairing(&qr, &label)?;
+        Ok(PairingAccepted {
+            pairing: info.into(),
+            hello,
+        })
+    }
+
+    pub fn pairings(&self) -> Result<Vec<PairingRecord>, NokusError> {
+        Ok(self
+            .lock()?
+            .pairings()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn unpair(&self, peer: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.unpair(&peer)?)
+    }
+
+    /// Abgleich über den Ordner `dir`. `snapshot`: Pfad für die Sicherung vor dem Zusammenführen
+    /// (neben der Datenbank, nicht im Cloud-Ordner).
+    pub fn sync_folder(
+        &self,
+        dir: String,
+        snapshot: Option<String>,
+    ) -> Result<SyncResult, NokusError> {
+        let snap = snapshot.map(PathBuf::from);
+        let rep = self
+            .lock()?
+            .sync_folder(&PathBuf::from(dir), snap.as_deref())?;
+        let mut out = SyncResult {
+            written: rep.written,
+            removed: rep.removed,
+            snapshot: rep.snapshot,
+            paired: rep.paired.map(Into::into),
+            pending_downloads: rep
+                .pending_downloads
+                .iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect(),
+            errors: rep.errors,
+            ..Default::default()
+        };
+        for (_, a) in &rep.received {
+            add_apply(&mut out, a);
+        }
+        Ok(out)
+    }
+
+    /// Abgleich im WLAN mit dem gekoppelten Gerät `peer` unter `host:port` (Bonjour liefert beides).
+    /// Blockiert bis zu einigen Sekunden – nicht im Haupt-Thread aufrufen.
+    pub fn sync_wlan(
+        &self,
+        host: String,
+        port: u16,
+        peer: String,
+        hello: Option<Vec<u8>>,
+        snapshot: Option<String>,
+    ) -> Result<SyncResult, NokusError> {
+        use std::net::ToSocketAddrs;
+        let addr = (host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|_| invalid("Die Adresse des PCs ist ungültig."))?
+            .next()
+            .ok_or_else(|| invalid("Die Adresse des PCs ist ungültig."))?;
+        let snap = snapshot.map(PathBuf::from);
+        let rep = self
+            .lock()?
+            .sync_wlan(addr, &peer, hello.as_deref(), snap.as_deref())?;
+        let mut out = SyncResult {
+            snapshot: rep.snapshot,
+            ..Default::default()
+        };
+        add_apply(&mut out, &rep.received);
+        Ok(out)
+    }
+
+    /// Offene Einträge „Bitte entscheiden“ und Hinweise.
+    pub fn sync_conflicts(&self) -> Result<Vec<ConflictRecord>, NokusError> {
+        let store = self.lock()?;
+        Ok(store
+            .sync_conflicts()?
+            .into_iter()
+            .map(|c| {
+                let d = store.describe_conflict(&c);
+                ConflictRecord {
+                    id: c.id,
+                    kind: conflict_kind(c.kind).into(),
+                    needs_decision: c.kind == nokus_core::replica::ConflictKind::Grade,
+                    subject: d.subject,
+                    text: d.text,
+                    local_value: d.local_value,
+                    remote_value: d.remote_value,
+                    created: c.created,
+                }
+            })
+            .collect())
+    }
+
+    /// Notenkonflikt entscheiden (`keep_local`: eigenen Wert behalten).
+    pub fn resolve_conflict(&self, id: i64, keep_local: bool) -> Result<(), NokusError> {
+        Ok(self.lock()?.resolve_conflict(id, keep_local)?)
+    }
+
+    pub fn dismiss_conflict(&self, id: i64) -> Result<(), NokusError> {
+        Ok(self.lock()?.dismiss_conflict(id)?)
+    }
+
+    /// Verschlüsselte Kopie des eigenen Stands (für „Stand vor dem Abgleich“).
+    pub fn snapshot_to(&self, path: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.snapshot_to(&PathBuf::from(path))?)
+    }
+}
+
+/// Hallo-Nachricht der Kopplung in den Abgleichordner legen.
+#[uniffi::export]
+pub fn write_sync_hello(dir: String, hello: Vec<u8>) -> Result<(), NokusError> {
+    nokus_core::folder::write_hello(&PathBuf::from(dir), &hello)?;
+    Ok(())
+}
+
+/// Stand vor dem letzten Abgleich zurückholen. Die App schließt die Datenbank vorher und öffnet
+/// sie danach neu; den Abgleich danach anhalten.
+#[uniffi::export]
+pub fn restore_sync_snapshot(
+    db_path: String,
+    snapshot_path: String,
+    key: Vec<u8>,
+) -> Result<(), NokusError> {
+    Ok(nokus_core::folder::restore_snapshot(
+        &PathBuf::from(db_path),
+        &PathBuf::from(snapshot_path),
+        &key,
+    )?)
+}
+
+/// Bonjour-Diensttyp des PCs.
+#[uniffi::export]
+pub fn sync_service_type() -> String {
+    nokus_core::wlan::SERVICE_TYPE.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

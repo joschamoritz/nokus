@@ -66,6 +66,7 @@ final class AppModel {
         store = nil
         deviations = []
         lastSync = nil
+        pcConflicts = []
         schoolYear = nil
         courses = []
         status = nil
@@ -75,6 +76,10 @@ final class AppModel {
             try KeyStore.delete()
             UserDefaults.standard.removeObject(forKey: "webuntisLink")
             UserDefaults.standard.removeObject(forKey: "subjectColors")
+            UserDefaults.standard.removeObject(forKey: SyncMode.key)
+            SyncFolder.clear()
+            PendingHello.data = nil
+            try? FileManager.default.removeItem(at: SyncPaths.snapshot())
             subjectColors = [:]
         } catch {
             phase = .failed("Löschen fehlgeschlagen: \(error.localizedDescription)")
@@ -122,6 +127,39 @@ final class AppModel {
             try NoKuS.restoreBackup(backupPath: tmp.path, password: password, targetPath: db.path, key: key)
             deviations = []
             lastSync = nil
+            phase = .loading
+            load()
+            return true
+        } catch {
+            if store == nil { load() }
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    // MARK: Abgleich mit dem PC (Zustand; Abläufe in SyncSettings.swift)
+
+    /// Offene Einträge „Bitte entscheiden“ und Hinweise aus dem Abgleich
+    var pcConflicts: [ConflictRecord] = []
+    var pcSyncRunning = false
+    /// Ergebnis oder Fehler des letzten Abgleichs
+    var pcSyncInfo: String?
+    var pcSyncLast: Date?
+
+    /// Stand vor dem letzten Abgleich zurückholen und den Abgleich ausschalten.
+    func restorePcSyncSnapshot() -> Bool {
+        do {
+            let key = try KeyStore.dataKey(length: Int(keyLength()))
+            let db = try StorageLocation.databaseURL()
+            let snap = try SyncPaths.snapshot()
+            guard FileManager.default.fileExists(atPath: snap.path) else {
+                message = "Es gibt noch keinen Stand vor einem Abgleich."
+                return false
+            }
+            store = nil // Datenbank schließen, bevor sie ersetzt wird
+            try NoKuS.restoreSyncSnapshot(dbPath: db.path, snapshotPath: snap.path, key: key)
+            UserDefaults.standard.set(SyncMode.off.rawValue, forKey: SyncMode.key)
+            pcConflicts = []
             phase = .loading
             load()
             return true

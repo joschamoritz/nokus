@@ -44,6 +44,11 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSFaceIDUsageDescription: "NoKuS schützt Noten und Schülerdaten mit Face ID."
+        # Abgleich mit dem PC: QR-Code der Kopplung scannen, PC im WLAN finden (Bonjour)
+        NSCameraUsageDescription: "NoKuS nutzt die Kamera nur, um den QR-Code zum Koppeln mit deinem PC zu scannen."
+        NSLocalNetworkUsageDescription: "NoKuS sucht deinen gekoppelten PC im selben WLAN, um Noten und Unterrichtsdaten verschlüsselt abzugleichen."
+        NSBonjourServices:
+          - _nokus._tcp
         # Prüfpunkt Exportkontrolle: Verschlüsselung nur zum Schutz der eigenen Daten auf dem Gerät.
         ITSAppUsesNonExemptEncryption: false
     # Dateischutz „complete“ setzt die App selbst auf ihren Datenordner (StorageLocation.swift);

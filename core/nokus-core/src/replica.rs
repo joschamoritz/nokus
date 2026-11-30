@@ -886,6 +886,152 @@ impl Store {
             .execute("UPDATE sync_conflict SET dismissed = 1 WHERE id = ?1", [id])?;
         Ok(())
     }
+
+    /// Lesbare Beschreibung eines Eintrags für die Oberfläche.
+    pub fn describe_conflict(&self, c: &SyncConflict) -> ConflictText {
+        let parse = |s: &Option<String>| -> Map<String, Value> {
+            s.as_deref()
+                .and_then(|t| serde_json::from_str(t).ok())
+                .unwrap_or_default()
+        };
+        let (local, remote) = (parse(&c.local), parse(&c.remote));
+        let pkv: Vec<Value> = serde_json::from_str(&c.pk).unwrap_or_default();
+        let get = |m: &Map<String, Value>, k: &str| -> String {
+            match m.get(k) {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Null) | None => String::new(),
+                Some(v) => v.to_string(),
+            }
+        };
+        let lookup = |sql: &str, id: &str| -> String {
+            self.conn()
+                .query_row(sql, [id], |r| r.get::<_, String>(0))
+                .unwrap_or_default()
+        };
+        let person = |id: &str| {
+            lookup(
+                "SELECT first_name || ' ' || last_name FROM person WHERE id = ?1",
+                id,
+            )
+        };
+        let course = |id: &str| lookup("SELECT label FROM course WHERE id = ?1", id);
+        let key = |i: usize| -> String {
+            match pkv.get(i) {
+                Some(Value::String(s)) => s.clone(),
+                Some(v) => v.to_string(),
+                None => String::new(),
+            }
+        };
+        let (subject, field) = match c.table.as_str() {
+            "score" => (
+                format!(
+                    "{} · {}",
+                    person(&key(1)),
+                    lookup("SELECT label FROM assessment WHERE id = ?1", &key(0))
+                ),
+                "raw",
+            ),
+            "set_grade" => (
+                format!(
+                    "{} · {}, {}. Halbjahr",
+                    person(&key(2)),
+                    course(&key(0)),
+                    key(1)
+                ),
+                "value",
+            ),
+            "set_part_grade" => (
+                format!(
+                    "{} · {}, {}. Halbjahr, {}",
+                    person(&key(3)),
+                    course(&key(0)),
+                    key(1),
+                    key(2)
+                ),
+                "value",
+            ),
+            "year_grade" => (
+                format!("{} · {}, Jahresnote", person(&key(1)), course(&key(0))),
+                "value",
+            ),
+            "timetable_version" => ("Stundenplan".to_string(), ""),
+            t => (table_label(t).to_string(), ""),
+        };
+        let value = |m: &Map<String, Value>| {
+            if field.is_empty() {
+                String::new()
+            } else {
+                get(m, field)
+            }
+        };
+        let text = match c.kind {
+            ConflictKind::Grade => "Auf beiden Geräten verschieden eingetragen – bitte entscheiden.",
+            ConflictKind::ChangedHereDeletedThere => {
+                "Auf dem anderen Gerät gelöscht, hier geändert – die Änderung bleibt."
+            }
+            ConflictKind::DeletedHereChangedThere => {
+                "Hier gelöscht, auf dem anderen Gerät geändert – der Eintrag ist wieder da."
+            }
+            ConflictKind::Orphan => {
+                "Gehörte zu etwas, das auf dem anderen Gerät gelöscht wurde – entfällt."
+            }
+            ConflictKind::Duplicate => {
+                "Gibt es hier schon mit anderer Kennung – nicht übernommen."
+            }
+            ConflictKind::Timetable => {
+                "Ab demselben Datum auf beiden Geräten verschieden eingelesen – bitte auf einem Gerät neu einlesen."
+            }
+        };
+        ConflictText {
+            subject: if subject.trim().is_empty() || subject.starts_with(" ·") {
+                table_label(&c.table).to_string()
+            } else {
+                subject
+            },
+            text: text.to_string(),
+            local_value: value(&local),
+            remote_value: value(&remote),
+        }
+    }
+}
+
+/// Lesbare Fassung eines Eintrags aus „Bitte entscheiden“.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictText {
+    /// worum es geht, z. B. „Mia Beispiel · Klausur 1“
+    pub subject: String,
+    /// was passiert ist
+    pub text: String,
+    /// eigener Wert (bei Noten)
+    pub local_value: String,
+    /// Wert des anderen Geräts (bei Noten)
+    pub remote_value: String,
+}
+
+fn table_label(t: &str) -> &'static str {
+    match t {
+        "school_year" => "Schuljahr",
+        "period" => "Zeitraum",
+        "calendar_exception" => "Kalendereintrag",
+        "course" => "Lerngruppe",
+        "person" => "Person",
+        "membership" => "Mitgliedschaft",
+        "timetable_version" | "timetable_slot" => "Stundenplan",
+        "lesson" => "Stunde",
+        "attendance" => "Anwesenheit",
+        "impression" => "Eindruck",
+        "quick_mark" => "Schnellmarkierung",
+        "seat" | "seat_layout" => "Sitzplan",
+        "grade_book" | "grade_node" => "Notenbuch",
+        "assessment" => "Leistung",
+        "score" => "Leistungswert",
+        "set_grade" => "Note",
+        "set_part_grade" => "Quartalsnote",
+        "warning" => "Mahnung/Vermerk",
+        "year_share" | "year_grade" => "Jahresnote",
+        "feedback_given" => "Rückmeldung",
+        _ => "Eintrag",
+    }
 }
 
 #[cfg(test)]
@@ -1071,6 +1217,16 @@ mod tests {
         let ca = p.a.sync_conflicts().unwrap();
         assert_eq!(ca.len(), 1);
         assert_eq!(ca[0].kind, ConflictKind::Grade);
+        let d = p.a.describe_conflict(&ca[0]);
+        assert_eq!(
+            (d.local_value.as_str(), d.remote_value.as_str()),
+            ("11", "7")
+        );
+        assert!(
+            d.subject.contains(" · ") && !d.subject.starts_with(" ·"),
+            "{}",
+            d.subject
+        );
         assert!(ca[0].remote.as_deref().unwrap().contains("\"7\""));
         assert_eq!(kinds(&p.b), vec![ConflictKind::Grade]);
 
