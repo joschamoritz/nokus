@@ -1740,6 +1740,59 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Thema aus Obsidian
+
+/// Ein Stundenentwurf aus dem Vault: Pfad und **nur das Frontmatter** (mit den `---`-Zeilen).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PlanNoteInput {
+    pub path: String,
+    pub frontmatter: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TopicSummaryInfo {
+    /// Erkannte Stundenentwürfe
+    pub notes: u32,
+    /// Stunden mit neuem oder aktualisiertem Thema
+    pub set: u32,
+    /// Kursnamen aus Obsidian ohne passende Lerngruppe
+    pub unknown_courses: Vec<String>,
+    /// Entwürfe mit Datum, an dem die Lerngruppe keine Stunde hat
+    pub without_lesson: u32,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Übernimmt die Themen aus den Stundenentwürfen (von Hand gesetzte Themen bleiben).
+    pub fn apply_plan_topics(
+        &self,
+        school_year_id: String,
+        notes: Vec<PlanNoteInput>,
+    ) -> Result<TopicSummaryInfo, NokusError> {
+        let parsed: Vec<_> = notes
+            .iter()
+            .filter_map(|n| nokus_core::obsidian::parse_note(&n.path, &n.frontmatter))
+            .collect();
+        let s = self
+            .lock()?
+            .apply_plan_topics(id(&school_year_id)?, &parsed)?;
+        Ok(TopicSummaryInfo {
+            notes: parsed.len() as u32,
+            set: s.set,
+            unknown_courses: s.unknown_courses,
+            without_lesson: s.without_lesson.len() as u32,
+        })
+    }
+
+    pub fn obsidian_name(&self, course_id: String) -> Result<String, NokusError> {
+        Ok(self.lock()?.obsidian_name(id(&course_id)?)?)
+    }
+
+    pub fn set_obsidian_name(&self, course_id: String, name: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_obsidian_name(id(&course_id)?, &name)?)
+    }
+}
+
 // ---------------------------------------------------------------- Sicherung
 
 #[uniffi::export]

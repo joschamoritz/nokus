@@ -168,6 +168,9 @@ private struct TodayView: View {
                             }
                             Text("\(l.start)–\(l.end) · \(l.room)")
                                 .font(.subheadline).foregroundStyle(.secondary)
+                            if !l.topic.isEmpty {
+                                Text(l.topic).font(.subheadline).foregroundStyle(Theme.text2).lineLimit(1)
+                            }
                         }
                         Spacer()
                         LessonMarkers(lesson: l, hidden: privacyOn)

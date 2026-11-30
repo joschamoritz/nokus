@@ -145,6 +145,8 @@ const MIGRATIONS: &[&str] = &[
         person TEXT NOT NULL REFERENCES person(id), value TEXT NOT NULL, set_at TEXT NOT NULL,
         PRIMARY KEY (course, half, part, person)
      );",
+    // 8: Name der Lerngruppe in Obsidian (für das Thema der Stunde aus den Stundenentwürfen)
+    "ALTER TABLE course ADD COLUMN obsidian_name TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.

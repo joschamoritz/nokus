@@ -15,6 +15,7 @@ pub mod import;
 pub mod n42export;
 pub mod noten42;
 pub mod nrw;
+pub mod obsidian;
 pub mod periods;
 pub mod schedule;
 pub mod setup;
