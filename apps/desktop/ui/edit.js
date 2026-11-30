@@ -22,21 +22,7 @@ async function guarded(fn, after) {
   }
 }
 
-// ------------------------------------------------------------ Einrichtung
-
-async function renderSetup() {
-  const y = yearId();
-  const blocks = [];
-  if (!y) {
-    blocks.push(yearForm());
-  } else {
-    blocks.push(await periodsBlock(null));
-    blocks.push(await calendarBlock(y));
-    blocks.push(await timetableBlock(y));
-    blocks.push(await coursesBlock(y));
-  }
-  $("#view").replaceChildren(el("div", { class: "list" }, blocks));
-}
+// ------------------------------------------------------------ Einrichtung (Unterseiten der Einstellungen)
 
 function yearForm() {
   const now = new Date();
@@ -222,21 +208,7 @@ async function membersDialog(c) {
       el("button", { onclick: () => $("#dlg").close() }, "Schließen")));
 }
 
-// ------------------------------------------------------------ Unterrichtstag
-
-async function renderDay() {
-  state.day ??= isoToday();
-  const pick = el("input", { type: "date", value: state.day });
-  pick.addEventListener("change", () => { state.day = pick.value; state.lesson = null; render(); });
-  const lessons = await call("lessons_on", { day: state.day });
-  const list = el("div", { class: "lessons" }, lessons.length ? lessons.map((l) => el("button", {
-    class: `lesson-btn${state.lesson === l.id ? " on" : ""}${l.status === "cancelled" ? " cancel" : ""}`,
-    onclick: () => { state.lesson = l.id; render(); },
-  }, el("strong", {}, `${l.start} ${l.course_label}`), el("span", { class: "muted small" }, ` ${l.room}${l.topic ? " · " + l.topic : ""}`))) : el("p", { class: "muted" }, "An diesem Tag kein Unterricht."));
-  const parts = [el("div", { class: "row" }, el("label", {}, "Tag ", pick)), list];
-  if (state.lesson) parts.push(await rosterView(state.lesson));
-  $("#view").replaceChildren(el("div", { class: "list" }, parts));
-}
+// ------------------------------------------------------------ Stunde (Anwesenheit, Eindrücke, Vermerke)
 
 async function rosterView(lessonId) {
   const r = await call("roster", { lesson_id: lessonId });
@@ -292,12 +264,11 @@ async function absenceDetail(row) {
 
 // ------------------------------------------------------------ Fristen mit „erledigt“
 
-async function renderDeadlinesEdit() {
+/// Fristen als Abschnitt unter „Heute“ (wie am iPad); null, wenn keine anstehen.
+async function deadlinesSection() {
+  if (!yearId()) return null;
   const items = await call("deadlines", { school_year_id: yearId(), today: isoToday() });
-  if (!items.length) {
-    $("#view").replaceChildren(el("p", { class: "empty" }, "Keine Fristen im aktuellen Halbjahr."));
-    return;
-  }
+  if (!items.length) return null;
   const kind = { mahnung: "Mahnung", vermerk: "Zeugnisvermerk prüfen", rueckmeldung: "Quartalsrückmeldung" };
   const groups = new Map();
   for (const i of items) {
@@ -321,7 +292,8 @@ async function renderDeadlinesEdit() {
           : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), render) }, "erledigt"))),
       el("div", { class: "muted small" }, `NRW · ${first.norm}`));
   });
-  $("#view").replaceChildren(el("div", { class: "list" }, blocks, el("p", { class: "note" }, "NoKuS erinnert nur und vermerkt, dass du benachrichtigt hast – den Brief schreibst du selbst.")));
+  return el("div", { class: "item deadlines" }, el("div", { class: "h" }, "Fristen"), blocks,
+    el("p", { class: "note" }, "NoKuS erinnert nur und vermerkt, dass du benachrichtigt hast – den Brief schreibst du selbst."));
 }
 
 // ------------------------------------------------------------ Gewichte und Vorlage des Notenbuchs
@@ -377,4 +349,230 @@ async function yearShareDialog(current) {
         try { await call("set_year_share", { course_id: state.course.id, share: Number(share.value) / 100, today: isoToday() }); $("#dlg").close(); render(); } catch (e) { errP.textContent = String(e); }
       } }, "Festlegen"),
       el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
+}
+
+// ------------------------------------------------------------ Einstellungen (wie am iPad)
+
+const SETTINGS_PAGES = {
+  calendar: "Ferien und freie Tage",
+  periods: "Zeiträume (Halbjahre, Quartale)",
+  timetable: "Stundenplan",
+  courses: "Lerngruppen und Namenslisten",
+  sync: "Abgleich mit dem iPad",
+};
+
+function backBar() {
+  return el("div", { class: "backbar" },
+    el("button", { class: "ghost", onclick: () => { state.settingsPage = null; render(); } }, "‹ Einstellungen"));
+}
+
+function settingsRow(label, value, page) {
+  return el("button", { class: "setrow", onclick: () => { state.settingsPage = page; render(); } },
+    el("span", {}, label), el("span", { class: "muted" }, value ?? "", " ›"));
+}
+
+async function renderSettings() {
+  const page = state.settingsPage;
+  const y = yearId();
+  $("#title").textContent = page ? SETTINGS_PAGES[page] : "Einstellungen";
+  if (page === "sync") return renderSync();
+  if (page) {
+    const block = page === "calendar" ? await calendarBlock(y)
+      : page === "periods" ? await periodsBlock(null)
+      : page === "timetable" ? await timetableBlock(y)
+      : await coursesBlock(y);
+    $("#view").replaceChildren(backBar(), el("div", { class: "list" }, block));
+    return;
+  }
+  const o = state.overview;
+  const groups = [];
+  if (!y) {
+    groups.push(yearForm());
+  } else {
+    const years = await call("school_years");
+    const sy = years.find((x) => x.id === y);
+    groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
+      el("div", { class: "setrow static" }, el("span", {}, "Schuljahr"), el("span", { class: "muted" }, sy?.label ?? "")),
+      el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : "")),
+      settingsRow("Ferien und freie Tage", "", "calendar"),
+      settingsRow("Zeiträume (Halbjahre, Quartale)", "", "periods"),
+      settingsRow("Stundenplan", "", "timetable"),
+      settingsRow("Lerngruppen und Namenslisten", `${o.courses.length}`, "courses"),
+      el("div", { class: "setrow static" }, el("span", {}, "Thema aus Notizen"), el("span", { class: "muted" }, "am iPad einrichten"))));
+  }
+  const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Abgleich"),
+    settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync"),
+    el("p", { class: "muted small" }, "iPad und PC gleichen Noten und Unterricht verschlüsselt ab – im WLAN oder über einen Cloud-Ordner.")));
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Sicherung"),
+    el("button", { class: "setrow", onclick: () => {
+      if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
+      pickBackup();
+    } }, el("span", {}, "Sicherung vom iPad übernehmen …"), el("span", {})),
+    el("p", { class: "muted small" }, "Eine Sicherung erstellst du am iPad (Einstellungen → Sicherung erstellen). Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
+  groups.push(el("p", { class: "muted small" }, "Die Regeln in NoKuS gelten für Schulen in Nordrhein-Westfalen. Rechtsgrundlagen mit Wortlaut stehen in der iPad-App."));
+  $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
+}
+
+// ------------------------------------------------------------ Heute → Stunden (Tag / Woche)
+
+const periodsLabel = (p) => (p.length ? p.join("./") + "." : "–");
+const STATUS_DE = { cancelled: "entfällt", moved: "verlegt", special: "Sonderform", held: "gehalten" };
+const WEEKDAYS_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+function parseIso(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+function toIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function addDays(iso, n) {
+  const d = parseIso(iso);
+  d.setDate(d.getDate() + n);
+  return toIso(d);
+}
+function mondayOf(iso) {
+  const d = parseIso(iso);
+  const wd = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - wd);
+  return toIso(d);
+}
+function longDate(iso) {
+  const d = parseIso(iso);
+  return `${WEEKDAYS_LONG[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]}`;
+}
+const minutes = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+
+/// Wie am iPad: Ist heute kein Unterricht mehr, den nächsten Unterrichtstag zeigen (max. 3 Wochen).
+async function startDay() {
+  const now = new Date();
+  const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  let day = isoToday();
+  for (let i = 0; i < 21; i++) {
+    const open = (await call("lessons_on", { day })).filter((l) => l.status !== "cancelled");
+    if (i === 0 ? open.some((l) => l.end > hm) : open.length) {
+      state.day = day;
+      return;
+    }
+    day = addDays(day, 1);
+  }
+  state.day = isoToday();
+}
+
+function markers(l) {
+  return el("span", { class: "markers" },
+    l.assessments.map((a) => el("span", { class: "badge" }, a)),
+    l.impressions ? el("span", { class: "pos small mono", title: `${l.impressions} Eindrücke erfasst` }, `✓ ${l.impressions}`) : null,
+    l.absent ? el("span", { class: "neg small mono", title: `${l.absent} fehlen` }, `✗ ${l.absent}`) : null);
+}
+
+function dayNav(step, label) {
+  const pick = el("input", { type: "date", value: state.day, class: "datepick" });
+  pick.addEventListener("change", () => { if (pick.value) { state.day = pick.value; render(); } });
+  return el("div", { class: "row daynav" },
+    el("button", { onclick: () => { state.day = addDays(state.day, -step); render(); }, title: "zurück" }, "‹"),
+    pick,
+    el("button", { onclick: () => { state.day = addDays(state.day, step); render(); }, title: "weiter" }, "›"),
+    el("button", { class: "ghost", onclick: () => { state.day = isoToday(); render(); } }, "Heute"),
+    el("strong", { class: "daytitle" }, label));
+}
+
+async function renderToday() {
+  state.day ??= isoToday();
+  if (state.lesson) {
+    $("#title").textContent = "Stunde";
+    const roster = await rosterView(state.lesson);
+    $("#view").replaceChildren(el("div", { class: "list" },
+      el("div", { class: "backbar" }, el("button", { class: "ghost", onclick: () => { state.lesson = null; render(); } }, `‹ ${state.mode === "week" ? "Woche" : longDate(state.day)}`)),
+      roster));
+    markNav();
+    return;
+  }
+  $("#title").textContent = "Stunden";
+  if (state.mode === "week") return renderWeek();
+  const lessons = await call("lessons_on", { day: state.day });
+  const parts = [dayNav(1, longDate(state.day))];
+  if (state.overview.conflicts) {
+    parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich mit dem iPad"),
+      el("button", { class: "linkrow", onclick: () => { state.view = "settings"; state.settingsPage = "sync"; render(); } },
+        `${state.overview.conflicts} Einträge: bitte entscheiden oder Hinweise ansehen ›`)));
+  }
+  const dl = await deadlinesSection();
+  if (dl) parts.push(dl);
+  parts.push(el("div", { class: "item" },
+    lessons.length ? lessons.map((l) => el("button", { class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); } },
+      el("span", { class: "per mono" }, periodsLabel(l.periods)),
+      el("span", { class: "what" },
+        el("strong", {}, l.course_label),
+        el("span", { class: "muted small" }, `${l.start}–${l.end} · ${l.room}`),
+        l.topic ? el("span", { class: "small topic" }, l.topic) : null),
+      markers(l),
+      l.status !== "planned" ? el("span", { class: "neg small" }, [STATUS_DE[l.status] ?? l.status, l.status_note].filter(Boolean).join(" · ")) : null))
+      : el("p", { class: "muted" }, "An diesem Tag hast du keinen Unterricht.")));
+  $("#view").replaceChildren(el("div", { class: "list" }, parts));
+}
+
+/// Woche im Untis-Raster wie am iPad: Spalten Mo–Fr, Höhe nach Uhrzeit, entfallene gestrichelt.
+async function renderWeek() {
+  const monday = mondayOf(state.day);
+  const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
+  const all = (await Promise.all(days.map((d) => call("lessons_on", { day: d })))).flatMap((ls, i) => ls.map((l) => ({ ...l, wd: i })));
+  const friday = parseIso(days[4]);
+  const parts = [dayNav(7, `Woche ${parseIso(monday).getDate()}.${parseIso(monday).getMonth() + 1}. – ${friday.getDate()}.${friday.getMonth() + 1}.`)];
+  if (!all.length) {
+    parts.push(el("p", { class: "empty" }, "Kein Unterricht in dieser Woche – Ferien, Feiertage oder noch kein Stundenplan."));
+    $("#view").replaceChildren(el("div", { class: "list" }, parts));
+    return;
+  }
+  const PER_MIN = 1.25, AXIS = 52, HEAD = 28;
+  const from = Math.min(...all.map((l) => minutes(l.start))) - 5;
+  const to = Math.max(...all.map((l) => minutes(l.end))) + 5;
+  // Spuren für Überschneidungen (wie am iPad)
+  const lanes = new Map();
+  for (let d = 0; d < 5; d++) {
+    const items = all.filter((l) => l.wd === d).sort((a, b) => minutes(a.start) - minutes(b.start));
+    const ends = [];
+    const laneOf = new Map();
+    for (const l of items) {
+      let lane = ends.findIndex((e) => e <= minutes(l.start));
+      if (lane < 0) { lane = ends.length; ends.push(0); }
+      ends[lane] = minutes(l.end);
+      laneOf.set(l.id, lane);
+    }
+    for (const l of items) {
+      const over = items.filter((o) => minutes(o.start) < minutes(l.end) && minutes(o.end) > minutes(l.start));
+      lanes.set(l.id, [laneOf.get(l.id), Math.max(...over.map((o) => laneOf.get(o.id))) + 1]);
+    }
+  }
+  const grid = el("div", { class: "week", style: `height: ${HEAD + (to - from) * PER_MIN + 8}px` });
+  days.forEach((d, i) => {
+    const dt = parseIso(d);
+    grid.append(el("div", { class: `whead${d === isoToday() ? " today" : ""}`, style: `left: calc(${AXIS}px + (100% - ${AXIS}px) * ${i / 5}); width: calc((100% - ${AXIS}px) / 5)` },
+      `${WEEKDAYS_LONG[dt.getDay()].slice(0, 2)}. ${String(dt.getDate()).padStart(2, "0")}.${String(dt.getMonth() + 1).padStart(2, "0")}.`));
+  });
+  const times = [...new Set(all.filter((l) => l.status !== "cancelled").flatMap((l) => [l.start, l.end]))].sort();
+  for (const t of times) {
+    const y = HEAD + (minutes(t) - from) * PER_MIN;
+    grid.append(el("div", { class: "wtime mono", style: `top: ${y - 7}px; width: ${AXIS - 6}px` }, t));
+    grid.append(el("div", { class: "wline", style: `top: ${y}px; left: ${AXIS}px` }));
+  }
+  for (const l of all) {
+    const [lane, count] = lanes.get(l.id);
+    const top = HEAD + (minutes(l.start) - from) * PER_MIN + 1;
+    const h = Math.max(18, (minutes(l.end) - minutes(l.start)) * PER_MIN) - 3;
+    const col = `(100% - ${AXIS}px) / 5`;
+    const sub = l.status === "planned"
+      ? [...l.assessments, l.impressions ? `✓ ${l.impressions}` : "", l.absent ? `✗ ${l.absent}` : ""].filter(Boolean).join(" · ")
+      : STATUS_DE[l.status] ?? l.status;
+    grid.append(el("button", {
+      class: `wcard${l.status === "cancelled" ? " cancel" : ""}`,
+      style: `top: ${top}px; height: ${h}px; left: calc(${AXIS}px + ${col} * ${l.wd} + ${col} / ${count} * ${lane} + 3px); width: calc(${col} / ${count} - 6px)`,
+      title: `${l.course_label} · ${l.start}–${l.end} · ${l.room}${l.topic ? " · " + l.topic : ""}`,
+      onclick: () => { state.day = days[l.wd]; state.lesson = l.id; render(); },
+    }, el("strong", {}, l.course_label), sub ? el("span", { class: "sub" }, sub) : null, l.room ? el("span", { class: "room" }, l.room) : null));
+  }
+  parts.push(grid);
+  $("#view").replaceChildren(el("div", { class: "list" }, parts));
 }

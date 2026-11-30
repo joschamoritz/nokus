@@ -9,7 +9,9 @@ const state = {
   overview: null, // Antwort von init(): Schuljahr, Lerngruppen, Kopplung, Einstellungen
   courses: [],
   course: null, // { id, label }
-  view: "course", // "course" | "deadlines" | "sync"
+  view: "today", // "today" | "course" | "settings" (wie die Seitenleiste am iPad)
+  settingsPage: null, // Unterseite der Einstellungen
+  mode: localStorage.getItem("todayMode") || "day", // Tag oder Woche
   half: 1,
   part: 0,
   tab: "book",
@@ -69,7 +71,9 @@ async function boot() {
   }
   if (state.overview.school_year) {
     showMain();
-    if (state.courses.length) selectCourse(state.courses[0]);
+    state.view = "today";
+    await startDay();
+    render();
   } else {
     $("#start").classList.remove("hidden");
   }
@@ -96,13 +100,15 @@ async function refresh() {
   apply(await invoke("init"));
   if (state.overview.school_year && !$("#start").classList.contains("hidden")) {
     showMain();
-    if (state.courses.length) return selectCourse(state.courses[0]);
+    state.view = "today";
+    return render();
   }
 }
 
 $("#startPair").addEventListener("click", () => {
   showMain();
-  state.view = "sync";
+  state.view = "settings";
+  state.settingsPage = "sync";
   render();
 });
 
@@ -137,7 +143,8 @@ $("#pwform").addEventListener("submit", async (ev) => {
     $("#pw").value = "";
     $("#pwform").classList.add("hidden");
     showMain();
-    if (state.courses.length) selectCourse(state.courses[0]);
+    state.view = "today";
+    render();
     toast("Sicherung übernommen. Zum Abgleich den PC jetzt mit dem iPad koppeln.");
   } catch (e) {
     showError("#startError", e);
@@ -148,7 +155,7 @@ $("#pwform").addEventListener("submit", async (ev) => {
 events.listen("nokus-synced", async (ev) => {
   toast(ev.payload.message);
   await refresh();
-  if (state.view !== "course" || state.course) render();
+  render();
 });
 
 // Cloud-Ordner: beim Start und alle zwei Minuten
@@ -164,7 +171,7 @@ function autoSync() {
       await refresh();
       if (!msg.startsWith("nichts Neues") || !before) {
         toast(msg);
-        if (state.view !== "sync") render();
+        if (state.settingsPage !== "sync") render();
       }
     } catch (e) {
       toast(String(e));
@@ -193,6 +200,8 @@ function markNav() {
   });
   const courseView = state.view === "course" && !!state.course;
   for (const id of ["#halfSeg", "#partSeg", "#tabSeg", "#csv"]) $(id).classList.toggle("hidden", !courseView);
+  $("#modeSeg").classList.toggle("hidden", state.view !== "today" || !!state.lesson);
+  $("#modeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.mode === state.mode));
   $("#partSeg").classList.toggle("hidden", !courseView || state.tab !== "book");
   $("#addAssessment").classList.toggle("hidden", !courseView || state.tab !== "book");
   $("#weights").classList.toggle("hidden", !courseView || state.tab !== "book");
@@ -205,12 +214,22 @@ function selectCourse(c) {
   render();
 }
 
-for (const v of ["deadlines", "sync", "day", "setup"]) {
+for (const v of ["today", "settings"]) {
   document.querySelector(`[data-view="${v}"]`).addEventListener("click", () => {
     state.view = v;
+    state.lesson = null;
+    state.settingsPage = null;
     render();
   });
 }
+
+$("#modeSeg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  state.mode = b.dataset.mode;
+  localStorage.setItem("todayMode", state.mode);
+  render();
+});
 
 const segs = [["#halfSeg", "half"], ["#partSeg", "part"], ["#tabSeg", "tab"]];
 for (const [sel, key] of segs) {
@@ -245,24 +264,10 @@ async function render() {
   showError("#error", "");
   closeDetail();
   state.table = null;
-  if (state.view !== "sync") stopPairPoll();
+  if (state.view !== "settings" || state.settingsPage !== "sync") stopPairPoll();
   try {
-    if (state.view === "sync") {
-      $("#title").textContent = "Abgleich mit dem iPad";
-      return await renderSync();
-    }
-    if (state.view === "deadlines") {
-      $("#title").textContent = "Fristen";
-      return await renderDeadlinesEdit();
-    }
-    if (state.view === "day") {
-      $("#title").textContent = "Unterricht";
-      return await renderDay();
-    }
-    if (state.view === "setup") {
-      $("#title").textContent = "Einrichtung";
-      return await renderSetup();
-    }
+    if (state.view === "today") return await renderToday();
+    if (state.view === "settings") return await renderSettings();
     if (!state.course) {
       $("#title").textContent = "";
       $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad."));
@@ -779,7 +784,7 @@ async function renderSync() {
         pickBackup();
       } }, "Sicherung vom iPad übernehmen …"))));
 
-  $("#view").replaceChildren(el("div", { class: "list" }, blocks));
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" }, blocks));
 }
 
 boot();

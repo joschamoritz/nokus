@@ -131,3 +131,47 @@ button.att.late { color: var(--late); border-color: var(--late); }
 td.imp button, td button { padding: 3px 8px; margin-right: 2px; font-family: var(--mono); }
 td button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
 .row.person { justify-content: space-between; align-items: center; margin-top: 4px; }
+
+/* Seitenleiste wie am iPad: Heute, Kurse, Einstellungen */
+.navitem .ico { width: 14px; height: 14px; vertical-align: -2px; margin-right: 8px; color: var(--accent); }
+.navitem.on .ico { color: var(--accent); }
+.nav-sep { height: 1px; background: var(--line); margin: 12px 8px; }
+
+/* Einstellungen */
+.settings .setgroup { margin: 16px 0; }
+.setgroup h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); margin: 0 0 6px; }
+.setrow { display: flex; justify-content: space-between; width: 100%; max-width: 640px; text-align: left; border: 1px solid var(--line); border-radius: 0; margin-top: -1px; padding: 9px 12px; background: var(--bg); }
+.setgroup .setrow:first-of-type { border-radius: 8px 8px 0 0; }
+.setgroup .setrow:last-of-type { border-radius: 0 0 8px 8px; }
+.setrow.static { cursor: default; }
+.setrow.static:hover { background: var(--bg); }
+.backbar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+
+/* Heute: Tag */
+.daynav { align-items: center; margin: 10px 0; }
+.daynav .datepick { width: auto; margin: 0; padding: 5px 8px; }
+.daytitle { margin-left: 8px; font-size: 16px; }
+.lessonrow { display: flex; align-items: baseline; gap: 12px; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 4px; background: transparent; }
+.lessonrow .per { width: 56px; font-weight: 700; }
+.lessonrow .what { display: flex; flex-direction: column; flex: 1; }
+.lessonrow .topic { color: var(--text2); }
+.lessonrow.cancel strong { text-decoration: line-through; color: var(--text3); }
+.markers { display: inline-flex; gap: 8px; align-items: center; }
+.linkrow { border: none; background: transparent; color: var(--accent); padding: 4px 0; }
+.deadlines .item { padding: 8px 0; }
+
+/* Heute: Woche (Untis-Raster wie am iPad) */
+.week { position: relative; margin: 8px 0 16px; }
+.whead { position: absolute; top: 0; height: 28px; line-height: 28px; text-align: center; font-weight: 600; color: var(--text2); font-size: 13px; }
+.whead.today { color: var(--accent); }
+.wtime { position: absolute; left: 0; text-align: right; font-size: 11px; color: var(--text3); }
+.wline { position: absolute; right: 0; height: 1px; background: var(--line); }
+.wcard { position: absolute; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; text-align: left; padding: 4px 6px 4px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); font-size: 12px; line-height: 1.3; }
+.wcard::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); opacity: .55; }
+.wcard strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.wcard .sub { color: var(--text2); font-size: 11px; white-space: nowrap; }
+.wcard .room { color: var(--text3); font-size: 11px; }
+.wcard.cancel { border-style: dashed; background: var(--sunk); opacity: .75; }
+.wcard.cancel::before { background: var(--line-strong); opacity: 1; }
+.wcard.cancel strong { text-decoration: line-through; }
+.wcard:hover { border-color: var(--accent); }
