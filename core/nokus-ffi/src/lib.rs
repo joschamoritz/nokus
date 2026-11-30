@@ -2236,6 +2236,15 @@ pub fn restore_backup(
 // ---------------------------------------------------------------- Kursbuch, Fächerfarben, Einstellungen
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CourseSeatInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub col: u32,
+    pub row: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SubjectColorInfo {
     pub subject: String,
     /// Index in der Farbpalette der App
@@ -2264,6 +2273,32 @@ impl NokusStore {
                 Ok(info)
             })
             .collect()
+    }
+
+    /// Sitzplan einer Lerngruppe ohne Bezug zu einer Stunde (Mitglieder am Tag `on`).
+    pub fn course_seats(
+        &self,
+        course_id: String,
+        on: String,
+    ) -> Result<Vec<CourseSeatInfo>, NokusError> {
+        let store = self.lock()?;
+        let c = id(&course_id)?;
+        let members = store.members(c, date(&on)?)?;
+        let ids: Vec<Uuid> = members.iter().map(|m| m.person_id).collect();
+        let seats = store.seats(c, &ids)?;
+        Ok(members
+            .into_iter()
+            .map(|m| {
+                let (col, row) = seats.get(&m.person_id).copied().unwrap_or((0, 0));
+                CourseSeatInfo {
+                    person_id: m.person_id.to_string(),
+                    last_name: m.last_name,
+                    first_name: m.first_name,
+                    col,
+                    row,
+                }
+            })
+            .collect())
     }
 
     /// Fächerfarben (werden zwischen iPad und PC abgeglichen).

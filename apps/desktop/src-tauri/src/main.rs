@@ -87,6 +87,10 @@ struct Overview {
     conflicts: usize,
     wlan_port: Option<u16>,
     wlan_visible: bool,
+    /// Fächerfarben: (Fach, Index in der Palette) – abgeglichen mit dem iPad
+    colors: Vec<(String, i64)>,
+    /// WebUntis-Link eingetragen?
+    webuntis: bool,
 }
 
 fn open_session(paths: &Paths) -> Result<Session, String> {
@@ -163,6 +167,12 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
             conflicts: s.store.sync_conflicts().map_err(err)?.len(),
             wlan_port,
             wlan_visible,
+            colors: s.store.subject_colors().map_err(err)?,
+            webuntis: s
+                .store
+                .setting(nokus_core::settings::WEBUNTIS_LINK)
+                .map_err(err)?
+                .is_some(),
         })
     })
 }
@@ -618,6 +628,14 @@ fn call_on(
         set_curve(course_id: String, half: u8, kind: String, dampen_outliers: bool, develop: bool, min_count: u32),
         apply_template(course_id: String, half: u8, template: String),
         set_year_share(course_id: String, share: f64, today: String),
+        course_lessons(course_id: String, start: String, end: String),
+        course_seats(course_id: String, on: String),
+        subject_colors(),
+        set_subject_color(subject: String, palette: Option<i64>),
+        setting(key: String),
+        set_setting(key: String, value: Option<String>),
+        dismiss_deviation(key: String),
+        set_lesson_room(lesson_id: String, room: String),
     )
 }
 
@@ -749,6 +767,59 @@ fn part_grades(
     })
 }
 
+#[derive(Serialize)]
+struct WebUntisOut {
+    deviations: Vec<nokus_ffi::DeviationInfo>,
+    fetched_at: String,
+}
+
+/// WebUntis-Kalender abrufen (Link aus den abgeglichenen Einstellungen) und mit den
+/// gespeicherten Stunden vergleichen – wie am iPad. Nichts wird ohne Bestätigung geändert.
+#[tauri::command]
+async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
+    let store = session(&app)?;
+    let link = store
+        .with_core(|s| s.setting(nokus_core::settings::WEBUNTIS_LINK))
+        .map_err(err)?
+        .map_err(err)?
+        .ok_or("Kein WebUntis-Link eingetragen (Einstellungen → WebUntis).")?;
+    let mut url = link.trim().to_string();
+    if url.to_lowercase().starts_with("webcal://") {
+        url = format!("https://{}", &url["webcal://".len()..]);
+    }
+    if !url.starts_with("https://") {
+        return Err("Der WebUntis-Link muss mit https:// oder webcal:// beginnen.".into());
+    }
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        ureq::get(&url)
+            .timeout(std::time::Duration::from_secs(20))
+            .call()
+            .map_err(|e| format!("WebUntis nicht erreichbar: {e}"))?
+            .into_string()
+            .map_err(err)
+    })
+    .await
+    .map_err(err)??;
+    let today = today();
+    let deviations = store
+        .check_webuntis(
+            text,
+            format!(
+                "{:04}-{:02}-{:02}",
+                today.year(),
+                u8::from(today.month()),
+                today.day()
+            ),
+        )
+        .map_err(err)?;
+    let now = OffsetDateTime::now_utc()
+        .to_offset(time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC));
+    Ok(WebUntisOut {
+        deviations,
+        fetched_at: format!("{:02}:{:02}", now.hour(), now.minute()),
+    })
+}
+
 /// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
@@ -799,6 +870,7 @@ fn main() {
             person_report,
             part_grades,
             read_text,
+            fetch_webuntis,
             write_text
         ])
         .on_window_event(|window, event| {
@@ -841,6 +913,25 @@ mod tests {
             ("movable_day_suggestions", json!({ "school_year_id": y })),
             ("timetables", json!({ "school_year_id": y })),
             ("memberships", json!({ "course_id": c })),
+            (
+                "course_lessons",
+                json!({ "course_id": c, "start": "2026-08-01", "end": "2027-01-31" }),
+            ),
+            (
+                "course_seats",
+                json!({ "course_id": c, "on": "2026-11-30" }),
+            ),
+            ("seat_layout", json!({ "course_id": c })),
+            (
+                "set_subject_color",
+                json!({ "subject": "Deutsch", "palette": 2 }),
+            ),
+            ("subject_colors", json!({})),
+            (
+                "set_setting",
+                json!({ "key": "webuntis_link", "value": "https://beispiel.invalid/x" }),
+            ),
+            ("setting", json!({ "key": "webuntis_link" })),
             (
                 "deadlines",
                 json!({ "school_year_id": y, "today": "2026-11-30" }),

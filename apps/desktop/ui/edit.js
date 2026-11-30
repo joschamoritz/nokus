@@ -103,7 +103,9 @@ async function timetableBlock(y) {
     versions.length
       ? el("p", { class: "small" }, versions.map((v) => `ab ${dateDe(v.valid_from)}: ${v.slots.length} Stunden je Woche`).join(" · "))
       : el("p", { class: "small" }, "Noch kein Stundenplan."),
-    el("button", { onclick: () => importTimetable(y) }, "Stundenplan aus WebUntis (.ics) einlesen …"),
+    el("div", { class: "row" },
+      el("button", { onclick: () => importTimetable(y) }, "Aus WebUntis (.ics) einlesen …"),
+      el("button", { onclick: () => manualTimetable(y) }, "Von Hand eintragen oder ändern …")),
     el("p", { class: "muted small" }, "In WebUntis: Mein Stundenplan → Export als iCal. Danach prüfst du, welche Einträge Unterricht sind."));
 }
 
@@ -358,6 +360,8 @@ const SETTINGS_PAGES = {
   periods: "Zeiträume (Halbjahre, Quartale)",
   timetable: "Stundenplan",
   courses: "Lerngruppen und Namenslisten",
+  colors: "Fächerfarben",
+  webuntis: "WebUntis-Kalender",
   sync: "Abgleich mit dem iPad",
 };
 
@@ -380,6 +384,8 @@ async function renderSettings() {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
       : page === "timetable" ? await timetableBlock(y)
+      : page === "colors" ? await colorsBlock()
+      : page === "webuntis" ? await webuntisBlock()
       : await coursesBlock(y);
     $("#view").replaceChildren(backBar(), el("div", { class: "list" }, block));
     return;
@@ -398,6 +404,8 @@ async function renderSettings() {
       settingsRow("Zeiträume (Halbjahre, Quartale)", "", "periods"),
       settingsRow("Stundenplan", "", "timetable"),
       settingsRow("Lerngruppen und Namenslisten", `${o.courses.length}`, "courses"),
+      settingsRow("Fächerfarben", "", "colors"),
+      settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis"),
       el("div", { class: "setrow static" }, el("span", {}, "Thema aus Notizen"), el("span", { class: "muted" }, "am iPad einrichten"))));
   }
   const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
@@ -476,7 +484,8 @@ function dayNav(step, label) {
     pick,
     el("button", { onclick: () => { state.day = addDays(state.day, step); render(); }, title: "weiter" }, "›"),
     el("button", { class: "ghost", onclick: () => { state.day = isoToday(); render(); } }, "Heute"),
-    el("strong", { class: "daytitle" }, label));
+    el("strong", { class: "daytitle" }, label),
+    el("span", { class: "muted kw" }, `KW ${isoWeek(state.day)}`));
 }
 
 async function renderToday() {
@@ -492,8 +501,10 @@ async function renderToday() {
   }
   $("#title").textContent = "Stunden";
   if (state.mode === "week") return renderWeek();
-  const lessons = await call("lessons_on", { day: state.day });
+  const [lessons] = await Promise.all([call("lessons_on", { day: state.day }), loadWebUntis(false)]);
   const parts = [dayNav(1, longDate(state.day))];
+  const wu = webuntisSection();
+  if (wu) parts.push(wu);
   if (state.overview.conflicts) {
     parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich mit dem iPad"),
       el("button", { class: "linkrow", onclick: () => { state.view = "settings"; state.settingsPage = "sync"; render(); } },
@@ -505,7 +516,7 @@ async function renderToday() {
     lessons.length ? lessons.map((l) => el("button", { class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); } },
       el("span", { class: "per mono" }, periodsLabel(l.periods)),
       el("span", { class: "what" },
-        el("strong", {}, l.course_label),
+        el("strong", {}, subjectDot(l.course_label), l.course_label),
         el("span", { class: "muted small" }, `${l.start}–${l.end} · ${l.room}`),
         l.topic ? el("span", { class: "small topic" }, l.topic) : null),
       markers(l),
@@ -568,7 +579,7 @@ async function renderWeek() {
       : STATUS_DE[l.status] ?? l.status;
     grid.append(el("button", {
       class: `wcard${l.status === "cancelled" ? " cancel" : ""}`,
-      style: `top: ${top}px; height: ${h}px; left: calc(${AXIS}px + ${col} * ${l.wd} + ${col} / ${count} * ${lane} + 3px); width: calc(${col} / ${count} - 6px)`,
+      style: `--c: ${colorFor(l.course_label) ?? "var(--accent)"}; top: ${top}px; height: ${h}px; left: calc(${AXIS}px + ${col} * ${l.wd} + ${col} / ${count} * ${lane} + 3px); width: calc(${col} / ${count} - 6px)`,
       title: `${l.course_label} · ${l.start}–${l.end} · ${l.room}${l.topic ? " · " + l.topic : ""}`,
       onclick: () => { state.day = days[l.wd]; state.lesson = l.id; render(); },
     }, el("strong", {}, l.course_label), sub ? el("span", { class: "sub" }, sub) : null, l.room ? el("span", { class: "room" }, l.room) : null));

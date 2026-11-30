@@ -175,3 +175,56 @@ td button.on { background: var(--text); color: var(--bg); border-color: var(--te
 .wcard.cancel::before { background: var(--line-strong); opacity: 1; }
 .wcard.cancel strong { text-decoration: line-through; }
 .wcard:hover { border-color: var(--accent); }
+
+/* Fächerfarben */
+.dot-subject { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.dot-subject.none { border: 1px solid var(--line-strong); }
+.swatches { display: flex; gap: 6px; }
+.swatch { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+.swatch.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.swatch.none { background: var(--bg); border: 1px solid var(--line-strong); font-size: 12px; color: var(--text3); }
+.wcard::before { background: var(--c, var(--accent)); opacity: 1; }
+
+/* Kurs: Notenbuch und Kursbuch vorn, „Mehr …“ für Seltenes */
+.seg.big button { padding: 6px 16px; font-weight: 600; }
+#title .sub { font-weight: 400; font-size: 15px; }
+.more { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 280px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+.menu button { display: block; width: 100%; text-align: left; border: none; border-radius: 6px; padding: 7px 10px; }
+.menu h5 { margin: 8px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); }
+
+/* Notenbuch: volle Breite, Namen fest, abwechselnd schattiert */
+.tablewrap { overflow-x: auto; }
+table.book { width: 100%; }
+table.book tbody tr:nth-child(even) td { background: var(--sunk); }
+table.book tbody tr:nth-child(even) td.name { background: var(--sunk); }
+table.book tbody tr:hover td { background: var(--hover); }
+table.book tbody tr.sel td { background: var(--accent-soft); }
+th.addcol, td.addcol { width: 40px; padding: 0 4px; }
+th.addcol button { font-size: 18px; padding: 0 8px; color: var(--accent); }
+table.coursebook td.topic { white-space: normal; text-align: left; width: 70%; }
+table.coursebook th.left { text-align: left; }
+table.coursebook tr.future td { color: var(--text3); }
+table.coursebook tr.cancel td.topic { text-decoration: line-through; }
+table.coursebook tr { cursor: pointer; }
+#next-lesson td { box-shadow: inset 0 2px 0 var(--accent); }
+
+/* Sitzplan */
+.seatbar { align-items: center; margin: 10px 0; }
+label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0 12px 0 0; }
+label.inline input, label.inline select { margin: 0; padding: 5px 6px; }
+.seats { display: grid; gap: 8px; margin: 10px 0; }
+.seat { min-height: 56px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; background: var(--bg); cursor: grab; font-size: 13px; }
+.seat.empty { border-style: dashed; background: var(--sunk); cursor: default; }
+.seat.over { border-color: var(--accent); background: var(--accent-soft); }
+.seat.dragging { opacity: .5; }
+.board { position: relative; text-align: center; padding: 6px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 600; letter-spacing: .1em; }
+.board .desk { position: absolute; top: 4px; font-weight: 400; letter-spacing: 0; padding: 0 8px; border: 1px solid var(--bg); border-radius: 4px; }
+.board.left .desk { left: 8px; } .board.right .desk { right: 8px; } .board.center .desk { left: calc(50% + 40px); }
+
+/* Stundenplan von Hand */
+table.manual input, table.manual select { margin: 0; padding: 4px 6px; }
+dialog:has(table.manual) { width: 900px; }
+.kw { margin-left: 8px; }
+
+.toolbar .spacer { flex: 1; }

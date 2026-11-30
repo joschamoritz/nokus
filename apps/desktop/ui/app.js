@@ -20,6 +20,8 @@ const state = {
   picked: null,
   pairing: null, // { code, svg } während einer Kopplung
   pairPoll: null,
+  asGrades: localStorage.getItem("pointsAsGrades") === "1", // Oberstufe: Punkte als Noten zeigen
+  bookScale: null, // Skala des geöffneten Notenbuchs
   day: null, // Unterrichtstag (JJJJ-MM-TT)
   lesson: null, // gewählte Stunde
 };
@@ -188,7 +190,7 @@ function renderCourses() {
   box.replaceChildren(
     ...state.courses.map((c) =>
       el("button", { class: "navitem", "data-id": c.id, onclick: () => selectCourse(c) },
-        el("span", {}, c.label), el("span", { class: "count" }, c.members))
+        el("span", {}, subjectDot(c.label), c.label), el("span", { class: "count" }, c.members))
     )
   );
 }
@@ -199,20 +201,54 @@ function markNav() {
     b.classList.toggle("on", on);
   });
   const courseView = state.view === "course" && !!state.course;
-  for (const id of ["#halfSeg", "#partSeg", "#tabSeg", "#csv"]) $(id).classList.toggle("hidden", !courseView);
+  const book = courseView && state.tab === "book";
+  for (const id of ["#halfSeg", "#tabSeg", ".more"]) $(id).classList.toggle("hidden", !courseView);
   $("#modeSeg").classList.toggle("hidden", state.view !== "today" || !!state.lesson);
   $("#modeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.mode === state.mode));
-  $("#partSeg").classList.toggle("hidden", !courseView || state.tab !== "book");
-  $("#addAssessment").classList.toggle("hidden", !courseView || state.tab !== "book");
-  $("#weights").classList.toggle("hidden", !courseView || state.tab !== "book");
-  $("#coursePeriods").classList.toggle("hidden", !courseView);
+  $("#tabSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.tab === state.tab));
+  $("#partSeg").classList.toggle("hidden", !book);
+  $("#addAssessment").classList.toggle("hidden", !book);
+  $("#pointsSeg").classList.toggle("hidden", !book || state.bookScale !== "Points");
+  $("#pointsSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", (x.dataset.grades === "1") === state.asGrades));
 }
 
 function selectCourse(c) {
+  if (state.course?.id !== c.id) state.tab = "book";
   state.course = c;
   state.view = "course";
+  state.lesson = null;
   render();
 }
+
+// Oberstufe: Punkte oder Noten mit Tendenz anzeigen (nur Anzeige)
+$("#pointsSeg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  state.asGrades = b.dataset.grades === "1";
+  localStorage.setItem("pointsAsGrades", state.asGrades ? "1" : "0");
+  render();
+});
+
+// „Mehr …“: Seltenes, nach Häufigkeit geordnet
+$("#moreBtn").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  $("#moreMenu").classList.toggle("hidden");
+  $("#moreMenu").querySelector('[data-more="year"]').classList.toggle("hidden", state.bookScale === "Points");
+});
+document.addEventListener("click", () => $("#moreMenu").classList.add("hidden"));
+$("#moreMenu").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  $("#moreMenu").classList.add("hidden");
+  const what = b.dataset.more;
+  if (what === "weights") return weightsDialog();
+  if (what === "periods") return periodsDialog();
+  if (what === "members") return membersDialog({ id: state.course.id, label: state.course.label });
+  if (what === "csv") return saveCsv();
+  state.tab = what;
+  state.lesson = null;
+  render();
+});
 
 for (const v of ["today", "settings"]) {
   document.querySelector(`[data-view="${v}"]`).addEventListener("click", () => {
@@ -238,12 +274,14 @@ for (const [sel, key] of segs) {
     if (!b) return;
     const v = b.dataset[key];
     state[key] = key === "tab" ? v : Number(v);
+    if (key === "tab") state.lesson = null;
     $(sel).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
     render();
   });
 }
 
-$("#csv").addEventListener("click", async () => {
+async function saveCsv() {
+  if (state.tab !== "book" && !state.table) { state.tab = "book"; await render(); }
   if (!state.table) return;
   const path = await dialog.save({
     defaultPath: `${state.table.name}.csv`,
@@ -257,7 +295,7 @@ $("#csv").addEventListener("click", async () => {
   } catch (e) {
     showError("#error", e);
   }
-});
+}
 
 async function render() {
   markNav();
@@ -273,11 +311,14 @@ async function render() {
       $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad."));
       return;
     }
-    $("#title").textContent = state.course.label;
+    const sub = { matrix: "Anwesenheit und Eindrücke", absences: "Fehlzeiten", year: "Jahresnote", seats: "Sitzplan" }[state.tab];
+    $("#title").replaceChildren(subjectDot(state.course.label), state.course.label, sub ? el("span", { class: "muted sub" }, ` · ${sub}`) : "");
     if (state.tab === "book") return await renderBook();
+    if (state.tab === "course") return await renderCourseBook();
     if (state.tab === "matrix") return await renderMatrix();
     if (state.tab === "absences") return await renderAbsences();
     if (state.tab === "year") return await renderYear();
+    if (state.tab === "seats") return await renderSeats();
   } catch (e) {
     $("#view").replaceChildren(el("p", { class: "empty" }, String(e)));
   }
@@ -327,8 +368,6 @@ function openDialog(...children) {
   return d;
 }
 
-$("#weights").addEventListener("click", () => weightsDialog());
-$("#coursePeriods").addEventListener("click", () => periodsDialog());
 
 $("#addAssessment").addEventListener("click", () => {
   const b = state.book;
@@ -400,6 +439,14 @@ function editAssessment(a, d) {
 
 // ------------------------------------------------------------ Notenbuch
 
+/// Oberstufe: Punkte als Note mit Tendenz (15 = 1+ … 0 = 6), nur Anzeige.
+const POINT_LABELS = ["6", "5-", "5", "5+", "4-", "4", "4+", "3-", "3", "3+", "2-", "2", "2+", "1-", "1", "1+"];
+function pointsLabel(x) {
+  const t = String(x ?? "").trim();
+  const n = Number(t);
+  return t !== "" && Number.isInteger(n) && n >= 0 && n <= 15 ? minus(POINT_LABELS[n]) : minus(t);
+}
+
 function display(v, scale) {
   if (v === null || v === undefined) return "";
   return scale === "Points" ? `${(17 - 3 * v).toFixed(1).replace(".", ",")} P` : fmt2(v);
@@ -408,6 +455,12 @@ function display(v, scale) {
 async function renderBook() {
   const b = await invoke("gradebook", { course: state.course.id, half: state.half, part: state.part });
   state.book = b;
+  state.bookScale = b.scale;
+  markNav();
+  // Oberstufe: auf Wunsch alles als Note mit Tendenz (gerechnet wird weiter in Punkten)
+  const g = b.scale === "Points" && state.asGrades;
+  const disp = (v) => (v === null || v === undefined ? "" : g ? fmt2(v) : display(v, b.scale));
+  const pts = (x) => (g ? pointsLabel(x) : minus(x));
   const parts = b.scale === "Points" ? await invoke("part_grades", { course: state.course.id, half: state.half }) : [];
   const partKey = state.part === 1 ? "somi_q1" : state.part === 2 ? "somi_q2" : "somi";
   const partOf = (p) => parts.find(([q, k]) => q === p && k === partKey)?.[2] ?? "";
@@ -426,6 +479,7 @@ async function renderBook() {
     el("th", { class: "name" }, "Name"),
     hasImp && el("th", {}, "Eindrücke"),
     cols.map(({ a, d, node }) => el("th", { class: `edit${a.counts ? "" : " dim"}`, title: `${node.label} · ${dateDe(d)} · Doppelklick zum Bearbeiten`, ondblclick: () => editAssessment(a, d) }, a.label)),
+    el("th", { class: "addcol" }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
     top.map((n) => el("th", {}, `Σ ${n.label}`)),
     el("th", {}, "Vorschlag"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"));
 
@@ -437,7 +491,9 @@ async function renderBook() {
     const cells = cols.map(({ a }) => {
       const s = r.scores[a.id];
       const [raw, status] = s ?? ["", "Value"];
-      const txt = !s ? "" : status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit" : a.scale === "Percent" ? `${raw} %` : minus(raw);
+      const pg = r.percent_grades?.[a.id];
+      const txt = !s ? "" : status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit"
+        : a.scale === "Percent" ? `${raw} %${pg ? " · " + minus(pg) : ""}` : a.scale === "Points" ? pts(raw) : minus(raw);
       const td = el("td", { class: `val${a.counts ? "" : " dim"}` }, txt);
       const current = status === "MakeupPending" ? "n" : status === "Exempt" ? "b" : raw;
       editable(td, current, (v) => {
@@ -448,26 +504,27 @@ async function renderBook() {
     });
     const sums = top.map((n) => {
       const nv = r.evaluation.nodes.find((x) => x.node === n.id);
-      return el("td", { class: "sum" }, display(nv?.value, b.scale));
+      return el("td", { class: "sum" }, disp(nv?.value));
     });
-    const prop = r.proposal ? `≈ ${minus(r.proposal.label)}${r.proposal.alternative ? " / " + minus(r.proposal.alternative) : ""}` : "";
+    const pl = (x) => (b.scale === "Points" ? pts(x) : minus(x));
+    const prop = r.proposal ? `≈ ${pl(r.proposal.label)}${r.proposal.alternative ? " / " + pl(r.proposal.alternative) : ""}` : "";
     csv.push([r.last_name, r.first_name, ...(hasImp ? [imp ? display(imp.value, b.scale) : ""] : []),
       ...cols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop.replace("≈ ", ""), r.set_grade ?? ""]);
     const tr = el("tr", {},
       el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
-      hasImp && el("td", { class: "val" }, imp ? `${display(imp.value, b.scale)} (${imp.count})` : "–",
+      hasImp && el("td", { class: "val" }, imp ? `${disp(imp.value)} (${imp.count})` : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
-      cells, sums,
+      cells, el("td", { class: "addcol" }), sums,
       el("td", { class: "prop", title: "So wurde gerechnet" }, prop, r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
       showPart && (() => {
-        const td = el("td", { class: "grade" }, partOf(r.person_id));
+        const td = el("td", { class: "grade" }, pts(partOf(r.person_id)));
         editable(td, partOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: partKey, person: r.person_id, value: v || null }), "Doppelklick: Teilnote setzen (leer = löschen)");
         return td;
       })(),
       state.part === 0 && (() => {
-        const td = el("td", { class: "grade" }, minus(r.set_grade ?? ""));
+        const td = el("td", { class: "grade" }, b.scale === "Points" ? pts(r.set_grade ?? "") : minus(r.set_grade ?? ""));
         editable(td, r.set_grade ?? "", (v) => invoke("set_grade", { course: state.course.id, half: state.half, person: r.person_id, value: v || null }), "Doppelklick: Note setzen (leer = löschen)");
         return td;
       })());
@@ -483,7 +540,7 @@ async function renderBook() {
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
     el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
-    b.rows.length ? el("table", {}, el("thead", {}, head), el("tbody", {}, rows)) : el("p", { class: "empty" }, "Keine Personen."));
+    b.rows.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, rows))) : el("p", { class: "empty" }, "Keine Personen."));
 }
 
 async function showExplanation(b, r) {
