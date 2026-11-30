@@ -1,0 +1,1302 @@
+//! Abgleich zwischen zwei Geräten (Sync.md, Abschnitte 4 und 5).
+//!
+//! Ablauf je Richtung: `export_changes(partner)` erzeugt ein Paket mit allen Zeilen und
+//! Löschmarken, die der Partner noch nicht bestätigt hat; der Partner übernimmt es mit
+//! `apply_changes`. Transport und Verschlüsselung kommen in S3–S5 dazu.
+//!
+//! - **Bestätigung:** Jedes Paket nennt, bis zu welcher HLC der Absender die Änderungen des
+//!   Empfängers schon übernommen hat (`ack`). Erst dann gilt eine eigene Änderung als angekommen;
+//!   bis dahin wird sie in jedem Paket erneut mitgeschickt (wichtig für den Ordner-Weg).
+//! - **Zusammenführen:** je Zeile gewinnt die neuere HLC. Ausnahme Noten (`GRADE_TABLES`): Haben
+//!   beide Geräte seit dem letzten Abgleich verschieden gesetzt, bleibt der eigene Wert stehen und
+//!   beide Werte kommen in die Liste „Bitte entscheiden“.
+//! - **Gelöscht gegen geändert:** Die Änderung gewinnt, die Löschung wird als Hinweis gezeigt.
+//! - Ausgelegt für **zwei** Geräte (ein iPad, ein PC): Zeilen, die vom Empfänger selbst stammen,
+//!   werden nicht zurückgeschickt.
+
+use std::collections::HashMap;
+
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use time::OffsetDateTime;
+
+use crate::store::{Store, SCHEMA_VERSION};
+use crate::syncmeta::{self, SYNC_TABLES};
+use crate::CoreError;
+
+/// Version des Paketformats.
+pub const PACKAGE_FORMAT: u32 = 1;
+
+/// Tabellen, in denen gleichzeitige Änderungen vorgelegt statt überschrieben werden.
+pub const GRADE_TABLES: &[&str] = &["score", "set_grade", "set_part_grade", "year_grade"];
+
+/// Ein Paket von einem Gerät an ein anderes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Package {
+    pub format: u32,
+    pub schema: u32,
+    pub from: String,
+    pub to: String,
+    /// Höchste HLC des Absenders beim Erstellen; der Empfänger bestätigt sie im nächsten Paket.
+    pub upto: String,
+    /// Bis hierhin hat der Absender die Änderungen des Empfängers übernommen.
+    pub ack: String,
+    pub rows: Vec<RowChange>,
+    pub tombstones: Vec<Tombstone>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RowChange {
+    pub table: String,
+    pub hlc: String,
+    pub origin: String,
+    pub data: Map<String, Value>,
+    /// Nur bei Noten: Der Absender hat diese Zeile gegen einen Wert des Empfängers (mit dieser
+    /// HLC) in „Bitte entscheiden“ stehen. Sie überschreibt dann nichts, sondern legt beim
+    /// Empfänger denselben Konflikt an.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disputed: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Tombstone {
+    pub table: String,
+    /// Schlüssel als JSON-Array, z. B. `["<id>"]` oder `["<lesson>","<person>"]`.
+    pub pk: String,
+    pub hlc: String,
+    pub origin: String,
+}
+
+impl Package {
+    pub fn to_json(&self) -> Result<Vec<u8>, CoreError> {
+        serde_json::to_vec(self).map_err(|e| CoreError::Data(e.to_string()))
+    }
+
+    pub fn from_json(bytes: &[u8]) -> Result<Self, CoreError> {
+        serde_json::from_slice(bytes)
+            .map_err(|_| CoreError::Data("Das Abgleichpaket ist unlesbar.".into()))
+    }
+
+    /// Enthält das Paket Änderungen?
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.tombstones.is_empty()
+    }
+}
+
+/// Ergebnis eines Zusammenführens.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ApplyReport {
+    /// übernommene Zeilen (neu oder geändert)
+    pub rows: u32,
+    /// übernommene Löschungen
+    pub deletes: u32,
+    /// Zeilen, die hier schon neuer waren
+    pub older: u32,
+    /// neue Einträge „Bitte entscheiden“ (Noten)
+    pub conflicts: u32,
+    /// neue Hinweise (gelöscht gegen geändert, Dubletten, Stundenplan)
+    pub notices: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ConflictKind {
+    /// Note auf beiden Geräten verschieden gesetzt – bitte entscheiden
+    Grade,
+    /// hier geändert, dort gelöscht – die Änderung bleibt
+    ChangedHereDeletedThere,
+    /// hier gelöscht, dort geändert – die Änderung kommt zurück
+    DeletedHereChangedThere,
+    /// übergeordneter Eintrag auf dem anderen Gerät gelöscht – dieser Eintrag entfällt
+    Orphan,
+    /// Eintrag kollidiert mit einem gleichen Eintrag anderer Kennung – nicht übernommen
+    Duplicate,
+    /// Stundenplan ab demselben Datum auf beiden Geräten verschieden eingelesen
+    Timetable,
+}
+
+impl ConflictKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Grade => "grade",
+            Self::ChangedHereDeletedThere => "changed_here_deleted_there",
+            Self::DeletedHereChangedThere => "deleted_here_changed_there",
+            Self::Orphan => "orphan",
+            Self::Duplicate => "duplicate",
+            Self::Timetable => "timetable",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        [
+            Self::Grade,
+            Self::ChangedHereDeletedThere,
+            Self::DeletedHereChangedThere,
+            Self::Orphan,
+            Self::Duplicate,
+            Self::Timetable,
+        ]
+        .into_iter()
+        .find(|k| k.as_str() == s)
+    }
+}
+
+/// Eintrag der Liste „Bitte entscheiden“ bzw. Hinweis nach dem Abgleich.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncConflict {
+    pub id: i64,
+    pub kind: ConflictKind,
+    pub table: String,
+    pub pk: String,
+    /// eigene Zeile als JSON (falls vorhanden)
+    pub local: Option<String>,
+    /// Zeile des anderen Geräts als JSON (falls vorhanden)
+    pub remote: Option<String>,
+    pub local_hlc: Option<String>,
+    pub remote_hlc: Option<String>,
+    pub remote_origin: Option<String>,
+    pub created: String,
+}
+
+// ---------------------------------------------------------------- Hilfsfunktionen
+
+fn invalid(msg: &str) -> CoreError {
+    CoreError::Data(msg.to_string())
+}
+
+fn key_cols(table: &str) -> Result<&'static [&'static str], CoreError> {
+    SYNC_TABLES
+        .iter()
+        .find(|(t, _)| *t == table)
+        .map(|(_, c)| *c)
+        .ok_or_else(|| CoreError::Data(format!("Unbekannte Tabelle „{table}“ im Abgleichpaket.")))
+}
+
+/// Datenspalten einer Tabelle (ohne `hlc`/`origin`).
+fn columns(conn: &Connection, table: &str) -> Result<Vec<String>, CoreError> {
+    let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let cols = st
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(cols
+        .into_iter()
+        .filter(|c| c != "hlc" && c != "origin")
+        .collect())
+}
+
+fn to_json(v: SqlValue) -> Value {
+    match v {
+        SqlValue::Null => Value::Null,
+        SqlValue::Integer(i) => i.into(),
+        SqlValue::Real(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        SqlValue::Text(s) => Value::String(s),
+        SqlValue::Blob(b) => Value::Array(b.into_iter().map(Value::from).collect()),
+    }
+}
+
+fn to_sql(v: &Value) -> SqlValue {
+    match v {
+        Value::Null => SqlValue::Null,
+        Value::Bool(b) => SqlValue::Integer(*b as i64),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => SqlValue::Integer(i),
+            None => SqlValue::Real(n.as_f64().unwrap_or(0.0)),
+        },
+        Value::String(s) => SqlValue::Text(s.clone()),
+        other => SqlValue::Text(other.to_string()),
+    }
+}
+
+fn where_keys(keys: &[&str], first: usize) -> String {
+    keys.iter()
+        .enumerate()
+        .map(|(i, k)| format!("{k} = ?{}", first + i))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+fn pk_of(keys: &[&str], data: &Map<String, Value>) -> Result<(String, Vec<Value>), CoreError> {
+    let vals = keys
+        .iter()
+        .map(|k| {
+            data.get(*k)
+                .cloned()
+                .ok_or_else(|| CoreError::Data(format!("Schlüssel „{k}“ fehlt im Abgleichpaket.")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let json = serde_json::to_string(&vals).map_err(|e| CoreError::Data(e.to_string()))?;
+    Ok((json, vals))
+}
+
+/// Lokale Zeile: Daten und HLC.
+type LocalRow = (Map<String, Value>, String);
+
+fn read_row(
+    conn: &Connection,
+    table: &str,
+    cols: &[String],
+    keys: &[&str],
+    pk: &[Value],
+) -> Result<Option<LocalRow>, CoreError> {
+    let sql = format!(
+        "SELECT {}, hlc FROM {table} WHERE {}",
+        cols.join(", "),
+        where_keys(keys, 1)
+    );
+    Ok(conn
+        .query_row(&sql, params_from_iter(pk.iter().map(to_sql)), |r| {
+            let mut m = Map::new();
+            for (i, c) in cols.iter().enumerate() {
+                m.insert(c.clone(), to_json(r.get::<_, SqlValue>(i)?));
+            }
+            Ok((m, r.get::<_, String>(cols.len())?))
+        })
+        .optional()?)
+}
+
+fn json_text(m: &Map<String, Value>) -> String {
+    Value::Object(m.clone()).to_string()
+}
+
+fn now() -> String {
+    OffsetDateTime::now_utc().to_string()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn note(
+    conn: &Connection,
+    kind: ConflictKind,
+    table: &str,
+    pk: &str,
+    local: Option<String>,
+    remote: Option<String>,
+    local_hlc: Option<&str>,
+    remote_hlc: Option<&str>,
+    remote_origin: Option<&str>,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO sync_conflict(kind, tbl, pk, local, remote, local_hlc, remote_hlc, remote_origin, created)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(kind, tbl, pk) DO UPDATE SET local = excluded.local, remote = excluded.remote,
+            local_hlc = excluded.local_hlc, remote_hlc = excluded.remote_hlc,
+            remote_origin = excluded.remote_origin, created = excluded.created, dismissed = 0",
+        params![
+            kind.as_str(),
+            table,
+            pk,
+            local,
+            remote,
+            local_hlc,
+            remote_hlc,
+            remote_origin,
+            now()
+        ],
+    )?;
+    Ok(())
+}
+
+fn insert_row(conn: &Connection, rc: &RowChange) -> rusqlite::Result<usize> {
+    let cols: Vec<&String> = rc.data.keys().collect();
+    let names: Vec<String> = cols.iter().map(|c| c.to_string()).collect();
+    let marks: Vec<String> = (1..=cols.len() + 2).map(|i| format!("?{i}")).collect();
+    let sql = format!(
+        "INSERT INTO {}({}, hlc, origin) VALUES ({})",
+        rc.table,
+        names.join(", "),
+        marks.join(", ")
+    );
+    let mut vals: Vec<SqlValue> = cols.iter().map(|c| to_sql(&rc.data[*c])).collect();
+    vals.push(SqlValue::Text(rc.hlc.clone()));
+    vals.push(SqlValue::Text(rc.origin.clone()));
+    conn.execute(&sql, params_from_iter(vals))
+}
+
+fn update_row(
+    conn: &Connection,
+    table: &str,
+    keys: &[&str],
+    pk: &[Value],
+    data: &Map<String, Value>,
+    hlc: &str,
+    origin: &str,
+) -> rusqlite::Result<usize> {
+    let cols: Vec<&String> = data
+        .keys()
+        .filter(|c| !keys.contains(&c.as_str()))
+        .collect();
+    let mut sets: Vec<String> = cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{c} = ?{}", i + 1))
+        .collect();
+    sets.push(format!("hlc = ?{}", cols.len() + 1));
+    sets.push(format!("origin = ?{}", cols.len() + 2));
+    let sql = format!(
+        "UPDATE {table} SET {} WHERE {}",
+        sets.join(", "),
+        where_keys(keys, cols.len() + 3)
+    );
+    let mut vals: Vec<SqlValue> = cols.iter().map(|c| to_sql(&data[*c])).collect();
+    vals.push(SqlValue::Text(hlc.into()));
+    vals.push(SqlValue::Text(origin.into()));
+    vals.extend(pk.iter().map(to_sql));
+    conn.execute(&sql, params_from_iter(vals))
+}
+
+fn is_constraint(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == ErrorCode::ConstraintViolation)
+}
+
+/// Gleich eingelesene Stundenpläne (gleiches Datum, gleiche Zeiten) zusammenlegen; verschiedene
+/// als Hinweis melden. Auf beiden Geräten bleibt dieselbe Fassung (kleinste Kennung) stehen.
+fn merge_timetables(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreError> {
+    let groups: Vec<String> = {
+        let mut st = conn.prepare(
+            "SELECT group_concat(id) FROM (SELECT id, school_year, valid_from FROM timetable_version ORDER BY id)
+             GROUP BY school_year, valid_from HAVING count(*) > 1",
+        )?;
+        let rows = st
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    let signature = |id: &str| -> Result<(String, String), CoreError> {
+        let origin: String = conn.query_row(
+            "SELECT origin FROM timetable_version WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        let mut st = conn.prepare(
+            "SELECT course || '|' || weekday || '|' || start || '|' || end || '|' || periods || '|' ||
+                    pattern || '|' || room
+             FROM timetable_slot WHERE version = ?1 ORDER BY 1",
+        )?;
+        let parts = st
+            .query_map([id], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((parts.join("\n"), origin))
+    };
+    for g in groups {
+        let mut ids: Vec<&str> = g.split(',').collect();
+        ids.sort();
+        let (keep_sig, keep_origin) = signature(ids[0])?;
+        for other in &ids[1..] {
+            let (sig, origin) = signature(other)?;
+            if sig == keep_sig {
+                conn.execute("DELETE FROM timetable_slot WHERE version = ?1", [other])?;
+                conn.execute("DELETE FROM timetable_version WHERE id = ?1", [other])?;
+                rep.deletes += 1;
+            } else if origin != keep_origin {
+                let pk = serde_json::to_string(&[ids[0], other]).unwrap_or_default();
+                let added = conn.execute(
+                    "INSERT OR IGNORE INTO sync_conflict(kind, tbl, pk, created)
+                     VALUES ('timetable', 'timetable_version', ?1, ?2)",
+                    params![pk, now()],
+                )?;
+                rep.notices += added as u32;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Einträge, deren übergeordneter Eintrag fehlt, entfernen (z. B. Stunde einer Lerngruppe, die
+/// auf dem anderen Gerät gelöscht wurde). Jede Entfernung wird als Hinweis vermerkt.
+fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreError> {
+    for _ in 0..20 {
+        let bad: Vec<(String, Option<i64>)> = {
+            let mut st = conn.prepare("PRAGMA foreign_key_check")?;
+            let rows = st
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        if bad.is_empty() {
+            return Ok(());
+        }
+        for (table, rowid) in bad {
+            let (Ok(keys), Some(rowid)) = (key_cols(&table), rowid) else {
+                return Err(CoreError::Data(format!(
+                    "Verweisfehler in „{table}“ nach dem Abgleich."
+                )));
+            };
+            let pk: Option<String> = conn
+                .query_row(
+                    &format!("SELECT {} FROM {table} WHERE rowid = ?1", syncmeta_pk(keys)),
+                    [rowid],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(pk) = pk else { continue };
+            conn.execute(&format!("DELETE FROM {table} WHERE rowid = ?1"), [rowid])?;
+            note(
+                conn,
+                ConflictKind::Orphan,
+                &table,
+                &pk,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )?;
+            rep.notices += 1;
+        }
+    }
+    Err(invalid(
+        "Verweisfehler nach dem Abgleich ließen sich nicht auflösen.",
+    ))
+}
+
+fn syncmeta_pk(keys: &[&str]) -> String {
+    format!("json_array({})", keys.join(", "))
+}
+
+fn peer_marks(conn: &Connection, peer: &str) -> Result<(String, String), CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT sent_upto, received_upto FROM sync_peer WHERE device = ?1",
+            [peer],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+// ---------------------------------------------------------------- Abgleich
+
+impl Store {
+    /// Paket mit allem, was `peer` noch nicht bestätigt hat.
+    pub fn export_changes(&self, peer: &str) -> Result<Package, CoreError> {
+        let conn = self.conn();
+        let me = self.device_id()?;
+        if peer == me {
+            return Err(invalid("Ein Gerät kann sich nicht selbst abgleichen."));
+        }
+        let (sent, received) = peer_marks(conn, peer)?;
+        let upto = syncmeta::max_hlc(conn)?.unwrap_or_default();
+        let disputes: HashMap<(String, String), String> = {
+            let mut st = conn.prepare(
+                "SELECT tbl, pk, remote_hlc FROM sync_conflict
+                 WHERE kind = 'grade' AND dismissed = 0 AND remote_hlc IS NOT NULL",
+            )?;
+            let rows = st
+                .query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
+                .collect::<Result<HashMap<_, _>, _>>()?;
+            rows
+        };
+        let mut rows = Vec::new();
+        for (table, _) in SYNC_TABLES {
+            let cols = columns(conn, table)?;
+            let sql = format!(
+                "SELECT {}, hlc, origin FROM {table}
+                 WHERE hlc > ?1 AND hlc <= ?2 AND origin <> ?3 ORDER BY hlc",
+                cols.join(", ")
+            );
+            let mut st = conn.prepare(&sql)?;
+            let found = st.query_map(params![sent, upto, peer], |r| {
+                let mut data = Map::new();
+                for (i, c) in cols.iter().enumerate() {
+                    data.insert(c.clone(), to_json(r.get::<_, SqlValue>(i)?));
+                }
+                Ok(RowChange {
+                    table: (*table).to_string(),
+                    hlc: r.get(cols.len())?,
+                    origin: r.get(cols.len() + 1)?,
+                    data,
+                    disputed: None,
+                })
+            })?;
+            let keys = key_cols(table)?;
+            for row in found {
+                let mut row = row?;
+                if !disputes.is_empty() && GRADE_TABLES.contains(table) {
+                    let (pk, _) = pk_of(keys, &row.data)?;
+                    row.disputed = disputes.get(&((*table).to_string(), pk)).cloned();
+                }
+                rows.push(row);
+            }
+        }
+        let mut st = conn.prepare(
+            "SELECT tbl, pk, hlc, origin FROM tombstone
+             WHERE hlc > ?1 AND hlc <= ?2 AND origin <> ?3 ORDER BY hlc",
+        )?;
+        let tombstones = st
+            .query_map(params![sent, upto, peer], |r| {
+                Ok(Tombstone {
+                    table: r.get(0)?,
+                    pk: r.get(1)?,
+                    hlc: r.get(2)?,
+                    origin: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Package {
+            format: PACKAGE_FORMAT,
+            schema: SCHEMA_VERSION,
+            from: me,
+            to: peer.to_string(),
+            upto,
+            ack: received,
+            rows,
+            tombstones,
+        })
+    }
+
+    /// Paket eines anderen Geräts übernehmen.
+    pub fn apply_changes(&mut self, pkg: &Package) -> Result<ApplyReport, CoreError> {
+        let me = self.device_id()?;
+        if pkg.format != PACKAGE_FORMAT {
+            return Err(invalid(
+                "Das Abgleichpaket stammt aus einer anderen NoKuS-Version. Bitte beide Geräte aktualisieren.",
+            ));
+        }
+        if pkg.schema != SCHEMA_VERSION {
+            return Err(CoreError::Data(format!(
+                "Das andere Gerät hat Datenstand {}, dieses Gerät {}. Bitte NoKuS auf beiden Geräten aktualisieren.",
+                pkg.schema, SCHEMA_VERSION
+            )));
+        }
+        if pkg.to != me {
+            return Err(invalid(
+                "Das Abgleichpaket ist für ein anderes Gerät bestimmt.",
+            ));
+        }
+        if pkg.from == me {
+            return Err(invalid("Das Abgleichpaket stammt von diesem Gerät."));
+        }
+        // Uhr nachziehen, damit spätere eigene Änderungen neuer sind als alles Empfangene
+        let newest = pkg
+            .rows
+            .iter()
+            .map(|r| r.hlc.as_str())
+            .chain(pkg.tombstones.iter().map(|t| t.hlc.as_str()))
+            .chain(std::iter::once(pkg.upto.as_str()))
+            .max()
+            .unwrap_or("")
+            .to_string();
+        self.observe_hlc(&newest);
+
+        let mut rep = ApplyReport::default();
+        let tx = self.conn_mut().transaction()?;
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
+        tx.execute(
+            "INSERT OR IGNORE INTO sync_peer(device) VALUES (?1)",
+            [&pkg.from],
+        )?;
+        let (sent_before, _) = peer_marks(&tx, &pkg.from)?;
+        // Bestätigung zuerst: Was der Absender schon von hier hat, ist kein Konflikt.
+        tx.execute(
+            "UPDATE sync_peer SET sent_upto = max(sent_upto, ?2) WHERE device = ?1",
+            params![pkg.from, pkg.ack],
+        )?;
+        let (sent, received) = peer_marks(&tx, &pkg.from)?;
+        let mut cache: HashMap<String, Vec<String>> = HashMap::new();
+
+        for rc in &pkg.rows {
+            let keys = key_cols(&rc.table)?;
+            if !cache.contains_key(&rc.table) {
+                cache.insert(rc.table.clone(), columns(&tx, &rc.table)?);
+            }
+            let cols = &cache[&rc.table];
+            if rc.data.keys().any(|k| !cols.contains(k)) {
+                return Err(CoreError::Data(format!(
+                    "Unbekannte Spalte in „{}“ im Abgleichpaket.",
+                    rc.table
+                )));
+            }
+            let (pk, pkv) = pk_of(keys, &rc.data)?;
+            match read_row(&tx, &rc.table, cols, keys, &pkv)? {
+                None if rc.disputed.is_some() => rep.older += 1,
+                None => {
+                    let tomb: Option<String> = tx
+                        .query_row(
+                            "SELECT hlc FROM tombstone WHERE tbl = ?1 AND pk = ?2",
+                            params![rc.table, pk],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    match insert_row(&tx, rc) {
+                        Ok(_) => {
+                            rep.rows += 1;
+                            if let Some(th) = tomb.filter(|th| th.as_str() > sent_before.as_str()) {
+                                note(
+                                    &tx,
+                                    ConflictKind::DeletedHereChangedThere,
+                                    &rc.table,
+                                    &pk,
+                                    None,
+                                    Some(json_text(&rc.data)),
+                                    Some(&th),
+                                    Some(&rc.hlc),
+                                    Some(&rc.origin),
+                                )?;
+                                rep.notices += 1;
+                            }
+                        }
+                        Err(e) if is_constraint(&e) => {
+                            note(
+                                &tx,
+                                ConflictKind::Duplicate,
+                                &rc.table,
+                                &pk,
+                                None,
+                                Some(json_text(&rc.data)),
+                                None,
+                                Some(&rc.hlc),
+                                Some(&rc.origin),
+                            )?;
+                            rep.notices += 1;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                Some((local, lhlc)) => {
+                    let same = rc.data.iter().all(|(k, v)| local.get(k) == Some(v));
+                    if let Some(h) = &rc.disputed {
+                        // Gegenstück eines Konflikts beim Absender: nie übernehmen. Steht hier noch
+                        // derselbe Wert wie dort im Konflikt, denselben Konflikt anlegen.
+                        if !same && *h == lhlc {
+                            note(
+                                &tx,
+                                ConflictKind::Grade,
+                                &rc.table,
+                                &pk,
+                                Some(json_text(&local)),
+                                Some(json_text(&rc.data)),
+                                Some(&lhlc),
+                                Some(&rc.hlc),
+                                Some(&rc.origin),
+                            )?;
+                            rep.conflicts += 1;
+                        } else {
+                            rep.older += 1;
+                        }
+                        continue;
+                    }
+                    // gleichzeitig: hier geändert, ohne dass der Partner es bestätigt hat, und dort
+                    // geändert, ohne dass es hier schon angekommen war – unabhängig davon, wer zuerst war
+                    let concurrent = lhlc.as_str() > sent.as_str() && rc.hlc > received;
+                    if !same && concurrent && GRADE_TABLES.contains(&rc.table.as_str()) {
+                        note(
+                            &tx,
+                            ConflictKind::Grade,
+                            &rc.table,
+                            &pk,
+                            Some(json_text(&local)),
+                            Some(json_text(&rc.data)),
+                            Some(&lhlc),
+                            Some(&rc.hlc),
+                            Some(&rc.origin),
+                        )?;
+                        rep.conflicts += 1;
+                        continue;
+                    }
+                    if rc.hlc <= lhlc {
+                        rep.older += 1;
+                        continue;
+                    }
+                    match update_row(&tx, &rc.table, keys, &pkv, &rc.data, &rc.hlc, &rc.origin) {
+                        Ok(_) => {
+                            if !same {
+                                rep.rows += 1;
+                            }
+                        }
+                        Err(e) if is_constraint(&e) => {
+                            note(
+                                &tx,
+                                ConflictKind::Duplicate,
+                                &rc.table,
+                                &pk,
+                                Some(json_text(&local)),
+                                Some(json_text(&rc.data)),
+                                Some(&lhlc),
+                                Some(&rc.hlc),
+                                Some(&rc.origin),
+                            )?;
+                            rep.notices += 1;
+                            continue;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                    // Ein offener Notenkonflikt ist damit erledigt (anderes Gerät hat entschieden).
+                    tx.execute(
+                        "DELETE FROM sync_conflict WHERE kind = 'grade' AND tbl = ?1 AND pk = ?2",
+                        params![rc.table, pk],
+                    )?;
+                }
+            }
+        }
+
+        for tb in &pkg.tombstones {
+            let keys = key_cols(&tb.table)?;
+            let pkv: Vec<Value> = serde_json::from_str(&tb.pk)
+                .map_err(|_| invalid("Löschmarke im Abgleichpaket ist unlesbar."))?;
+            if pkv.len() != keys.len() {
+                return Err(invalid(
+                    "Löschmarke im Abgleichpaket passt nicht zur Tabelle.",
+                ));
+            }
+            if !cache.contains_key(&tb.table) {
+                cache.insert(tb.table.clone(), columns(&tx, &tb.table)?);
+            }
+            let cols = &cache[&tb.table];
+            match read_row(&tx, &tb.table, cols, keys, &pkv)? {
+                Some((local, lhlc)) => {
+                    if lhlc.as_str() > sent.as_str() {
+                        // Hier seit dem letzten Abgleich geändert: Die Änderung gewinnt.
+                        note(
+                            &tx,
+                            ConflictKind::ChangedHereDeletedThere,
+                            &tb.table,
+                            &tb.pk,
+                            Some(json_text(&local)),
+                            None,
+                            Some(&lhlc),
+                            Some(&tb.hlc),
+                            Some(&tb.origin),
+                        )?;
+                        rep.notices += 1;
+                        continue;
+                    }
+                    tx.execute(
+                        &format!("DELETE FROM {} WHERE {}", tb.table, where_keys(keys, 1)),
+                        params_from_iter(pkv.iter().map(to_sql)),
+                    )?;
+                    tx.execute(
+                        "UPDATE tombstone SET hlc = ?3, origin = ?4 WHERE tbl = ?1 AND pk = ?2",
+                        params![tb.table, tb.pk, tb.hlc, tb.origin],
+                    )?;
+                    rep.deletes += 1;
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO tombstone(tbl, pk, hlc, origin) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(tbl, pk) DO UPDATE SET hlc = excluded.hlc, origin = excluded.origin
+                         WHERE excluded.hlc > tombstone.hlc",
+                        params![tb.table, tb.pk, tb.hlc, tb.origin],
+                    )?;
+                }
+            }
+        }
+
+        remove_orphans(&tx, &mut rep)?;
+        merge_timetables(&tx, &mut rep)?;
+        tx.execute(
+            "UPDATE sync_peer SET received_upto = max(received_upto, ?2), last_sync = ?3 WHERE device = ?1",
+            params![pkg.from, pkg.upto, now()],
+        )?;
+        tx.commit()?;
+        Ok(rep)
+    }
+
+    /// Offene Einträge „Bitte entscheiden“ und Hinweise, älteste zuerst.
+    pub fn sync_conflicts(&self) -> Result<Vec<SyncConflict>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, kind, tbl, pk, local, remote, local_hlc, remote_hlc, remote_origin, created
+             FROM sync_conflict WHERE dismissed = 0 ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                SyncConflict {
+                    id: r.get(0)?,
+                    kind: ConflictKind::Grade,
+                    table: r.get(2)?,
+                    pk: r.get(3)?,
+                    local: r.get(4)?,
+                    remote: r.get(5)?,
+                    local_hlc: r.get(6)?,
+                    remote_hlc: r.get(7)?,
+                    remote_origin: r.get(8)?,
+                    created: r.get(9)?,
+                },
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (_, kind, mut c) = row?;
+            c.kind = ConflictKind::parse(&kind)
+                .ok_or_else(|| CoreError::Data(format!("Unbekannte Konfliktart „{kind}“")))?;
+            out.push(c);
+        }
+        Ok(out)
+    }
+
+    /// Notenkonflikt entscheiden: eigenen Wert behalten oder den des anderen Geräts übernehmen.
+    /// Die Entscheidung wird als neue Änderung beim nächsten Abgleich weitergegeben.
+    pub fn resolve_conflict(&mut self, id: i64, keep_local: bool) -> Result<(), CoreError> {
+        let c = self
+            .sync_conflicts()?
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| invalid("Diesen Eintrag gibt es nicht mehr."))?;
+        if c.kind != ConflictKind::Grade {
+            return self.dismiss_conflict(id);
+        }
+        let keys = key_cols(&c.table)?;
+        let pkv: Vec<Value> =
+            serde_json::from_str(&c.pk).map_err(|_| invalid("Schlüssel unlesbar."))?;
+        let tx = self.conn_mut().transaction()?;
+        if keep_local {
+            tx.execute(
+                &format!(
+                    "UPDATE {} SET hlc = nokus_hlc(), origin = nokus_origin() WHERE {}",
+                    c.table,
+                    where_keys(keys, 1)
+                ),
+                params_from_iter(pkv.iter().map(to_sql)),
+            )?;
+        } else {
+            let remote: Map<String, Value> = c
+                .remote
+                .as_deref()
+                .and_then(|r| serde_json::from_str(r).ok())
+                .ok_or_else(|| invalid("Wert des anderen Geräts unlesbar."))?;
+            let hlc: String = tx.query_row("SELECT nokus_hlc()", [], |r| r.get(0))?;
+            let origin: String = tx.query_row("SELECT nokus_origin()", [], |r| r.get(0))?;
+            let changed = update_row(&tx, &c.table, keys, &pkv, &remote, &hlc, &origin)?;
+            if changed == 0 {
+                insert_row(
+                    &tx,
+                    &RowChange {
+                        table: c.table.clone(),
+                        hlc,
+                        origin,
+                        data: remote,
+                        disputed: None,
+                    },
+                )?;
+            }
+        }
+        tx.execute("DELETE FROM sync_conflict WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Hinweis ausblenden (kommt für denselben Fall nicht wieder).
+    pub fn dismiss_conflict(&mut self, id: i64) -> Result<(), CoreError> {
+        self.conn()
+            .execute("UPDATE sync_conflict SET dismissed = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    struct Pair {
+        _dir: tempfile::TempDir,
+        a: Store,
+        b: Store,
+        ida: String,
+        idb: String,
+    }
+
+    fn pair() -> Pair {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Store::open(&dir.path().join("ipad.db"), &[1u8; 32]).unwrap();
+        let b = Store::open(&dir.path().join("pc.db"), &[2u8; 32]).unwrap();
+        let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
+        Pair {
+            _dir: dir,
+            a,
+            b,
+            ida,
+            idb,
+        }
+    }
+
+    fn send(from: &Store, to: &mut Store, to_id: &str) -> ApplyReport {
+        let pkg = from.export_changes(to_id).unwrap();
+        // immer über die Bytes, wie später beim Transport
+        let pkg = Package::from_json(&pkg.to_json().unwrap()).unwrap();
+        to.apply_changes(&pkg).unwrap()
+    }
+
+    /// Hin und zurück, zweimal (damit auch die Bestätigungen ankommen).
+    fn sync(p: &mut Pair) {
+        for _ in 0..2 {
+            send(&p.a, &mut p.b, &p.idb);
+            send(&p.b, &mut p.a, &p.ida);
+        }
+    }
+
+    fn snapshot(s: &Store) -> Vec<String> {
+        let mut out = Vec::new();
+        for (t, keys) in SYNC_TABLES {
+            let cols = columns(s.conn(), t).unwrap();
+            let sql = format!(
+                "SELECT {}, hlc FROM {t} ORDER BY {}",
+                cols.join(", "),
+                keys.join(", ")
+            );
+            let mut st = s.conn().prepare(&sql).unwrap();
+            let rows = st
+                .query_map([], |r| {
+                    let mut line = format!("{t}:");
+                    for i in 0..=cols.len() {
+                        line.push_str(&format!("{:?}|", r.get::<_, SqlValue>(i)?));
+                    }
+                    Ok(line)
+                })
+                .unwrap();
+            for r in rows {
+                out.push(r.unwrap());
+            }
+        }
+        out
+    }
+
+    fn one(s: &Store, sql: &str) -> String {
+        s.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    fn count(s: &Store, sql: &str) -> i64 {
+        s.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    fn with_demo() -> Pair {
+        let mut p = pair();
+        crate::demo::build(&mut p.a, date!(2026 - 11 - 30)).unwrap();
+        sync(&mut p);
+        p
+    }
+
+    fn kinds(s: &Store) -> Vec<ConflictKind> {
+        s.sync_conflicts().unwrap().iter().map(|c| c.kind).collect()
+    }
+
+    #[test]
+    fn leeres_geraet_bekommt_alles() {
+        let mut p = pair();
+        crate::demo::build(&mut p.a, date!(2026 - 11 - 30)).unwrap();
+        let rep = send(&p.a, &mut p.b, &p.idb);
+        assert!(rep.rows > 1000, "nur {} Zeilen", rep.rows);
+        assert_eq!((rep.conflicts, rep.notices), (0, 0));
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        // Zurück kommt nichts: alles stammt vom iPad
+        assert!(p.b.export_changes(&p.ida).unwrap().is_empty());
+    }
+
+    #[test]
+    fn bestaetigtes_wird_nicht_erneut_geschickt() {
+        let mut p = with_demo();
+        assert!(p.a.export_changes(&p.idb).unwrap().is_empty());
+        assert!(p.b.export_changes(&p.ida).unwrap().is_empty());
+        // erneutes Einspielen alter Änderungen ändert nichts
+        let snap = snapshot(&p.b);
+        p.a.conn()
+            .execute("UPDATE sync_peer SET sent_upto = ''", [])
+            .unwrap();
+        let rep = send(&p.a, &mut p.b, &p.idb);
+        assert_eq!(rep.rows, 0);
+        assert_eq!(snap, snapshot(&p.b));
+    }
+
+    #[test]
+    fn aenderungen_in_beide_richtungen() {
+        let mut p = with_demo();
+        p.b.conn()
+            .execute(
+                "UPDATE course SET obsidian_name = 'PC' WHERE label LIKE 'Q2%'",
+                [],
+            )
+            .unwrap();
+        p.a.conn()
+            .execute(
+                "UPDATE lesson SET topic = 'iPad' WHERE rowid = (SELECT min(rowid) FROM lesson)",
+                [],
+            )
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(
+            one(
+                &p.a,
+                "SELECT obsidian_name FROM course WHERE label LIKE 'Q2%' LIMIT 1"
+            ),
+            "PC"
+        );
+        assert_eq!(
+            count(&p.b, "SELECT count(*) FROM lesson WHERE topic = 'iPad'"),
+            1
+        );
+    }
+
+    #[test]
+    fn neuere_aenderung_gewinnt_ausser_bei_noten() {
+        let mut p = with_demo();
+        let set = "UPDATE course SET obsidian_name = ?1 WHERE label LIKE 'Q2%'";
+        p.a.conn().execute(set, ["zuerst"]).unwrap();
+        p.b.conn().execute(set, ["danach"]).unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(
+            one(
+                &p.a,
+                "SELECT obsidian_name FROM course WHERE label LIKE 'Q2%' LIMIT 1"
+            ),
+            "danach"
+        );
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn notenkonflikt_wird_vorgelegt_und_entschieden() {
+        let mut p = with_demo();
+        let key = one(
+            &p.a,
+            "SELECT assessment || '|' || person FROM score ORDER BY assessment, person LIMIT 1",
+        );
+        let (asm, person) = key.split_once('|').unwrap();
+        let set = "UPDATE score SET raw = ?1 WHERE assessment = ?2 AND person = ?3";
+        p.a.conn().execute(set, ["11", asm, person]).unwrap();
+        p.b.conn().execute(set, ["7", asm, person]).unwrap();
+        let rep = send(&p.a, &mut p.b, &p.idb);
+        assert_eq!(rep.conflicts, 1);
+        send(&p.b, &mut p.a, &p.ida);
+        let raw = "SELECT raw FROM score ORDER BY assessment, person LIMIT 1";
+        // beide behalten ihren Wert, beide legen vor
+        assert_eq!(one(&p.a, raw), "11");
+        assert_eq!(one(&p.b, raw), "7");
+        let ca = p.a.sync_conflicts().unwrap();
+        assert_eq!(ca.len(), 1);
+        assert_eq!(ca[0].kind, ConflictKind::Grade);
+        assert!(ca[0].remote.as_deref().unwrap().contains("\"7\""));
+        assert_eq!(kinds(&p.b), vec![ConflictKind::Grade]);
+
+        // Am PC entschieden: Wert vom iPad übernehmen
+        let id = p.b.sync_conflicts().unwrap()[0].id;
+        p.b.resolve_conflict(id, false).unwrap();
+        assert_eq!(one(&p.b, raw), "11");
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+        assert!(p.b.sync_conflicts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn eigenen_wert_behalten_setzt_sich_durch() {
+        let mut p = with_demo();
+        let key = one(
+            &p.a,
+            "SELECT assessment || '|' || person FROM score ORDER BY assessment, person LIMIT 1",
+        );
+        let (asm, person) = key.split_once('|').unwrap();
+        let set = "UPDATE score SET raw = ?1 WHERE assessment = ?2 AND person = ?3";
+        p.a.conn().execute(set, ["2", asm, person]).unwrap();
+        p.b.conn().execute(set, ["4", asm, person]).unwrap();
+        sync(&mut p);
+        let id = p.a.sync_conflicts().unwrap()[0].id;
+        p.a.resolve_conflict(id, true).unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        let raw = "SELECT raw FROM score ORDER BY assessment, person LIMIT 1";
+        assert_eq!(one(&p.b, raw), "2");
+        assert!(p.b.sync_conflicts().unwrap().is_empty());
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn notenkonflikt_unabhaengig_von_reihenfolge_und_richtung() {
+        let mut p = with_demo();
+        let set = "UPDATE score SET raw = ?1 WHERE rowid = (SELECT min(rowid) FROM score)";
+        let raw = "SELECT raw FROM score WHERE rowid = (SELECT min(rowid) FROM score)";
+        // PC zuerst, dann iPad; zuerst geht das Paket vom PC zum iPad
+        p.b.conn().execute(set, ["3"]).unwrap();
+        p.a.conn().execute(set, ["5"]).unwrap();
+        send(&p.b, &mut p.a, &p.ida);
+        send(&p.a, &mut p.b, &p.idb);
+        send(&p.b, &mut p.a, &p.ida);
+        assert_eq!((one(&p.a, raw), one(&p.b, raw)), ("5".into(), "3".into()));
+        assert_eq!(kinds(&p.a), vec![ConflictKind::Grade]);
+        assert_eq!(kinds(&p.b), vec![ConflictKind::Grade]);
+        // iPad entscheidet, während vom PC noch ein altes Paket unterwegs ist
+        let old_from_pc = p.b.export_changes(&p.ida).unwrap();
+        let id = p.a.sync_conflicts().unwrap()[0].id;
+        p.a.resolve_conflict(id, false).unwrap();
+        p.a.apply_changes(&old_from_pc).unwrap();
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+        sync(&mut p);
+        assert_eq!((one(&p.a, raw), one(&p.b, raw)), ("3".into(), "3".into()));
+        assert!(p.b.sync_conflicts().unwrap().is_empty());
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+    }
+
+    #[test]
+    fn nacheinander_gesetzte_noten_sind_kein_konflikt() {
+        let mut p = with_demo();
+        let set = "UPDATE score SET raw = ?1 WHERE rowid = (SELECT min(rowid) FROM score)";
+        p.a.conn().execute(set, ["9"]).unwrap();
+        sync(&mut p);
+        p.b.conn().execute(set, ["10"]).unwrap();
+        sync(&mut p);
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+    }
+
+    #[test]
+    fn loeschung_wird_uebernommen() {
+        let mut p = with_demo();
+        let before = count(&p.b, "SELECT count(*) FROM score");
+        p.a.conn()
+            .execute(
+                "DELETE FROM score WHERE rowid = (SELECT min(rowid) FROM score)",
+                [],
+            )
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(count(&p.b, "SELECT count(*) FROM score"), before - 1);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert!(p.b.sync_conflicts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn aenderung_gewinnt_gegen_loeschung() {
+        let mut p = with_demo();
+        let id = one(&p.a, "SELECT id FROM calendar_exception LIMIT 1");
+        p.a.conn()
+            .execute("DELETE FROM calendar_exception WHERE id = ?1", [&id])
+            .unwrap();
+        p.b.conn()
+            .execute(
+                "UPDATE calendar_exception SET label = 'geändert' WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(
+            count(
+                &p.a,
+                "SELECT count(*) FROM calendar_exception WHERE label = 'geändert'"
+            ),
+            1
+        );
+        assert_eq!(kinds(&p.a), vec![ConflictKind::DeletedHereChangedThere]);
+        assert_eq!(kinds(&p.b), vec![ConflictKind::ChangedHereDeletedThere]);
+        // Ausblenden
+        let cid = p.a.sync_conflicts().unwrap()[0].id;
+        p.a.dismiss_conflict(cid).unwrap();
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn verwaiste_eintraege_entfallen_mit_hinweis() {
+        let mut p = with_demo();
+        // iPad löscht eine Leistung samt Werten, PC ändert gleichzeitig einen Wert
+        let key = one(
+            &p.a,
+            "SELECT assessment || '|' || person FROM score LIMIT 1",
+        );
+        let (asm, person) = key.split_once('|').unwrap();
+        p.a.conn()
+            .execute("DELETE FROM score WHERE assessment = ?1", [asm])
+            .unwrap();
+        p.a.conn()
+            .execute("DELETE FROM assessment WHERE id = ?1", [asm])
+            .unwrap();
+        p.b.conn()
+            .execute(
+                "UPDATE score SET raw = 'X13' WHERE assessment = ?1 AND person = ?2",
+                [asm, person],
+            )
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(
+            count(&p.a, "SELECT count(*) FROM score WHERE raw = 'X13'"),
+            0
+        );
+        let mut all = kinds(&p.a);
+        all.extend(kinds(&p.b));
+        assert!(all.contains(&ConflictKind::Orphan), "{all:?}");
+    }
+
+    #[test]
+    fn gleicher_stundenplan_auf_beiden_geraeten_bleibt_einmal() {
+        let mut p = with_demo();
+        let year = p.a.school_years().unwrap()[0].id;
+        let tv = p.a.timetable_versions(year).unwrap();
+        let slots = tv.last().unwrap().slots.clone();
+        let fresh = |v: &[crate::schedule::Slot]| -> Vec<crate::schedule::Slot> {
+            v.iter()
+                .cloned()
+                .map(|mut s| {
+                    s.id = uuid::Uuid::now_v7();
+                    s
+                })
+                .collect()
+        };
+        let from = date!(2027 - 02 - 01);
+        p.a.save_timetable(year, from, &fresh(&slots), "test")
+            .unwrap();
+        p.b.save_timetable(year, from, &fresh(&slots), "test")
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(
+            count(
+                &p.a,
+                "SELECT count(*) FROM timetable_version WHERE valid_from = '2027-02-01'"
+            ),
+            1
+        );
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+
+        // verschiedene Stundenpläne ab demselben Datum: Hinweis
+        let from = date!(2027 - 03 - 01);
+        p.a.save_timetable(year, from, &fresh(&slots), "test")
+            .unwrap();
+        p.b.save_timetable(year, from, &fresh(&slots[1..]), "test")
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(kinds(&p.a), vec![ConflictKind::Timetable]);
+    }
+
+    #[test]
+    fn falsche_pakete_werden_abgelehnt() {
+        let mut p = pair();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.to = "jemand".into();
+        assert!(p.b.apply_changes(&pkg).is_err());
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.schema += 1;
+        assert!(p.b.apply_changes(&pkg).is_err());
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.rows.push(RowChange {
+            table: "ops".into(),
+            hlc: "1".into(),
+            origin: "x".into(),
+            data: Map::new(),
+            disputed: None,
+        });
+        assert!(p.b.apply_changes(&pkg).is_err());
+        assert!(p.a.export_changes(&p.ida).is_err());
+        assert!(Package::from_json(b"kein json").is_err());
+    }
+
+    #[test]
+    fn schluessel_wie_in_der_loeschmarke() {
+        // Schlüssel aus dem Paket muss genau so aussehen wie json_array() in den Triggern
+        let p = pair();
+        let sql: String =
+            p.a.conn()
+                .query_row("SELECT json_array('ä/\"x', 2)", [], |r| r.get(0))
+                .unwrap();
+        let mut m = Map::new();
+        m.insert("a".into(), Value::String("ä/\"x".into()));
+        m.insert("b".into(), Value::from(2));
+        assert_eq!(pk_of(&["a", "b"], &m).unwrap().0, sql);
+    }
+}

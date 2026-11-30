@@ -20,6 +20,7 @@ pub mod noten42;
 pub mod nrw;
 pub mod obsidian;
 pub mod periods;
+pub mod replica;
 pub mod report;
 pub mod schedule;
 pub mod setup;

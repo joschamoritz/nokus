@@ -171,6 +171,17 @@ const MIGRATIONS: &[&str] = &[
      );",
     // 11: Sync-Grundlage – Zeilenversion (hlc, origin), Löschmarken, Trigger (SQL aus syncmeta.rs)
     "-- syncmeta",
+    // 12: Abgleich – Stand je Partnergerät und Liste „Bitte entscheiden“ (beides nur lokal)
+    "CREATE TABLE sync_peer (
+        device TEXT PRIMARY KEY, sent_upto TEXT NOT NULL DEFAULT '',
+        received_upto TEXT NOT NULL DEFAULT '', last_sync TEXT
+     );
+     CREATE TABLE sync_conflict (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, tbl TEXT NOT NULL,
+        pk TEXT NOT NULL, local TEXT, remote TEXT, local_hlc TEXT, remote_hlc TEXT,
+        remote_origin TEXT, created TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (kind, tbl, pk)
+     );",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -275,6 +286,13 @@ impl Store {
 
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    /// Fremde Zeitstempel in die eigene Uhr übernehmen (nach dem Zusammenführen).
+    pub(crate) fn observe_hlc(&self, hlc: &str) {
+        if let Ok(mut c) = self.clock.lock() {
+            c.observe(hlc);
+        }
     }
 
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
