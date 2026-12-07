@@ -11,7 +11,7 @@ use nokus_core::calendar::{BellSchedule, ExceptionKind, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
 use nokus_core::sync::DeviationKind;
-use nokus_core::{grades, ical, nrw, setup, teaching};
+use nokus_core::{grades, ical, laender, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
 use uuid::Uuid;
@@ -181,6 +181,20 @@ pub struct CalendarSummary {
     pub public_holidays: u32,
     /// false: Für dieses Schuljahr ist keine Ferienordnung hinterlegt → ics-Datei wählen
     pub holidays_available: bool,
+    /// Name des Bundeslandes, z. B. „Bayern“
+    pub land_name: String,
+}
+
+/// Bundesland zur Auswahl je Schuljahr.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LandInfo {
+    /// Kürzel, z. B. „NW“, „BY“
+    pub code: String,
+    pub name: String,
+    /// Fristen und Rechtsgrundlagen sind für dieses Land geprüft hinterlegt
+    pub legal_checked: bool,
+    /// Schuljahre mit hinterlegten Ferien, z. B. „2026/27“
+    pub holiday_years: Vec<String>,
 }
 
 /// Vorschlag für einen beweglichen Ferientag.
@@ -508,23 +522,57 @@ impl NokusStore {
         let y = id(&school_year_id)?;
         let mut store = self.lock()?;
         let year = find_year(&store, y)?;
-        let holidays = nrw::holidays(year.start, year.end);
-        let public = nrw::public_holidays(year.start, year.end);
+        let land = laender::code(&year.land);
+        let holidays = laender::holidays(&land, year.start, year.end);
+        let public = laender::public_holidays(&land, year.start, year.end);
+        let (src_h, src_p) = if land == "NW" {
+            ("nrw".to_string(), "ftg-nrw".to_string())
+        } else {
+            (
+                format!("ferien-{}", land.to_lowercase()),
+                format!("ftg-{}", land.to_lowercase()),
+            )
+        };
         let mut kinds = vec![ExceptionKind::PublicHoliday];
         if holidays.is_some() {
             kinds.push(ExceptionKind::Holiday);
         }
         store.remove_exceptions(y, &kinds, &[])?;
         if let Some(h) = &holidays {
-            store.add_exceptions(y, h, "nrw")?;
+            store.add_exceptions(y, h, &src_h)?;
         }
-        store.add_exceptions(y, &public, "ftg-nrw")?;
+        store.add_exceptions(y, &public, &src_p)?;
         store.apply_schedule(&year, year.start)?;
         Ok(CalendarSummary {
             holidays: holidays.as_ref().map_or(0, |h| h.len() as u32),
             public_holidays: public.len() as u32,
             holidays_available: holidays.is_some(),
+            land_name: laender::name(&land).to_string(),
         })
+    }
+
+    /// Alle Bundesländer mit Stand der hinterlegten Daten.
+    pub fn laender(&self) -> Result<Vec<LandInfo>, NokusError> {
+        Ok(laender::laender()
+            .into_iter()
+            .map(|l| LandInfo {
+                code: l.code,
+                name: l.name,
+                legal_checked: l.legal_checked,
+                holiday_years: l.holiday_years,
+            })
+            .collect())
+    }
+
+    /// Bundesland des Schuljahres setzen und Ferien und Feiertage dafür neu laden.
+    pub fn set_school_year_land(
+        &self,
+        school_year_id: String,
+        land: String,
+    ) -> Result<CalendarSummary, NokusError> {
+        self.lock()?
+            .set_school_year_land(id(&school_year_id)?, &land)?;
+        self.load_official_calendar(school_year_id)
     }
 
     /// Vorschläge für bewegliche Ferientage (Rosenmontag, Freitage nach Himmelfahrt und
@@ -538,7 +586,7 @@ impl NokusStore {
         let year = find_year(&store, y)?;
         let existing = store.exceptions(y)?;
         Ok(
-            nrw::movable_day_suggestions(year.start, year.end, &existing)
+            laender::movable_day_suggestions(&year.land, year.start, year.end, &existing)
                 .into_iter()
                 .map(|(d, label)| FreeDayProposal {
                     day: d.to_string(),
@@ -2334,6 +2382,98 @@ pub struct PersonReportInfo {
     pub year_grade: Option<String>,
     /// z. B. „Mahnung (2. Halbjahr) am 2027-03-10“
     pub warnings: Vec<String>,
+    /// Gesprächsnotizen, neueste zuerst
+    pub notes: Vec<PersonNoteInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct PersonNoteInfo {
+    pub id: String,
+    pub date: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ProfileImpressionInfo {
+    pub lesson_id: String,
+    pub date: String,
+    pub value: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ProfileMarkInfo {
+    pub lesson_id: String,
+    pub date: String,
+    /// "homework_missing" oder "material_missing"
+    pub kind: String,
+}
+
+/// Personenprofil: alles zu einer Person in einem Halbjahr (Notenbesprechung, Elternsprechtag).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct PersonProfileInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub course_label: String,
+    pub half: u8,
+    pub start: String,
+    pub end: String,
+    pub proposal: Option<String>,
+    pub proposal_alternative: Option<String>,
+    pub set_grade: Option<String>,
+    /// neueste zuerst
+    pub impressions: Vec<ProfileImpressionInfo>,
+    pub marks: Vec<ProfileMarkInfo>,
+    pub scores: Vec<ReportLineInfo>,
+    /// neueste zuerst
+    pub absences: Vec<AbsenceEntryInfo>,
+    pub absence_total: u32,
+    pub absence_excused: u32,
+    pub absence_unexcused: u32,
+    pub absence_open: u32,
+    pub warnings: Vec<String>,
+    pub notes: Vec<PersonNoteInfo>,
+}
+
+fn warning_text((k, h, d): (String, u8, time::Date)) -> String {
+    let what = match k.as_str() {
+        "mahnung" => "Mahnung",
+        "rueckmeldung" => "Quartalsrückmeldung",
+        _ => "Zeugnisvermerk",
+    };
+    format!("{what} ({h}. Halbjahr) am {d}")
+}
+
+fn note_info(n: nokus_core::profile::PersonNote) -> PersonNoteInfo {
+    PersonNoteInfo {
+        id: n.id.to_string(),
+        date: n.date.to_string(),
+        text: n.text,
+    }
+}
+
+fn score_line_info(s: nokus_core::report::ScoreLine) -> ReportLineInfo {
+    ReportLineInfo {
+        date: s.date.to_string(),
+        title: s.label,
+        value: s.value,
+        detail: if s.counts {
+            s.area
+        } else {
+            format!("{} (zählt nicht)", s.area)
+        },
+    }
+}
+
+fn absence_info(a: nokus_core::absences::AbsenceEntry) -> AbsenceEntryInfo {
+    AbsenceEntryInfo {
+        lesson_id: a.lesson.to_string(),
+        date: a.date.to_string(),
+        start: a.start,
+        periods: a.periods,
+        excused: a.excused.as_str().into(),
+    }
 }
 
 #[uniffi::export]
@@ -2423,37 +2563,14 @@ impl NokusStore {
                             detail: i.comment,
                         })
                         .collect(),
-                    scores: h
-                        .scores
-                        .into_iter()
-                        .map(|s| ReportLineInfo {
-                            date: s.date.to_string(),
-                            title: s.label,
-                            value: s.value,
-                            detail: if s.counts {
-                                s.area
-                            } else {
-                                format!("{} (zählt nicht)", s.area)
-                            },
-                        })
-                        .collect(),
+                    scores: h.scores.into_iter().map(score_line_info).collect(),
                     set_grade: h.set_grade,
                     part_grades: h
                         .part_grades
                         .into_iter()
                         .map(|(part, value)| PartGradeInfo { part, value })
                         .collect(),
-                    absences: h
-                        .absences
-                        .into_iter()
-                        .map(|a| AbsenceEntryInfo {
-                            lesson_id: a.lesson.to_string(),
-                            date: a.date.to_string(),
-                            start: a.start,
-                            periods: a.periods,
-                            excused: a.excused.as_str().into(),
-                        })
-                        .collect(),
+                    absences: h.absences.into_iter().map(absence_info).collect(),
                     absence_total: h.absence_totals.total,
                     absence_excused: h.absence_totals.excused,
                     absence_unexcused: h.absence_totals.unexcused,
@@ -2462,19 +2579,84 @@ impl NokusStore {
                 })
                 .collect(),
             year_grade: r.year_grade,
-            warnings: r
-                .warnings
+            warnings: r.warnings.into_iter().map(warning_text).collect(),
+            notes: r.notes.into_iter().map(note_info).collect(),
+        })
+    }
+
+    /// Personenprofil eines Halbjahres (Notenbesprechung, Elternsprechtag).
+    pub fn person_profile(
+        &self,
+        course_id: String,
+        person_id: String,
+        half: u8,
+        today: String,
+    ) -> Result<PersonProfileInfo, NokusError> {
+        let p =
+            self.lock()?
+                .person_profile(id(&course_id)?, id(&person_id)?, half, date(&today)?)?;
+        Ok(PersonProfileInfo {
+            person_id: p.person.to_string(),
+            last_name: p.last_name,
+            first_name: p.first_name,
+            course_label: p.course_label,
+            half: p.half,
+            start: p.start.to_string(),
+            end: p.end.to_string(),
+            proposal: p.proposal,
+            proposal_alternative: p.proposal_alternative,
+            set_grade: p.set_grade,
+            impressions: p
+                .impressions
                 .into_iter()
-                .map(|(k, h, d)| {
-                    let what = if k == "mahnung" {
-                        "Mahnung"
-                    } else {
-                        "Zeugnisvermerk"
-                    };
-                    format!("{what} ({h}. Halbjahr) am {d}")
+                .map(|i| ProfileImpressionInfo {
+                    lesson_id: i.lesson.to_string(),
+                    date: i.date.to_string(),
+                    value: i.value,
+                    comment: i.comment,
                 })
                 .collect(),
+            marks: p
+                .marks
+                .into_iter()
+                .map(|m| ProfileMarkInfo {
+                    lesson_id: m.lesson.to_string(),
+                    date: m.date.to_string(),
+                    kind: m.kind,
+                })
+                .collect(),
+            scores: p.scores.into_iter().map(score_line_info).collect(),
+            absences: p.absences.into_iter().map(absence_info).collect(),
+            absence_total: p.absence_totals.total,
+            absence_excused: p.absence_totals.excused,
+            absence_unexcused: p.absence_totals.unexcused,
+            absence_open: p.absence_totals.open,
+            warnings: p.warnings.into_iter().map(warning_text).collect(),
+            notes: p.notes.into_iter().map(note_info).collect(),
         })
+    }
+
+    /// Gesprächsnotiz anlegen (`id` leer) oder ändern; leerer Text löscht. Gibt die ID zurück.
+    pub fn save_person_note(
+        &self,
+        note_id: Option<String>,
+        course_id: String,
+        person_id: String,
+        day: String,
+        text: String,
+    ) -> Result<Option<String>, NokusError> {
+        let note = match note_id {
+            Some(s) => Some(id(&s)?),
+            None => None,
+        };
+        Ok(self
+            .lock()?
+            .save_person_note(note, id(&course_id)?, id(&person_id)?, date(&day)?, &text)?
+            .map(|u| u.to_string()))
+    }
+
+    pub fn delete_person_note(&self, note_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_person_note(id(&note_id)?)?)
     }
 }
 

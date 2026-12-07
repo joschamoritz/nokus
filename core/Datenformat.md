@@ -147,6 +147,9 @@ Merker der Abschluss-Prüfliste je `course` und `half`. `kind` `few_impressions`
 #### `lesson_mark`
 Merker an einer Stunde (`lesson`) für „Offen“. `kind` `nothing_to_record`: Die Stunde wurde am `value` (Datum) mit „nichts einzutragen“ abgehakt und steht nicht mehr unter „Stunden ohne Eintrag“.
 
+#### `person_note`
+Gesprächsnotiz (`id`) zu einer Person (`person`) in einer Lerngruppe (`course`): `date` (Tag des Gesprächs), `text` (Freitext, z. B. „Elternsprechtag: …“). Personendaten wie Eindrücke: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe.
+
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
 - `points`: Punkte `0`–`15` (Oberstufe; 15 = 1+, 0 = 6).

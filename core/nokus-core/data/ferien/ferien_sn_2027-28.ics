@@ -1,0 +1,55 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien SN//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien SN 2027-28
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271011
+DTEND;VALUE=DATE:20271024
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271223
+DTEND;VALUE=DATE:20280102
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280214
+DTEND;VALUE=DATE:20280227
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280414
+DTEND;VALUE=DATE:20280423
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280526
+DTEND;VALUE=DATE:20280527
+SUMMARY:Unterrichtsfreier Tag
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sn-2027-28-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280722
+DTEND;VALUE=DATE:20280902
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+END:VEVENT
+END:VCALENDAR

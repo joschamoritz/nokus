@@ -77,6 +77,7 @@ async function boot() {
     showMain();
     state.view = "today";
     await startDay();
+    await applyStartView();
     render();
   } else {
     $("#start").classList.remove("hidden");
@@ -569,7 +570,7 @@ async function renderBook() {
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop.replace("≈ ", ""), r.set_grade ?? ""]);
     const tr = el("tr", {},
-      el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
+      el("td", { class: "name" }, el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`)),
       hasImp && el("td", { class: "val" }, imp ? `${disp(imp.value)} (${imp.count})` : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
@@ -595,7 +596,7 @@ async function renderBook() {
   state.table = { name: `Notenliste ${state.course.label} ${state.half}. Hj`, rows: csv };
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
-    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
+    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
     b.rows.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, rows))) : el("p", { class: "empty" }, "Keine Personen."));
 }
 
@@ -611,6 +612,7 @@ async function showExplanation(b, r) {
     el("p", {}, "Vorschlag: ", el("strong", { class: "mono" }, prop)),
     el("p", {}, "Gesetzte Note: ", el("strong", { class: "mono" }, minus(r.set_grade ?? "–"))),
     el("p", { class: "note" }, "Die Note setzt die Lehrkraft. NoKuS speichert nur die gesetzte Note, nie den Vorschlag."),
+    el("button", { class: "primary", onclick: () => openProfile(r.person_id) }, "Profil öffnen"),
     el("button", { onclick: () => showReport(r.person_id) }, "Auskunft anzeigen (§ 120 Abs. 9 SchulG)"),
     el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
 }
@@ -633,7 +635,9 @@ async function showReport(person) {
     el("h3", {}, `Auskunft · ${r.first_name} ${r.last_name}`),
     el("p", { class: "muted small" }, `${r.course_label} · Mitglied seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
     r.year_grade && el("p", {}, `Jahresnote: ${minus(r.year_grade)}`),
+    (r.warnings ?? []).map((w) => el("p", { class: "small" }, warningText(w))),
     blocks,
+    (r.notes ?? []).length ? el("p", { class: "small" }, el("strong", {}, "Gesprächsnotizen: "), r.notes.map((n) => `${dateDe(n.date)} ${n.text}`).join(" · ")) : null,
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => printReport(r) }, "Drucken oder als PDF …"),
       el("button", { class: "ghost", onclick: closeDetail }, "Schließen")));

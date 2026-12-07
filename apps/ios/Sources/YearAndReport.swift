@@ -163,6 +163,11 @@ enum PersonReportPDF {
                 add("  \(ISODay.short(a.date)) \(a.start)  \(a.periods) Std.  \(ExcusedLabels.text(a.excused))")
             }
         }
+        if !r.notes.isEmpty {
+            add("")
+            add("Gesprächsnotizen:", bold: true)
+            for n in r.notes { add("  \(ISODay.short(n.date))  \(n.text)") }
+        }
         let perPage = 46
         let chunks = stride(from: 0, to: max(lines.count, 1), by: perPage).map {
             Array(lines[$0..<min($0 + perPage, lines.count)])

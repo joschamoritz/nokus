@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BB//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BB 2026-27
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261019
+DTEND;VALUE=DATE:20261031
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270103
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270201
+DTEND;VALUE=DATE:20270207
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270322
+DTEND;VALUE=DATE:20270404
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270518
+DTEND;VALUE=DATE:20270519
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270701
+DTEND;VALUE=DATE:20270815
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260709
+DTEND;VALUE=DATE:20260823
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

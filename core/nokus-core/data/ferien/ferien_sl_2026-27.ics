@@ -1,0 +1,55 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien SL//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien SL 2026-27
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261005
+DTEND;VALUE=DATE:20261017
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland\, Ferienordnung 2024/25 bis 2029/30 (Amtsblatt des Saarlandes Teil I vom 02.02.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261221
+DTEND;VALUE=DATE:20270101
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland\, Ferienordnung 2024/25 bis 2029/30 (Amtsblatt des Saarlandes Teil I vom 02.02.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270208
+DTEND;VALUE=DATE:20270213
+SUMMARY:Fastnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland\, Ferienordnung 2024/25 bis 2029/30 (Amtsblatt des Saarlandes Teil I vom 02.02.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270330
+DTEND;VALUE=DATE:20270410
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland\, Ferienordnung 2024/25 bis 2029/30 (Amtsblatt des Saarlandes Teil I vom 02.02.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270628
+DTEND;VALUE=DATE:20270807
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland\, Ferienordnung 2024/25 bis 2029/30 (Amtsblatt des Saarlandes Teil I vom 02.02.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sl-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260629
+DTEND;VALUE=DATE:20260808
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kultur Saarland (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

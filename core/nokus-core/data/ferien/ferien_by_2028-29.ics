@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BY//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BY 2028-29
+BEGIN:VEVENT
+UID:ferien-by-2028-29-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281030
+DTEND;VALUE=DATE:20281104
+SUMMARY:Unterrichtsfreie Tage um Allerheiligen
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281122
+DTEND;VALUE=DATE:20281123
+SUMMARY:Unterrichtsfreier Tag (Buß- und Bettag)
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281223
+DTEND;VALUE=DATE:20290106
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290212
+DTEND;VALUE=DATE:20290217
+SUMMARY:Frühjahrsferien
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290326
+DTEND;VALUE=DATE:20290407
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290522
+DTEND;VALUE=DATE:20290602
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-by-2028-29-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290730
+DTEND;VALUE=DATE:20290911
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+END:VEVENT
+END:VCALENDAR

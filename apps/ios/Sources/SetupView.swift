@@ -70,6 +70,7 @@ private struct SchoolYearStep: View {
     @State private var start = ISODay.date("2026-09-02") ?? .now
     @State private var end = ISODay.date("2027-07-16") ?? .now
     @State private var secondHalf = ISODay.date("2027-02-01") ?? .now
+    @State private var land = "NW"
 
     var body: some View {
         Form {
@@ -92,11 +93,14 @@ private struct SchoolYearStep: View {
                     Text("Ein erfundenes Schuljahr mit fünf Lerngruppen, Stundenplan, Eindrücken, Fehlzeiten und Noten – passend zum heutigen Datum. Deine eigenen Daten richtest du danach ein; das Beispiel bleibt davon getrennt.")
                 }
                 Section {
+                    LandPicker(laender: model.laender, selection: $land)
                     TextField("Bezeichnung", text: $label)
                     DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
                     DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
                 } footer: {
-                    Text("Bundesland: Nordrhein-Westfalen. Die Regeln in NoKuS gelten für NRW.")
+                    if let l = model.laender.first(where: { $0.code == land }) {
+                        Text(LandNames.note(l))
+                    }
                 }
                 Section {
                     DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
@@ -123,7 +127,7 @@ private struct SchoolYearStep: View {
         let ok = model.perform {
             try $0.createSchoolYear(
                 label: label, start: ISODay.string(start), end: ISODay.string(end),
-                secondHalfStart: ISODay.string(secondHalf), land: "NRW")
+                secondHalfStart: ISODay.string(secondHalf), land: land)
         }
         if ok != nil {
             model.reload()

@@ -205,6 +205,8 @@ const MIGRATIONS: &[&str] = &[
     "-- sync17",
     // 18: „Offen“ – Merker an Stunden („nichts einzutragen“) (SQL aus syncmeta.rs)
     "-- sync18",
+    // 19: Personenprofil – Gesprächsnotizen (SQL aus syncmeta.rs)
+    "-- sync19",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -300,6 +302,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_17_sql())?;
             } else if *sql == "-- sync18" {
                 tx.execute_batch(&syncmeta::migration_18_sql())?;
+            } else if *sql == "-- sync19" {
+                tx.execute_batch(&syncmeta::migration_19_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

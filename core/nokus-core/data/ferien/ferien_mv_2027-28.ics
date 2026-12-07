@@ -1,0 +1,71 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien MV//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien MV 2027-28
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271014
+DTEND;VALUE=DATE:20271024
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271222
+DTEND;VALUE=DATE:20280105
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280205
+DTEND;VALUE=DATE:20280218
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280218
+DTEND;VALUE=DATE:20280219
+SUMMARY:Schulfreier Brückentag
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280412
+DTEND;VALUE=DATE:20280422
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280526
+DTEND;VALUE=DATE:20280527
+SUMMARY:Zusätzlicher feststehender Ferientag
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280602
+DTEND;VALUE=DATE:20280607
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2027-28-8@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280626
+DTEND;VALUE=DATE:20280806
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung und Kindertagesförderung M-V\, Ferientermine allgemein bildende Schulen (land-mv.de/seite/ferientermine)
+END:VEVENT
+END:VCALENDAR

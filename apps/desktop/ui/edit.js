@@ -31,7 +31,9 @@ function yearForm() {
   const start = el("input", { type: "date", value: `${y0}-08-01`, required: true });
   const end = el("input", { type: "date", value: `${y0 + 1}-07-31`, required: true });
   const second = el("input", { type: "date", value: `${y0 + 1}-02-01`, required: true });
+  const land = landSelect("NW");
   const form = el("form", {},
+    el("label", {}, "Bundesland", land),
     el("label", {}, "Bezeichnung", label),
     el("label", {}, "Beginn", start),
     el("label", {}, "Ende", end),
@@ -40,7 +42,7 @@ function yearForm() {
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     guarded(async () => {
-      const sy = await call("create_school_year", { label: label.value, start: start.value, end: end.value, second_half_start: second.value, land: "NW" });
+      const sy = await call("create_school_year", { label: label.value, start: start.value, end: end.value, second_half_start: second.value, land: land.value });
       const c = await call("load_official_calendar", { school_year_id: sy.id });
       toast(c.holidays_available ? `Schuljahr angelegt: ${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage.` : `Schuljahr angelegt, ${c.public_holidays} Feiertage. Ferien für dieses Jahr sind nicht hinterlegt.`);
     }, async () => { await refresh(); render(); });
@@ -103,7 +105,23 @@ async function calendarBlock(y) {
     sugg.length ? el("p", { class: "small" }, "Vorschläge für bewegliche Ferientage: ",
       sugg.map((s) => el("button", { onclick: () => guarded(() => call("add_free_day", { school_year_id: y, day: s.day, label: s.label, pedagogical: false }), render) }, `${dateDe(s.day)} ${s.label}`))) : null,
     form,
-    el("button", { onclick: () => guarded(() => call("load_official_calendar", { school_year_id: y }), (c) => { toast(`${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage geladen.`); render(); }) }, "Ferien und Feiertage NRW neu laden"));
+    el("button", { onclick: () => guarded(() => call("load_official_calendar", { school_year_id: y }), (c) => { toast(`${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage geladen.`); render(); }) }, "Ferien und Feiertage neu laden"));
+}
+
+/// Auswahl des Bundeslandes; Länder ohne geprüfte Rechtsregeln sind gekennzeichnet.
+function landSelect(value) {
+  const s = el("select", {}, (state.laender ?? []).map((l) => el("option", { value: l.code }, l.legal_checked ? l.name : `${l.name} (Fristen noch nicht geprüft)`)));
+  s.value = value === "NRW" ? "NW" : value;
+  return s;
+}
+
+/// Hinweis zum Stand eines Landes: Ferienjahre, Rechtsregeln.
+function landNote(code) {
+  const l = (state.laender ?? []).find((x) => x.code === (code === "NRW" ? "NW" : code));
+  if (!l) return "";
+  const ferien = l.holiday_years.length ? `Ferien hinterlegt für ${l.holiday_years.join(", ")}.` : "Für dieses Land sind noch keine Ferien hinterlegt – Ferien als .ics-Datei einlesen oder von Hand eintragen.";
+  const recht = l.legal_checked ? "Fristen und Rechtsgrundlagen sind geprüft hinterlegt." : "Fristen (Mahnung, Zeugnisvermerk) und Rechtsgrundlagen sind für dieses Land noch nicht geprüft; NoKuS zeigt dafür keine Fristen an.";
+  return `Gesetzliche Feiertage rechnet NoKuS selbst. ${ferien} ${recht}`;
 }
 
 async function timetableBlock(y) {
@@ -361,7 +379,7 @@ const SETTINGS_PAGES = {
   sync: "Abgleich mit dem iPad",
 };
 /// Unterseiten von „Schuljahr einrichten“ führen dorthin zurück
-const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup", notes: "setup" };
+const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup" };
 
 function backBar() {
   const parent = SETTINGS_PARENT[state.settingsPage] ?? null;
@@ -381,6 +399,7 @@ function actionRow(label, onclick) {
 
 /// Einstellungen, geordnet nach Häufigkeit im Schulalltag (wie am iPad).
 async function renderSettings() {
+  if (!state.laender) state.laender = await call("laender");
   const page = state.settingsPage;
   const y = yearId();
   $("#title").textContent = page ? SETTINGS_PAGES[page] : "Einstellungen";
@@ -425,12 +444,26 @@ async function renderSettings() {
       o.demo ? null : actionRow("Als Dateien exportieren …", archiveDialog),
       o.demo ? null : el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab. „Als Dateien exportieren“ legt alles als Tabellen und Text in eine verschlüsselte ZIP-Datei – lesbar mit jedem Packprogramm, auch ohne NoKuS.")));
 
+    // Unterricht und Ansicht: was NoKuS beim Start zeigt, Themen aus Obsidian
+    const start = el("select", { style: "width: auto; margin: 0" }, START_VIEWS.map(([v, label]) => el("option", { value: v }, label)));
+    start.value = startViewSetting();
+    const startHint = el("p", { class: "muted small" }, START_VIEWS.find(([v]) => v === start.value)?.[2] ?? "");
+    start.addEventListener("change", () => {
+      localStorage.setItem("startView", start.value);
+      startHint.textContent = START_VIEWS.find(([v]) => v === start.value)?.[2] ?? "";
+    });
+    groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Unterricht und Ansicht"),
+      el("label", { class: "setrow static" }, el("span", {}, "Startansicht"), start),
+      settingsRow("Thema und Kursbuch", o.settings.notes_folder ? "Ordner gewählt" : "Obsidian-Ordner", "notes"),
+      startHint,
+      el("p", { class: "muted small" }, "Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")));
+
     // 3. Einmal am Anfang
     const years = await call("school_years");
     const sy = years.find((x) => x.id === y);
     groups.push(el("div", { class: "setgroup" },
       settingsRow("Schuljahr einrichten", sy?.label ?? "", "setup"),
-      el("p", { class: "muted small" }, "Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, WebUntis, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")));
+      el("p", { class: "muted small" }, "Zeitraum, Bundesland, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, WebUntis, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")));
   }
 
   // 4. Datenschutz und Recht
@@ -455,6 +488,7 @@ async function renderSettings() {
 
 /// Einmal zu Beginn des Schuljahres: alles, was das Jahr festlegt.
 async function renderSchoolSetup() {
+  if (!state.laender) state.laender = await call("laender");
   const y = yearId();
   const years = await call("school_years");
   const sy = years.find((x) => x.id === y);
@@ -462,15 +496,32 @@ async function renderSchoolSetup() {
   $("#view").replaceChildren(backBar(), el("div", { class: "list settings" },
     el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
       el("div", { class: "setrow static" }, el("span", {}, "Schuljahr"), el("span", { class: "muted" }, sy?.label ?? "")),
-      el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : ""))),
+      el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : "")),
+      sy ? (() => {
+        const s = landSelect(sy.land);
+        s.style.width = "auto";
+        s.style.margin = "0";
+        s.addEventListener("change", () => {
+          const name = s.options[s.selectedIndex].textContent;
+          if (!confirm(`Bundesland auf ${name} ändern? Ferien und gesetzliche Feiertage werden dafür neu geladen; eigene freie Tage bleiben.`)) {
+            s.value = sy.land === "NRW" ? "NW" : sy.land;
+            return;
+          }
+          guarded(() => call("set_school_year_land", { school_year_id: sy.id, land: s.value }), (c) => {
+            toast(`${c.land_name}: ${c.holidays_available ? c.holidays + " Ferienabschnitte, " : "keine Ferien hinterlegt, "}${c.public_holidays} Feiertage.`);
+            render();
+          });
+        });
+        return el("label", { class: "setrow static" }, el("span", {}, "Bundesland"), s);
+      })() : null,
+      sy ? el("p", { class: "muted small" }, landNote(sy.land)) : null),
     el("div", { class: "setgroup" }, el("h4", {}, "Kalender und Stundenplan"),
       settingsRow("Ferien und freie Tage", "", "calendar"),
       settingsRow("Halbjahre und Quartale", "", "periods"),
       settingsRow("Stundenplan einlesen (WebUntis oder von Hand)", "", "timetable"),
       settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis")),
     el("div", { class: "setgroup" }, el("h4", {}, "Darstellung"),
-      settingsRow("Fächerfarben", "", "colors"),
-      settingsRow("Thema und Kursbuch", o.settings.notes_folder ? "Ordner gewählt" : "", "notes"))));
+      settingsRow("Fächerfarben", "", "colors"))));
 }
 
 /// Sicherung erstellen: Passwort zweimal, Speicherort wählen.
@@ -563,6 +614,41 @@ function longDate(iso) {
 const minutes = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
 
 /// Wie am iPad: Ist heute kein Unterricht mehr, den nächsten Unterrichtstag zeigen (max. 3 Wochen).
+/// Startansicht (gilt je Gerät): [Wert, Bezeichnung, Erklärung]
+const START_VIEWS = [
+  ["lesson", "Laufende Stunde", "Läuft eine Stunde oder beginnt eine in den nächsten 10 Minuten, öffnet NoKuS sie direkt; sonst die Tagesansicht."],
+  ["day", "Tag", "Die Tagesansicht mit dem nächsten Unterrichtstag."],
+  ["week", "Woche", "Die Wochenansicht."],
+  ["open", "Offen", "„Offen“, wenn etwas ansteht; sonst die Tagesansicht."],
+];
+
+function startViewSetting() {
+  const v = localStorage.getItem("startView");
+  return START_VIEWS.some(([x]) => x === v) ? v : "lesson";
+}
+
+/// Beim Start: Ansicht nach der Einstellung wählen (nach startDay).
+async function applyStartView() {
+  const v = startViewSetting();
+  state.view = "today";
+  state.mode = v === "week" ? "week" : "day";
+  localStorage.setItem("todayMode", state.mode);
+  if (v === "lesson") {
+    const now = new Date();
+    const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const soon = hm(new Date(now.getTime() + 10 * 60000));
+    const l = (await call("lessons_on", { day: isoToday() }))
+      .find((x) => x.status !== "cancelled" && x.start <= soon && x.end > hm(now));
+    if (l) {
+      state.day = l.date;
+      state.lesson = l.id;
+    }
+  } else if (v === "open") {
+    const o = await refreshOpenCount();
+    if (o?.open) state.view = "open";
+  }
+}
+
 async function startDay() {
   const now = new Date();
   const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;

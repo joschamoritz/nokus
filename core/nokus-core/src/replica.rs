@@ -1030,6 +1030,7 @@ fn table_label(t: &str) -> &'static str {
         "warning" => "Mahnung/Vermerk",
         "year_share" | "year_grade" => "Jahresnote",
         "feedback_given" => "Rückmeldung",
+        "person_note" => "Gesprächsnotiz",
         _ => "Eintrag",
     }
 }

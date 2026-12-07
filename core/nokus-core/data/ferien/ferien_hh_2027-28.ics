@@ -1,0 +1,55 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien HH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien HH 2027-28
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271011
+DTEND;VALUE=DATE:20271023
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271220
+DTEND;VALUE=DATE:20280101
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280128
+DTEND;VALUE=DATE:20280129
+SUMMARY:Halbjahrespause (unterrichtsfrei)
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280306
+DTEND;VALUE=DATE:20280318
+SUMMARY:Frühjahrsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280522
+DTEND;VALUE=DATE:20280527
+SUMMARY:Himmelfahrt/Pfingsten
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2027-28-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280703
+DTEND;VALUE=DATE:20280812
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+END:VCALENDAR

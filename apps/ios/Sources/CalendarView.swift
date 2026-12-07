@@ -37,9 +37,9 @@ struct CalendarView: View {
                     ForEach(publicHolidays, id: \.id) { row($0) }
                 }
             } header: {
-                Text("Ferien und Feiertage NRW")
+                Text("Ferien und Feiertage · \(LandNames.name(model.schoolYear?.land ?? "NW", app: model))")
             } footer: {
-                Text("Ferien laut Ferienordnung des Schulministeriums, Feiertage nach dem Feiertagsgesetz NRW. Beides ist in NoKuS hinterlegt, es wird nichts aus dem Netz geladen. An diesen Tagen entstehen keine Stunden.")
+                Text("Ferien laut amtlicher Ferienregelung des Landes, Feiertage nach dem Feiertagsgesetz des Landes. Beides ist in NoKuS hinterlegt, es wird nichts aus dem Netz geladen. An diesen Tagen entstehen keine Stunden.")
             }
 
             if !suggestions.isEmpty {
@@ -145,7 +145,8 @@ struct CalendarView: View {
         suggestions = model.perform { try $0.movableDaySuggestions(schoolYearId: y.id) } ?? []
         if summary == nil, !entries.isEmpty {
             summary = CalendarSummary(holidays: UInt32(holidays.count), publicHolidays: UInt32(publicHolidays.count),
-                                      holidaysAvailable: !holidays.isEmpty)
+                                      holidaysAvailable: !holidays.isEmpty,
+                                      landName: LandNames.name(y.land, app: model))
         }
     }
 

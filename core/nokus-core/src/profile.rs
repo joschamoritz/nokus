@@ -1,0 +1,336 @@
+//! Personenprofil (20 Konzept/Personenprofil, Startansicht, Bundesländer.md, entschieden
+//! 07.12.2026): alles zu einer Person in einer Lerngruppe und einem Halbjahr auf einen Blick –
+//! für Notenbesprechung und Elternsprechtag. Eindrücke tragen ihre Stunde, damit sie sich im
+//! Profil nachträglich ändern lassen. Dazu Gesprächsnotizen (`person_note`).
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::Date;
+use uuid::Uuid;
+
+use crate::absences::{AbsenceEntry, AbsenceTotals};
+use crate::report::ScoreLine;
+use crate::setup::{d, pd, pu};
+use crate::store::Store;
+use crate::CoreError;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileImpression {
+    pub lesson: Uuid,
+    pub date: Date,
+    pub value: String,
+    pub comment: String,
+}
+
+/// Schnellmarkierung (HA fehlt, Material fehlt) an einem Tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileMark {
+    pub lesson: Uuid,
+    pub date: Date,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PersonNote {
+    pub id: Uuid,
+    pub date: Date,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PersonProfile {
+    pub person: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    pub course_label: String,
+    pub half: u8,
+    pub start: Date,
+    pub end: Date,
+    pub proposal: Option<String>,
+    pub proposal_alternative: Option<String>,
+    pub set_grade: Option<String>,
+    pub impressions: Vec<ProfileImpression>,
+    pub marks: Vec<ProfileMark>,
+    pub scores: Vec<ScoreLine>,
+    pub absences: Vec<AbsenceEntry>,
+    pub absence_totals: AbsenceTotals,
+    /// (Art, Halbjahr, erledigt am), alle Halbjahre
+    pub warnings: Vec<(String, u8, Date)>,
+    /// Gesprächsnotizen, neueste zuerst
+    pub notes: Vec<PersonNote>,
+}
+
+impl Store {
+    pub fn person_profile(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        half: u8,
+        today: Date,
+    ) -> Result<PersonProfile, CoreError> {
+        let report = self.person_report(course, person)?;
+        let h = report
+            .halves
+            .into_iter()
+            .find(|x| x.half == half)
+            .ok_or_else(|| CoreError::Data("Halbjahr unbekannt.".into()))?;
+        let (start, end) = (h.start, h.end);
+        let book = self.gradebook(course, half, 0, today)?;
+        let row = book.rows.into_iter().find(|r| r.person_id == person);
+        let proposal = row.as_ref().and_then(|r| r.proposal.clone());
+
+        let impressions = {
+            let mut st = self.conn().prepare(
+                "SELECT l.id, l.date, i.value, i.comment FROM impression i JOIN lesson l ON l.id = i.lesson
+                 WHERE l.course = ?1 AND i.person = ?2 AND l.date >= ?3 AND l.date <= ?4
+                 ORDER BY l.date DESC, l.start DESC",
+            )?;
+            let rows = st.query_map(
+                params![course.to_string(), person.to_string(), d(&start), d(&end)],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                },
+            )?;
+            rows.map(|row| {
+                let (l, date, value, comment) = row?;
+                Ok(ProfileImpression {
+                    lesson: pu(&l)?,
+                    date: pd(&date)?,
+                    value,
+                    comment,
+                })
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?
+        };
+        let marks = {
+            let mut st = self.conn().prepare(
+                "SELECT l.id, l.date, q.kind FROM quick_mark q JOIN lesson l ON l.id = q.lesson
+                 WHERE l.course = ?1 AND q.person = ?2 AND l.date >= ?3 AND l.date <= ?4
+                 ORDER BY l.date DESC, q.kind",
+            )?;
+            let rows = st.query_map(
+                params![course.to_string(), person.to_string(), d(&start), d(&end)],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )?;
+            rows.map(|row| {
+                let (l, date, kind) = row?;
+                Ok(ProfileMark {
+                    lesson: pu(&l)?,
+                    date: pd(&date)?,
+                    kind,
+                })
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?
+        };
+        let notes = self.person_notes(course, person)?;
+        let mut absences = h.absences;
+        absences.reverse();
+        Ok(PersonProfile {
+            person,
+            last_name: report.last_name,
+            first_name: report.first_name,
+            course_label: report.course_label,
+            half,
+            start,
+            end,
+            proposal: proposal.as_ref().map(|p| p.label.clone()),
+            proposal_alternative: proposal.and_then(|p| p.alternative),
+            set_grade: h.set_grade,
+            impressions,
+            marks,
+            scores: h.scores,
+            absences,
+            absence_totals: h.absence_totals,
+            warnings: report.warnings,
+            notes,
+        })
+    }
+
+    /// Gesprächsnotizen einer Person in einer Lerngruppe, neueste zuerst.
+    pub fn person_notes(&self, course: Uuid, person: Uuid) -> Result<Vec<PersonNote>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT id, date, text FROM person_note WHERE course = ?1 AND person = ?2
+             ORDER BY date DESC, id DESC",
+        )?;
+        let rows = st.query_map(params![course.to_string(), person.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, date, text) = row?;
+            Ok(PersonNote {
+                id: pu(&id)?,
+                date: pd(&date)?,
+                text,
+            })
+        })
+        .collect()
+    }
+
+    /// Legt eine Gesprächsnotiz an (`id = None`) oder ändert sie. Leerer Text löscht sie.
+    pub fn save_person_note(
+        &mut self,
+        id: Option<Uuid>,
+        course: Uuid,
+        person: Uuid,
+        date: Date,
+        text: &str,
+    ) -> Result<Option<Uuid>, CoreError> {
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(id) = id {
+                self.delete_person_note(id)?;
+            }
+            return Ok(None);
+        }
+        let id = id.unwrap_or_else(Uuid::now_v7);
+        let known: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT course FROM person_note WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if known.is_some_and(|c| c != course.to_string()) {
+            return Err(CoreError::Data(
+                "Notiz gehört zu einer anderen Lerngruppe.".into(),
+            ));
+        }
+        self.conn().execute(
+            "INSERT INTO person_note(id, course, person, date, text) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET date = excluded.date, text = excluded.text",
+            params![
+                id.to_string(),
+                course.to_string(),
+                person.to_string(),
+                d(&date),
+                text
+            ],
+        )?;
+        Ok(Some(id))
+    }
+
+    pub fn delete_person_note(&mut self, id: Uuid) -> Result<(), CoreError> {
+        self.conn()
+            .execute("DELETE FROM person_note WHERE id = ?1", [id.to_string()])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::WeekPattern;
+    use crate::schedule::Slot;
+    use crate::setup::ImportPerson;
+    use time::macros::{date, time};
+    use time::Weekday;
+
+    #[test]
+    fn profil_mit_stunden_markierungen_und_notizen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 11 - 01)).unwrap()[0].person_id;
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Friday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: vec![3, 4],
+            pattern: WeekPattern::All,
+            room: String::new(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 02), &[slot], "t")
+            .unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 02)).unwrap();
+        let l1 = s.lessons_on(date!(2026 - 11 - 06)).unwrap()[0].id;
+        let l2 = s.lessons_on(date!(2026 - 11 - 13)).unwrap()[0].id;
+        s.set_impression(l1, anna, Some("+"), Some("gute Beiträge"))
+            .unwrap();
+        s.set_impression(l2, anna, Some("-"), None).unwrap();
+        s.toggle_mark(l2, anna, "homework_missing").unwrap();
+
+        let p = s
+            .person_profile(c.id, anna, 1, date!(2026 - 12 - 01))
+            .unwrap();
+        assert_eq!(p.impressions.len(), 2);
+        assert_eq!(p.impressions[0].lesson, l2, "neueste zuerst");
+        assert_eq!(p.impressions[1].comment, "gute Beiträge");
+        assert_eq!(p.marks[0].kind, "homework_missing");
+        assert!(p.proposal.is_some());
+
+        // Eindruck aus dem Profil ändern: dieselbe Stunde, neuer Wert
+        s.set_impression(p.impressions[0].lesson, anna, Some("o"), None)
+            .unwrap();
+        let p = s
+            .person_profile(c.id, anna, 1, date!(2026 - 12 - 01))
+            .unwrap();
+        assert_eq!(p.impressions[0].value, "o");
+
+        // Notizen: anlegen, ändern, leerer Text löscht
+        let n = s
+            .save_person_note(
+                None,
+                c.id,
+                anna,
+                date!(2026 - 11 - 20),
+                "Elternsprechtag: Mutter da",
+            )
+            .unwrap()
+            .unwrap();
+        s.save_person_note(
+            Some(n),
+            c.id,
+            anna,
+            date!(2026 - 11 - 21),
+            "Elternsprechtag",
+        )
+        .unwrap();
+        let notes = s.person_notes(c.id, anna).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            (notes[0].date, notes[0].text.as_str()),
+            (date!(2026 - 11 - 21), "Elternsprechtag")
+        );
+        s.save_person_note(Some(n), c.id, anna, date!(2026 - 11 - 21), "  ")
+            .unwrap();
+        assert!(s.person_notes(c.id, anna).unwrap().is_empty());
+    }
+}

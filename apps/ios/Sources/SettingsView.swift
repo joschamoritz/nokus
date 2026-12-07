@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var exportSheet: PasswordExport?
     @State private var pickingBackup = false
     @State private var restoreFile: URL?
+    @AppStorage(StartView.key) private var startView = StartView.lesson.rawValue
 
     /// Kurzstatus des Abgleichs, z. B. „WLAN · zuletzt 18:42 · 2 offen“
     private var syncStatus: String {
@@ -57,13 +58,27 @@ struct SettingsView: View {
                 Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab. „Als Dateien exportieren“ legt alles als Tabellen und Text in eine verschlüsselte ZIP-Datei – lesbar mit jedem Packprogramm, auch ohne NoKuS.")
             }
 
+            // Unterricht und Ansicht: was die App beim Öffnen zeigt, Themen aus Obsidian
+            Section {
+                Picker("Startansicht", selection: $startView) {
+                    ForEach(StartView.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                NavigationLink { ObsidianSettingsView(app: model) } label: {
+                    LabeledContent("Thema und Kursbuch", value: "Obsidian-Ordner")
+                }
+            } header: {
+                Text("Unterricht und Ansicht")
+            } footer: {
+                Text("\((StartView(rawValue: startView) ?? .lesson).detail) Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")
+            }
+
             // 3. Einmal am Anfang: eine Zeile, Details dahinter
             Section {
                 NavigationLink { SchoolSetupSettingsView(model: model) } label: {
                     LabeledContent("Schuljahr einrichten", value: model.schoolYear?.label ?? "")
                 }
             } footer: {
-                Text("Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, Thema und Kursbuch, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")
+                Text("Zeitraum, Bundesland, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")
             }
 
             // 4. Datenschutz und Recht
@@ -345,6 +360,7 @@ struct SchoolSetupSettingsView: View {
                 Section("Schuljahr") {
                     LabeledContent("Schuljahr", value: y.label)
                     LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
+                    SchoolYearLandRow(model: model)
                 }
             }
             Section {
@@ -357,7 +373,6 @@ struct SchoolSetupSettingsView: View {
                 Text("Kalender und Stundenplan")
             }
             Section {
-                NavigationLink("Thema und Kursbuch") { ObsidianSettingsView(app: model) }
                 NavigationLink("Fächerfarben") { SubjectColorsView(model: model) }
             } header: {
                 Text("Darstellung")

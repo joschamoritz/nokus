@@ -1,0 +1,55 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien SH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien SH 2026-27
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261012
+DTEND;VALUE=DATE:20261025
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261221
+DTEND;VALUE=DATE:20270107
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270330
+DTEND;VALUE=DATE:20270411
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270507
+DTEND;VALUE=DATE:20270508
+SUMMARY:Himmelfahrt (Ferientag)
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270703
+DTEND;VALUE=DATE:20270815
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260704
+DTEND;VALUE=DATE:20260816
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

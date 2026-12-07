@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien ST//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien ST 2029-30
+BEGIN:VEVENT
+UID:ferien-st-2029-30-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291029
+DTEND;VALUE=DATE:20291103
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291221
+DTEND;VALUE=DATE:20300106
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300204
+DTEND;VALUE=DATE:20300209
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300408
+DTEND;VALUE=DATE:20300421
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300531
+DTEND;VALUE=DATE:20300601
+SUMMARY:Ferientag
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300603
+DTEND;VALUE=DATE:20300609
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-st-2029-30-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300713
+DTEND;VALUE=DATE:20300824
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung Sachsen-Anhalt\, RdErl. Ferienregelung für die Schuljahre 2024/2025 bis 2029/2030 (Stand mit Änderungen bis 18.12.2023)
+END:VEVENT
+END:VCALENDAR

@@ -180,6 +180,7 @@ impl Store {
              DELETE FROM year_grade WHERE person IN (SELECT id FROM del_p);
              DELETE FROM feedback_given WHERE person IN (SELECT id FROM del_p);
              DELETE FROM closing_mark WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM person_note WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
              DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_p);
@@ -198,6 +199,7 @@ impl Store {
              DELETE FROM impression WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM quick_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM lesson_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM person_note WHERE course IN (SELECT id FROM del_c);
              DELETE FROM lesson WHERE course IN (SELECT id FROM del_c);
              DELETE FROM timetable_slot WHERE course IN (SELECT id FROM del_c);
              DELETE FROM seat WHERE course IN (SELECT id FROM del_c);

@@ -258,6 +258,39 @@ impl Store {
         .collect()
     }
 
+    /// Setzt das Bundesland des Schuljahres (Kürzel wie in `laender::LAENDER`). Ferien und
+    /// Feiertage lädt danach `load_official_calendar` neu.
+    pub fn set_school_year_land(&mut self, year: Uuid, land: &str) -> Result<(), CoreError> {
+        if !crate::laender::is_known(land) {
+            return Err(CoreError::Data(format!("Unbekanntes Bundesland „{land}“.")));
+        }
+        let mut y = self
+            .school_years()?
+            .into_iter()
+            .find(|s| s.id == year)
+            .ok_or_else(|| CoreError::Data("Schuljahr nicht gefunden.".into()))?;
+        y.land = crate::laender::code(land);
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "UPDATE school_year SET land = ?2 WHERE id = ?1",
+            params![y.id.to_string(), y.land],
+        )?;
+        record(&tx, &device, "school_year", &y.id, Some(&y))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Bundesland des Schuljahres (Kürzel, `NRW` → `NW`).
+    pub fn school_year_land(&self, year: Uuid) -> Result<String, CoreError> {
+        let land: String = self.conn().query_row(
+            "SELECT land FROM school_year WHERE id = ?1",
+            [year.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(crate::laender::code(&land))
+    }
+
     /// Legt die Halbjahresgrenze fest (jedes Schuljahr neu, Entscheidung 25.11.2026).
     /// Erzeugt zwei Halbjahre; Quartale folgen in M3 mit dem Notenbuch.
     pub fn set_half_years(

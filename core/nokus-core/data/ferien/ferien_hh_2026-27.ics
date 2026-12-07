@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien HH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien HH 2026-27
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261019
+DTEND;VALUE=DATE:20261031
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261221
+DTEND;VALUE=DATE:20270102
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270129
+DTEND;VALUE=DATE:20270130
+SUMMARY:Halbjahrespause (unterrichtsfrei)
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270301
+DTEND;VALUE=DATE:20270313
+SUMMARY:Frühjahrsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270507
+DTEND;VALUE=DATE:20270515
+SUMMARY:Himmelfahrt/Pfingsten
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270701
+DTEND;VALUE=DATE:20270812
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260709
+DTEND;VALUE=DATE:20260820
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

@@ -274,3 +274,13 @@ body.privacy .wcard .sub { visibility: hidden; }
 .demo-band button { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.45); color: #fff; }
 .demo-band.hidden { display: none; }
 @media print { .demo-band { display: none !important; } }
+
+/* Personenprofil */
+dialog.profile { width: 760px; }
+.profilehead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.profilehead .row { margin-top: 0; }
+.profilehead button.on { background: var(--text); color: var(--bg); }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; margin: 8px 0 4px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.fact .mono { font-size: 15px; font-weight: 600; }
+a.plink { color: inherit; text-decoration: none; }
+a.plink:hover { text-decoration: underline; }

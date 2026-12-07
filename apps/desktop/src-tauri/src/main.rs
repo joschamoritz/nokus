@@ -754,6 +754,11 @@ fn call_on(
         set_topic(lesson_id: String, topic: String),
         course_book_on(),
         set_course_book_on(on: bool),
+        person_profile(course_id: String, person_id: String, half: u8, today: String),
+        save_person_note(note_id: Option<String>, course_id: String, person_id: String, day: String, text: String),
+        delete_person_note(note_id: String),
+        laender(),
+        set_school_year_land(school_year_id: String, land: String),
     )
 }
 
@@ -1209,6 +1214,7 @@ mod tests {
         }
         // Stunde: Eindruck, Vermerk, Anwesenheit, entschuldigen
         let mut lesson = None;
+        let mut lc = String::new();
         for d in 23..=30 {
             let l = call_on(
                 &store,
@@ -1218,6 +1224,7 @@ mod tests {
             .unwrap();
             if let Some(first) = l.as_array().and_then(|a| a.first()) {
                 lesson = Some(first["id"].as_str().unwrap().to_string());
+                lc = first["course_id"].as_str().unwrap().to_string();
                 break;
             }
         }
@@ -1283,6 +1290,25 @@ mod tests {
             (
                 "open_overview",
                 json!({ "school_year_id": y, "today": "2026-12-03" }),
+            ),
+            // Personenprofil
+            (
+                "person_profile",
+                json!({ "course_id": lc, "person_id": p, "half": 1, "today": "2026-12-03" }),
+            ),
+            // Bundesland: wechseln und zurück
+            ("laender", json!({})),
+            (
+                "set_school_year_land",
+                json!({ "school_year_id": y, "land": "BY" }),
+            ),
+            (
+                "set_school_year_land",
+                json!({ "school_year_id": y, "land": "NW" }),
+            ),
+            (
+                "save_person_note",
+                json!({ "note_id": null, "course_id": lc, "person_id": p, "day": "2026-11-20", "text": "Elternsprechtag" }),
             ),
         ] {
             call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));

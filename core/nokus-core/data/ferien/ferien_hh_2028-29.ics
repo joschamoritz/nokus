@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien HH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien HH 2028-29
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281002
+DTEND;VALUE=DATE:20281014
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281030
+DTEND;VALUE=DATE:20281031
+SUMMARY:Brückentag
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281218
+DTEND;VALUE=DATE:20281230
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290202
+DTEND;VALUE=DATE:20290203
+SUMMARY:Halbjahrespause (unterrichtsfrei)
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290305
+DTEND;VALUE=DATE:20290317
+SUMMARY:Frühjahrsferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290511
+DTEND;VALUE=DATE:20290519
+SUMMARY:Himmelfahrt/Pfingsten
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hh-2028-29-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290702
+DTEND;VALUE=DATE:20290811
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Behörde für Schule und Berufsbildung Hamburg\, Ferienordnung für die Schuljahre 2024/25 bis 2029/30
+END:VEVENT
+END:VCALENDAR

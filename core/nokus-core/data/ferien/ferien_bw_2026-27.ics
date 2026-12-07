@@ -1,0 +1,71 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BW//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BW 2026-27
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261026
+DTEND;VALUE=DATE:20261031
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261031
+DTEND;VALUE=DATE:20261101
+SUMMARY:Reformationsfest (schulfrei)
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270110
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270325
+DTEND;VALUE=DATE:20270326
+SUMMARY:Gründonnerstag (schulfrei)
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270330
+DTEND;VALUE=DATE:20270404
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270518
+DTEND;VALUE=DATE:20270530
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270729
+DTEND;VALUE=DATE:20270912
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2026-27-8@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260730
+DTEND;VALUE=DATE:20260913
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

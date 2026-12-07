@@ -1,0 +1,71 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien HB//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien HB 2026-27
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261012
+DTEND;VALUE=DATE:20261025
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270110
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270201
+DTEND;VALUE=DATE:20270203
+SUMMARY:Halbjahresferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270322
+DTEND;VALUE=DATE:20270404
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270507
+DTEND;VALUE=DATE:20270508
+SUMMARY:Tag nach Himmelfahrt
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270518
+DTEND;VALUE=DATE:20270519
+SUMMARY:Pfingsten (Ferientag)
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270708
+DTEND;VALUE=DATE:20270819
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen\, Verordnung über die Ferien 2024/2025 bis 2029/2030 (Brem.GBl. 2022 Nr. 142) und Ferientermine bildung.bremen.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-hb-2026-27-8@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260702
+DTEND;VALUE=DATE:20260813
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Senator für Kinder und Bildung Bremen (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

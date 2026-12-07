@@ -1,0 +1,39 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien RP//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien RP 2027-28
+BEGIN:VEVENT
+UID:ferien-rp-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271004
+DTEND;VALUE=DATE:20271016
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271223
+DTEND;VALUE=DATE:20280108
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280410
+DTEND;VALUE=DATE:20280422
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280703
+DTEND;VALUE=DATE:20280812
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine)
+END:VEVENT
+END:VCALENDAR

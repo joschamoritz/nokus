@@ -142,6 +142,10 @@ impl Store {
         school_year: Uuid,
         today: Date,
     ) -> Result<Vec<DeadlineItem>, CoreError> {
+        // Fristen beruhen auf Landesrecht: nur für geprüfte Länder (derzeit NRW)
+        if !crate::laender::legal_checked(&self.school_year_land(school_year)?) {
+            return Ok(Vec::new());
+        }
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();

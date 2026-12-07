@@ -1,0 +1,666 @@
+//! Bundesländer (20 Konzept/Personenprofil, Startansicht, Bundesländer.md, entschieden 07.12.2026).
+//!
+//! - Das Bundesland gilt je Schuljahr (`school_year.land`). Ältere Daten tragen `NRW`; das ist
+//!   gleichbedeutend mit `NW`.
+//! - **Feiertage** für alle 16 Länder aus Regeln (Osterdatum + Feiertagsgesetze der Länder; nur
+//!   landesweite Feiertage an Werktagen, keine örtlichen wie das Augsburger Friedensfest).
+//! - **Ferien** je Land und Schuljahr als ics in `data/ferien/` (amtlich festgelegte Termine);
+//!   NRW wie bisher aus `nrw.rs`.
+//! - **Rechtsregeln** (Fristen, Rechtstexte, bewegliche Ferientage) nur für geprüfte Länder. Ein
+//!   Land kommt mit dem Skill `bundesland-recherche` dazu (`.claude/skills/`).
+
+use serde::Serialize;
+use time::{Date, Duration, Month, Weekday};
+
+use crate::calendar::{CalendarException, ExceptionKind};
+use crate::nrw::easter;
+use crate::{ical, import, nrw};
+
+/// Kürzel und Name aller Länder (Reihenfolge wie in amtlichen Übersichten).
+pub const LAENDER: [(&str, &str); 16] = [
+    ("BW", "Baden-Württemberg"),
+    ("BY", "Bayern"),
+    ("BE", "Berlin"),
+    ("BB", "Brandenburg"),
+    ("HB", "Bremen"),
+    ("HH", "Hamburg"),
+    ("HE", "Hessen"),
+    ("MV", "Mecklenburg-Vorpommern"),
+    ("NI", "Niedersachsen"),
+    ("NW", "Nordrhein-Westfalen"),
+    ("RP", "Rheinland-Pfalz"),
+    ("SL", "Saarland"),
+    ("SN", "Sachsen"),
+    ("ST", "Sachsen-Anhalt"),
+    ("SH", "Schleswig-Holstein"),
+    ("TH", "Thüringen"),
+];
+
+/// Länder, deren Rechtsregeln (Fristen, Rechtstexte) wörtlich geprüft in NoKuS stehen.
+pub const LEGAL_CHECKED: [&str; 1] = ["NW"];
+
+/// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
+/// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026).
+const FERIEN: &[(&str, i32, &str)] = &[
+    (
+        "BB",
+        2026,
+        include_str!("../data/ferien/ferien_bb_2026-27.ics"),
+    ),
+    (
+        "BB",
+        2027,
+        include_str!("../data/ferien/ferien_bb_2027-28.ics"),
+    ),
+    (
+        "BB",
+        2028,
+        include_str!("../data/ferien/ferien_bb_2028-29.ics"),
+    ),
+    (
+        "BB",
+        2029,
+        include_str!("../data/ferien/ferien_bb_2029-30.ics"),
+    ),
+    (
+        "BE",
+        2026,
+        include_str!("../data/ferien/ferien_be_2026-27.ics"),
+    ),
+    (
+        "BE",
+        2027,
+        include_str!("../data/ferien/ferien_be_2027-28.ics"),
+    ),
+    (
+        "BE",
+        2028,
+        include_str!("../data/ferien/ferien_be_2028-29.ics"),
+    ),
+    (
+        "BE",
+        2029,
+        include_str!("../data/ferien/ferien_be_2029-30.ics"),
+    ),
+    (
+        "BW",
+        2026,
+        include_str!("../data/ferien/ferien_bw_2026-27.ics"),
+    ),
+    (
+        "BW",
+        2027,
+        include_str!("../data/ferien/ferien_bw_2027-28.ics"),
+    ),
+    (
+        "BW",
+        2028,
+        include_str!("../data/ferien/ferien_bw_2028-29.ics"),
+    ),
+    (
+        "BW",
+        2029,
+        include_str!("../data/ferien/ferien_bw_2029-30.ics"),
+    ),
+    (
+        "BY",
+        2026,
+        include_str!("../data/ferien/ferien_by_2026-27.ics"),
+    ),
+    (
+        "BY",
+        2027,
+        include_str!("../data/ferien/ferien_by_2027-28.ics"),
+    ),
+    (
+        "BY",
+        2028,
+        include_str!("../data/ferien/ferien_by_2028-29.ics"),
+    ),
+    (
+        "BY",
+        2029,
+        include_str!("../data/ferien/ferien_by_2029-30.ics"),
+    ),
+    (
+        "HB",
+        2026,
+        include_str!("../data/ferien/ferien_hb_2026-27.ics"),
+    ),
+    (
+        "HB",
+        2027,
+        include_str!("../data/ferien/ferien_hb_2027-28.ics"),
+    ),
+    (
+        "HB",
+        2028,
+        include_str!("../data/ferien/ferien_hb_2028-29.ics"),
+    ),
+    (
+        "HB",
+        2029,
+        include_str!("../data/ferien/ferien_hb_2029-30.ics"),
+    ),
+    (
+        "HE",
+        2026,
+        include_str!("../data/ferien/ferien_he_2026-27.ics"),
+    ),
+    (
+        "HE",
+        2027,
+        include_str!("../data/ferien/ferien_he_2027-28.ics"),
+    ),
+    (
+        "HE",
+        2028,
+        include_str!("../data/ferien/ferien_he_2028-29.ics"),
+    ),
+    (
+        "HE",
+        2029,
+        include_str!("../data/ferien/ferien_he_2029-30.ics"),
+    ),
+    (
+        "HH",
+        2026,
+        include_str!("../data/ferien/ferien_hh_2026-27.ics"),
+    ),
+    (
+        "HH",
+        2027,
+        include_str!("../data/ferien/ferien_hh_2027-28.ics"),
+    ),
+    (
+        "HH",
+        2028,
+        include_str!("../data/ferien/ferien_hh_2028-29.ics"),
+    ),
+    (
+        "HH",
+        2029,
+        include_str!("../data/ferien/ferien_hh_2029-30.ics"),
+    ),
+    (
+        "MV",
+        2026,
+        include_str!("../data/ferien/ferien_mv_2026-27.ics"),
+    ),
+    (
+        "MV",
+        2027,
+        include_str!("../data/ferien/ferien_mv_2027-28.ics"),
+    ),
+    (
+        "MV",
+        2028,
+        include_str!("../data/ferien/ferien_mv_2028-29.ics"),
+    ),
+    (
+        "NI",
+        2026,
+        include_str!("../data/ferien/ferien_ni_2026-27.ics"),
+    ),
+    (
+        "NI",
+        2027,
+        include_str!("../data/ferien/ferien_ni_2027-28.ics"),
+    ),
+    (
+        "NI",
+        2028,
+        include_str!("../data/ferien/ferien_ni_2028-29.ics"),
+    ),
+    (
+        "NI",
+        2029,
+        include_str!("../data/ferien/ferien_ni_2029-30.ics"),
+    ),
+    (
+        "RP",
+        2026,
+        include_str!("../data/ferien/ferien_rp_2026-27.ics"),
+    ),
+    (
+        "RP",
+        2027,
+        include_str!("../data/ferien/ferien_rp_2027-28.ics"),
+    ),
+    (
+        "RP",
+        2028,
+        include_str!("../data/ferien/ferien_rp_2028-29.ics"),
+    ),
+    (
+        "RP",
+        2029,
+        include_str!("../data/ferien/ferien_rp_2029-30.ics"),
+    ),
+    (
+        "SH",
+        2026,
+        include_str!("../data/ferien/ferien_sh_2026-27.ics"),
+    ),
+    (
+        "SH",
+        2027,
+        include_str!("../data/ferien/ferien_sh_2027-28.ics"),
+    ),
+    (
+        "SH",
+        2028,
+        include_str!("../data/ferien/ferien_sh_2028-29.ics"),
+    ),
+    (
+        "SH",
+        2029,
+        include_str!("../data/ferien/ferien_sh_2029-30.ics"),
+    ),
+    (
+        "SL",
+        2026,
+        include_str!("../data/ferien/ferien_sl_2026-27.ics"),
+    ),
+    (
+        "SL",
+        2027,
+        include_str!("../data/ferien/ferien_sl_2027-28.ics"),
+    ),
+    (
+        "SL",
+        2028,
+        include_str!("../data/ferien/ferien_sl_2028-29.ics"),
+    ),
+    (
+        "SL",
+        2029,
+        include_str!("../data/ferien/ferien_sl_2029-30.ics"),
+    ),
+    (
+        "SN",
+        2026,
+        include_str!("../data/ferien/ferien_sn_2026-27.ics"),
+    ),
+    (
+        "SN",
+        2027,
+        include_str!("../data/ferien/ferien_sn_2027-28.ics"),
+    ),
+    (
+        "SN",
+        2028,
+        include_str!("../data/ferien/ferien_sn_2028-29.ics"),
+    ),
+    (
+        "SN",
+        2029,
+        include_str!("../data/ferien/ferien_sn_2029-30.ics"),
+    ),
+    (
+        "ST",
+        2026,
+        include_str!("../data/ferien/ferien_st_2026-27.ics"),
+    ),
+    (
+        "ST",
+        2027,
+        include_str!("../data/ferien/ferien_st_2027-28.ics"),
+    ),
+    (
+        "ST",
+        2028,
+        include_str!("../data/ferien/ferien_st_2028-29.ics"),
+    ),
+    (
+        "ST",
+        2029,
+        include_str!("../data/ferien/ferien_st_2029-30.ics"),
+    ),
+    (
+        "TH",
+        2026,
+        include_str!("../data/ferien/ferien_th_2026-27.ics"),
+    ),
+    (
+        "TH",
+        2027,
+        include_str!("../data/ferien/ferien_th_2027-28.ics"),
+    ),
+    (
+        "TH",
+        2028,
+        include_str!("../data/ferien/ferien_th_2028-29.ics"),
+    ),
+];
+
+/// Einheitliches Kürzel; `NRW` (ältere Daten) → `NW`. Unbekanntes bleibt, wie es ist.
+pub fn code(land: &str) -> String {
+    let l = land.trim().to_uppercase();
+    if l == "NRW" {
+        "NW".into()
+    } else {
+        l
+    }
+}
+
+pub fn name(land: &str) -> &'static str {
+    let c = code(land);
+    LAENDER
+        .iter()
+        .find(|(k, _)| *k == c)
+        .map(|(_, n)| *n)
+        .unwrap_or("unbekanntes Land")
+}
+
+pub fn is_known(land: &str) -> bool {
+    let c = code(land);
+    LAENDER.iter().any(|(k, _)| *k == c)
+}
+
+pub fn legal_checked(land: &str) -> bool {
+    LEGAL_CHECKED.contains(&code(land).as_str())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LandInfo {
+    pub code: String,
+    pub name: String,
+    pub legal_checked: bool,
+    /// Schuljahre mit hinterlegten Ferien, z. B. „2026/27“
+    pub holiday_years: Vec<String>,
+}
+
+pub fn laender() -> Vec<LandInfo> {
+    LAENDER
+        .iter()
+        .map(|(c, n)| LandInfo {
+            code: c.to_string(),
+            name: n.to_string(),
+            legal_checked: legal_checked(c),
+            holiday_years: holiday_years(c)
+                .into_iter()
+                .map(|y| format!("{y}/{:02}", (y + 1) % 100))
+                .collect(),
+        })
+        .collect()
+}
+
+fn holiday_years(land: &str) -> Vec<i32> {
+    let c = code(land);
+    if c == "NW" {
+        return (2026..=2029)
+            .filter(|y| nrw::holidays(start_of(*y), start_of(*y) + Duration::days(300)).is_some())
+            .collect();
+    }
+    let mut v: Vec<i32> = FERIEN
+        .iter()
+        .filter(|(l, _, _)| *l == c)
+        .map(|(_, y, _)| *y)
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn start_of(year: i32) -> Date {
+    day(year, Month::August, 1)
+}
+
+/// Jahr, in dem das Schuljahr beginnt (Schuljahre beginnen im Sommer).
+fn school_year_start(start: Date) -> i32 {
+    if start.month() as u8 >= 7 {
+        start.year()
+    } else {
+        start.year() - 1
+    }
+}
+
+/// Ferien des Landes, die den Zeitraum berühren. `None`, wenn für dieses Schuljahr keine Termine
+/// hinterlegt sind.
+pub fn holidays(land: &str, start: Date, end: Date) -> Option<Vec<CalendarException>> {
+    let c = code(land);
+    if c == "NW" {
+        return nrw::holidays(start, end);
+    }
+    let year = school_year_start(start);
+    FERIEN.iter().find(|(l, y, _)| *l == c && *y == year)?;
+    let mut out = Vec::new();
+    for (_, _, text) in FERIEN.iter().filter(|(l, _, _)| *l == c) {
+        let events = ical::parse(text).ok()?;
+        out.extend(
+            import::holidays_from_ics(&events)
+                .into_iter()
+                .filter(|h| h.end >= start && h.start <= end)
+                .map(|mut h| {
+                    h.id = crate::syncmeta::stable_id(&format!("holiday|{}|{}", h.start, h.end));
+                    h
+                }),
+        );
+    }
+    out.sort_by_key(|h| h.start);
+    out.dedup_by_key(|h| (h.start, h.end));
+    Some(out)
+}
+
+fn day(year: i32, month: Month, d: u8) -> Date {
+    Date::from_calendar_date(year, month, d).expect("festes Datum")
+}
+
+/// Gesetzliche Feiertage des Landes im Zeitraum (nur landesweite, nur Werktage von Belang;
+/// Oster- und Pfingstsonntag fehlen deshalb).
+pub fn public_holidays(land: &str, start: Date, end: Date) -> Vec<CalendarException> {
+    let c = code(land);
+    let has = |list: &[&str]| list.contains(&c.as_str());
+    let mut out = Vec::new();
+    for year in start.year()..=end.year() {
+        let e = easter(year);
+        let mut days = vec![
+            (day(year, Month::January, 1), "Neujahr"),
+            (e - Duration::days(2), "Karfreitag"),
+            (e + Duration::days(1), "Ostermontag"),
+            (day(year, Month::May, 1), "Tag der Arbeit"),
+            (e + Duration::days(39), "Christi Himmelfahrt"),
+            (e + Duration::days(50), "Pfingstmontag"),
+            (day(year, Month::October, 3), "Tag der Deutschen Einheit"),
+            (day(year, Month::December, 25), "1. Weihnachtstag"),
+            (day(year, Month::December, 26), "2. Weihnachtstag"),
+        ];
+        if has(&["BW", "BY", "ST"]) {
+            days.push((day(year, Month::January, 6), "Heilige Drei Könige"));
+        }
+        if has(&["BE", "MV"]) {
+            days.push((day(year, Month::March, 8), "Internationaler Frauentag"));
+        }
+        if has(&["BW", "BY", "HE", "NW", "RP", "SL"]) {
+            days.push((e + Duration::days(60), "Fronleichnam"));
+        }
+        if has(&["SL"]) {
+            days.push((day(year, Month::August, 15), "Mariä Himmelfahrt"));
+        }
+        if has(&["TH"]) {
+            days.push((day(year, Month::September, 20), "Weltkindertag"));
+        }
+        if has(&["BB", "HB", "HH", "MV", "NI", "SN", "ST", "SH", "TH"]) {
+            days.push((day(year, Month::October, 31), "Reformationstag"));
+        }
+        if has(&["BW", "BY", "NW", "RP", "SL"]) {
+            days.push((day(year, Month::November, 1), "Allerheiligen"));
+        }
+        if has(&["SN"]) {
+            // Mittwoch vor dem 23. November
+            let mut d = day(year, Month::November, 22);
+            while d.weekday() != Weekday::Wednesday {
+                d -= Duration::days(1);
+            }
+            days.push((d, "Buß- und Bettag"));
+        }
+        out.extend(
+            days.into_iter()
+                .filter(|(d, _)| *d >= start && *d <= end)
+                .map(|(d, label)| CalendarException {
+                    id: crate::syncmeta::stable_id(&format!("public_holiday|{d}")),
+                    kind: ExceptionKind::PublicHoliday,
+                    start: d,
+                    end: d,
+                    label: label.to_string(),
+                    course_ids: vec![],
+                }),
+        );
+    }
+    out.sort_by_key(|h| h.start);
+    out
+}
+
+/// Vorschläge für bewegliche Ferientage – nur, wo die Regeln geprüft sind (NRW).
+pub fn movable_day_suggestions(
+    land: &str,
+    start: Date,
+    end: Date,
+    existing: &[CalendarException],
+) -> Vec<(Date, String)> {
+    if code(land) == "NW" {
+        nrw::movable_day_suggestions(start, end, existing)
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn nrw_ist_nw() {
+        assert_eq!(code("NRW"), "NW");
+        assert_eq!(code("nw"), "NW");
+        assert_eq!(name("NRW"), "Nordrhein-Westfalen");
+        assert!(legal_checked("NRW"));
+        assert!(!legal_checked("BY"));
+        assert!(is_known("TH") && !is_known("XX"));
+    }
+
+    #[test]
+    fn feiertage_nrw_wie_bisher() {
+        let (s, e) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        let alt: Vec<_> = nrw::public_holidays(s, e)
+            .into_iter()
+            .map(|h| (h.start, h.label))
+            .collect();
+        let neu: Vec<_> = public_holidays("NRW", s, e)
+            .into_iter()
+            .map(|h| (h.start, h.label))
+            .collect();
+        assert_eq!(alt, neu);
+    }
+
+    #[test]
+    fn feiertage_je_land() {
+        let (s, e) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        let labels = |l: &str| -> Vec<(Date, String)> {
+            public_holidays(l, s, e)
+                .into_iter()
+                .map(|h| (h.start, h.label))
+                .collect()
+        };
+        // Sachsen: Reformationstag und Buß- und Bettag (18.11.2026), kein Allerheiligen
+        let sn = labels("SN");
+        assert!(sn.contains(&(date!(2026 - 11 - 18), "Buß- und Bettag".into())));
+        assert!(sn.contains(&(date!(2026 - 10 - 31), "Reformationstag".into())));
+        assert!(!sn.iter().any(|(_, l)| l == "Allerheiligen"));
+        // Bayern: Heilige Drei Könige, Fronleichnam, Allerheiligen
+        let by = labels("BY");
+        assert!(by.contains(&(date!(2027 - 01 - 06), "Heilige Drei Könige".into())));
+        assert!(by.contains(&(date!(2027 - 05 - 27), "Fronleichnam".into())));
+        // Berlin: Frauentag, kein Reformationstag
+        let be = labels("BE");
+        assert!(be.contains(&(date!(2027 - 03 - 08), "Internationaler Frauentag".into())));
+        assert!(!be.iter().any(|(_, l)| l == "Reformationstag"));
+        // Thüringen: Weltkindertag; Saarland: Mariä Himmelfahrt
+        assert!(labels("TH").contains(&(date!(2026 - 09 - 20), "Weltkindertag".into())));
+        assert!(labels("SL").contains(&(date!(2026 - 08 - 15), "Mariä Himmelfahrt".into())));
+        // Neun bundesweite Tage überall
+        for (c, _) in LAENDER {
+            assert!(labels(c).len() >= 9, "{c}");
+        }
+    }
+
+    #[test]
+    fn buss_und_bettag() {
+        // Mittwoch vor dem 23.11.: 2026 → 18.11., 2027 → 17.11., 2028 → 22.11.
+        for (y, d) in [
+            (2026, date!(2026 - 11 - 18)),
+            (2027, date!(2027 - 11 - 17)),
+            (2028, date!(2028 - 11 - 22)),
+        ] {
+            let h = public_holidays("SN", day(y, Month::January, 1), day(y, Month::December, 31));
+            assert!(
+                h.iter()
+                    .any(|x| x.start == d && x.label == "Buß- und Bettag"),
+                "{y}"
+            );
+        }
+    }
+
+    #[test]
+    fn ferien_anderer_laender() {
+        let (s, e) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        // Bayern: Sommer 2026 ragt hinein, Buß- und Bettag als unterrichtsfreier Tag
+        let by = holidays("BY", s, e).unwrap();
+        assert!(by.iter().any(|h| h.label == "Sommerferien"
+            && h.start == date!(2026 - 08 - 03)
+            && h.end == date!(2026 - 09 - 14)));
+        assert!(by
+            .iter()
+            .any(|h| h.start == date!(2026 - 11 - 18) && h.end == date!(2026 - 11 - 18)));
+        assert!(by
+            .iter()
+            .any(|h| h.label == "Weihnachtsferien" && h.end == date!(2027 - 01 - 08)));
+        // Jedes Land hat 2026/27 Herbst-, Weihnachts- und Sommerferien
+        for (c, _) in LAENDER {
+            let h = holidays(c, s, e).unwrap_or_else(|| panic!("{c} ohne Ferien"));
+            assert!(
+                h.iter().any(|x| x.label.contains("Herbst")
+                    || x.start.month() == Month::October
+                    || x.start.month() == Month::November),
+                "{c} Herbst"
+            );
+            assert!(
+                h.iter().any(|x| x.start.month() == Month::December),
+                "{c} Weihnachten"
+            );
+            // Sommer 2026 ragt ins Schuljahr (Sommer 2027 nur, wo er vor dem 01.08. beginnt)
+            assert!(
+                h.iter()
+                    .any(|x| x.label.starts_with("Sommer") && x.start.year() == 2026),
+                "{c} Sommer 2026"
+            );
+            // keine Überschneidungen
+            for w in h.windows(2) {
+                assert!(
+                    w[0].end < w[1].start,
+                    "{c}: {} / {}",
+                    w[0].label,
+                    w[1].label
+                );
+            }
+        }
+        // MV und TH: 2029/30 nicht amtlich festgelegt
+        assert!(holidays("MV", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).is_none());
+        assert!(holidays("TH", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).is_none());
+    }
+
+    #[test]
+    fn ohne_ferien_kein_ergebnis() {
+        assert!(holidays("NRW", date!(2026 - 08 - 01), date!(2027 - 07 - 31)).is_some());
+        let l = laender();
+        assert_eq!(l.len(), 16);
+        let nw = l.iter().find(|x| x.code == "NW").unwrap();
+        assert!(nw.legal_checked && nw.holiday_years.contains(&"2026/27".to_string()));
+        assert!(
+            movable_day_suggestions("BY", date!(2026 - 08 - 01), date!(2027 - 07 - 31), &[])
+                .is_empty()
+        );
+    }
+}

@@ -1,0 +1,39 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien RP//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien RP 2029-30
+BEGIN:VEVENT
+UID:ferien-rp-2029-30-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291022
+DTEND;VALUE=DATE:20291103
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine); Sommerferien 2030 nach KMK-Beschluss Sommerferienregelung 2025 bis 2030
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2029-30-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291224
+DTEND;VALUE=DATE:20300110
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine); Sommerferien 2030 nach KMK-Beschluss Sommerferienregelung 2025 bis 2030
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2029-30-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300415
+DTEND;VALUE=DATE:20300501
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine); Sommerferien 2030 nach KMK-Beschluss Sommerferienregelung 2025 bis 2030
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-rp-2029-30-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300722
+DTEND;VALUE=DATE:20300831
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung Rheinland-Pfalz\, Ferientermine (bm.rlp.de/service/ferientermine); Sommerferien 2030 nach KMK-Beschluss Sommerferienregelung 2025 bis 2030
+END:VEVENT
+END:VCALENDAR

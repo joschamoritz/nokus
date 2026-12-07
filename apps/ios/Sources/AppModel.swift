@@ -411,6 +411,19 @@ final class AppModel {
         return now
     }
 
+    /// Stunde, die gerade läuft oder in den nächsten 10 Minuten beginnt (Startansicht).
+    func currentLesson(at now: Date = .now) -> LessonInfo? {
+        let hm: (Date) -> String = {
+            let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
+            return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        }
+        let nowHM = hm(now)
+        let soonHM = hm(now.addingTimeInterval(10 * 60))
+        return lessons(on: now)
+            .filter { $0.status != "cancelled" }
+            .first { $0.start <= soonHM && $0.end > nowHM }
+    }
+
     func lessons(on day: Date) -> [LessonInfo] {
         perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
     }

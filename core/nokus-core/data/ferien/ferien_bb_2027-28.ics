@@ -1,0 +1,47 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BB//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BB 2027-28
+BEGIN:VEVENT
+UID:ferien-bb-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271011
+DTEND;VALUE=DATE:20271024
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271223
+DTEND;VALUE=DATE:20280101
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280131
+DTEND;VALUE=DATE:20280206
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280410
+DTEND;VALUE=DATE:20280423
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bb-2027-28-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280629
+DTEND;VALUE=DATE:20280813
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Bildung\, Jugend und Sport Brandenburg\, VV-Schulbetrieb Anlage 1 (Schulferien)
+END:VEVENT
+END:VCALENDAR

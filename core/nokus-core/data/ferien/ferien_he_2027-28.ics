@@ -1,0 +1,39 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien HE//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien HE 2027-28
+BEGIN:VEVENT
+UID:ferien-he-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271004
+DTEND;VALUE=DATE:20271017
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Hessisches Ministerium für Kultus\, Bildung und Chancen\, Ferientermine (kultus.hessen.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-he-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271223
+DTEND;VALUE=DATE:20280112
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Hessisches Ministerium für Kultus\, Bildung und Chancen\, Ferientermine (kultus.hessen.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-he-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280403
+DTEND;VALUE=DATE:20280415
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Hessisches Ministerium für Kultus\, Bildung und Chancen\, Ferientermine (kultus.hessen.de)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-he-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280703
+DTEND;VALUE=DATE:20280812
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Hessisches Ministerium für Kultus\, Bildung und Chancen\, Ferientermine (kultus.hessen.de)
+END:VEVENT
+END:VCALENDAR

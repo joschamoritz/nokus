@@ -1,0 +1,55 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien TH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien TH 2028-29
+BEGIN:VEVENT
+UID:ferien-th-2028-29-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281023
+DTEND;VALUE=DATE:20281104
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2028-29-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20281223
+DTEND;VALUE=DATE:20290106
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2028-29-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290212
+DTEND;VALUE=DATE:20290218
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2028-29-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290326
+DTEND;VALUE=DATE:20290408
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2028-29-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290511
+DTEND;VALUE=DATE:20290512
+SUMMARY:Ferientag (Himmelfahrt/Pfingsten)
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2028-29-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20290721
+DTEND;VALUE=DATE:20290901
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+END:VCALENDAR

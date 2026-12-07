@@ -1,0 +1,47 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BW//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BW 2029-30
+BEGIN:VEVENT
+UID:ferien-bw-2029-30-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291029
+DTEND;VALUE=DATE:20291103
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2029-30-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20291222
+DTEND;VALUE=DATE:20300106
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2029-30-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300415
+DTEND;VALUE=DATE:20300427
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2029-30-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300611
+DTEND;VALUE=DATE:20300622
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-bw-2029-30-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20300725
+DTEND;VALUE=DATE:20300908
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Kultusministerium Baden-Württemberg\, Ferientermine (km.baden-wuerttemberg.de/de/service/ferien)
+END:VEVENT
+END:VCALENDAR

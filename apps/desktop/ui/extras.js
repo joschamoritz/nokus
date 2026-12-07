@@ -362,7 +362,7 @@ function printReport(r) {
     el("p", { class: "muted small" }, `nach § 120 Abs. 9 SchulG NRW und Art. 15 DSGVO · Stand ${dateDe(isoToday())}`),
     el("p", {}, `Mitglied der Lerngruppe seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
     r.year_grade ? el("p", {}, el("strong", {}, `Jahresnote: ${minus(r.year_grade)}`)) : null,
-    (r.warnings ?? []).map((w) => el("p", {}, w)),
+    (r.warnings ?? []).map((w) => el("p", {}, warningText(w))),
     r.halves.map((h) => el("section", {},
       el("h2", {}, `${h.half}. Halbjahr (${dateDe(h.start)} – ${dateDe(h.end)})`),
       h.set_grade ? el("p", {}, `Gesetzte Note: ${minus(h.set_grade)}`) : null,
@@ -373,8 +373,18 @@ function printReport(r) {
       h.impressions.length ? el("ul", {}, h.impressions.map((i) => el("li", {}, `${dateDe(i.date)} ${minus(i.value)}${i.comment ? " – " + i.comment : ""}`))) : null,
       el("p", {}, el("strong", {}, "Fehlzeiten: "), `${h.absence_totals.total} Stunden (entschuldigt ${h.absence_totals.excused}, unentschuldigt ${h.absence_totals.unexcused}, offen ${h.absence_totals.open})`),
       (h.absences ?? []).length ? el("ul", {}, h.absences.map((a) => el("li", {}, `${dateDe(a.date)} ${a.start}, ${a.periods} Std., ${exc[a.excused] ?? a.excused}`))) : null)),
+    (r.notes ?? []).length ? el("section", {}, el("h2", {}, "Gesprächsnotizen"),
+      el("ul", {}, r.notes.map((n) => el("li", {}, `${dateDe(n.date)}: ${n.text}`)))) : null,
     el("p", { class: "muted small" }, "Erstellt mit NoKuS. Eindrücke sind Beobachtungen der Lehrkraft, keine Noten."));
   printElement(doc);
+}
+
+/// Vermerk aus dem Kern: [Art, Halbjahr, Datum] oder schon fertiger Text.
+function warningText(w) {
+  if (!Array.isArray(w)) return w;
+  const [k, h, d] = w;
+  const what = k === "mahnung" ? "Mahnung" : k === "rueckmeldung" ? "Quartalsrückmeldung" : "Zeugnisvermerk";
+  return `${what} (${h}. Halbjahr) am ${dateDe(d)}`;
 }
 
 // ------------------------------------------------------------ Noten42

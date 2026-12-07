@@ -1,0 +1,71 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien BE//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien BE 2026-27
+BEGIN:VEVENT
+UID:ferien-be-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261019
+DTEND;VALUE=DATE:20261101
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270103
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270201
+DTEND;VALUE=DATE:20270207
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270322
+DTEND;VALUE=DATE:20270403
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270507
+DTEND;VALUE=DATE:20270508
+SUMMARY:Unterrichtsfreier Tag
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270518
+DTEND;VALUE=DATE:20270520
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270701
+DTEND;VALUE=DATE:20270815
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung\, Jugend und Familie Berlin\, Ferienordnung 2024/2025 bis 2029/2030 (Stand 30.08.2024) und Ferientermine berlin.de
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-be-2026-27-8@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260709
+DTEND;VALUE=DATE:20260823
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Senatsverwaltung für Bildung (Sommerferien 2026; amtliche Landesangabe, Gegenprobe KMK Ferienkalender 2025/26)
+END:VEVENT
+END:VCALENDAR

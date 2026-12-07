@@ -51,6 +51,8 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     ("closing_mark", &["course", "half", "person", "kind"]),
     // ab Migration 18
     ("lesson_mark", &["lesson", "kind"]),
+    // ab Migration 19
+    ("person_note", &["id"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
@@ -59,6 +61,8 @@ pub const V11_TABLES: usize = 25;
 const V15_TABLES: usize = V11_TABLES + 2;
 /// Tabellen bis Migration 17 (closing_mark).
 const V17_TABLES: usize = V15_TABLES + 1;
+/// Tabellen bis Migration 18 (lesson_mark).
+const V18_TABLES: usize = V17_TABLES + 1;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -193,7 +197,25 @@ pub fn migration_18_sql() -> String {
             PRIMARY KEY (lesson, kind)
          );\n",
     );
-    for (t, cols) in &SYNC_TABLES[V17_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V17_TABLES..V18_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 19: Personenprofil – Gesprächsnotizen je Person und Lerngruppe (z. B.
+/// Elternsprechtag). Personendaten: Löschfrist und Auskunft wie alles andere.
+pub fn migration_19_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE person_note (
+            id TEXT PRIMARY KEY, course TEXT NOT NULL, person TEXT NOT NULL,
+            date TEXT NOT NULL, text TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT ''
+         );
+         CREATE INDEX person_note_person ON person_note(course, person);
+",
+    );
+    for (t, cols) in &SYNC_TABLES[V18_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

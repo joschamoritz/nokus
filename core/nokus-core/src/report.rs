@@ -55,6 +55,8 @@ pub struct PersonReport {
     pub year_grade: Option<String>,
     /// (Art, Halbjahr, erledigt am)
     pub warnings: Vec<(String, u8, Date)>,
+    /// Gesprächsnotizen, neueste zuerst
+    pub notes: Vec<crate::profile::PersonNote>,
 }
 
 impl Store {
@@ -197,7 +199,9 @@ impl Store {
             })
             .collect::<Result<Vec<_>, CoreError>>()?
         };
+        let notes = self.person_notes(course, person)?;
         Ok(PersonReport {
+            notes,
             last_name: m.last_name,
             first_name: m.first_name,
             course_label,

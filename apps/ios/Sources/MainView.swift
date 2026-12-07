@@ -17,6 +17,8 @@ struct MainView: View {
     @State private var pickedStartDay = false
     @State private var columns: NavigationSplitViewVisibility = .automatic
     @State private var monitor = PrivacyMonitor()
+    @AppStorage(StartView.key) private var startView = StartView.lesson.rawValue
+    @AppStorage("todayMode") private var todayMode = "day"
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -85,6 +87,7 @@ struct MainView: View {
             if !pickedStartDay {
                 day = model.nextTeachingDay()
                 pickedStartDay = true
+                applyStartView()
             }
             monitor.refresh()
         }
@@ -100,6 +103,50 @@ struct MainView: View {
                 day = ISODay.date(t.date) ?? day
                 selection = .today
             }
+        }
+    }
+
+    /// Startansicht beim Öffnen der App (Einstellungen → Darstellung).
+    private func applyStartView() {
+        switch StartView(rawValue: startView) ?? .lesson {
+        case .lesson:
+            todayMode = "day"
+            if let l = model.currentLesson() {
+                day = .now
+                model.openLessonRequest = .init(lesson: l.id, date: l.date)
+            }
+        case .day:
+            todayMode = "day"
+        case .week:
+            todayMode = "week"
+        case .open:
+            todayMode = "day"
+            model.refreshOpen()
+            if model.openCount > 0 { selection = .open }
+        }
+    }
+}
+
+/// Was beim Öffnen der App erscheint; gilt je Gerät.
+enum StartView: String, CaseIterable {
+    case lesson, day, week, open
+    static let key = "startView"
+
+    var label: String {
+        switch self {
+        case .lesson: "Laufende Stunde"
+        case .day: "Tag"
+        case .week: "Woche"
+        case .open: "Offen"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .lesson: "Läuft eine Stunde oder beginnt eine in den nächsten 10 Minuten, öffnet NoKuS sie direkt; sonst die Tagesansicht."
+        case .day: "Die Tagesansicht mit dem nächsten Unterrichtstag."
+        case .week: "Die Wochenansicht."
+        case .open: "„Offen“, wenn etwas ansteht; sonst die Tagesansicht."
         }
     }
 }

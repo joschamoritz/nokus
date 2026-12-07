@@ -1,0 +1,63 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien TH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien TH 2026-27
+BEGIN:VEVENT
+UID:ferien-th-2026-27-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261012
+DTEND;VALUE=DATE:20261025
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261223
+DTEND;VALUE=DATE:20270103
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270201
+DTEND;VALUE=DATE:20270207
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270322
+DTEND;VALUE=DATE:20270404
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270507
+DTEND;VALUE=DATE:20270508
+SUMMARY:Ferientag (Himmelfahrt/Pfingsten)
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-6@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20270710
+DTEND;VALUE=DATE:20270821
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: KMK-Ferienübersicht (Stand 09.10.2025\, Angaben des Landes Thüringen); Ministerium TH online nicht abrufbar
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-th-2026-27-7@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20260704
+DTEND;VALUE=DATE:20260815
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: KMK Langfristige Sommerferienregelung 2025 bis 2030 (Beschluss vom 09.12.2021)
+END:VEVENT
+END:VCALENDAR

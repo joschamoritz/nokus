@@ -1,0 +1,321 @@
+import SwiftUI
+
+// Personenprofil (20 Konzept/Personenprofil, Startansicht, Bundesländer.md): alles zu einer Person
+// im gewählten Halbjahr – für Notenbesprechung und Elternsprechtag. Eindrücke lassen sich hier
+// nachträglich ändern; „Gesprächsansicht“ blendet Kommentare und Gesprächsnotizen aus.
+
+enum MarkLabels {
+    static func text(_ kind: String) -> String {
+        switch kind {
+        case "homework_missing": "HA fehlt"
+        case "material_missing": "Material fehlt"
+        default: kind
+        }
+    }
+}
+
+struct PersonProfileView: View {
+    let app: AppModel
+    let courseId: String
+    let personId: String
+    let half: UInt8
+    var points = false
+
+    @State private var profile: PersonProfileInfo?
+    @State private var talk = false
+    @State private var editing: ProfileImpressionInfo?
+    @State private var editingNote: NoteDraft?
+    @State private var monitor = PrivacyMonitor()
+    @Environment(\.dismiss) private var dismiss
+
+    private static let values = ["++", "+", "o", "-", "--"]
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if app.privacyManual || monitor.screenShared {
+                    ContentUnavailableView("Sichtschutz an", systemImage: "eye.slash",
+                                           description: Text("Das Profil ist verborgen."))
+                } else if let p = profile {
+                    content(p)
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle(profile.map { "\($0.firstName) \($0.lastName)" } ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Toggle(isOn: $talk) { Label("Gesprächsansicht", systemImage: "person.2") }
+                        .toggleStyle(.button)
+                        .accessibilityHint(Text("Blendet Kommentare und Gesprächsnotizen aus"))
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+            }
+            .onAppear(perform: load)
+            .sheet(item: $editing, onDismiss: load) { i in
+                ImpressionEditSheet(app: app, personId: personId, impression: i)
+            }
+            .sheet(item: $editingNote, onDismiss: load) { n in
+                NoteEditSheet(app: app, courseId: courseId, personId: personId, draft: n)
+            }
+        }
+    }
+
+    private func load() {
+        profile = app.perform {
+            try $0.personProfile(courseId: courseId, personId: personId, half: half, today: ISODay.string(.now))
+        }
+        app.refreshOpen()
+    }
+
+    private func grade(_ v: String) -> String { points ? "\(v) P" : Theme.glyph(v) }
+
+    @ViewBuilder
+    private func content(_ p: PersonProfileInfo) -> some View {
+        List {
+            Section {
+                summary(p)
+            } header: {
+                Text("\(p.courseLabel) · \(p.half). Halbjahr (\(ISODay.short(p.start)) – \(ISODay.short(p.end)))")
+            }
+            Section {
+                if p.impressions.isEmpty {
+                    Text("Noch keine Eindrücke in diesem Halbjahr.").foregroundStyle(.secondary)
+                }
+                ForEach(p.impressions, id: \.lessonId) { i in
+                    if talk {
+                        HStack {
+                            Text(ISODay.short(i.date))
+                            Spacer()
+                            Text(Theme.glyph(i.value)).font(.body.monospaced().bold())
+                        }
+                    } else {
+                        Button { editing = i } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(ISODay.short(i.date)).frame(width: 96, alignment: .leading)
+                                Text(Theme.glyph(i.value)).font(.body.monospaced().bold()).frame(width: 36)
+                                Text(i.comment).foregroundStyle(.secondary).lineLimit(2)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            } header: {
+                Text("Eindrücke")
+            } footer: {
+                if !talk && !p.impressions.isEmpty {
+                    Text("Antippen ändert Wert oder Kommentar. Der Vorschlag rechnet sofort neu.")
+                }
+            }
+            Section("Leistungen") {
+                if p.scores.isEmpty { Text("Keine Leistungen.").foregroundStyle(.secondary) }
+                ForEach(Array(p.scores.enumerated()), id: \.offset) { _, s in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(s.title)
+                            Text("\(ISODay.short(s.date)) · \(s.detail)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(s.value == "nachschreiben" || s.value == "befreit" ? s.value : Theme.glyph(s.value))
+                            .font(.body.monospacedDigit().bold())
+                    }
+                }
+            }
+            if !p.absences.isEmpty {
+                Section("Fehlzeiten") {
+                    ForEach(Array(p.absences.enumerated()), id: \.offset) { _, a in
+                        HStack {
+                            Text("\(ISODay.short(a.date)) · \(a.start) · \(a.periods) Std.")
+                            Spacer()
+                            Text(ExcusedLabels.text(a.excused)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if !p.marks.isEmpty {
+                Section("HA und Material") {
+                    ForEach(Array(p.marks.enumerated()), id: \.offset) { _, m in
+                        LabeledContent(ISODay.short(m.date), value: MarkLabels.text(m.kind))
+                    }
+                }
+            }
+            if !p.warnings.isEmpty {
+                Section("Fristen und Vermerke") {
+                    ForEach(p.warnings, id: \.self) { Text($0) }
+                }
+            }
+            if !talk {
+                Section {
+                    Button {
+                        editingNote = NoteDraft(id: nil, date: .now, text: "")
+                    } label: {
+                        Label("Gesprächsnotiz hinzufügen", systemImage: "plus")
+                    }
+                    ForEach(p.notes, id: \.id) { n in
+                        Button {
+                            editingNote = NoteDraft(id: n.id, date: ISODay.date(n.date) ?? .now, text: n.text)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ISODay.short(n.date)).font(.caption).foregroundStyle(.secondary)
+                                Text(n.text)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    .onDelete { idx in
+                        for i in idx { app.perform { try $0.deletePersonNote(noteId: p.notes[i].id) } }
+                        load()
+                    }
+                } header: {
+                    Text("Gesprächsnotizen")
+                } footer: {
+                    Text("Notizen sind Personendaten: Sie stehen in der Auskunft je Person und werden mit der Löschfrist gelöscht.")
+                }
+            }
+        }
+    }
+
+    private func summary(_ p: PersonProfileInfo) -> some View {
+        let dist = Self.values.compactMap { v -> String? in
+            let n = p.impressions.filter { $0.value == v }.count
+            return n > 0 ? "\(n)× \(Theme.glyph(v))" : nil
+        }
+        let hw = p.marks.filter { $0.kind == "homework_missing" }.count
+        let mat = p.marks.filter { $0.kind == "material_missing" }.count
+        return Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+            GridRow {
+                fact("Vorschlag", p.proposal.map { "≈ \(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–")
+                fact("Note", p.setGrade.map(grade) ?? "–")
+                fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
+                     sub: dist.isEmpty ? nil : dist.joined(separator: " "))
+            }
+            GridRow {
+                fact("Fehlzeiten", p.absenceTotal == 0 ? "keine" : "\(p.absenceTotal) Std.",
+                     sub: p.absenceTotal == 0 ? nil
+                        : "entsch. \(p.absenceExcused) · unentsch. \(p.absenceUnexcused)\(p.absenceOpen > 0 ? " · offen \(p.absenceOpen)" : "")")
+                fact("HA fehlt", "\(hw)")
+                fact("Material fehlt", "\(mat)")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func fact(_ label: String, _ value: String, sub: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title3.monospacedDigit().weight(.semibold))
+            if let sub { Text(sub).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+extension ProfileImpressionInfo: Identifiable {
+    public var id: String { lessonId }
+}
+
+/// Einen Eindruck nachträglich ändern oder löschen.
+private struct ImpressionEditSheet: View {
+    let app: AppModel
+    let personId: String
+    let impression: ProfileImpressionInfo
+    @State private var value = ""
+    @State private var comment = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Eindruck", selection: $value) {
+                        ForEach(["++", "+", "o", "-", "--"], id: \.self) { Text(Theme.glyph($0)).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    TextField("Kommentar", text: $comment, axis: .vertical)
+                } header: {
+                    Text(ISODay.short(impression.date))
+                }
+                Section {
+                    Button("Eindruck löschen", role: .destructive) {
+                        app.perform { try $0.setImpression(lessonId: impression.lessonId, personId: personId, value: nil, comment: nil) }
+                        if app.message == nil { dismiss() }
+                    }
+                }
+            }
+            .navigationTitle("Eindruck ändern")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        app.perform {
+                            try $0.setImpression(lessonId: impression.lessonId, personId: personId, value: value, comment: comment)
+                        }
+                        if app.message == nil { dismiss() }
+                    }
+                }
+            }
+            .onAppear {
+                value = impression.value
+                comment = impression.comment
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+struct NoteDraft: Identifiable {
+    var id: String?
+    var date: Date
+    var text: String
+}
+
+/// Gesprächsnotiz anlegen oder ändern; leerer Text löscht sie.
+private struct NoteEditSheet: View {
+    let app: AppModel
+    let courseId: String
+    let personId: String
+    let draft: NoteDraft
+    @State private var date = Date.now
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Datum", selection: $date, displayedComponents: .date)
+                    .environment(\.locale, Locale(identifier: "de_DE"))
+                TextField("z. B. Elternsprechtag: besprochen, vereinbart …", text: $text, axis: .vertical)
+                    .lineLimit(4...12)
+                if draft.id != nil {
+                    Button("Notiz löschen", role: .destructive) {
+                        if let id = draft.id { app.perform { try $0.deletePersonNote(noteId: id) } }
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle(draft.id == nil ? "Gesprächsnotiz" : "Notiz ändern")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        _ = app.perform {
+                            try $0.savePersonNote(noteId: draft.id, courseId: courseId, personId: personId,
+                                                  day: ISODay.string(date), text: text)
+                        }
+                        if app.message == nil { dismiss() }
+                    }
+                    .disabled(draft.id == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                date = draft.date
+                text = draft.text
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

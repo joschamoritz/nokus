@@ -1,0 +1,47 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien SH//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien SH 2027-28
+BEGIN:VEVENT
+UID:ferien-sh-2027-28-1@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271011
+DTEND;VALUE=DATE:20271024
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2027-28-2@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20271223
+DTEND;VALUE=DATE:20280109
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2027-28-3@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280403
+DTEND;VALUE=DATE:20280416
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2027-28-4@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280526
+DTEND;VALUE=DATE:20280527
+SUMMARY:Himmelfahrt (Ferientag)
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-sh-2027-28-5@nokus
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20280624
+DTEND;VALUE=DATE:20280805
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: Ministerium für Allgemeine und Berufliche Bildung\, Wissenschaft\, Forschung und Kultur Schleswig-Holstein\, Ferientermine (Ferienverordnung)
+END:VEVENT
+END:VCALENDAR
