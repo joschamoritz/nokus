@@ -178,6 +178,16 @@ final class AppModel {
         return perform { try $0.exportBackup(path: url.path, password: password) } != nil ? url : nil
     }
 
+    /// Datei vor App: alles als CSV und Markdown in einer ZIP mit AES-256, im temporären Ordner.
+    func exportArchive(password: String) -> URL? {
+        let name = "NoKuS-Export \(ISODay.string(.now)).zip"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: url)
+        return perform {
+            try $0.exportArchive(path: url.path, password: password, today: ISODay.string(.now))
+        } != nil ? url : nil
+    }
+
     /// Ersetzt alle Daten auf diesem Gerät durch die Sicherung.
     func restoreBackup(from picked: URL, password: String) -> Bool {
         guard !isDemo else {

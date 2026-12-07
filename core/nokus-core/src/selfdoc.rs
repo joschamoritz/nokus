@@ -224,11 +224,11 @@ impl Store {
                 },
             ),
             (
-                "Sicherungen".into(),
+                "Sicherungen und Exporte".into(),
                 if input.lock_minutes.is_some() {
-                    "Datenbank vom iCloud-Backup ausgenommen; Sicherungsdateien nur mit Passwort verschlüsselt".into()
+                    "Datenbank vom iCloud-Backup ausgenommen; Sicherungsdateien und Exporte (ZIP mit CSV/Markdown) nur mit Passwort verschlüsselt (SQLCipher bzw. AES-256)".into()
                 } else {
-                    "Datenbank unter %LOCALAPPDATA% (nicht in OneDrive); Sicherungsdateien nur mit Passwort verschlüsselt".into()
+                    "Datenbank unter %LOCALAPPDATA% (nicht in OneDrive); Sicherungsdateien und Exporte (ZIP mit CSV/Markdown) nur mit Passwort verschlüsselt (SQLCipher bzw. AES-256)".into()
                 },
             ),
             ("Sichtschutz".into(), "Notenbuch beim Teilen des Bildschirms automatisch verborgen (iPad)".into()),
@@ -256,13 +256,13 @@ impl Store {
 
         let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
         let deadline = year.as_ref().map(|y| y.end.year() + 1);
-        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien eingeschlossen. Als Zeitpunkt des letzten Unterrichts gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
+        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien und Exporte eingeschlossen. Als Zeitpunkt des letzten Unterrichts gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
         if let Some(d) = deadline {
             s.paragraphs.push(format!(
                 "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am 31.12.{d}."
             ));
         }
-        s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien löscht die Lehrkraft.".into());
+        s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien und Exporte löscht die Lehrkraft.".into());
         sections.push(s);
 
         let mut s = section("10. Rechte der Betroffenen");

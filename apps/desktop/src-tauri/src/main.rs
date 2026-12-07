@@ -949,6 +949,19 @@ fn export_backup(app: State<App>, path: String, password: String) -> Result<(), 
     })
 }
 
+/// Alle Daten als Dateien (ZIP mit AES-256, CSV und Markdown) an den gewählten Ort schreiben.
+/// Rückgabe: Anzahl der Lerngruppen.
+#[tauri::command]
+fn export_archive(app: State<App>, path: String, password: String) -> Result<u32, String> {
+    refuse_in_demo(&app, "das Exportieren")?;
+    with(&app, |s| {
+        s.store
+            .export_archive(&PathBuf::from(&path), &password, today())
+            .map(|sum| sum.courses)
+            .map_err(err)
+    })
+}
+
 /// Binärdatei lesen (Noten42-Datei), die der Nutzer im Dialog gewählt hat.
 #[tauri::command]
 fn read_bytes(path: String) -> Result<Vec<u8>, String> {
@@ -1106,6 +1119,7 @@ fn main() {
             fetch_webuntis,
             delete_due,
             export_backup,
+            export_archive,
             write_text
         ])
         .on_window_event(|window, event| {

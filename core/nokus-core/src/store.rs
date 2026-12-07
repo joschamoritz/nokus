@@ -397,6 +397,33 @@ mod tests {
         );
     }
 
+    /// „Datei vor App“: Jede Tabelle ist in `core/Datenformat.md` beschrieben.
+    #[test]
+    fn jede_tabelle_steht_in_datenformat_md() {
+        const DOC: &str = include_str!("../../Datenformat.md");
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("nokus.db"), &key(3)).unwrap();
+        let mut stmt = store
+            .conn()
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap();
+        let tables: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let missing: Vec<&String> = tables
+            .iter()
+            .filter(|t| !DOC.contains(&format!("#### `{t}`")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "In core/Datenformat.md fehlen Tabellen: {missing:?}"
+        );
+    }
+
     #[test]
     fn wiederoeffnen_mit_gleichem_schluessel_klappt() {
         let dir = tempfile::tempdir().unwrap();

@@ -12,7 +12,7 @@ use crate::CoreError;
 /// Mindestlänge des Sicherungspassworts.
 pub const MIN_PASSWORD_LEN: usize = 8;
 
-fn check_password(password: &str) -> Result<(), CoreError> {
+pub(crate) fn check_password(password: &str) -> Result<(), CoreError> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Err(CoreError::Data(format!(
             "Das Passwort braucht mindestens {MIN_PASSWORD_LEN} Zeichen."

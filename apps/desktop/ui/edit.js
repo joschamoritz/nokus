@@ -432,7 +432,8 @@ async function renderSettings() {
       settingsRow("Lerngruppen und Namen", `${o.courses.length}`, "courses"),
       settingsRow("Stundenplan ändern", "", "timetable"),
       o.demo ? null : actionRow("Sicherung erstellen …", backupDialog),
-      o.demo ? null : el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")));
+      o.demo ? null : actionRow("Als Dateien exportieren …", archiveDialog),
+      o.demo ? null : el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab. „Als Dateien exportieren“ legt alles als Tabellen und Text in eine verschlüsselte ZIP-Datei – lesbar mit jedem Packprogramm, auch ohne NoKuS.")));
 
     // 3. Einmal am Anfang
     const years = await call("school_years");
@@ -484,12 +485,40 @@ async function renderSchoolSetup() {
 
 /// Sicherung erstellen: Passwort zweimal, Speicherort wählen.
 function backupDialog() {
+  passwordFileDialog({
+    title: "Sicherung erstellen",
+    hint: "Die Sicherung ist mit diesem Passwort verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – auch nicht von dir.",
+    file: `NoKuS-Sicherung ${isoToday()}.nokus-backup`,
+    filter: { name: "NoKuS-Sicherung", extensions: ["nokus-backup"] },
+    run: async (path, password) => {
+      await invoke("export_backup", { path, password });
+      return "Sicherung gespeichert.";
+    },
+  });
+}
+
+/// Datei vor App: alles als CSV und Markdown in einer ZIP mit AES-256.
+function archiveDialog() {
+  passwordFileDialog({
+    title: "Als Dateien exportieren",
+    hint: "Je Lerngruppe Kursbuch, Notenbücher, Fehlzeiten und Eindrücke, dazu alle Rohdaten – als Tabellen (CSV) und Text (Markdown) in einer ZIP-Datei, verschlüsselt mit diesem Passwort. Öffnen lässt sie sich mit jedem Packprogramm, z. B. 7-Zip, auch ohne NoKuS. Entpackt enthält sie Schülerdaten im Klartext: nur auf einem verschlüsselten Datenträger entpacken und nach der Löschfrist löschen.",
+    file: `NoKuS-Export ${isoToday()}.zip`,
+    filter: { name: "ZIP", extensions: ["zip"] },
+    run: async (path, password) => {
+      const n = await invoke("export_archive", { path, password });
+      return `Export gespeichert (${n} Lerngruppen).`;
+    },
+  });
+}
+
+/// Passwort zweimal, Speicherort wählen, `run` ausführen.
+function passwordFileDialog({ title, hint, file, filter, run }) {
   const pw = el("input", { type: "password", autocomplete: "new-password", required: true, minlength: "8" });
   const pw2 = el("input", { type: "password", autocomplete: "new-password", required: true });
   const errP = el("p", { class: "error" });
   const form = el("form", {},
-    el("h3", {}, "Sicherung erstellen"),
-    el("p", { class: "muted small" }, "Die Sicherung ist mit diesem Passwort verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – auch nicht von dir."),
+    el("h3", {}, title),
+    el("p", { class: "muted small" }, hint),
     el("label", {}, "Passwort (mindestens 8 Zeichen)", pw),
     el("label", {}, "Passwort wiederholen", pw2),
     errP,
@@ -500,12 +529,12 @@ function backupDialog() {
     ev.preventDefault();
     if (pw.value.length < 8) { errP.textContent = "Mindestens 8 Zeichen."; return; }
     if (pw.value !== pw2.value) { errP.textContent = "Die Passwörter stimmen nicht überein."; return; }
-    const path = await dialog.save({ defaultPath: `NoKuS-Sicherung ${isoToday()}.nokus-backup`, filters: [{ name: "NoKuS-Sicherung", extensions: ["nokus-backup"] }] });
+    const path = await dialog.save({ defaultPath: file, filters: [filter] });
     if (!path) return;
     try {
-      await invoke("export_backup", { path, password: pw.value });
+      const msg = await run(path, pw.value);
       $("#dlg").close();
-      toast("Sicherung gespeichert.");
+      toast(msg);
     } catch (x) { errP.textContent = String(x); }
   });
   openDialog(form);

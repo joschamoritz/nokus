@@ -9,7 +9,7 @@ struct SettingsView: View {
     @State private var deleteWord = ""
     @AppStorage(AppLock.minutesKey) private var lockMinutes = 5
     @AppStorage(SyncMode.key) private var syncModeRaw = SyncMode.off.rawValue
-    @State private var backupSheet = false
+    @State private var exportSheet: PasswordExport?
     @State private var pickingBackup = false
     @State private var restoreFile: URL?
 
@@ -47,12 +47,14 @@ struct SettingsView: View {
             Section {
                 NavigationLink("Lerngruppen und Namen") { CoursesSettingsView(model: model) }
                 NavigationLink("Stundenplan ändern") { TimetableSettingsView(model: model) }
-                Button("Sicherung erstellen …") { backupSheet = true }
+                Button("Sicherung erstellen …") { exportSheet = .backup }
+                    .disabled(model.isDemo)
+                Button("Als Dateien exportieren …") { exportSheet = .archive }
                     .disabled(model.isDemo)
             } header: {
                 Text("Im Schuljahr")
             } footer: {
-                Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")
+                Text("Die Datenbank ist absichtlich nicht im iCloud-Backup. Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab. „Als Dateien exportieren“ legt alles als Tabellen und Text in eine verschlüsselte ZIP-Datei – lesbar mit jedem Packprogramm, auch ohne NoKuS.")
             }
 
             // 3. Einmal am Anfang: eine Zeile, Details dahinter
@@ -123,7 +125,7 @@ struct SettingsView: View {
         } message: {
             Text("Alle Daten auf diesem iPad werden entfernt. Tippe zur Bestätigung LÖSCHEN ein.")
         }
-        .sheet(isPresented: $backupSheet) { BackupExportSheet(model: model) }
+        .sheet(item: $exportSheet) { kind in PasswordExportSheet(model: model, kind: kind) }
         .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data]) { result in
             if case .success(let url) = result { restoreFile = url }
         }
@@ -138,9 +140,36 @@ private struct PickedFile: Identifiable {
     var id: String { url.absoluteString }
 }
 
-/// Sicherung erstellen: Passwort zweimal, dann Teilen-Blatt (Dateien, USB, AirDrop).
-private struct BackupExportSheet: View {
+/// Was mit Passwort exportiert wird: Sicherung (Datenbank) oder Dateien (ZIP mit CSV/Markdown).
+private enum PasswordExport: String, Identifiable {
+    case backup, archive
+    var id: String { rawValue }
+
+    var title: String { self == .backup ? "Sicherung" : "Als Dateien exportieren" }
+    var action: String { self == .backup ? "Sicherung erstellen" : "Exportieren" }
+    var done: String { self == .backup ? "Sicherung erstellt" : "Export erstellt" }
+    var hint: String {
+        switch self {
+        case .backup:
+            return "Ohne dieses Passwort lässt sich die Sicherung nicht wiederherstellen – auch nicht von dir."
+        case .archive:
+            return "Je Lerngruppe Kursbuch, Notenbücher, Fehlzeiten und Eindrücke, dazu alle Rohdaten – als Tabellen (CSV) und Text (Markdown) in einer ZIP-Datei, verschlüsselt mit diesem Passwort. Öffnen lässt sie sich mit jedem Packprogramm, z. B. 7-Zip, auch ohne NoKuS."
+        }
+    }
+    var afterwards: String {
+        switch self {
+        case .backup:
+            return "Wähle „In Dateien sichern“ und einen Dienstspeicher oder USB-Stick. Bewahre das Passwort getrennt von der Datei auf."
+        case .archive:
+            return "Wähle „In Dateien sichern“ und einen Dienstspeicher oder USB-Stick. Entpackt enthält die Datei Schülerdaten im Klartext: nur auf einem verschlüsselten Datenträger entpacken und nach der Löschfrist löschen."
+        }
+    }
+}
+
+/// Sicherung oder Export erstellen: Passwort zweimal, dann Teilen-Blatt (Dateien, USB, AirDrop).
+private struct PasswordExportSheet: View {
     let model: AppModel
+    let kind: PasswordExport
     @State private var password = ""
     @State private var repeated = ""
     @State private var file: URL?
@@ -153,29 +182,33 @@ private struct BackupExportSheet: View {
             Form {
                 if let file {
                     Section {
-                        Label("Sicherung erstellt", systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
+                        Label(kind.done, systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
                         ShareLink(item: file) {
                             Label("Sichern unter …", systemImage: "square.and.arrow.up")
                         }
                     } footer: {
-                        Text("Wähle „In Dateien sichern“ und einen Dienstspeicher oder USB-Stick. Bewahre das Passwort getrennt von der Datei auf.")
+                        Text(kind.afterwards)
                     }
                 } else {
                     Section {
                         SecureField("Passwort (mind. 8 Zeichen)", text: $password)
                         SecureField("Passwort wiederholen", text: $repeated)
                     } footer: {
-                        Text(password.isEmpty || valid ? "Ohne dieses Passwort lässt sich die Sicherung nicht wiederherstellen – auch nicht von dir." :
+                        Text(password.isEmpty || valid ? kind.hint :
                              password.count < 8 ? "Mindestens 8 Zeichen." : "Die Passwörter stimmen nicht überein.")
                     }
                     Section {
-                        Button("Sicherung erstellen") { file = model.exportBackup(password: password) }
-                            .bold().disabled(!valid)
+                        Button(kind.action) {
+                            file = kind == .backup
+                                ? model.exportBackup(password: password)
+                                : model.exportArchive(password: password)
+                        }
+                        .bold().disabled(!valid)
                         if let m = model.message { Text(m).foregroundStyle(Theme.neg) }
                     }
                 }
             }
-            .navigationTitle("Sicherung")
+            .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }

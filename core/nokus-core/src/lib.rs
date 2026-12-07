@@ -5,6 +5,7 @@
 //! M0 enthält nur den verschlüsselten Speicher und das Änderungsprotokoll.
 
 pub mod absences;
+pub mod archive;
 pub mod backup;
 pub mod calendar;
 pub mod classroom;

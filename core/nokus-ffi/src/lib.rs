@@ -2214,6 +2214,22 @@ impl NokusStore {
             .lock()?
             .export_backup(&PathBuf::from(path), &password)?)
     }
+
+    /// Schreibt alle Daten als ZIP mit AES-256 (`password`, mind. 8 Zeichen) nach `path`:
+    /// je Lerngruppe Kursbuch (Markdown), Notenbücher, Fehlzeiten, Eindrücke (CSV), dazu
+    /// Rohdaten und Datenformat. Lesbar ohne NoKuS. Rückgabe: Anzahl der Lerngruppen.
+    pub fn export_archive(
+        &self,
+        path: String,
+        password: String,
+        today: String,
+    ) -> Result<u32, NokusError> {
+        let day = date(&today)?;
+        Ok(self
+            .lock()?
+            .export_archive(&PathBuf::from(path), &password, day)?
+            .courses)
+    }
 }
 
 /// Stellt eine Sicherung wieder her und ersetzt die Datenbank unter `target_path`.

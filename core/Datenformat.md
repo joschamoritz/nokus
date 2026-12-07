@@ -1,0 +1,190 @@
+# NoKuS-Datenformat
+
+NoKuS folgt dem Grundsatz **„Datei vor App“** (File over App): Was die App speichert, muss sich auch ohne NoKuS öffnen und lesen lassen, in einem offenen, beschriebenen Format, ohne Konto und ohne Server. Diese Datei beschreibt das Format. Sie liegt beim Code und wird mit jeder Änderung am Schema nachgezogen; ein Test prüft, dass jede Tabelle hier vorkommt.
+
+Grenze: Schülerdaten sind personenbezogen. Sie liegen nur verschlüsselt vor und müssen nach Ablauf der Löschfrist gelöscht werden (§ 9 Abs. 2 VO-DV I), auch in Kopien und Exporten.
+
+## Die Dateien
+
+| Datei | Format | Schlüssel |
+|---|---|---|
+| Datenbank auf dem Gerät (`nokus.db`) | SQLite mit SQLCipher 4 | zufälliger 256-Bit-Schlüssel im Schlüsselbund (iPad) bzw. per DPAPI an die Windows-Anmeldung gebunden (PC) |
+| Sicherung (`*.nokus-backup`) | dieselbe Datenbank, SQLCipher 4 | **dein Sicherungspasswort**, Standardeinstellungen von SQLCipher 4 (PBKDF2-HMAC-SHA512, 256 000 Runden, Seitengröße 4096) |
+
+| Export „Als Dateien exportieren“ (`*.zip`) | ZIP mit AES-256 (WinZip-AES), darin CSV und Markdown | **dein Exportpasswort** |
+
+Ohne NoKuS gibt es zwei Wege: die **Sicherung** (vollständige Datenbank, braucht ein SQLCipher-Werkzeug) und den **Export** (Tabellen und Text, braucht nur ein Packprogramm wie 7-Zip).
+
+## Export als Dateien
+
+Inhalt der ZIP-Datei:
+
+- `LIESMICH.md` – was drin ist, Hinweis zur Löschfrist
+- `Datenformat.md` – diese Beschreibung
+- je Lerngruppe ein Ordner `<Schuljahr> <Lerngruppe>/`:
+  - `Kursbuch.md` – alle Stunden mit Datum, Stunde, Zeit, Status und Thema, **ohne Namen**
+  - `Notenbuch 1. Halbjahr.csv`, `Notenbuch 2. Halbjahr.csv` – je Person die Eindrücke, alle Leistungen, Vorschlag und gesetzte Note
+  - `Fehlzeiten.csv`, `Eindrücke.csv` – je Eintrag eine Zeile
+- `Rohdaten/` – jede Tabelle mit Unterrichtsdaten als CSV, Spalten wie unten beschrieben (ohne `hlc`/`origin`). Nicht enthalten sind die Tabellen für den Abgleich (`ops`, `tombstone`, `meta`, `sync_*`).
+
+CSV: Trennzeichen Semikolon, UTF-8 mit BOM, Zeilenende CRLF – öffnet sich in Excel, Numbers und LibreOffice mit Umlauten. Die Dateinamen im ZIP sind nicht verschlüsselt; sie nennen Schuljahr und Lerngruppe, aber keine Personen.
+
+Geprüft am 07.12.2026 mit einer unabhängigen AES-ZIP-Bibliothek (pyzipper) an einem Export mit erfundenen Daten.
+
+## Sicherung ohne NoKuS öffnen
+
+Geprüft am 07.12.2026 mit einer Test-Sicherung (erfundene Daten) und einer unabhängigen SQLCipher-Bibliothek (4.12): alle Tabellen lesbar.
+
+**Mit einem Programm:** [DB Browser for SQLite](https://sqlitebrowser.org/) in der Ausgabe *mit SQLCipher* (Windows, macOS, Linux). Datei öffnen, als Verschlüsselung „SQLCipher 4 defaults“ wählen, Passwort eingeben. Danach lassen sich die Tabellen ansehen und als CSV exportieren.
+
+**Mit der Kommandozeile** (`sqlcipher`):
+
+```sql
+PRAGMA key = 'dein Sicherungspasswort';
+SELECT label FROM course;
+-- unverschlüsselte Kopie, z. B. für andere SQLite-Werkzeuge:
+ATTACH DATABASE 'klartext.db' AS klar KEY '';
+SELECT sqlcipher_export('klar');
+DETACH DATABASE klar;
+```
+
+Eine unverschlüsselte Kopie enthält Schülerdaten im Klartext: nur auf einem verschlüsselten Datenträger ablegen und nach Gebrauch löschen.
+
+**Nur lesen.** Die Tabellen haben Trigger, die die NoKuS-Funktionen `nokus_hlc()` und `nokus_origin()` aufrufen. Außerhalb von NoKuS gibt es sie nicht; Schreibversuche brechen deshalb mit einem Fehler ab. Lesen und Exportieren gehen ohne Einschränkung.
+
+## Allgemeines
+
+- **Kennungen** (`id`, `person`, `course` usw.) sind UUIDs als Text.
+- **Datum** als Text `JJJJ-MM-TT`, **Uhrzeit** als `HH:MM`, **Zeitpunkte** (`*_at`, `created`) als Datum und Uhrzeit mit Zeitzone (z. B. `2026-12-07 20:41:04.45 +00:00:00`).
+- **Listen** (z. B. `periods`, `tags`, `course_ids`) als JSON-Text.
+- **Halbjahr** (`half`): `1` oder `2`.
+- Gespeichert wird nur, was abweicht: Wer anwesend ist und keinen Eindruck hat, hat keine Zeile in `attendance` oder `impression`.
+- Spalten **`hlc`** und **`origin`** (fast alle Tabellen): Version der Zeile für den Abgleich, Format `<Millisekunden>-<Zähler>-<Gerät>`, und das Gerät, das zuletzt geändert hat. Für die Inhalte ohne Bedeutung.
+
+## Tabellen
+
+### Einrichtung
+
+#### `school_year`
+Schuljahr. `label` (z. B. „2026/27“), `start`, `end`, `land` (Bundesland, z. B. `NRW`).
+
+#### `period`
+Halbjahre und Quartale. `kind`: `half` oder `quarter`; `idx`: Nummer (Halbjahr 1–2, Quartal 1–4); `start`, `end`; `parent`: übergeordneter Zeitraum; `course`: gesetzt, wenn eine Lerngruppe eigene Zeiträume hat.
+
+#### `calendar_exception`
+Ferien und freie Tage. `kind`: `holiday` (Ferien), `public_holiday` (Feiertag), `movable_day` (beweglicher Ferientag), `pedagogical_day` (pädagogischer Tag), `event` (Veranstaltung); `start`, `end`, `label`; `course_ids`: betroffene Lerngruppen (leer = alle); `source`: Herkunft (z. B. `nrw` für die amtlichen Ferien).
+
+#### `course`
+Lerngruppe. `label` (z. B. „9b Deutsch“), `subject`, `level`, `course_type`, `exam_regime` (Prüfungsordnung, z. B. `apo_s1`), `scale` (Notenskala, siehe unten), `code_prefix`, `source_ref` (Herkunft beim Einlesen), `obsidian_name` (Name in den Obsidian-Notizen für das Stundenthema).
+
+#### `person`
+Schülerin oder Schüler. `last_name`, `first_name`, `gender`, `source_ref`, `created_at`.
+
+#### `membership`
+Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`), `permanent_code`.
+
+#### `timetable_version`
+Stand des Stundenplans ab `valid_from`; `source` (Herkunft), `imported_at`.
+
+#### `timetable_slot`
+Eine Stunde im Wochenplan. `weekday` (0 = Montag bis 4 = Freitag), `start`, `end`, `periods` (Stunden als JSON, z. B. `[3,4]`), `pattern` (`all`, `odd` = ungerade Wochen, `even` = gerade Wochen), `room`.
+
+#### `lesson`
+Eine einzelne Stunde. `date`, `start`, `end`, `periods`, `slot` (Herkunft aus dem Plan), `room`, `status` (`planned`, `held`, `cancelled`, `moved`, `special`), `status_note`, `topic` (Thema), `topic_source` (z. B. aus Obsidian), `manually_changed` (1 = von Hand geändert).
+
+### Unterricht
+
+#### `attendance`
+Abweichende Anwesenheit je Stunde und Person. `state`: `absent` oder `late` (anwesend wird nicht gespeichert); `late_minutes`; `excused`: `open`, `yes`, `no`; `periods_missed`: versäumte Einzelstunden als JSON.
+
+#### `impression`
+Eindruck je Stunde und Person. `value`: `++`, `+`, `o`, `-`, `--`; `comment`; `tags` (JSON); `set_at`.
+
+#### `quick_mark`
+Schnellmarkierung je Stunde und Person. `kind`: `homework_missing` (Hausaufgabe fehlt), `material_missing` (Material fehlt).
+
+#### `seat`
+Sitzplatz. `col`, `row` im Raster der Lerngruppe.
+
+#### `seat_layout`
+Raster des Raums je Lerngruppe. `cols`, `rows`, `board` (Lage der Tafel, z. B. `top`), `desk` (Lage des Pults, z. B. `right`).
+
+### Noten
+
+#### `grade_book`
+Notenbuch je Lerngruppe und Halbjahr. `template` (`deutsch_sek1`, `geschichte_sek1`, `oberstufe_schriftlich`, `oberstufe_muendlich`), `scale`, `curve` (Umrechnung der Eindrücke als JSON).
+
+#### `grade_node`
+Knoten im Notenbaum (z. B. „Schriftlich“, „SoMi“). `parent`, `label`, `weight` (Gewicht), `method` (`mean` = Mittelwert, `mean_drop_worst` = Mittelwert ohne schlechtesten Wert), `kind` (`group`, `impressions` = aus den Eindrücken, `assessments` = aus Leistungen), `locked`, `position`.
+
+#### `assessment`
+Leistung (Klassenarbeit, Test, Referat …). `node`, `label`, `date`, `scale`, `counts` (1 = zählt), `position`.
+
+#### `score`
+Ergebnis einer Person. `raw`: Eingabe in der Skala der Leistung; `status`: `value` (Wert gilt), `makeup_pending` (wird nachgeschrieben), `exempt` (befreit).
+
+#### `set_grade`
+Von der Lehrkraft gesetzte Halbjahresnote. `value` in der Skala der Lerngruppe; `set_at`.
+
+#### `set_part_grade`
+Gesetzte Teilnote (Oberstufe). `part`: `somi_q1`, `somi_q2` (Sonstige Mitarbeit je Quartal), `somi` (Halbjahr); `value` in Punkten.
+
+#### `year_share`
+Anteil des 2. Halbjahres an der Jahresnote (Sek I, EF), `share` zwischen 0,5 und 0,67; `set_on`.
+
+#### `year_grade`
+Gesetzte Jahresnote. `value`, `set_at`.
+
+#### `warning`
+Vermerkte Benachrichtigung. `kind`: `mahnung` (§ 50 Abs. 4 SchulG), `vermerk` (Zeugnisvermerk), `rueckmeldung` (Quartalsrückmeldung); `done_on`, `note`.
+
+#### `feedback_given`
+Quartalsrückmeldung gegeben am `given_on` (Q-Phase).
+
+**Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
+- `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
+- `points`: Punkte `0`–`15` (Oberstufe; 15 = 1+, 0 = 6).
+- `percent`: Prozent `0`–`100`, die Note ergibt sich aus dem Notenschlüssel der Leistung.
+
+### Einstellungen
+
+#### `meta`
+Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`.
+
+#### `app_setting`
+Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`. `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten).
+
+#### `subject_color`
+Fächerfarbe: `subject`, `palette` (Nummer der Farbe).
+
+### Abgleich und Protokoll
+
+Diese Tabellen enthalten keine Unterrichtsdaten, nur den Stand des Abgleichs.
+
+#### `ops`
+Änderungsprotokoll: wann welches Feld welcher Zeile geändert wurde. Seit Format 16 ohne Inhalte (`value` ist `1` oder leer).
+
+#### `tombstone`
+Löschmarken: gelöschte Zeilen (`tbl`, `pk`), damit die Löschung auch auf dem anderen Gerät ankommt.
+
+#### `sync_dismissed`
+WebUntis-Abweichungen, die ausgeblendet wurden.
+
+#### `sync_peer`
+Stand des Abgleichs je Partnergerät.
+
+#### `sync_conflict`
+Liste „Bitte entscheiden“ nach einem Abgleich.
+
+#### `sync_pairing`
+Kopplung mit dem anderen Gerät (gemeinsamer Schlüssel).
+
+#### `sync_pairing_pending`
+Angefangene Kopplung (QR-Code).
+
+#### `deletion_log`
+Protokoll der Löschungen nach Löschfrist, ohne Personendaten: Datum und Anzahl gelöschter Personen, Lerngruppen und Schuljahre.
+
+## Formatstände
+
+`meta.schema_version` nennt den Stand. Neue Stände kommen nur hinzu, bestehende werden nie geändert (`core/nokus-core/src/store.rs`, `MIGRATIONS`). Eine neuere App liest ältere Sicherungen und bringt sie auf den aktuellen Stand.
