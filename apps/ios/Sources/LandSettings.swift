@@ -12,6 +12,7 @@ extension AppModel {
 enum LandNames {
     static func code(_ land: String) -> String { land.uppercased() == "NRW" ? "NW" : land.uppercased() }
 
+    @MainActor
     static func name(_ land: String, app: AppModel) -> String {
         let c = code(land)
         return app.laender.first { $0.code == c }?.name ?? c
