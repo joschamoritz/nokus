@@ -186,31 +186,43 @@ private struct PersonEditor: View {
 
 /// Halbjahre und Quartalsgrenzen bearbeiten – für das Schuljahr oder eine Lerngruppe.
 struct PeriodsForm: View {
-    @Binding var h1Start: Date
-    @Binding var h1End: Date
-    @Binding var h2Start: Date
-    @Binding var h2End: Date
-    @Binding var quarters: Bool
-    @Binding var q1End: Date
-    @Binding var q3End: Date
+    @Bindable var draft: PeriodsDraft
 
     var body: some View {
         Section("1. Halbjahr") {
-            DatePicker("Beginn", selection: $h1Start, displayedComponents: .date)
-            DatePicker("Ende (Notenschluss)", selection: $h1End, displayedComponents: .date)
+            DatePicker("Beginn", selection: $draft.h1Start, displayedComponents: .date)
+            DatePicker("Ende", selection: $draft.h1End, displayedComponents: .date)
         }
         Section("2. Halbjahr") {
-            DatePicker("Beginn", selection: $h2Start, displayedComponents: .date)
-            DatePicker("Ende", selection: $h2End, displayedComponents: .date)
+            DatePicker("Beginn", selection: $draft.h2Start, displayedComponents: .date)
+            DatePicker("Ende", selection: $draft.h2End, displayedComponents: .date)
         }
         Section {
-            Toggle("Quartale", isOn: $quarters)
-            if quarters {
-                DatePicker("Letzter Tag 1. Quartal", selection: $q1End, in: h1Start...max(h1Start, h1End), displayedComponents: .date)
-                DatePicker("Letzter Tag 3. Quartal", selection: $q3End, in: h2Start...max(h2Start, h2End), displayedComponents: .date)
+            Toggle("Quartale", isOn: $draft.quarters)
+            if draft.quarters {
+                DatePicker("Letzter Tag 1. Quartal", selection: $draft.q1End,
+                           in: draft.h1Start...max(draft.h1Start, draft.h1End), displayedComponents: .date)
+                DatePicker("Letzter Tag 3. Quartal", selection: $draft.q3End,
+                           in: draft.h2Start...max(draft.h2Start, draft.h2End), displayedComponents: .date)
             }
         } footer: {
             Text("Quartale sind Zwischenstände desselben Notenbaums, z. B. für die Quartalsnote der sonstigen Mitarbeit.")
+        }
+        Section {
+            Toggle("Notenschluss 1. Halbjahr", isOn: $draft.close1On)
+            if draft.close1On {
+                DatePicker("Datum", selection: $draft.close1,
+                           in: draft.h1Start...max(draft.h1Start, draft.h1End), displayedComponents: .date)
+            }
+            Toggle("Notenschluss 2. Halbjahr", isOn: $draft.close2On)
+            if draft.close2On {
+                DatePicker("Datum", selection: $draft.close2,
+                           in: draft.h2Start...max(draft.h2Start, draft.h2End), displayedComponents: .date)
+            }
+        } header: {
+            Text("Notenschluss (optional)")
+        } footer: {
+            Text("Notenschluss: letzter Tag der Noteneingabe vor der Zeugniskonferenz. Ohne Eintrag gilt das Halbjahresende minus 14 Tage. Drei Wochen vorher erscheint die Abschluss-Prüfliste unter „Offen“.")
         }
     }
 }
@@ -227,6 +239,23 @@ final class PeriodsDraft {
     var quarters = false
     var q1End = Date.now
     var q3End = Date.now
+    var close1On = false
+    var close1 = Date.now
+    var close2On = false
+    var close2 = Date.now
+
+    /// Zeiträume und eingetragenen Notenschluss laden (`course` leer = Schuljahr).
+    func load(_ p: PeriodsInfo, app: AppModel, course: String?) {
+        load(p)
+        guard let y = app.schoolYear else { return }
+        let c1 = app.perform { try $0.gradeCloseEntry(schoolYearId: y.id, courseId: course, half: 1) } ?? nil
+        let c2 = app.perform { try $0.gradeCloseEntry(schoolYearId: y.id, courseId: course, half: 2) } ?? nil
+        close1On = c1 != nil
+        close2On = c2 != nil
+        // Vorschlag ohne Eintrag: Halbjahresende minus 14 Tage
+        close1 = c1.flatMap(ISODay.date) ?? max(h1Start, h1End.addingTimeInterval(-14 * 86400))
+        close2 = c2.flatMap(ISODay.date) ?? max(h2Start, h2End.addingTimeInterval(-14 * 86400))
+    }
 
     func load(_ p: PeriodsInfo) {
         h1Start = ISODay.date(p.half1Start) ?? .now
@@ -241,13 +270,19 @@ final class PeriodsDraft {
 
     func save(_ app: AppModel, course: String?) -> Bool {
         guard let y = app.schoolYear else { return false }
-        return app.perform {
+        let ok = app.perform {
             try $0.setPeriods(
                 schoolYearId: y.id, courseId: course,
                 half1Start: ISODay.string(h1Start), half1End: ISODay.string(h1End),
                 half2Start: ISODay.string(h2Start), half2End: ISODay.string(h2End),
                 q1End: quarters ? ISODay.string(q1End) : nil, q3End: quarters ? ISODay.string(q3End) : nil)
+            try $0.setGradeClose(schoolYearId: y.id, courseId: course, half: 1,
+                                 dateValue: close1On ? ISODay.string(close1) : nil)
+            try $0.setGradeClose(schoolYearId: y.id, courseId: course, half: 2,
+                                 dateValue: close2On ? ISODay.string(close2) : nil)
         } != nil
+        app.refreshClosing()
+        return ok
     }
 }
 
@@ -259,8 +294,7 @@ struct SchoolPeriodsView: View {
 
     var body: some View {
         Form {
-            PeriodsForm(h1Start: $draft.h1Start, h1End: $draft.h1End, h2Start: $draft.h2Start, h2End: $draft.h2End,
-                        quarters: $draft.quarters, q1End: $draft.q1End, q3End: $draft.q3End)
+            PeriodsForm(draft: draft)
             Section {
                 Button("Sichern") { saved = draft.save(app, course: nil) }.bold()
                 if saved { Label("Gesichert", systemImage: "checkmark.circle").foregroundStyle(Theme.pos) }
@@ -272,7 +306,7 @@ struct SchoolPeriodsView: View {
         .navigationTitle("Zeiträume")
         .onAppear {
             if let y = app.schoolYear, let p = app.perform({ try $0.schoolPeriods(schoolYearId: y.id) }) {
-                draft.load(p)
+                draft.load(p, app: app, course: nil)
             }
         }
     }
@@ -295,8 +329,7 @@ struct CoursePeriodsSheet: View {
                     Text("Für Lerngruppen mit kürzerem Schuljahr, z. B. die Q2: Halbjahr mit früherem Notenschluss, Unterricht nur bis zum Ende des 2. Halbjahres. Danach entstehen keine Stunden mehr; Stunden mit Einträgen bleiben erhalten.")
                 }
                 if own {
-                    PeriodsForm(h1Start: $draft.h1Start, h1End: $draft.h1End, h2Start: $draft.h2Start, h2End: $draft.h2End,
-                                quarters: $draft.quarters, q1End: $draft.q1End, q3End: $draft.q3End)
+                    PeriodsForm(draft: draft)
                 }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
             }
@@ -315,7 +348,7 @@ struct CoursePeriodsSheet: View {
             }
             .onAppear {
                 if let p = app.perform({ try $0.periods(courseId: course.id) }) {
-                    draft.load(p)
+                    draft.load(p, app: app, course: course.id)
                     own = p.courseSpecific
                 }
             }

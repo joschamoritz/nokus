@@ -66,6 +66,7 @@ final class AppModel {
             }
             retentionDue = try store.retentionOverview(today: ISODay.string(.now))
                 .filter(\.due).reduce(0) { $0 + Int($1.persons) }
+            refreshClosing()
         } catch {
             message = error.localizedDescription
         }
@@ -285,6 +286,30 @@ final class AppModel {
 
     /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
     private(set) var retentionDue = 0
+
+    // MARK: Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md)
+
+    /// Lerngruppen mit offenen Punkten, ab drei Wochen vor dem Notenschluss bis zum Halbjahresende
+    private(set) var closing: [ClosingCourseInfo] = []
+    var closingOpen: Int { closing.reduce(0) { $0 + Int($1.open) } }
+
+    /// Sprungziel aus „Offen“: das Notenbuch öffnet Halbjahr und passende Stelle.
+    struct ClosingTarget {
+        let course: String
+        let half: UInt8
+        let kind: String
+    }
+    var closingTarget: ClosingTarget?
+    /// Hochzählen wechselt in der Seitenleiste zu „Stunden“ (Fristen wie der Vermerk stehen dort).
+    var showTodayRequest = 0
+
+    func refreshClosing() {
+        guard let store, let y = schoolYear, !courses.isEmpty else {
+            closing = []
+            return
+        }
+        closing = (try? store.closingOverview(schoolYearId: y.id, today: ISODay.string(.now))) ?? []
+    }
 
     // MARK: WebUntis-Link (in der Datenbank, wird mit dem PC abgeglichen)
 

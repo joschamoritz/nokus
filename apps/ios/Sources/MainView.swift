@@ -8,6 +8,7 @@ struct MainView: View {
     enum Item: Hashable {
         case today
         case course(String)
+        case open
         case settings
     }
 
@@ -15,6 +16,7 @@ struct MainView: View {
     @State private var day = Date.now
     @State private var pickedStartDay = false
     @State private var columns: NavigationSplitViewVisibility = .automatic
+    @State private var monitor = PrivacyMonitor()
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -36,6 +38,12 @@ struct MainView: View {
                     }
                 }
                 Section {
+                    // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
+                    if !model.closing.isEmpty {
+                        Label("Offen", systemImage: "checklist")
+                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.closingOpen)
+                            .tag(Item.open)
+                    }
                     Label("Einstellungen", systemImage: "gearshape").tag(Item.settings)
                 }
             }
@@ -48,6 +56,18 @@ struct MainView: View {
                         GradebookView(app: model, course: c)
                     }
                     .id(c.id)
+                }
+            case .open:
+                NavigationStack {
+                    ClosingListView(model: model) { c, i in
+                        if i.kind == "vermerk" {
+                            // Fristen stehen unter „Stunden“
+                            model.showTodayRequest += 1
+                        } else {
+                            model.closingTarget = .init(course: c.courseId, half: c.half, kind: i.kind)
+                            selection = .course(c.courseId)
+                        }
+                    }
                 }
             case .settings:
                 NavigationStack {
@@ -66,7 +86,14 @@ struct MainView: View {
                 day = model.nextTeachingDay()
                 pickedStartDay = true
             }
+            monitor.refresh()
         }
+        .onChange(of: selection) {
+            // Noten können sich geändert haben: Zahl neben „Offen“ neu bestimmen
+            model.refreshClosing()
+            if selection == .open, model.closing.isEmpty { selection = .today }
+        }
+        .onChange(of: model.showTodayRequest) { selection = .today }
     }
 }
 

@@ -48,6 +48,7 @@
         <h3>Kurse</h3>
         <div id="courses"></div>
         <div class="nav-sep"></div>
+        <button class="navitem hidden" id="openNav" data-view="open" title="Was vor dem Notenschluss noch fehlt"><span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6l1.3 1.3L8.6 5M5 10.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Offen</span><span class="count" id="openCount"></span></button>
         <button class="navitem" id="privacyBtn" title="Namen und Noten verbergen, z. B. beim Präsentieren"><span>👁 Sichtschutz</span></button>
         <button class="navitem" data-view="settings"><span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Einstellungen</span><span class="count" id="conflictCount"></span></button>
       </nav>
@@ -92,6 +93,7 @@
             <button data-more="matrix">Anwesenheit und Eindrücke (Raster)</button>
             <button data-more="members">Personen …</button>
             <h5>Zum Halbjahresende</h5>
+            <button data-more="closing">Abschluss prüfen …</button>
             <button data-more="year">Jahresnote</button>
             <button data-more="noten42">Noten42-Datei füllen …</button>
             <button data-more="csv">Als CSV speichern …</button>
@@ -115,6 +117,7 @@
 
   <script src="edit.js"></script>
   <script src="extras.js"></script>
+<script src="closing.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

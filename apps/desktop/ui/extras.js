@@ -448,7 +448,14 @@ async function noten42FillDialog() {
         const base = f.path.replace(/\.[^.\\/]+$/, "");
         const path = await dialog.save({ defaultPath: `${base} (NoKuS).not`, filters: [{ name: "Noten42-Datei", extensions: ["not"] }] });
         if (!path) return;
-        try { await invoke("write_bytes", { path, data: result.data }); $("#dlg").close(); toast("Gefüllte Kopie gespeichert. Das Original ist unverändert."); } catch (e) { errP.textContent = String(e); }
+        try {
+          await invoke("write_bytes", { path, data: result.data });
+          // für die Abschluss-Prüfliste: später geänderte Noten melden
+          await call("mark_noten42_filled", { course_id: state.course.id, half: state.half });
+          $("#dlg").close();
+          toast("Gefüllte Kopie gespeichert. Das Original ist unverändert.");
+          refreshOpenCount();
+        } catch (e) { errP.textContent = String(e); }
       } }, "Gefüllte Kopie speichern …"),
       el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")),
     el("p", { class: "muted small" }, "Die Kopie enthält wie das Original Namen, Geburtsdaten und Noten des Kurses. Gib sie nur auf dem dienstlich vorgesehenen Weg weiter."));

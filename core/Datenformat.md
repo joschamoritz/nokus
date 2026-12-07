@@ -69,7 +69,7 @@ Eine unverschlüsselte Kopie enthält Schülerdaten im Klartext: nur auf einem v
 Schuljahr. `label` (z. B. „2026/27“), `start`, `end`, `land` (Bundesland, z. B. `NRW`).
 
 #### `period`
-Halbjahre und Quartale. `kind`: `half` oder `quarter`; `idx`: Nummer (Halbjahr 1–2, Quartal 1–4); `start`, `end`; `parent`: übergeordneter Zeitraum; `course`: gesetzt, wenn eine Lerngruppe eigene Zeiträume hat.
+Halbjahre, Quartale und Notenschluss. `kind`: `half`, `quarter` oder `grade_close` (Notenschluss vor der Zeugniskonferenz, `start` = `end` = Datum; fehlt er, gilt Halbjahresende − 14 Tage); `idx`: Nummer (Halbjahr 1–2, Quartal 1–4, beim Notenschluss das Halbjahr); `start`, `end`; `parent`: übergeordneter Zeitraum; `course`: gesetzt, wenn eine Lerngruppe eigene Zeiträume hat.
 
 #### `calendar_exception`
 Ferien und freie Tage. `kind`: `holiday` (Ferien), `public_holiday` (Feiertag), `movable_day` (beweglicher Ferientag), `pedagogical_day` (pädagogischer Tag), `event` (Veranstaltung); `start`, `end`, `label`; `course_ids`: betroffene Lerngruppen (leer = alle); `source`: Herkunft (z. B. `nrw` für die amtlichen Ferien).
@@ -140,6 +140,9 @@ Vermerkte Benachrichtigung. `kind`: `mahnung` (§ 50 Abs. 4 SchulG), `vermerk` (
 
 #### `feedback_given`
 Quartalsrückmeldung gegeben am `given_on` (Q-Phase).
+
+#### `closing_mark`
+Merker der Abschluss-Prüfliste je `course` und `half`. `kind` `few_impressions` oder `deviation` mit `person`: dieser „prüfen“-Punkt wurde am `value` (Datum) als gesehen abgehakt. `kind` `noten42_filled` mit leerer `person`: Noten42 zuletzt gefüllt zum Zeitpunkt `value`.
 
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).

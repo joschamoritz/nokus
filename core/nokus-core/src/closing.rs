@@ -1,0 +1,770 @@
+//! Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md, entschieden 07.12.2026).
+//!
+//! Vor dem **Notenschluss** eines Halbjahres zeigt NoKuS je Lerngruppe, was vor der
+//! Zeugniskonferenz noch fehlt. NoKuS prüft nur und setzt nichts selbst.
+//!
+//! - „muss“-Punkte verschwinden erst, wenn die Ursache behoben ist (Note gesetzt, Wert
+//!   eingetragen, Fehlstunde entschieden …).
+//! - „prüfen“-Punkte (wenige Eindrücke, starke Abweichung) lassen sich je Person als „gesehen“
+//!   abhaken. Der Haken liegt in `closing_mark` und wandert mit dem Abgleich.
+//! - Der Notenschluss ist ein optionales Datum je Halbjahr (Tabelle `period`, Art `grade_close`,
+//!   für das Schuljahr oder abweichend je Lerngruppe). Ohne Eintrag gilt Halbjahresende − 14 Tage.
+//! - In der Oberstufe merkt sich NoKuS, wann Noten42 zuletzt gefüllt wurde, und meldet danach
+//!   geänderte Noten.
+
+use std::collections::HashSet;
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::deadlines::DeadlineKind;
+use crate::grades::{self, GradingKey, ScoreStatus, Template};
+use crate::setup::{d, pd};
+use crate::store::Store;
+use crate::CoreError;
+
+/// So lange vor dem Notenschluss erscheint die Liste unter „Offen“.
+pub const LEAD_DAYS: i64 = 21;
+/// Notenschluss ohne eigenes Datum: so viele Tage vor dem Halbjahresende.
+pub const DEFAULT_CLOSE_DAYS: i64 = 14;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum ClosingKind {
+    /// Halbjahresnote nicht gesetzt (mit Vorschlag, ggf. Grenzfall/unsicher)
+    GradeMissing,
+    /// „nachschr.“ in einer zählenden Leistung
+    MakeupPending,
+    /// kein Wert in einer zählenden Leistung
+    ScoreMissing,
+    /// Zeugnisvermerk (1. Hj., Sek I/EF) nicht als erledigt vermerkt
+    Vermerk,
+    /// Fehlstunden weder entschuldigt noch unentschuldigt
+    AbsenceOpen,
+    /// Oberstufe: Noten42 noch nicht gefüllt (Lerngruppe)
+    Noten42NotFilled,
+    /// Oberstufe: Note nach dem letzten Füllen geändert (Lerngruppe)
+    Noten42Changed,
+    /// 2. Hj. Sek I/EF: Jahresnote nicht gesetzt
+    YearGradeMissing,
+    /// prüfen: weniger Eindrücke als die Mindestzahl der Kennlinie
+    FewImpressions,
+    /// prüfen: gesetzte Note weicht um mindestens eine ganze Note vom Vorschlag ab
+    Deviation,
+}
+
+impl ClosingKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClosingKind::GradeMissing => "grade_missing",
+            ClosingKind::MakeupPending => "makeup_pending",
+            ClosingKind::ScoreMissing => "score_missing",
+            ClosingKind::Vermerk => "vermerk",
+            ClosingKind::AbsenceOpen => "absence_open",
+            ClosingKind::Noten42NotFilled => "noten42_not_filled",
+            ClosingKind::Noten42Changed => "noten42_changed",
+            ClosingKind::YearGradeMissing => "year_grade_missing",
+            ClosingKind::FewImpressions => "few_impressions",
+            ClosingKind::Deviation => "deviation",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [
+            ClosingKind::GradeMissing,
+            ClosingKind::MakeupPending,
+            ClosingKind::ScoreMissing,
+            ClosingKind::Vermerk,
+            ClosingKind::AbsenceOpen,
+            ClosingKind::Noten42NotFilled,
+            ClosingKind::Noten42Changed,
+            ClosingKind::YearGradeMissing,
+            ClosingKind::FewImpressions,
+            ClosingKind::Deviation,
+        ]
+        .into_iter()
+        .find(|k| k.as_str() == s)
+    }
+
+    /// „prüfen“-Punkte lassen sich abhaken; alle anderen sind „muss“.
+    pub fn is_check(self) -> bool {
+        matches!(self, ClosingKind::FewImpressions | ClosingKind::Deviation)
+    }
+}
+
+/// Merker-Art für das letzte Füllen von Noten42 (Zeile ohne Person).
+const MARK_NOTEN42: &str = "noten42_filled";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClosingItem {
+    /// `None` = betrifft die ganze Lerngruppe (Noten42)
+    pub person: Option<Uuid>,
+    pub last_name: String,
+    pub first_name: String,
+    pub kind: ClosingKind,
+    /// Kurzer Text, z. B. „Note nicht gesetzt (Vorschlag 2, Grenzfall 2/2+)“
+    pub detail: String,
+    /// Leistung, auf die der Punkt zeigt (Nachschreiben, fehlender Wert)
+    pub assessment: Option<Uuid>,
+    /// nur bei „prüfen“-Punkten: als gesehen abgehakt
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClosingCourse {
+    pub course: Uuid,
+    pub course_label: String,
+    pub half: u8,
+    pub grade_close: Date,
+    /// Notenschluss ist eingetragen (sonst Halbjahresende − 14 Tage)
+    pub grade_close_set: bool,
+    /// „muss“-Punkte zuerst, dann „prüfen“; innerhalb nach Name
+    pub items: Vec<ClosingItem>,
+    /// offene Punkte: alle „muss“ und die nicht abgehakten „prüfen“
+    pub open: u32,
+}
+
+fn data(m: &str) -> CoreError {
+    CoreError::Data(m.into())
+}
+
+impl Store {
+    /// Notenschluss eines Halbjahres für eine Lerngruppe: eigenes Datum der Lerngruppe, sonst das
+    /// des Schuljahres, sonst Halbjahresende − 14 Tage. Zweiter Wert: eingetragen ja/nein.
+    pub fn grade_close(&self, course: Uuid, half: u8) -> Result<(Date, bool), CoreError> {
+        let periods = self.periods_for(course)?;
+        let (_, end) = periods
+            .range(half, 0)
+            .ok_or_else(|| data("Halbjahresgrenzen fehlen."))?;
+        let year: String = self.conn().query_row(
+            "SELECT school_year FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        let pick = |scope: Option<String>| -> Result<Option<Date>, CoreError> {
+            let v: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT end FROM period WHERE school_year = ?1 AND kind = 'grade_close' AND idx = ?2 AND course IS ?3",
+                    params![year, half, scope],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            v.map(|s| pd(&s)).transpose()
+        };
+        // Lerngruppen mit eigenen Halbjahren nehmen nur ihr eigenes Datum
+        let own = pick(Some(course.to_string()))?;
+        let general = if periods.course_specific {
+            None
+        } else {
+            pick(None)?
+        };
+        Ok(match own.or(general) {
+            Some(dt) => (dt, true),
+            None => (end - Duration::days(DEFAULT_CLOSE_DAYS), false),
+        })
+    }
+
+    /// Eingetragener Notenschluss genau dieser Ebene (Schuljahr oder Lerngruppe), für die Einstellungen.
+    pub fn grade_close_entry(
+        &self,
+        school_year: Uuid,
+        course: Option<Uuid>,
+        half: u8,
+    ) -> Result<Option<Date>, CoreError> {
+        let v: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT end FROM period WHERE school_year = ?1 AND kind = 'grade_close' AND idx = ?2 AND course IS ?3",
+                params![school_year.to_string(), half, course.map(|c| c.to_string())],
+                |r| r.get(0),
+            )
+            .optional()?;
+        v.map(|s| pd(&s)).transpose()
+    }
+
+    /// Notenschluss eintragen oder entfernen (`date` = None) – für das Schuljahr oder eine Lerngruppe.
+    pub fn set_grade_close(
+        &mut self,
+        school_year: Uuid,
+        course: Option<Uuid>,
+        half: u8,
+        date: Option<Date>,
+    ) -> Result<(), CoreError> {
+        if !(1..=2).contains(&half) {
+            return Err(data("Halbjahr muss 1 oder 2 sein."));
+        }
+        let scope = course.map(|c| c.to_string());
+        if let Some(dt) = date {
+            let periods = match course {
+                Some(c) => self.periods_for(c)?,
+                None => self.school_periods(school_year)?,
+            };
+            let (s, e) = periods.range(half, 0).expect("Halbjahr 1 oder 2");
+            if dt < s || dt > e {
+                return Err(data("Der Notenschluss muss im Halbjahr liegen."));
+            }
+        }
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM period WHERE school_year = ?1 AND kind = 'grade_close' AND idx = ?2 AND course IS ?3",
+            params![school_year.to_string(), half, scope],
+        )?;
+        if let Some(dt) = date {
+            let id = crate::syncmeta::stable_id(&format!(
+                "period|{school_year}|{}|grade_close|{half}",
+                scope.as_deref().unwrap_or("global")
+            ));
+            tx.execute(
+                "INSERT INTO period(id, school_year, kind, idx, start, end, course) VALUES (?1, ?2, 'grade_close', ?3, ?4, ?4, ?5)",
+                params![id.to_string(), school_year.to_string(), half, d(&dt), scope],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// „prüfen“-Punkt einer Person als gesehen abhaken oder den Haken entfernen.
+    pub fn set_closing_seen(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        person: Uuid,
+        kind: ClosingKind,
+        seen: bool,
+        today: Date,
+    ) -> Result<(), CoreError> {
+        if !kind.is_check() {
+            return Err(data("Nur „prüfen“-Punkte lassen sich abhaken."));
+        }
+        if seen {
+            self.conn().execute(
+                "INSERT INTO closing_mark(course, half, person, kind, value) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(course, half, person, kind) DO UPDATE SET value = excluded.value",
+                params![course.to_string(), half, person.to_string(), kind.as_str(), d(&today)],
+            )?;
+        } else {
+            self.conn().execute(
+                "DELETE FROM closing_mark WHERE course = ?1 AND half = ?2 AND person = ?3 AND kind = ?4",
+                params![course.to_string(), half, person.to_string(), kind.as_str()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Nach dem Speichern einer gefüllten Noten42-Kopie aufrufen: merkt den Zeitpunkt.
+    pub fn mark_noten42_filled(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
+        self.refuse_in_demo("das Füllen einer Noten42-Datei")?;
+        self.conn().execute(
+            "INSERT INTO closing_mark(course, half, person, kind, value) VALUES (?1, ?2, '', ?3, ?4)
+             ON CONFLICT(course, half, person, kind) DO UPDATE SET value = excluded.value",
+            params![
+                course.to_string(),
+                half,
+                MARK_NOTEN42,
+                OffsetDateTime::now_utc().to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn closing_marks(
+        &self,
+        course: Uuid,
+        half: u8,
+    ) -> Result<HashSet<(String, String)>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT person, kind FROM closing_mark WHERE course = ?1 AND half = ?2 AND person <> ''",
+        )?;
+        let rows = st.query_map(params![course.to_string(), half], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Prüfliste einer Lerngruppe für ein Halbjahr (jederzeit, „Abschluss prüfen“ im Notenbuch).
+    pub fn closing_check(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        today: Date,
+    ) -> Result<ClosingCourse, CoreError> {
+        let label: String = self.conn().query_row(
+            "SELECT label FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        let (close, close_set) = self.grade_close(course, half)?;
+        let periods = self.periods_for(course)?;
+        let (hs, he) = periods
+            .range(half, 0)
+            .ok_or_else(|| data("Halbjahresgrenzen fehlen."))?;
+        let book = self.gradebook(course, half, 0, today)?;
+        let key = GradingKey::deutsch_sek1();
+        let seen = self.closing_marks(course, half)?;
+        let mut items: Vec<ClosingItem> = Vec::new();
+        let item = |r: &crate::gradebook::GradeRow, kind, detail: String, a: Option<Uuid>| {
+            let seen = kind_is_seen(&seen, r.person_id, kind);
+            ClosingItem {
+                person: Some(r.person_id),
+                last_name: r.last_name.clone(),
+                first_name: r.first_name.clone(),
+                kind,
+                detail,
+                assessment: a,
+                seen,
+            }
+        };
+
+        // Leistungen, die zählen und schon stattgefunden haben
+        let due: Vec<_> = book
+            .assessments
+            .iter()
+            .filter(|(a, dt)| a.counts && *dt <= today)
+            .collect();
+        for r in &book.rows {
+            // 1 Note nicht gesetzt (mit Vorschlag, Grenzfall, unsicher)
+            if r.set_grade.is_none() {
+                let mut detail = String::from("Note nicht gesetzt");
+                let mut extra = Vec::new();
+                if let Some(p) = &r.proposal {
+                    extra.push(format!("Vorschlag {}", p.label));
+                    if let Some(alt) = &p.alternative {
+                        extra.push(format!("Grenzfall {}/{}", p.label, alt));
+                    }
+                } else {
+                    extra.push("kein Vorschlag".into());
+                }
+                if r.evaluation.uncertain {
+                    extra.push("unsicher".into());
+                }
+                detail.push_str(&format!(" ({})", extra.join(", ")));
+                items.push(item(r, ClosingKind::GradeMissing, detail, None));
+            }
+            // 2/3 Nachschreiben offen, Wert fehlt
+            for (a, _) in &due {
+                match r.scores.get(&a.id) {
+                    Some((_, ScoreStatus::MakeupPending)) => items.push(item(
+                        r,
+                        ClosingKind::MakeupPending,
+                        format!("{}: nachschreiben", a.label),
+                        Some(a.id),
+                    )),
+                    None => items.push(item(
+                        r,
+                        ClosingKind::ScoreMissing,
+                        format!("{}: kein Wert", a.label),
+                        Some(a.id),
+                    )),
+                    Some(_) => {}
+                }
+            }
+            // prüfen: wenige Eindrücke
+            if let Some(ir) = &r.impression_result {
+                if ir.below_threshold {
+                    items.push(item(
+                        r,
+                        ClosingKind::FewImpressions,
+                        format!(
+                            "nur {} Eindrücke (Mindestzahl {})",
+                            ir.count, book.curve.min_count
+                        ),
+                        None,
+                    ));
+                }
+            }
+            // prüfen: starke Abweichung vom Vorschlag
+            if let (Some(set), Some(v)) = (&r.set_grade, r.evaluation.value) {
+                if let Some(sv) = grades::score_value(set, book.scale, &key) {
+                    if (sv - v).abs() >= 1.0 - 1e-9 {
+                        let prop = r
+                            .proposal
+                            .as_ref()
+                            .map(|p| p.label.clone())
+                            .unwrap_or_default();
+                        items.push(item(
+                            r,
+                            ClosingKind::Deviation,
+                            format!("gesetzt {set}, Vorschlag {prop}"),
+                            None,
+                        ));
+                    }
+                }
+            }
+        }
+
+        // 6 Fehlstunden offen
+        let totals = self.absence_totals(course, hs, he)?;
+        for r in &book.rows {
+            if let Some(t) = totals.get(&r.person_id) {
+                if t.open > 0 {
+                    let n = t.open;
+                    items.push(item(
+                        r,
+                        ClosingKind::AbsenceOpen,
+                        format!(
+                            "{n} {} weder entschuldigt noch unentschuldigt",
+                            if n == 1 { "Fehlstunde" } else { "Fehlstunden" }
+                        ),
+                        None,
+                    ));
+                }
+            }
+        }
+
+        let sek1 = matches!(
+            book.template,
+            Template::DeutschSek1 | Template::GeschichteSek1
+        );
+        // 5 Zeugnisvermerk (nur im laufenden 1. Halbjahr bekannt)
+        if sek1 && half == 1 {
+            let year: String = self.conn().query_row(
+                "SELECT school_year FROM course WHERE id = ?1",
+                [course.to_string()],
+                |r| r.get(0),
+            )?;
+            let year = crate::setup::pu(&year)?;
+            for dl in self.deadlines(year, today)? {
+                if dl.course == course
+                    && dl.half == 1
+                    && dl.kind == DeadlineKind::Vermerk
+                    && dl.done_on.is_none()
+                {
+                    items.push(ClosingItem {
+                        person: Some(dl.person),
+                        last_name: dl.last_name,
+                        first_name: dl.first_name,
+                        kind: ClosingKind::Vermerk,
+                        detail: format!("Zeugnisvermerk prüfen (steht auf {})", dl.current),
+                        assessment: None,
+                        seen: false,
+                    });
+                }
+            }
+        }
+
+        // 10 Jahresnote (2. Hj. Sek I/EF)
+        if half == 2 {
+            let yo = self.year_overview(course, today)?;
+            if yo.applicable {
+                for r in yo.rows.iter().filter(|r| r.year_grade.is_none()) {
+                    let prop = r
+                        .proposal
+                        .as_ref()
+                        .map(|p| format!("Vorschlag {}", p.label))
+                        .unwrap_or_else(|| "kein Vorschlag".into());
+                    items.push(ClosingItem {
+                        person: Some(r.person),
+                        last_name: r.last_name.clone(),
+                        first_name: r.first_name.clone(),
+                        kind: ClosingKind::YearGradeMissing,
+                        detail: format!("Jahresnote nicht gesetzt ({prop})"),
+                        assessment: None,
+                        seen: false,
+                    });
+                }
+            }
+        }
+
+        // 7 Noten42 (Oberstufe)
+        if matches!(
+            book.template,
+            Template::OberstufeSchriftlich | Template::OberstufeMuendlich
+        ) {
+            let filled: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT value FROM closing_mark WHERE course = ?1 AND half = ?2 AND person = '' AND kind = ?3",
+                    params![course.to_string(), half, MARK_NOTEN42],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let group = |kind, detail: String| ClosingItem {
+                person: None,
+                last_name: String::new(),
+                first_name: String::new(),
+                kind,
+                detail,
+                assessment: None,
+                seen: false,
+            };
+            match filled {
+                None => items.push(group(
+                    ClosingKind::Noten42NotFilled,
+                    "Noten42 noch nicht gefüllt".into(),
+                )),
+                Some(ts) => {
+                    let changed: u32 = self.conn().query_row(
+                        "SELECT (SELECT count(*) FROM set_grade WHERE course = ?1 AND half = ?2 AND set_at > ?3)
+                              + (SELECT count(*) FROM set_part_grade WHERE course = ?1 AND half = ?2 AND set_at > ?3)",
+                        params![course.to_string(), half, ts],
+                        |r| r.get(0),
+                    )?;
+                    if changed > 0 {
+                        // Zeitpunkt wie `set_at`: „2027-01-12 10:00:00.1 +00:00:00“
+                        let when = ts
+                            .get(..10)
+                            .and_then(|s| pd(s).ok())
+                            .map(|w| format!(" am {:02}.{:02}.", w.day(), u8::from(w.month())))
+                            .unwrap_or_default();
+                        items.push(group(
+                            ClosingKind::Noten42Changed,
+                            format!("Noten seit dem Füllen{when} geändert – Noten42 neu füllen"),
+                        ));
+                    }
+                }
+            }
+        }
+
+        items.sort_by(|a, b| {
+            (
+                a.kind.is_check(),
+                a.person.is_some(),
+                &a.last_name,
+                &a.first_name,
+            )
+                .cmp(&(
+                    b.kind.is_check(),
+                    b.person.is_some(),
+                    &b.last_name,
+                    &b.first_name,
+                ))
+        });
+        let open = items
+            .iter()
+            .filter(|i| !(i.kind.is_check() && i.seen))
+            .count() as u32;
+        Ok(ClosingCourse {
+            course,
+            course_label: label,
+            half,
+            grade_close: close,
+            grade_close_set: close_set,
+            items,
+            open,
+        })
+    }
+
+    /// Abschnitt „Halbjahresabschluss“ unter „Offen“: Lerngruppen ab drei Wochen vor ihrem
+    /// Notenschluss bis zum Halbjahresende, nur mit offenen Punkten.
+    pub fn closing_overview(
+        &mut self,
+        school_year: Uuid,
+        today: Date,
+    ) -> Result<Vec<ClosingCourse>, CoreError> {
+        let mut out = Vec::new();
+        for c in self.courses(school_year)? {
+            let periods = self.periods_for(c.id)?;
+            let [(s1, e1), (s2, e2)] = periods.halves;
+            let half = if today >= s2 && today <= e2 {
+                2
+            } else if today >= s1 && today <= e1 {
+                1
+            } else {
+                continue;
+            };
+            let end = if half == 1 { e1 } else { e2 };
+            let (close, _) = self.grade_close(c.id, half)?;
+            if today < close - Duration::days(LEAD_DAYS) || today > end {
+                continue;
+            }
+            let check = self.closing_check(c.id, half, today)?;
+            if check.open > 0 {
+                out.push(check);
+            }
+        }
+        out.sort_by_key(|c| (c.grade_close, c.course_label.clone()));
+        Ok(out)
+    }
+}
+
+fn kind_is_seen(seen: &HashSet<(String, String)>, person: Uuid, kind: ClosingKind) -> bool {
+    kind.is_check() && seen.contains(&(person.to_string(), kind.as_str().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grades::NodeKind;
+    use crate::setup::ImportPerson;
+    use time::macros::date;
+
+    fn p(l: &str) -> ImportPerson {
+        ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        }
+    }
+
+    #[test]
+    fn notenschluss_eigenes_datum_und_standard() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[3; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let (_, e1) = s.periods_for(c.id).unwrap().halves[0];
+        // ohne Eintrag: Halbjahresende − 14 Tage
+        assert_eq!(
+            s.grade_close(c.id, 1).unwrap(),
+            (e1 - Duration::days(14), false)
+        );
+        // Schuljahr, dann Lerngruppe
+        s.set_grade_close(y.id, None, 1, Some(date!(2027 - 01 - 20)))
+            .unwrap();
+        assert_eq!(
+            s.grade_close(c.id, 1).unwrap(),
+            (date!(2027 - 01 - 20), true)
+        );
+        s.set_grade_close(y.id, Some(c.id), 1, Some(date!(2027 - 01 - 15)))
+            .unwrap();
+        assert_eq!(
+            s.grade_close(c.id, 1).unwrap(),
+            (date!(2027 - 01 - 15), true)
+        );
+        s.set_grade_close(y.id, Some(c.id), 1, None).unwrap();
+        assert_eq!(
+            s.grade_close(c.id, 1).unwrap(),
+            (date!(2027 - 01 - 20), true)
+        );
+        // außerhalb des Halbjahres abgelehnt; Halbjahre bleiben unberührt
+        assert!(s
+            .set_grade_close(y.id, None, 1, Some(date!(2027 - 03 - 01)))
+            .is_err());
+        assert_eq!(s.periods_for(c.id).unwrap().halves[0].1, e1);
+    }
+
+    #[test]
+    fn pruefliste_sek1() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[4; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[p("Anna"), p("Ben"), p("Cem")],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let today = date!(2027 - 01 - 12);
+        let m = s.members(c.id, today).unwrap();
+        let id = |l: &str| m.iter().find(|x| x.last_name == l).unwrap().person_id;
+        let (anna, ben, cem) = (id("Anna"), id("Ben"), id("Cem"));
+        let book = s.gradebook(c.id, 1, 0, today).unwrap();
+        let node = book
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(
+                node,
+                "KA 2",
+                date!(2026 - 12 - 10),
+                crate::grades::Scale::GradesTendency,
+            )
+            .unwrap();
+        s.set_score(ka, anna, "2", ScoreStatus::Value).unwrap();
+        s.set_score(ka, ben, "", ScoreStatus::MakeupPending)
+            .unwrap();
+        // Cem: kein Wert
+        s.set_grade(c.id, 1, anna, Some("5")).unwrap(); // weit weg vom Vorschlag 2
+
+        let check = s.closing_check(c.id, 1, today).unwrap();
+        let has = |who: Uuid, k: ClosingKind| {
+            check
+                .items
+                .iter()
+                .any(|i| i.person == Some(who) && i.kind == k)
+        };
+        assert!(has(ben, ClosingKind::MakeupPending));
+        assert!(has(ben, ClosingKind::GradeMissing));
+        assert!(has(cem, ClosingKind::ScoreMissing));
+        assert!(!has(anna, ClosingKind::GradeMissing));
+        assert!(has(anna, ClosingKind::Deviation));
+        // „muss“ vor „prüfen“
+        assert!(!check.items[0].kind.is_check());
+        assert!(check.items.last().unwrap().kind.is_check());
+        let open_before = check.open;
+
+        // Abweichung abhaken → zählt nicht mehr als offen, bleibt aber sichtbar
+        s.set_closing_seen(c.id, 1, anna, ClosingKind::Deviation, true, today)
+            .unwrap();
+        let check = s.closing_check(c.id, 1, today).unwrap();
+        assert_eq!(check.open, open_before - 1);
+        assert!(check
+            .items
+            .iter()
+            .any(|i| i.person == Some(anna) && i.kind == ClosingKind::Deviation && i.seen));
+        // „muss“-Punkte lassen sich nicht abhaken
+        assert!(s
+            .set_closing_seen(c.id, 1, ben, ClosingKind::GradeMissing, true, today)
+            .is_err());
+
+        // Unter „Offen“ erst ab drei Wochen vor dem Notenschluss
+        s.set_grade_close(y.id, None, 1, Some(date!(2027 - 01 - 22)))
+            .unwrap();
+        assert!(s
+            .closing_overview(y.id, date!(2026 - 12 - 31))
+            .unwrap()
+            .is_empty());
+        let ov = s.closing_overview(y.id, date!(2027 - 01 - 01)).unwrap();
+        assert_eq!(ov.len(), 1);
+        assert_eq!(ov[0].course_label, "9b Deutsch");
+    }
+
+    #[test]
+    fn noten42_merker_oberstufe() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[5; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        s.add_people(q.id, &[p("Dora")], date!(2026 - 09 - 01))
+            .unwrap();
+        let today = date!(2027 - 01 - 12);
+        let dora = s.members(q.id, today).unwrap()[0].person_id;
+        let kinds = |s: &mut Store| -> Vec<ClosingKind> {
+            s.closing_check(q.id, 1, today)
+                .unwrap()
+                .items
+                .into_iter()
+                .filter(|i| i.person.is_none())
+                .map(|i| i.kind)
+                .collect()
+        };
+        assert_eq!(kinds(&mut s), vec![ClosingKind::Noten42NotFilled]);
+        s.set_grade(q.id, 1, dora, Some("10")).unwrap();
+        s.mark_noten42_filled(q.id, 1).unwrap();
+        assert!(kinds(&mut s).is_empty());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.set_grade(q.id, 1, dora, Some("11")).unwrap();
+        assert_eq!(kinds(&mut s), vec![ClosingKind::Noten42Changed]);
+    }
+}

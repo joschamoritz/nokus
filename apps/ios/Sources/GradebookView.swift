@@ -235,6 +235,7 @@ struct GradebookView: View {
     @State private var showAbsences = false
     @State private var showYear = false
     @State private var showPeriods = false
+    @State private var showClosing = false
     /// Notenbuch (täglich) oder Kursbuch
     @State private var page = "book"
     /// Oberstufe: Punkte als Noten mit Tendenz zeigen
@@ -334,6 +335,7 @@ struct GradebookView: View {
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
                     }
                     Section("Zum Halbjahresende") {
+                        Button { showClosing = true } label: { Label("Abschluss prüfen …", systemImage: "checklist") }
                         Button { exportList = true } label: { Label("Notenliste exportieren …", systemImage: "square.and.arrow.up") }
                         if model.isOberstufe {
                             Button { noten42 = true } label: { Label("Noten42-Datei füllen …", systemImage: "doc.badge.arrow.up") }
@@ -387,9 +389,38 @@ struct GradebookView: View {
             CoursePeriodsSheet(app: model.app, course: model.course)
         }
         .sheet(isPresented: $adding) { AddAssessmentSheet(model: model) }
+        .sheet(isPresented: $showClosing) {
+            ClosingCheckSheet(model: model) { i in
+                // Erst nach dem Schließen des Blatts das nächste öffnen
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { go(i.kind) }
+            }
+        }
         .sheet(isPresented: $settings) { GradebookSettings(model: model) }
         .sheet(isPresented: $importing, onDismiss: { model.reload() }) {
             NamesImportView(model: model.app, course: model.course)
+        }
+        .onAppear {
+            // Aus „Offen“ gekommen: Halbjahr wählen und zur passenden Stelle
+            if let t = model.app.closingTarget, t.course == model.course.id {
+                model.app.closingTarget = nil
+                page = "book"
+                model.part = 0
+                model.half = t.half
+                model.reload()
+                go(t.kind)
+            }
+        }
+    }
+
+    /// Führt zur Stelle, an der ein Punkt der Prüfliste erledigt wird.
+    private func go(_ kind: String) {
+        switch kind {
+        case "absence_open": showAbsences = true
+        case "year_grade_missing": showYear = true
+        case "noten42_not_filled", "noten42_changed": noten42 = true
+        // Fristen stehen unter „Stunden“
+        case "vermerk": model.app.showTodayRequest += 1
+        default: page = "book"
         }
     }
 

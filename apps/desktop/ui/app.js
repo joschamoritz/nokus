@@ -9,7 +9,7 @@ const state = {
   overview: null, // Antwort von init(): Schuljahr, Lerngruppen, Kopplung, Einstellungen
   courses: [],
   course: null, // { id, label }
-  view: "today", // "today" | "course" | "settings" (wie die Seitenleiste am iPad)
+  view: "today", // "today" | "course" | "open" | "settings" (wie die Seitenleiste am iPad)
   settingsPage: null, // Unterseite der Einstellungen
   mode: localStorage.getItem("todayMode") || "day", // Tag oder Woche
   half: 1,
@@ -291,12 +291,13 @@ $("#moreMenu").addEventListener("click", (ev) => {
   if (what === "members") return membersDialog({ id: state.course.id, label: state.course.label });
   if (what === "csv") return saveCsv();
   if (what === "noten42") return noten42FillDialog();
+  if (what === "closing") return closingDialog();
   state.tab = what;
   state.lesson = null;
   render();
 });
 
-for (const v of ["today", "settings"]) {
+for (const v of ["today", "open", "settings"]) {
   document.querySelector(`[data-view="${v}"]`).addEventListener("click", () => {
     state.view = v;
     state.lesson = null;
@@ -350,7 +351,9 @@ async function render() {
   state.table = null;
   if (state.view !== "settings" || state.settingsPage !== "sync") stopPairPoll();
   try {
+    if (state.view !== "open") refreshOpenCount();
     if (state.view === "today") return await renderToday();
+    if (state.view === "open") return await renderOpen();
     if (state.view === "settings") return await renderSettings();
     if (!state.course) {
       $("#title").textContent = "";

@@ -9,6 +9,7 @@ pub mod archive;
 pub mod backup;
 pub mod calendar;
 pub mod classroom;
+pub mod closing;
 pub mod deadlines;
 pub mod demo;
 pub mod error;

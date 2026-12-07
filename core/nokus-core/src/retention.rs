@@ -179,6 +179,7 @@ impl Store {
              DELETE FROM warning WHERE person IN (SELECT id FROM del_p);
              DELETE FROM year_grade WHERE person IN (SELECT id FROM del_p);
              DELETE FROM feedback_given WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM closing_mark WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
              DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_p);
@@ -211,6 +212,7 @@ impl Store {
              DELETE FROM year_share WHERE course IN (SELECT id FROM del_c);
              DELETE FROM year_grade WHERE course IN (SELECT id FROM del_c);
              DELETE FROM feedback_given WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM closing_mark WHERE course IN (SELECT id FROM del_c);
              DELETE FROM period WHERE course IN (SELECT id FROM del_c);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_c);
              DELETE FROM course WHERE id IN (SELECT id FROM del_c);",

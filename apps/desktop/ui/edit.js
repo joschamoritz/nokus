@@ -53,23 +53,32 @@ function yearForm() {
 /// Halbjahre und Quartale – schulweit (`course` = null) oder für eine Lerngruppe.
 async function periodsBlock(course) {
   const p = course ? await call("periods", { course_id: course.id }) : await call("school_periods", { school_year_id: yearId() });
+  const scope = { school_year_id: yearId(), course_id: course ? course.id : null };
+  const close1 = await call("grade_close_entry", { ...scope, half: 1 });
+  const close2 = await call("grade_close_entry", { ...scope, half: 2 });
   const f = {};
   const inp = (k, v) => (f[k] = el("input", { type: "date", value: v ?? "" }));
   const form = el("form", {},
     el("div", { class: "grid2" },
       el("label", {}, "1. Halbjahr von", inp("h1s", p.half1_start)), el("label", {}, "bis", inp("h1e", p.half1_end)),
       el("label", {}, "2. Halbjahr von", inp("h2s", p.half2_start)), el("label", {}, "bis", inp("h2e", p.half2_end)),
-      el("label", {}, "Ende 1. Quartal (optional)", inp("q1", p.q1_end)), el("label", {}, "Ende 3. Quartal (optional)", inp("q3", p.q3_end))),
+      el("label", {}, "Ende 1. Quartal (optional)", inp("q1", p.q1_end)), el("label", {}, "Ende 3. Quartal (optional)", inp("q3", p.q3_end)),
+      el("label", {}, "Notenschluss 1. Halbjahr (optional)", inp("c1", close1)), el("label", {}, "Notenschluss 2. Halbjahr (optional)", inp("c2", close2))),
+    el("p", { class: "muted small" }, "Notenschluss: letzter Tag der Noteneingabe vor der Zeugniskonferenz. Ohne Eintrag gilt das Halbjahresende minus 14 Tage. Drei Wochen vorher erscheint die Abschluss-Prüfliste unter „Offen“."),
     el("div", { class: "row" },
       el("button", { type: "submit", class: "primary" }, "Speichern"),
       course && p.course_specific && el("button", { type: "button", onclick: () => guarded(() => call("clear_course_periods", { course_id: course.id }), () => { $("#dlg").close(); render(); }) }, "Wieder wie die Schule")));
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    guarded(() => call("set_periods", {
-      school_year_id: yearId(), course_id: course ? course.id : null,
-      half1_start: f.h1s.value, half1_end: f.h1e.value, half2_start: f.h2s.value, half2_end: f.h2e.value,
-      q1_end: f.q1.value || null, q3_end: f.q3.value || null,
-    }), () => { toast("Zeiträume gespeichert."); if (course) $("#dlg").close(); render(); });
+    guarded(async () => {
+      await call("set_periods", {
+        ...scope,
+        half1_start: f.h1s.value, half1_end: f.h1e.value, half2_start: f.h2s.value, half2_end: f.h2e.value,
+        q1_end: f.q1.value || null, q3_end: f.q3.value || null,
+      });
+      await call("set_grade_close", { ...scope, half: 1, date_value: f.c1.value || null });
+      await call("set_grade_close", { ...scope, half: 2, date_value: f.c2.value || null });
+    }, () => { toast("Zeiträume gespeichert."); if (course) $("#dlg").close(); render(); });
   });
   return section(course ? `Zeiträume · ${course.label}${p.course_specific ? "" : " (wie die Schule)"}` : "Halbjahre und Quartale", form);
 }

@@ -743,6 +743,12 @@ fn call_on(
         apply_plan_topics(school_year_id: String, notes: Vec<nokus_ffi::PlanNoteInput>),
         set_obsidian_name(course_id: String, name: String),
         obsidian_name(course_id: String),
+        closing_overview(school_year_id: String, today: String),
+        closing_check(course_id: String, half: u8, today: String),
+        set_closing_seen(course_id: String, half: u8, person_id: String, kind: String, seen: bool, today: String),
+        grade_close_entry(school_year_id: String, course_id: Option<String>, half: u8),
+        set_grade_close(school_year_id: String, course_id: Option<String>, half: u8, date_value: Option<String>),
+        mark_noten42_filled(course_id: String, half: u8),
     )
 }
 
@@ -1236,6 +1242,27 @@ mod tests {
             (
                 "absence_entries",
                 json!({ "course_id": c, "person_id": p, "start": "2026-08-01", "end": "2027-01-31" }),
+            ),
+            // Abschluss-Prüfliste
+            (
+                "set_grade_close",
+                json!({ "school_year_id": y, "course_id": null, "half": 1, "date_value": "2027-01-15" }),
+            ),
+            (
+                "grade_close_entry",
+                json!({ "school_year_id": y, "course_id": c, "half": 1 }),
+            ),
+            (
+                "closing_check",
+                json!({ "course_id": c, "half": 1, "today": "2026-11-30" }),
+            ),
+            (
+                "closing_overview",
+                json!({ "school_year_id": y, "today": "2026-12-30" }),
+            ),
+            (
+                "set_closing_seen",
+                json!({ "course_id": c, "half": 1, "person_id": p, "kind": "few_impressions", "seen": true, "today": "2026-11-30" }),
             ),
         ] {
             call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));

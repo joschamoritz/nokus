@@ -47,10 +47,14 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     // ab Migration 15
     ("subject_color", &["subject"]),
     ("app_setting", &["key"]),
+    // ab Migration 17
+    ("closing_mark", &["course", "half", "person", "kind"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
 pub const V11_TABLES: usize = 25;
+/// Tabellen aus Migration 15 (subject_color, app_setting).
+const V15_TABLES: usize = V11_TABLES + 2;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -152,7 +156,24 @@ pub fn migration_15_sql() -> String {
             hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT ''
          );\n",
     );
-    for (t, cols) in &SYNC_TABLES[V11_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V11_TABLES..V15_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 17: Abschluss-Prüfliste – „gesehen“-Haken je Person und letztes Füllen von Noten42
+/// (Person leer = Lerngruppe).
+pub fn migration_17_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE closing_mark (
+            course TEXT NOT NULL REFERENCES course(id), half INTEGER NOT NULL,
+            person TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, value TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (course, half, person, kind)
+         );\n",
+    );
+    for (t, cols) in &SYNC_TABLES[V15_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

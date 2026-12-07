@@ -1763,6 +1763,147 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Abschluss-Prüfliste
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ClosingItemInfo {
+    /// leer = betrifft die ganze Lerngruppe (Noten42)
+    pub person_id: Option<String>,
+    pub last_name: String,
+    pub first_name: String,
+    /// z. B. "grade_missing", "makeup_pending", "few_impressions"
+    pub kind: String,
+    pub detail: String,
+    pub assessment_id: Option<String>,
+    /// „prüfen“-Punkt (abhakbar) statt „muss“
+    pub is_check: bool,
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ClosingCourseInfo {
+    pub course_id: String,
+    pub course_label: String,
+    pub half: u8,
+    pub grade_close: String,
+    pub grade_close_set: bool,
+    pub items: Vec<ClosingItemInfo>,
+    pub open: u32,
+}
+
+impl From<nokus_core::closing::ClosingCourse> for ClosingCourseInfo {
+    fn from(c: nokus_core::closing::ClosingCourse) -> Self {
+        ClosingCourseInfo {
+            course_id: c.course.to_string(),
+            course_label: c.course_label,
+            half: c.half,
+            grade_close: c.grade_close.to_string(),
+            grade_close_set: c.grade_close_set,
+            items: c
+                .items
+                .into_iter()
+                .map(|i| ClosingItemInfo {
+                    person_id: i.person.map(|p| p.to_string()),
+                    last_name: i.last_name,
+                    first_name: i.first_name,
+                    kind: i.kind.as_str().into(),
+                    detail: i.detail,
+                    assessment_id: i.assessment.map(|a| a.to_string()),
+                    is_check: i.kind.is_check(),
+                    seen: i.seen,
+                })
+                .collect(),
+            open: c.open,
+        }
+    }
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// „Offen“ → Halbjahresabschluss: Lerngruppen ab drei Wochen vor dem Notenschluss.
+    pub fn closing_overview(
+        &self,
+        school_year_id: String,
+        today: String,
+    ) -> Result<Vec<ClosingCourseInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .closing_overview(id(&school_year_id)?, date(&today)?)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// „Abschluss prüfen“ im Notenbuch: Prüfliste einer Lerngruppe, jederzeit.
+    pub fn closing_check(
+        &self,
+        course_id: String,
+        half: u8,
+        today: String,
+    ) -> Result<ClosingCourseInfo, NokusError> {
+        Ok(self
+            .lock()?
+            .closing_check(id(&course_id)?, half, date(&today)?)?
+            .into())
+    }
+
+    /// „prüfen“-Punkt abhaken (`seen` = true) oder Haken entfernen.
+    pub fn set_closing_seen(
+        &self,
+        course_id: String,
+        half: u8,
+        person_id: String,
+        kind: String,
+        seen: bool,
+        today: String,
+    ) -> Result<(), NokusError> {
+        let k = nokus_core::closing::ClosingKind::parse(&kind)
+            .ok_or_else(|| invalid("Unbekannte Art."))?;
+        Ok(self.lock()?.set_closing_seen(
+            id(&course_id)?,
+            half,
+            id(&person_id)?,
+            k,
+            seen,
+            date(&today)?,
+        )?)
+    }
+
+    /// Eingetragener Notenschluss (Schuljahr: `course_id` leer; sonst nur die Lerngruppe).
+    pub fn grade_close_entry(
+        &self,
+        school_year_id: String,
+        course_id: Option<String>,
+        half: u8,
+    ) -> Result<Option<String>, NokusError> {
+        let c = course_id.as_deref().map(id).transpose()?;
+        Ok(self
+            .lock()?
+            .grade_close_entry(id(&school_year_id)?, c, half)?
+            .map(|d| d.to_string()))
+    }
+
+    /// Notenschluss setzen oder entfernen (`date` leer).
+    pub fn set_grade_close(
+        &self,
+        school_year_id: String,
+        course_id: Option<String>,
+        half: u8,
+        date_value: Option<String>,
+    ) -> Result<(), NokusError> {
+        let c = course_id.as_deref().map(id).transpose()?;
+        let dt = date_value.as_deref().map(date).transpose()?;
+        Ok(self
+            .lock()?
+            .set_grade_close(id(&school_year_id)?, c, half, dt)?)
+    }
+
+    /// Nach dem Speichern einer gefüllten Noten42-Kopie: Zeitpunkt merken.
+    pub fn mark_noten42_filled(&self, course_id: String, half: u8) -> Result<(), NokusError> {
+        Ok(self.lock()?.mark_noten42_filled(id(&course_id)?, half)?)
+    }
+}
+
 // ---------------------------------------------------------------- Thema aus Obsidian
 
 /// Ein Stundenentwurf aus dem Vault: Pfad und **nur das Frontmatter** (mit den `---`-Zeilen).

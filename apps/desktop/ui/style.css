@@ -86,6 +86,9 @@ th.lesson.cancel { color: var(--text3); text-decoration: line-through; }
 .list { padding: 0 16px; }
 .item { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .item .h { font-weight: 600; }
+/* Abschnittslabel (Versalien, text-3) und abgehakte „prüfen“-Punkte der Abschluss-Prüfliste */
+.seclabel { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); margin: 12px 0 2px; }
+.row.person.dim { color: var(--text3); }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-left: 6px; }
 .badge.done { background: var(--pos-soft); color: var(--pos); }
 .badge.over { background: var(--neg-soft); color: var(--neg); }
