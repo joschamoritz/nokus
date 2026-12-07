@@ -63,7 +63,7 @@ struct SettingsView: View {
                     LabeledContent("Schuljahr einrichten", value: model.schoolYear?.label ?? "")
                 }
             } footer: {
-                Text("Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, Thema aus Notizen, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")
+                Text("Zeitraum, Ferien und freie Tage, Halbjahre und Quartale, Stundenplan einlesen, Thema und Kursbuch, Fächerfarben – braucht man meist nur zu Beginn des Schuljahres.")
             }
 
             // 4. Datenschutz und Recht
@@ -357,7 +357,7 @@ struct SchoolSetupSettingsView: View {
                 Text("Kalender und Stundenplan")
             }
             Section {
-                NavigationLink("Thema aus Notizen (Markdown-Ordner)") { ObsidianSettingsView(app: model) }
+                NavigationLink("Thema und Kursbuch") { ObsidianSettingsView(app: model) }
                 NavigationLink("Fächerfarben") { SubjectColorsView(model: model) }
             } header: {
                 Text("Darstellung")

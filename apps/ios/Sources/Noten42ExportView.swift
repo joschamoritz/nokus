@@ -166,7 +166,7 @@ struct Noten42ExportSheet: View {
             // Für die Abschluss-Prüfliste: Noten danach geändert → „Noten42 neu füllen“
             // (im Beispiel lehnt der Kern ab; das ist kein Fehler für die Anzeige)
             try? model.app.store?.markNoten42Filled(courseId: model.course.id, half: model.half)
-            model.app.refreshClosing()
+            model.app.refreshOpen()
         } catch {
             model.app.message = error.localizedDescription
         }

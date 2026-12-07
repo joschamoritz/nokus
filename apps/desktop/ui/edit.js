@@ -223,7 +223,8 @@ async function membersDialog(c) {
 // ------------------------------------------------------------ Stunde (Anwesenheit, Eindrücke, Vermerke)
 
 async function rosterView(lessonId) {
-  const r = await call("roster", { lesson_id: lessonId });
+  const [r0, courseBookOn] = await Promise.all([call("roster", { lesson_id: lessonId }), call("course_book_on", {})]);
+  const r = { ...r0, course_book_on: courseBookOn };
   const l = r.lesson;
   const refreshRoster = () => render();
   const att = { present: "da", absent: "fehlt", late: "verspätet" };
@@ -245,7 +246,9 @@ async function rosterView(lessonId) {
       l.status === "cancelled"
         ? el("button", { onclick: () => guarded(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }), refreshRoster) }, "Entfall zurücknehmen")
         : el("button", { onclick: () => guarded(() => call("set_lesson_status", { lesson_id: l.id, status: "cancelled", note: prompt("Grund (optional):") || null }), refreshRoster) }, "Stunde entfällt"),
-      l.topic ? el("span", { class: "small" }, `Thema: ${l.topic}`) : null),
+      // Kursbuch in NoKuS: Thema von Hand, sonst nur Anzeige
+      r.course_book_on ? topicInput(l.id, l.topic, refreshRoster)
+        : l.topic ? el("span", { class: "small" }, `Thema: ${l.topic}`) : null),
     l.status === "cancelled" ? el("p", { class: "muted" }, `Entfällt${l.status_note ? ": " + l.status_note : ""}.`) :
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Anwesenheit"), el("th", {}, "Eindruck"), el("th", {}, "Vermerke"), el("th", {}, "zuletzt"))),
         el("tbody", {}, rows)),
@@ -274,38 +277,16 @@ async function absenceDetail(row) {
     el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
 }
 
-// ------------------------------------------------------------ Fristen mit „erledigt“
+// ------------------------------------------------------------ Fristen: Hinweiszeile unter „Stunden“
 
-/// Fristen als Abschnitt unter „Heute“ (wie am iPad); null, wenn keine anstehen.
-async function deadlinesSection() {
+/// Fristen stehen unter „Offen“ (20 Konzept/Offen.md); hier nur eine Zeile dorthin.
+async function deadlinesLine() {
   if (!yearId()) return null;
   const items = await call("deadlines", { school_year_id: yearId(), today: isoToday() });
-  if (!items.length) return null;
-  const kind = { mahnung: "Mahnung", vermerk: "Zeugnisvermerk prüfen", rueckmeldung: "Quartalsrückmeldung" };
-  const groups = new Map();
-  for (const i of items) {
-    const k = `${i.course_label}|${i.kind}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(i);
-  }
-  const blocks = [...groups.values()].map((g) => {
-    const first = g[0];
-    const open = g.filter((i) => !i.done_on);
-    const over = open.length && first.days_left < 0;
-    return el("div", { class: "item" },
-      el("div", { class: "h" }, `${kind[first.kind] ?? first.kind} · ${first.course_label}`,
-        open.length === 0 ? el("span", { class: "badge done" }, "alle erledigt")
-          : over ? el("span", { class: "badge over" }, `Frist ${dateDe(first.deadline)} überschritten`)
-          : el("span", { class: "badge" }, `Frist ${dateDe(first.deadline)}`)),
-      g.map((i) => el("div", { class: "row person" },
-        el("span", {}, `${i.last_name}, ${i.first_name}`, i.kind !== "rueckmeldung" ? el("span", { class: "muted small" }, ` (${minus(i.current)}${i.first_half ? ", Hj. " + minus(i.first_half) : ""})`) : null),
-        i.done_on
-          ? el("button", { class: "ghost", onclick: () => guarded(() => call("remove_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind }), render) }, `erledigt ${dateDe(i.done_on)} – zurücknehmen`)
-          : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), render) }, "erledigt"))),
-      el("div", { class: "muted small" }, `NRW · ${first.norm}`));
-  });
-  return el("div", { class: "item deadlines" }, el("div", { class: "h" }, "Fristen"), blocks,
-    el("p", { class: "note" }, "NoKuS erinnert nur und vermerkt, dass du benachrichtigt hast – den Brief schreibst du selbst."));
+  const open = items.filter((i) => !i.done_on).length;
+  if (!open) return null;
+  return el("div", { class: "item" }, el("div", { class: "h" }, "Fristen"),
+    el("button", { class: "linkrow", onclick: goOpen }, `${open} ${open === 1 ? "Frist" : "Fristen"} offen (Mahnung, Zeugnisvermerk, Quartalsrückmeldung) ›`));
 }
 
 // ------------------------------------------------------------ Gewichte und Vorlage des Notenbuchs
@@ -375,7 +356,7 @@ const SETTINGS_PAGES = {
   webuntis: "WebUntis-Kalender",
   selfdoc: "Selbstdokumentation für die Genehmigung",
   retention: "Löschfristen",
-  notes: "Thema aus Notizen",
+  notes: "Thema und Kursbuch",
   legal: "Rechtsgrundlagen",
   sync: "Abgleich mit dem iPad",
 };
@@ -489,7 +470,7 @@ async function renderSchoolSetup() {
       settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis")),
     el("div", { class: "setgroup" }, el("h4", {}, "Darstellung"),
       settingsRow("Fächerfarben", "", "colors"),
-      settingsRow("Thema aus Notizen", o.settings.notes_folder ? "Ordner gewählt" : "", "notes"))));
+      settingsRow("Thema und Kursbuch", o.settings.notes_folder ? "Ordner gewählt" : "", "notes"))));
 }
 
 /// Sicherung erstellen: Passwort zweimal, Speicherort wählen.
@@ -645,7 +626,7 @@ async function renderToday() {
         `Löschfrist erreicht: ${state.overview.retention_due} Personen – jetzt löschen ›`),
       el("p", { class: "muted small" }, "§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")));
   }
-  const dl = state.privacy ? null : await deadlinesSection();
+  const dl = state.privacy ? null : await deadlinesLine();
   if (dl) parts.push(dl);
   parts.push(el("div", { class: "item" },
     lessons.length ? lessons.map((l) => el("button", { class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); } },

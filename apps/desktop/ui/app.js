@@ -351,7 +351,8 @@ async function render() {
   state.table = null;
   if (state.view !== "settings" || state.settingsPage !== "sync") stopPairPoll();
   try {
-    if (state.view !== "open") refreshOpenCount();
+    // Höchstens alle 30 s neu rechnen (in der Stunde wird bei jedem Eindruck neu gezeichnet)
+    if (state.view !== "open") refreshOpenCount(true);
     if (state.view === "today") return await renderToday();
     if (state.view === "open") return await renderOpen();
     if (state.view === "settings") return await renderSettings();

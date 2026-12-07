@@ -197,6 +197,7 @@ impl Store {
             "DELETE FROM attendance WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM impression WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM quick_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+             DELETE FROM lesson_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM lesson WHERE course IN (SELECT id FROM del_c);
              DELETE FROM timetable_slot WHERE course IN (SELECT id FROM del_c);
              DELETE FROM seat WHERE course IN (SELECT id FROM del_c);

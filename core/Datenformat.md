@@ -90,7 +90,7 @@ Stand des Stundenplans ab `valid_from`; `source` (Herkunft), `imported_at`.
 Eine Stunde im Wochenplan. `weekday` (0 = Montag bis 4 = Freitag), `start`, `end`, `periods` (Stunden als JSON, z. B. `[3,4]`), `pattern` (`all`, `odd` = ungerade Wochen, `even` = gerade Wochen), `room`.
 
 #### `lesson`
-Eine einzelne Stunde. `date`, `start`, `end`, `periods`, `slot` (Herkunft aus dem Plan), `room`, `status` (`planned`, `held`, `cancelled`, `moved`, `special`), `status_note`, `topic` (Thema), `topic_source` (z. B. aus Obsidian), `manually_changed` (1 = von Hand geändert).
+Eine einzelne Stunde. `date`, `start`, `end`, `periods`, `slot` (Herkunft aus dem Plan), `room`, `status` (`planned`, `held`, `cancelled`, `moved`, `special`), `status_note`, `topic` (Thema), `topic_source` (`obsidian:<Pfad>` aus Obsidian, `manual` von Hand), `manually_changed` (1 = von Hand geändert).
 
 ### Unterricht
 
@@ -144,6 +144,9 @@ Quartalsrückmeldung gegeben am `given_on` (Q-Phase).
 #### `closing_mark`
 Merker der Abschluss-Prüfliste je `course` und `half`. `kind` `few_impressions` oder `deviation` mit `person`: dieser „prüfen“-Punkt wurde am `value` (Datum) als gesehen abgehakt. `kind` `noten42_filled` mit leerer `person`: Noten42 zuletzt gefüllt zum Zeitpunkt `value`.
 
+#### `lesson_mark`
+Merker an einer Stunde (`lesson`) für „Offen“. `kind` `nothing_to_record`: Die Stunde wurde am `value` (Datum) mit „nichts einzutragen“ abgehakt und steht nicht mehr unter „Stunden ohne Eintrag“.
+
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
 - `points`: Punkte `0`–`15` (Oberstufe; 15 = 1+, 0 = 6).
@@ -155,7 +158,7 @@ Merker der Abschluss-Prüfliste je `course` und `half`. `kind` `few_impressions`
 Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`.
 
 #### `app_setting`
-Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`. `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten).
+Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten).
 
 #### `subject_color`
 Fächerfarbe: `subject`, `palette` (Nummer der Farbe).

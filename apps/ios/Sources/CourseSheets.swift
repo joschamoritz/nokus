@@ -281,7 +281,7 @@ final class PeriodsDraft {
             try $0.setGradeClose(schoolYearId: y.id, courseId: course, half: 2,
                                  dateValue: close2On ? ISODay.string(close2) : nil)
         } != nil
-        app.refreshClosing()
+        app.refreshOpen()
         return ok
     }
 }

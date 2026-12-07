@@ -108,9 +108,11 @@ private struct AbsenceDetail: View {
 
 // MARK: - Fristen
 
-/// Fristen unter „Heute“: Mahnungen (2. Halbjahr) und Zeugnisvermerke (1. Halbjahr), Sek I und EF.
+/// Fristen unter „Offen“: Mahnungen (2. Halbjahr), Zeugnisvermerke (1. Halbjahr, Sek I und EF),
+/// Quartalsrückmeldungen (Q-Phase). Erledigte bleiben zum Zurücknehmen aufklappbar.
 struct DeadlinesSection: View {
     let app: AppModel
+    var changed: () -> Void = {}
     @State private var items: [DeadlineInfo] = []
     @State private var showDone = false
 
@@ -150,7 +152,7 @@ struct DeadlinesSection: View {
                     Label("erledigt am \(ISODay.short(d))", systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
                     Button("Zurücknehmen") {
                         app.perform { try $0.removeWarning(courseId: i.courseId, personId: i.personId, half: i.half, kind: i.kind) }
-                        refresh()
+                        update()
                     }
                     .buttonStyle(.borderless)
                 } else {
@@ -159,7 +161,7 @@ struct DeadlinesSection: View {
                             try $0.recordWarning(courseId: i.courseId, personId: i.personId, half: i.half,
                                                  kind: i.kind, doneOn: ISODay.string(.now))
                         }
-                        refresh()
+                        update()
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -188,6 +190,12 @@ struct DeadlinesSection: View {
     private func refresh() {
         guard let y = app.schoolYear else { return }
         items = app.perform { try $0.deadlines(schoolYearId: y.id, today: ISODay.string(.now)) } ?? []
+    }
+
+    /// Nach „erledigt“ oder „Zurücknehmen“
+    private func update() {
+        refresh()
+        changed()
     }
 }
 

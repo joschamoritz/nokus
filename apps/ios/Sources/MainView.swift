@@ -39,9 +39,9 @@ struct MainView: View {
                 }
                 Section {
                     // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
-                    if !model.closing.isEmpty {
+                    if model.openCount > 0 {
                         Label("Offen", systemImage: "checklist")
-                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.closingOpen)
+                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
                             .tag(Item.open)
                     }
                     Label("Einstellungen", systemImage: "gearshape").tag(Item.settings)
@@ -59,15 +59,15 @@ struct MainView: View {
                 }
             case .open:
                 NavigationStack {
-                    ClosingListView(model: model) { c, i in
-                        if i.kind == "vermerk" {
-                            // Fristen stehen unter „Stunden“
-                            model.showTodayRequest += 1
-                        } else {
-                            model.closingTarget = .init(course: c.courseId, half: c.half, kind: i.kind)
-                            selection = .course(c.courseId)
-                        }
-                    }
+                    OpenListView(model: model, onOpen: { c, i in
+                        // Der Vermerk steht unter „Fristen“ auf derselben Seite
+                        guard i.kind != "vermerk" else { return }
+                        model.closingTarget = .init(course: c.courseId, half: c.half, kind: i.kind)
+                        selection = .course(c.courseId)
+                    }, onMakeup: { m in
+                        model.closingTarget = .init(course: m.courseId, half: m.half, kind: "makeup_pending")
+                        selection = .course(m.courseId)
+                    })
                 }
             case .settings:
                 NavigationStack {
@@ -90,10 +90,17 @@ struct MainView: View {
         }
         .onChange(of: selection) {
             // Noten können sich geändert haben: Zahl neben „Offen“ neu bestimmen
-            model.refreshClosing()
-            if selection == .open, model.closing.isEmpty { selection = .today }
+            model.refreshOpen()
+            if selection == .open, model.openCount == 0 { selection = .today }
         }
-        .onChange(of: model.showTodayRequest) { selection = .today }
+        .onChange(of: model.showOpenRequest) { selection = .open }
+        // Stunde aus „Offen“: zu „Stunden“, TodayView öffnet sie
+        .onChange(of: model.openLessonRequest) {
+            if let t = model.openLessonRequest {
+                day = ISODay.date(t.date) ?? day
+                selection = .today
+            }
+        }
     }
 }
 
@@ -133,6 +140,8 @@ private struct TodayView: View {
                 .onAppear { withAnimation { columns = .detailOnly } }
                 .onDisappear { withAnimation { columns = .automatic } }
         }
+        .onAppear(perform: takeLessonRequest)
+        .onChange(of: model.openLessonRequest) { takeLessonRequest() }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Ansicht", selection: $mode) {
@@ -151,6 +160,13 @@ private struct TodayView: View {
             }
         }
         .onAppear { monitor.refresh() }
+    }
+
+    /// Stunde, die „Offen“ öffnen möchte (Tag stellt MainView schon ein).
+    private func takeLessonRequest() {
+        guard let t = model.openLessonRequest else { return }
+        model.openLessonRequest = nil
+        openLesson = t.lesson
     }
 
     private var dayList: some View {
@@ -204,8 +220,16 @@ private struct TodayView: View {
                     Text("§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")
                 }
             }
-            if !privacyOn {
-                DeadlinesSection(app: model)
+            // Fristen stehen unter „Offen“ (20 Konzept/Offen.md); hier nur der Hinweis
+            if !privacyOn, let n = model.openOverview?.deadlines.count, n > 0 {
+                Section("Fristen") {
+                    Button {
+                        model.showOpenRequest += 1
+                    } label: {
+                        Label("\(n) \(n == 1 ? "Frist" : "Fristen") offen (Mahnung, Zeugnisvermerk, Quartalsrückmeldung)",
+                              systemImage: "calendar.badge.exclamationmark")
+                    }
+                }
             }
             Section {
                 if lessons.isEmpty {

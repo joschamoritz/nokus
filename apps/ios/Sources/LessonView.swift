@@ -75,7 +75,13 @@ struct LessonView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
                         .font(.subheadline).foregroundStyle(Theme.text2)
-                    if !l.topic.isEmpty { Text(l.topic).font(.headline) }
+                    // Kursbuch in NoKuS: Thema von Hand, sonst nur Anzeige
+                    if model.app.courseBookOn {
+                        TopicField(app: model.app, lessonId: l.id, initial: l.topic) { model.app.refreshOpen() }
+                            .frame(maxWidth: 360)
+                    } else if !l.topic.isEmpty {
+                        Text(l.topic).font(.headline)
+                    }
                     if l.status != "planned" {
                         Text([Labels.status(l.status), l.statusNote].compactMap { $0 }.joined(separator: " · "))
                             .font(.subheadline).foregroundStyle(Theme.neg)

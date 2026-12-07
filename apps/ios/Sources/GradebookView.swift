@@ -418,8 +418,8 @@ struct GradebookView: View {
         case "absence_open": showAbsences = true
         case "year_grade_missing": showYear = true
         case "noten42_not_filled", "noten42_changed": noten42 = true
-        // Fristen stehen unter „Stunden“
-        case "vermerk": model.app.showTodayRequest += 1
+        // Fristen stehen unter „Offen“
+        case "vermerk": model.app.showOpenRequest += 1
         default: page = "book"
         }
     }

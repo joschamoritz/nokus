@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md): „Offen“ in der Seitenleiste ab drei
-// Wochen vor dem Notenschluss, „Abschluss prüfen …“ jederzeit im Notenbuch. Die Liste kommt aus
-// dem Kern (closingOverview / closingCheck), hier wird nur angezeigt.
+// „Offen“ (20 Konzept/Offen.md) mit der Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md):
+// Halbjahresabschluss ab drei Wochen vor dem Notenschluss, „Abschluss prüfen …“ jederzeit im
+// Notenbuch. Alles kommt aus dem Kern (openOverview / closingCheck), hier wird nur angezeigt.
 
 enum ClosingText {
     static func title(_ c: ClosingCourseInfo) -> String { "\(c.courseLabel) · \(c.half). Halbjahr" }
@@ -85,10 +85,14 @@ struct ClosingSections: View {
     }
 }
 
-/// „Offen“ in der Seitenleiste: alle Lerngruppen, deren Notenschluss naht.
-struct ClosingListView: View {
+/// „Offen“ in der Seitenleiste (20 Konzept/Offen.md): Fristen · Halbjahresabschluss ·
+/// Nachschreiben · Stunden ohne Eintrag · Kursbuch fehlt.
+struct OpenListView: View {
     @Bindable var model: AppModel
+    /// Punkt des Halbjahresabschlusses öffnen
     let onOpen: (ClosingCourseInfo, ClosingItemInfo) -> Void
+    /// Nachschreiben: Notenbuch der Lerngruppe im Halbjahr der Leistung
+    let onMakeup: (MakeupGroupInfo) -> Void
     @State private var monitor = PrivacyMonitor()
 
     var body: some View {
@@ -103,26 +107,126 @@ struct ClosingListView: View {
                         Button("Sichtschutz beenden") { model.privacyManual = false }.buttonStyle(.borderedProminent)
                     }
                 }
-            } else if model.closing.isEmpty {
-                ContentUnavailableView("Nichts offen", systemImage: "checkmark.circle")
-            } else {
+            } else if let o = model.openOverview, o.open > 0 {
                 List {
-                    ForEach(model.closing, id: \.courseId) { c in
+                    if !o.deadlines.isEmpty {
+                        DeadlinesSection(app: model) { model.refreshOpen() }
+                    }
+                    ForEach(o.closing, id: \.courseId) { c in
                         ClosingSections(app: model, course: c, showTitle: true,
-                                        onOpen: { onOpen(c, $0) }, changed: { model.refreshClosing() })
+                                        onOpen: { onOpen(c, $0) }, changed: { model.refreshOpen() })
+                    }
+                    if !o.makeups.isEmpty {
+                        Section("Nachschreiben") {
+                            ForEach(o.makeups, id: \.assessmentId) { m in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(m.assessmentLabel) · \(m.courseLabel) · \(ISODay.short(m.date))")
+                                        Text(m.persons.map { "\($0.lastName), \($0.firstName)" }.joined(separator: " · "))
+                                            .font(.subheadline).foregroundStyle(Theme.text2)
+                                    }
+                                    Spacer()
+                                    Button("Öffnen") { onMakeup(m) }.buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    }
+                    if !o.unrecorded.isEmpty {
+                        Section {
+                            ForEach(o.unrecorded, id: \.lessonId) { l in
+                                HStack {
+                                    lessonLine(l)
+                                    Spacer()
+                                    Button("Öffnen") { openLesson(l) }.buttonStyle(.borderless)
+                                    Button("Nichts einzutragen") {
+                                        model.perform {
+                                            try $0.setNothingToRecord(lessonId: l.lessonId, on: true, today: ISODay.string(.now))
+                                        }
+                                        model.refreshOpen()
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        } header: {
+                            Text("Stunden ohne Eintrag")
+                        } footer: {
+                            Text("Stunden der letzten sieben Tage ohne Eindruck, Fehlen oder Vermerk. NoKuS speichert nur Abweichungen – war nichts Besonderes, hake die Stunde ab.")
+                        }
+                    }
+                    if !o.courseBook.isEmpty {
+                        Section {
+                            ForEach(o.courseBook, id: \.lessonId) { l in
+                                HStack {
+                                    lessonLine(l)
+                                    Spacer()
+                                    TopicField(app: model, lessonId: l.lessonId, initial: "") { model.refreshOpen() }
+                                        .frame(maxWidth: 280)
+                                }
+                            }
+                        } header: {
+                            Text("Kursbuch fehlt")
+                        } footer: {
+                            Text("Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen.")
+                        }
                     }
                     Section {
                     } footer: {
-                        Text("NoKuS prüft nur und setzt nichts selbst. Die Liste erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")
+                        Text("NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")
                     }
                 }
+            } else {
+                ContentUnavailableView("Nichts offen", systemImage: "checkmark.circle")
             }
         }
         .navigationTitle("Offen")
         .onAppear {
             monitor.refresh()
-            model.refreshClosing()
+            model.refreshOpen()
         }
+    }
+
+    private func lessonLine(_ l: OpenLessonInfo) -> some View {
+        HStack(spacing: 6) {
+            SubjectDot(color: model.color(forCourse: l.courseLabel))
+            Text(l.courseLabel)
+            Text("· \(ISODay.short(l.date)) · \(Labels.periods(l.periods)) Std.")
+                .font(.subheadline).foregroundStyle(Theme.text2)
+        }
+    }
+
+    private func openLesson(_ l: OpenLessonInfo) {
+        model.openLessonRequest = .init(lesson: l.lessonId, date: l.date)
+    }
+}
+
+/// Thema einer Stunde von Hand (Kursbuch in NoKuS). Sichert beim Bestätigen oder Verlassen.
+struct TopicField: View {
+    let app: AppModel
+    let lessonId: String
+    let initial: String
+    var saved: () -> Void = {}
+    @State private var text = ""
+    @State private var last = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Thema", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .submitLabel(.done)
+            .onSubmit(save)
+            .onChange(of: focused) { if !focused { save() } }
+            .onAppear {
+                text = initial
+                last = initial
+            }
+    }
+
+    private func save() {
+        guard text.trimmingCharacters(in: .whitespaces) != last.trimmingCharacters(in: .whitespaces) else { return }
+        last = text
+        app.perform { try $0.setTopic(lessonId: lessonId, topic: text) }
+        saved()
     }
 }
 
@@ -157,6 +261,6 @@ struct ClosingCheckSheet: View {
         check = model.app.perform {
             try $0.closingCheck(courseId: model.course.id, half: model.half, today: ISODay.string(.now))
         }
-        model.app.refreshClosing()
+        model.app.refreshOpen()
     }
 }

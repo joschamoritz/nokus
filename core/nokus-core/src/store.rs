@@ -203,6 +203,8 @@ const MIGRATIONS: &[&str] = &[
      UPDATE ops SET value = '1' WHERE value IS NOT NULL;",
     // 17: Abschluss-Prüfliste – Haken „gesehen“, letztes Füllen von Noten42 (SQL aus syncmeta.rs)
     "-- sync17",
+    // 18: „Offen“ – Merker an Stunden („nichts einzutragen“) (SQL aus syncmeta.rs)
+    "-- sync18",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -296,6 +298,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_15_sql())?;
             } else if *sql == "-- sync17" {
                 tx.execute_batch(&syncmeta::migration_17_sql())?;
+            } else if *sql == "-- sync18" {
+                tx.execute_batch(&syncmeta::migration_18_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

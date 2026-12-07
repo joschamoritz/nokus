@@ -749,6 +749,11 @@ fn call_on(
         grade_close_entry(school_year_id: String, course_id: Option<String>, half: u8),
         set_grade_close(school_year_id: String, course_id: Option<String>, half: u8, date_value: Option<String>),
         mark_noten42_filled(course_id: String, half: u8),
+        open_overview(school_year_id: String, today: String),
+        set_nothing_to_record(lesson_id: String, on: bool, today: String),
+        set_topic(lesson_id: String, topic: String),
+        course_book_on(),
+        set_course_book_on(on: bool),
     )
 }
 
@@ -1263,6 +1268,21 @@ mod tests {
             (
                 "set_closing_seen",
                 json!({ "course_id": c, "half": 1, "person_id": p, "kind": "few_impressions", "seen": true, "today": "2026-11-30" }),
+            ),
+            // Offen
+            ("set_course_book_on", json!({ "on": true })),
+            ("course_book_on", json!({})),
+            (
+                "set_topic",
+                json!({ "lesson_id": lesson, "topic": "Gedichtanalyse" }),
+            ),
+            (
+                "set_nothing_to_record",
+                json!({ "lesson_id": lesson, "on": true, "today": "2026-11-30" }),
+            ),
+            (
+                "open_overview",
+                json!({ "school_year_id": y, "today": "2026-12-03" }),
             ),
         ] {
             call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));

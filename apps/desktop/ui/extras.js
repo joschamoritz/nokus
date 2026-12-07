@@ -477,7 +477,13 @@ async function renderNotes() {
   const s = state.overview.settings;
   const summary = state.notesSummary;
   const courses = state.courses;
+  const bookBox = el("input", { type: "checkbox" });
+  bookBox.checked = await call("course_book_on", {});
+  bookBox.addEventListener("change", () => guarded(() => call("set_course_book_on", { on: bookBox.checked }), () => refreshOpenCount()));
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    section("Kursbuch",
+      el("label", { class: "check" }, bookBox, " Kursbuch in NoKuS führen"),
+      el("p", { class: "muted small" }, "Mit Kursbuch trägst du das Thema in der Stunde ein (Themen aus deinen Stundenentwürfen werden übernommen), und gehaltene Stunden ohne Thema erscheinen unter „Offen“. Ohne Kursbuch zeigt NoKuS Themen nur an.")),
     section("Ordner mit Stundenentwürfen",
       el("p", { class: "small" }, s.notes_folder ? `Ordner: ${s.notes_folder}` : "Noch kein Ordner gewählt."),
       el("div", { class: "row" },

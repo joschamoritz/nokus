@@ -49,12 +49,16 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     ("app_setting", &["key"]),
     // ab Migration 17
     ("closing_mark", &["course", "half", "person", "kind"]),
+    // ab Migration 18
+    ("lesson_mark", &["lesson", "kind"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
 pub const V11_TABLES: usize = 25;
 /// Tabellen aus Migration 15 (subject_color, app_setting).
 const V15_TABLES: usize = V11_TABLES + 2;
+/// Tabellen bis Migration 17 (closing_mark).
+const V17_TABLES: usize = V15_TABLES + 1;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -173,7 +177,23 @@ pub fn migration_17_sql() -> String {
             PRIMARY KEY (course, half, person, kind)
          );\n",
     );
-    for (t, cols) in &SYNC_TABLES[V15_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V15_TABLES..V17_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 18: „Offen“ – Merker an einer Stunde, z. B. „nichts einzutragen“. Ohne Fremdschlüssel,
+/// damit das Neuberechnen der Stunden nicht an einem Merker hängen bleibt.
+pub fn migration_18_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE lesson_mark (
+            lesson TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (lesson, kind)
+         );\n",
+    );
+    for (t, cols) in &SYNC_TABLES[V17_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

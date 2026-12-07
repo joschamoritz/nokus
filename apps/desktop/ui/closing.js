@@ -1,26 +1,43 @@
-// NoKuS Desktop – Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md): „Offen“ in der
-// Seitenleiste ab drei Wochen vor dem Notenschluss, „Abschluss prüfen …“ jederzeit im Notenbuch.
-// Die Liste kommt aus dem Kern (closing_overview / closing_check), hier wird nur angezeigt.
+// NoKuS Desktop – „Offen“ (20 Konzept/Offen.md) mit der Abschluss-Prüfliste
+// (20 Konzept/Abschluss-Prüfliste.md). Abschnitte in fester Reihenfolge: Fristen ·
+// Halbjahresabschluss · Nachschreiben · Stunden ohne Eintrag · Kursbuch fehlt.
+// Alles kommt aus dem Kern (open_overview / closing_check), hier wird nur angezeigt.
 "use strict";
 
-/// Zahl neben „Offen“; „Offen“ erscheint nur, wenn etwas ansteht. Gibt die Lerngruppen zurück.
-async function refreshOpenCount() {
+let openCountAt = 0;
+
+/// Zahl neben „Offen“; „Offen“ erscheint nur, wenn etwas ansteht. Gibt die Übersicht zurück.
+/// `soft`: nur neu rechnen, wenn die letzte Rechnung über 30 s her ist (Sichtschutz gilt sofort).
+async function refreshOpenCount(soft) {
   const btn = $("#openNav");
   if (!yearId() || !state.courses.length) {
     btn.classList.add("hidden");
-    return [];
+    state.openOverview = null;
+    return null;
+  }
+  if (soft && state.openOverview && Date.now() - openCountAt < 30000) {
+    $("#openCount").textContent = state.privacy || !state.openOverview.open ? "" : String(state.openOverview.open);
+    return state.openOverview;
   }
   try {
-    const list = await call("closing_overview", { school_year_id: yearId(), today: isoToday() });
-    btn.classList.toggle("hidden", !list.length);
+    openCountAt = Date.now();
+    const o = await call("open_overview", { school_year_id: yearId(), today: isoToday() });
+    state.openOverview = o;
+    btn.classList.toggle("hidden", !o.open);
     // Sichtschutz verrät nichts: keine Anzahlen
-    $("#openCount").textContent = state.privacy ? "" : String(list.reduce((n, c) => n + c.open, 0) || "");
-    if (!list.length && state.view === "open") state.view = "today";
-    return list;
+    $("#openCount").textContent = state.privacy || !o.open ? "" : String(o.open);
+    if (!o.open && state.view === "open") state.view = "today";
+    return o;
   } catch {
     btn.classList.add("hidden");
-    return [];
+    return null;
   }
+}
+
+function goOpen() {
+  state.view = "open";
+  state.lesson = null;
+  render();
 }
 
 async function renderOpen() {
@@ -30,15 +47,111 @@ async function renderOpen() {
       el("button", { class: "primary", onclick: () => setPrivacy(false) }, "Sichtschutz beenden")));
     return;
   }
-  const list = await refreshOpenCount();
-  if (!list.length) {
+  const o = await refreshOpenCount();
+  if (!o || !o.open) {
     $("#view").replaceChildren(el("p", { class: "empty" }, "Nichts offen."));
     return;
   }
+  const again = () => render();
+  // Fristen mit den erledigten (zum Zurücknehmen), solange eine offen ist
+  const allDeadlines = o.deadlines.length ? await call("deadlines", { school_year_id: yearId(), today: isoToday() }) : [];
   $("#view").replaceChildren(el("div", { class: "list" },
-    el("div", { class: "seclabel" }, "Halbjahresabschluss"),
-    list.map((c) => closingBlock(c, `${c.course_label} · ${c.half}. Halbjahr`)),
-    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Die Liste erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")));
+    allDeadlines.length ? [el("div", { class: "seclabel" }, "Fristen"), ...deadlineBlocks(allDeadlines, again)] : null,
+    o.closing.length ? [el("div", { class: "seclabel" }, "Halbjahresabschluss"),
+      ...o.closing.map((c) => closingBlock(c, `${c.course_label} · ${c.half}. Halbjahr`))] : null,
+    o.makeups.length ? [el("div", { class: "seclabel" }, "Nachschreiben"), ...o.makeups.map(makeupBlock)] : null,
+    o.unrecorded.length ? [el("div", { class: "seclabel" }, "Stunden ohne Eintrag"),
+      el("div", { class: "item" }, o.unrecorded.map((l) => lessonRow(l,
+        el("button", { onclick: () => guarded(() => call("set_nothing_to_record", { lesson_id: l.lesson_id, on: true, today: isoToday() }), again) }, "Nichts einzutragen"))),
+        el("p", { class: "muted small" }, "Stunden der letzten sieben Tage ohne Eindruck, Fehlen oder Vermerk. NoKuS speichert nur Abweichungen – war nichts Besonderes, hake die Stunde ab."))] : null,
+    o.course_book.length ? [el("div", { class: "seclabel" }, "Kursbuch fehlt"),
+      el("div", { class: "item" }, o.course_book.map((l) => lessonRow(l, topicInput(l.lesson_id, "", again))),
+        el("p", { class: "muted small" }, "Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen."))] : null,
+    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")));
+}
+
+/// Fristen je Lerngruppe und Art mit „erledigt“.
+function deadlineBlocks(items, after) {
+  const kind = { mahnung: "Mahnung", vermerk: "Zeugnisvermerk prüfen", rueckmeldung: "Quartalsrückmeldung" };
+  const groups = new Map();
+  for (const i of items) {
+    const k = `${i.course_label}|${i.kind}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  }
+  return [...groups.values()].map((g) => {
+    const first = g[0];
+    const open = g.filter((i) => !i.done_on);
+    const over = open.length && first.days_left < 0;
+    return el("div", { class: "item" },
+      el("div", { class: "h" }, `${kind[first.kind] ?? first.kind} · ${first.course_label}`,
+        open.length === 0 ? el("span", { class: "badge done" }, "alle erledigt")
+          : el("span", { class: `badge${over ? " over" : ""}` }, over ? `Frist ${dateDe(first.deadline)} überschritten` : `Frist ${dateDe(first.deadline)}`)),
+      g.map((i) => el("div", { class: `row person${i.done_on ? " dim" : ""}` },
+        el("span", {}, `${i.last_name}, ${i.first_name}`, i.kind !== "rueckmeldung" ? el("span", { class: "muted small" }, ` (${minus(i.current)}${i.first_half ? ", Hj. " + minus(i.first_half) : ""})`) : null),
+        i.done_on
+          ? el("button", { class: "ghost", onclick: () => guarded(() => call("remove_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind }), after) }, `erledigt ${dateDe(i.done_on)} – zurücknehmen`)
+          : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), after) }, "erledigt"))),
+      el("div", { class: "muted small" }, `NRW · ${first.norm} · NoKuS vermerkt nur, dass du gehandelt hast – den Brief schreibst du selbst.`));
+  });
+}
+
+/// Eine Leistung mit offenem Nachschreiben.
+function makeupBlock(m) {
+  return el("div", { class: "item" },
+    el("div", { class: "h" }, `${m.assessment_label} · ${m.course_label}`, el("span", { class: "badge" }, dateDe(m.date))),
+    el("div", { class: "row person" },
+      el("span", {}, m.persons.map((p) => `${p.last_name}, ${p.first_name}`).join(" · ")),
+      el("button", { class: "ghost", onclick: () => openCourse(m.course_id, m.half, "book") }, "Öffnen")));
+}
+
+/// Zeile einer Stunde: Datum, Stunden, Lerngruppe, rechts ein Bedienelement.
+function lessonRow(l, control) {
+  const d = parseIso(l.date);
+  return el("div", { class: "row person" },
+    el("span", {}, subjectDot(l.course_label), l.course_label,
+      el("span", { class: "muted small" }, ` · ${WEEKDAYS_LONG[d.getDay()].slice(0, 2)} ${dateDe(l.date).slice(0, 6)} · ${periodsLabel(l.periods)} Std.`)),
+    el("span", { class: "row" },
+      el("button", { class: "ghost", onclick: () => openLesson(l) }, "Öffnen"),
+      control));
+}
+
+/// Eingabefeld für das Thema (Kursbuch); Enter oder Verlassen sichert.
+function topicInput(lessonId, value, after) {
+  const inp = el("input", { type: "text", placeholder: "Thema", value: value ?? "", style: "width: 260px" });
+  let saved = value ?? "";
+  const save = () => {
+    if (inp.value.trim() === saved.trim()) return;
+    saved = inp.value;
+    guarded(() => call("set_topic", { lesson_id: lessonId, topic: inp.value }), after);
+  };
+  inp.addEventListener("change", save);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
+  return inp;
+}
+
+function openLesson(l) {
+  state.view = "today";
+  state.mode = "day";
+  state.day = l.date;
+  state.lesson = l.lesson_id;
+  render();
+}
+
+/// Lerngruppe im Halbjahr öffnen, Reiter wählen.
+async function openCourse(courseId, half, tab) {
+  if ($("#dlg").open) $("#dlg").close();
+  const course = state.courses.find((x) => x.id === courseId);
+  if (!course) return;
+  state.course = course;
+  state.view = "course";
+  state.lesson = null;
+  state.half = half;
+  state.part = 0;
+  state.tab = tab;
+  $("#halfSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.half) === state.half));
+  $("#partSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.part) === 0));
+  await render();
 }
 
 /// „Mehr … → Abschluss prüfen …“ im Notenbuch: Prüfliste dieser Lerngruppe, jederzeit.
@@ -82,22 +195,7 @@ function closingBlock(c, title) {
 /// Führt zur Stelle, an der der Punkt erledigt wird.
 async function closingGo(c, i) {
   if ($("#dlg").open) $("#dlg").close();
-  if (i.kind === "vermerk") {
-    // Fristen stehen unter „Stunden“
-    state.view = "today";
-    state.lesson = null;
-    return render();
-  }
-  const course = state.courses.find((x) => x.id === c.course_id);
-  if (!course) return;
-  state.course = course;
-  state.view = "course";
-  state.lesson = null;
-  state.half = c.half;
-  state.part = 0;
-  state.tab = i.kind === "absence_open" ? "absences" : i.kind === "year_grade_missing" ? "year" : "book";
-  $("#halfSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.half) === state.half));
-  $("#partSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.part) === 0));
-  await render();
+  if (i.kind === "vermerk") return goOpen(); // Fristen stehen unter „Offen“
+  await openCourse(c.course_id, c.half, i.kind === "absence_open" ? "absences" : i.kind === "year_grade_missing" ? "year" : "book");
   if (i.kind === "noten42_not_filled" || i.kind === "noten42_changed") noten42FillDialog();
 }

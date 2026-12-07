@@ -66,7 +66,7 @@ final class AppModel {
             }
             retentionDue = try store.retentionOverview(today: ISODay.string(.now))
                 .filter(\.due).reduce(0) { $0 + Int($1.persons) }
-            refreshClosing()
+            refreshOpen()
         } catch {
             message = error.localizedDescription
         }
@@ -287,11 +287,13 @@ final class AppModel {
     /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
     private(set) var retentionDue = 0
 
-    // MARK: Abschluss-Prüfliste (20 Konzept/Abschluss-Prüfliste.md)
+    // MARK: „Offen“ (20 Konzept/Offen.md) mit der Abschluss-Prüfliste
 
-    /// Lerngruppen mit offenen Punkten, ab drei Wochen vor dem Notenschluss bis zum Halbjahresende
-    private(set) var closing: [ClosingCourseInfo] = []
-    var closingOpen: Int { closing.reduce(0) { $0 + Int($1.open) } }
+    /// Fristen, Halbjahresabschluss, Nachschreiben, Stunden ohne Eintrag, Kursbuch fehlt
+    private(set) var openOverview: OpenOverviewInfo?
+    var openCount: Int { Int(openOverview?.open ?? 0) }
+    /// Kursbuch in NoKuS führen (Thema von Hand, „Kursbuch fehlt“ unter „Offen“)
+    private(set) var courseBookOn = false
 
     /// Sprungziel aus „Offen“: das Notenbuch öffnet Halbjahr und passende Stelle.
     struct ClosingTarget {
@@ -300,15 +302,27 @@ final class AppModel {
         let kind: String
     }
     var closingTarget: ClosingTarget?
-    /// Hochzählen wechselt in der Seitenleiste zu „Stunden“ (Fristen wie der Vermerk stehen dort).
-    var showTodayRequest = 0
+    /// Hochzählen wechselt in der Seitenleiste zu „Offen“ (z. B. aus der Fristenzeile unter „Stunden“).
+    var showOpenRequest = 0
+    /// Stunde aus „Offen“ öffnen: „Stunden“ springt an den Tag und öffnet sie.
+    struct LessonTarget: Equatable {
+        let lesson: String
+        let date: String
+    }
+    var openLessonRequest: LessonTarget?
 
-    func refreshClosing() {
+    func refreshOpen() {
+        courseBookOn = (try? store?.courseBookOn()) ?? false
         guard let store, let y = schoolYear, !courses.isEmpty else {
-            closing = []
+            openOverview = nil
             return
         }
-        closing = (try? store.closingOverview(schoolYearId: y.id, today: ISODay.string(.now))) ?? []
+        openOverview = try? store.openOverview(schoolYearId: y.id, today: ISODay.string(.now))
+    }
+
+    func setCourseBook(_ on: Bool) {
+        perform { try $0.setCourseBookOn(on: on) }
+        refreshOpen()
     }
 
     // MARK: WebUntis-Link (in der Datenbank, wird mit dem PC abgeglichen)

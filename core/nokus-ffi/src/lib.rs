@@ -1904,6 +1904,135 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Offen (Sammelstelle)
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct MakeupPersonInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+}
+
+/// Leistung mit offenem Nachschreiben.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct MakeupGroupInfo {
+    pub course_id: String,
+    pub course_label: String,
+    pub half: u8,
+    pub assessment_id: String,
+    pub assessment_label: String,
+    pub date: String,
+    pub persons: Vec<MakeupPersonInfo>,
+}
+
+/// Stunde unter „Stunden ohne Eintrag“ oder „Kursbuch fehlt“.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct OpenLessonInfo {
+    pub lesson_id: String,
+    pub course_id: String,
+    pub course_label: String,
+    pub date: String,
+    pub start: String,
+    pub end: String,
+    pub periods: Vec<u32>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct OpenOverviewInfo {
+    pub deadlines: Vec<DeadlineInfo>,
+    pub closing: Vec<ClosingCourseInfo>,
+    pub makeups: Vec<MakeupGroupInfo>,
+    pub unrecorded: Vec<OpenLessonInfo>,
+    pub course_book: Vec<OpenLessonInfo>,
+    pub course_book_on: bool,
+    pub open: u32,
+}
+
+fn open_lesson_info(l: nokus_core::inbox::OpenLesson) -> OpenLessonInfo {
+    OpenLessonInfo {
+        lesson_id: l.lesson.to_string(),
+        course_id: l.course.to_string(),
+        course_label: l.course_label,
+        date: l.date.to_string(),
+        start: l.start,
+        end: l.end,
+        periods: l.periods,
+    }
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Alles unter „Offen“: Fristen, Halbjahresabschluss, Nachschreiben, Stunden ohne Eintrag,
+    /// Kursbuch fehlt (20 Konzept/Offen.md).
+    pub fn open_overview(
+        &self,
+        school_year_id: String,
+        today: String,
+    ) -> Result<OpenOverviewInfo, NokusError> {
+        let t = date(&today)?;
+        let o = self.lock()?.open_overview(id(&school_year_id)?, t)?;
+        Ok(OpenOverviewInfo {
+            deadlines: o
+                .deadlines
+                .into_iter()
+                .map(|i| deadline_info(i, t))
+                .collect(),
+            closing: o.closing.into_iter().map(Into::into).collect(),
+            makeups: o
+                .makeups
+                .into_iter()
+                .map(|m| MakeupGroupInfo {
+                    course_id: m.course.to_string(),
+                    course_label: m.course_label,
+                    half: m.half,
+                    assessment_id: m.assessment.to_string(),
+                    assessment_label: m.assessment_label,
+                    date: m.date.to_string(),
+                    persons: m
+                        .persons
+                        .into_iter()
+                        .map(|p| MakeupPersonInfo {
+                            person_id: p.person.to_string(),
+                            last_name: p.last_name,
+                            first_name: p.first_name,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            unrecorded: o.unrecorded.into_iter().map(open_lesson_info).collect(),
+            course_book: o.course_book.into_iter().map(open_lesson_info).collect(),
+            course_book_on: o.course_book_on,
+            open: o.open,
+        })
+    }
+
+    /// „nichts einzutragen“ an einer Stunde setzen oder entfernen.
+    pub fn set_nothing_to_record(
+        &self,
+        lesson_id: String,
+        on: bool,
+        today: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_nothing_to_record(id(&lesson_id)?, on, date(&today)?)?)
+    }
+
+    /// Thema einer Stunde von Hand (leer = entfernen).
+    pub fn set_topic(&self, lesson_id: String, topic: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_topic(id(&lesson_id)?, &topic)?)
+    }
+
+    /// Kursbuch in NoKuS führen (Thema von Hand, „Kursbuch fehlt“ unter „Offen“).
+    pub fn course_book_on(&self) -> Result<bool, NokusError> {
+        Ok(self.lock()?.course_book_on()?)
+    }
+
+    pub fn set_course_book_on(&self, on: bool) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_course_book_on(on)?)
+    }
+}
+
 // ---------------------------------------------------------------- Thema aus Obsidian
 
 /// Ein Stundenentwurf aus dem Vault: Pfad und **nur das Frontmatter** (mit den `---`-Zeilen).
@@ -1999,6 +2128,24 @@ pub struct DeadlineInfo {
     pub norm: String,
 }
 
+fn deadline_info(i: nokus_core::deadlines::DeadlineItem, today: Date) -> DeadlineInfo {
+    DeadlineInfo {
+        course_id: i.course.to_string(),
+        course_label: i.course_label,
+        person_id: i.person.to_string(),
+        last_name: i.last_name,
+        first_name: i.first_name,
+        kind: i.kind.as_str().into(),
+        half: i.half,
+        current: i.current,
+        first_half: i.first_half,
+        deadline: i.deadline.to_string(),
+        days_left: (i.deadline - today).whole_days(),
+        done_on: i.done_on.map(|d| d.to_string()),
+        norm: i.norm,
+    }
+}
+
 fn deadline_kind(s: &str) -> Result<nokus_core::deadlines::DeadlineKind, NokusError> {
     match s {
         "mahnung" => Ok(nokus_core::deadlines::DeadlineKind::Mahnung),
@@ -2085,21 +2232,7 @@ impl NokusStore {
             .lock()?
             .deadlines(id(&school_year_id)?, t)?
             .into_iter()
-            .map(|i| DeadlineInfo {
-                course_id: i.course.to_string(),
-                course_label: i.course_label,
-                person_id: i.person.to_string(),
-                last_name: i.last_name,
-                first_name: i.first_name,
-                kind: i.kind.as_str().into(),
-                half: i.half,
-                current: i.current,
-                first_half: i.first_half,
-                deadline: i.deadline.to_string(),
-                days_left: (i.deadline - t).whole_days(),
-                done_on: i.done_on.map(|d| d.to_string()),
-                norm: i.norm,
-            })
+            .map(|i| deadline_info(i, t))
             .collect())
     }
 

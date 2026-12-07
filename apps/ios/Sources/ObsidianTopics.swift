@@ -78,7 +78,7 @@ extension AppModel {
     }
 }
 
-/// Einstellungen → Thema aus Obsidian.
+/// Einstellungen → Thema und Kursbuch.
 struct ObsidianSettingsView: View {
     let app: AppModel
     @State private var picking = false
@@ -87,6 +87,13 @@ struct ObsidianSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Kursbuch in NoKuS führen", isOn: Binding(get: { app.courseBookOn }, set: { app.setCourseBook($0) }))
+            } header: {
+                Text("Kursbuch")
+            } footer: {
+                Text("Mit Kursbuch trägst du das Thema in der Stunde ein (Themen aus deinen Stundenentwürfen werden übernommen), und gehaltene Stunden ohne Thema erscheinen unter „Offen“. Ohne Kursbuch zeigt NoKuS Themen nur an.")
+            }
             Section {
                 if let folderName {
                     LabeledContent("Ordner", value: folderName)
@@ -138,7 +145,7 @@ struct ObsidianSettingsView: View {
             }
             if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
         }
-        .navigationTitle("Thema aus Notizen")
+        .navigationTitle("Thema und Kursbuch")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             do {

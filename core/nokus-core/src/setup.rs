@@ -747,6 +747,10 @@ impl Store {
             }
         }
         for id in &r.remove {
+            tx.execute(
+                "DELETE FROM lesson_mark WHERE lesson = ?1",
+                [id.to_string()],
+            )?;
             tx.execute("DELETE FROM lesson WHERE id = ?1", [id.to_string()])?;
             record::<()>(&tx, &device, "lesson", id, None)?;
         }
