@@ -1,5 +1,5 @@
 //! NoKuS Desktop (Windows). Eigene, dauerhaft verschlüsselte Datenbank unter
-//! `%LOCALAPPDATA%\NoKuS\` (Schlüssel mit Windows DPAPI geschützt), Abgleich mit dem iPad
+//! `%LOCALAPPDATA%\NoKuS-Daten\` (Schlüssel mit Windows DPAPI geschützt), Abgleich mit dem iPad
 //! über Cloud-Ordner oder WLAN (Sync.md, S6) und Bearbeiten am Schreibtisch.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

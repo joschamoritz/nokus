@@ -1,9 +1,25 @@
 //! Datenschlüssel des PCs: 32 Zufallsbyte, geschützt mit Windows DPAPI (an die
-//! Windows-Anmeldung gebunden). Liegt unter `%LOCALAPPDATA%\NoKuS\` – nicht in OneDrive.
+//! Windows-Anmeldung gebunden). Liegt unter `%LOCALAPPDATA%\NoKuS-Daten\` – nicht in OneDrive.
 
 use std::path::{Path, PathBuf};
 
-/// Ablageorte unter `%LOCALAPPDATA%\NoKuS\`.
+/// Ordner der Daten unter `%LOCALAPPDATA%`. Bewusst nicht `NoKuS`: Dorthin installiert
+/// der Windows-Installer das Programm, und Programm und Daten sollen sich keinen Ordner
+/// teilen (Update und Deinstallation dürfen die Daten nie berühren).
+pub const DATA_DIR: &str = "NoKuS-Daten";
+/// Ablageort bis 07.12.2026; vorhandene Daten werden beim Start einmal verschoben.
+const OLD_DIR: &str = "NoKuS";
+/// Alles, was NoKuS im Datenordner ablegt.
+const DATA_FILES: [&str; 6] = [
+    "nokus.db",
+    "nokus.db-wal",
+    "nokus.db-shm",
+    "schluessel.dpapi",
+    "vor-abgleich.db",
+    "einstellungen.json",
+];
+
+/// Ablageorte unter `%LOCALAPPDATA%\NoKuS-Daten\`.
 pub struct Paths {
     pub dir: PathBuf,
 }
@@ -13,8 +29,14 @@ impl Paths {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .ok_or("LOCALAPPDATA ist nicht gesetzt.")?;
-        let dir = base.join("NoKuS");
+        let dir = base.join(DATA_DIR);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        if !move_old_data(&base.join(OLD_DIR), &dir) {
+            // Verschieben gescheitert: lieber am alten Ort weiterarbeiten als ohne Daten.
+            return Ok(Self {
+                dir: base.join(OLD_DIR),
+            });
+        }
         Ok(Self { dir })
     }
     pub fn db(&self) -> PathBuf {
@@ -29,6 +51,29 @@ impl Paths {
     pub fn settings(&self) -> PathBuf {
         self.dir.join("einstellungen.json")
     }
+}
+
+/// Verschiebt Daten vom alten Ablageort, solange am neuen noch keine Datenbank liegt.
+/// Gibt `false` zurück, wenn das scheitert; dann ist alles wieder am alten Ort.
+fn move_old_data(old: &Path, new: &Path) -> bool {
+    if new.join("nokus.db").exists() || !old.join("nokus.db").exists() {
+        return true;
+    }
+    let mut moved: Vec<&str> = Vec::new();
+    for name in DATA_FILES {
+        let from = old.join(name);
+        if !from.exists() {
+            continue;
+        }
+        if std::fs::rename(&from, new.join(name)).is_err() {
+            for back in moved {
+                let _ = std::fs::rename(new.join(back), old.join(back));
+            }
+            return false;
+        }
+        moved.push(name);
+    }
+    true
 }
 
 /// Liest den Datenschlüssel oder legt ihn beim ersten Start an.
@@ -137,6 +182,30 @@ mod tests {
         let raw = std::fs::read(&p).unwrap();
         assert!(!raw.windows(32).any(|w| w == a.as_slice()));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn alte_daten_ziehen_um_und_programm_bleibt() {
+        let base = tempfile_dir();
+        let (old, new) = (base.join("alt"), base.join("neu"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("nokus.db"), b"db").unwrap();
+        std::fs::write(old.join("schluessel.dpapi"), b"k").unwrap();
+        std::fs::write(old.join("nokus-desktop.exe"), b"exe").unwrap();
+        assert!(move_old_data(&old, &new));
+        assert_eq!(std::fs::read(new.join("nokus.db")).unwrap(), b"db");
+        assert_eq!(std::fs::read(new.join("schluessel.dpapi")).unwrap(), b"k");
+        assert!(!old.join("nokus.db").exists());
+        assert!(old.join("nokus-desktop.exe").exists());
+        assert!(!new.join("nokus-desktop.exe").exists());
+
+        // Liegt am neuen Ort schon eine Datenbank, bleibt alles, wie es ist.
+        std::fs::write(old.join("nokus.db"), b"alt").unwrap();
+        assert!(move_old_data(&old, &new));
+        assert_eq!(std::fs::read(new.join("nokus.db")).unwrap(), b"db");
+        assert_eq!(std::fs::read(old.join("nokus.db")).unwrap(), b"alt");
+        let _ = std::fs::remove_dir_all(base);
     }
 
     fn tempfile_dir() -> PathBuf {

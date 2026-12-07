@@ -448,7 +448,7 @@ async function renderSettings() {
       if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
       pickBackup();
     }),
-    el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
+    el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS-Daten; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }
 
