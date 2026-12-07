@@ -366,7 +366,11 @@ impl Store {
             .optional()?
             .ok_or_else(|| data("Leistung nicht gefunden."))?;
         let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
-        let raw = raw.trim();
+        // Prozent ohne Zeichen speichern: die Oberflächen hängen „%“ selbst an („73 % %“)
+        let raw = match scale {
+            Scale::Percent => raw.trim().trim_end_matches('%').trim(),
+            _ => raw.trim(),
+        };
         let clear = raw.is_empty() && status == ScoreStatus::Value;
         if !clear
             && status == ScoreStatus::Value
@@ -819,7 +823,17 @@ mod tests {
             .add_assessment(schriftlich, "KA 1", date!(2026 - 11 - 20), Scale::Percent)
             .unwrap();
         assert!(s.set_score(ka1, anna, "abc", ScoreStatus::Value).is_err());
-        s.set_score(ka1, anna, "73", ScoreStatus::Value).unwrap(); // 2−
+        // mit Prozentzeichen eingegeben: gespeichert wird nur die Zahl (sonst „73 % %“)
+        s.set_score(ka1, anna, " 73 %", ScoreStatus::Value).unwrap(); // 2−
+        let raw: String = s
+            .conn()
+            .query_row(
+                "SELECT raw FROM score WHERE assessment = ?1",
+                [ka1.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, "73");
 
         // Notenspiegel: Anna 2−, Ben fehlt noch
         let st = s.assessment_stats(ka1).unwrap();

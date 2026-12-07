@@ -392,6 +392,80 @@ pub fn read_values(data: &[u8], course_label: &str, id: u32) -> Option<N42Values
     None
 }
 
+// ---------------------------------------------------------------- Unterschiedsanalyse
+
+/// Bereich um die Kursbezeichnung, in dem die Notenfelder liegen (Offsets wie oben).
+pub const COMPARE_WINDOW: std::ops::Range<isize> = -100..60;
+
+/// Ein abweichendes Byte im Fach-Record des eigenen Kurses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldDiff {
+    /// laufende Nummer der Person in der Datei (1, 2, …) – bewusst weder Name noch Kennung
+    pub person: usize,
+    /// Offset relativ zum Längenbyte der Kursbezeichnung
+    pub offset: isize,
+    pub before: u8,
+    pub after: u8,
+}
+
+/// Vergleicht zwei Fassungen derselben Noten42-Datei nur im Bereich um die Kursbezeichnung
+/// (`COMPARE_WINDOW`). Dient der Testrunde für die noch unbestätigten Felder (K1, K2, KG, Note,
+/// Fehl2, uFehl): Ausgangsstand und eine in Noten42 geänderte Kopie vergleichen. Die Ausgabe
+/// enthält keine Namen, Kennungen oder Geburtsdaten. Personen werden über die interne Kennung
+/// zugeordnet, sodass eine andere Reihenfolge nicht stört.
+pub fn compare_fields(
+    before: &[u8],
+    after: &[u8],
+    course_label: &str,
+) -> Result<Vec<FieldDiff>, N42Error> {
+    parse(before)?;
+    parse(after)?;
+    let mut needle = vec![course_label.len() as u8];
+    needle.extend_from_slice(course_label.as_bytes());
+    // Kennung → Position der Kursbezeichnung
+    let anchors = |data: &[u8]| -> Vec<(u32, usize)> {
+        let starts = positions(data, STUDENT_HEADER);
+        let mut out = Vec::new();
+        for (i, &start) in starts.iter().enumerate() {
+            let end = starts.get(i + 1).copied().unwrap_or(data.len());
+            let id_pos = start + STUDENT_HEADER.len();
+            let Some(b) = data.get(id_pos..id_pos + 4) else {
+                continue;
+            };
+            let id = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            if let Some(rel) = data[start..end]
+                .windows(needle.len())
+                .position(|w| w == needle.as_slice())
+            {
+                out.push((id, start + rel));
+            }
+        }
+        out
+    };
+    let after_anchors: BTreeMap<u32, usize> = anchors(after).into_iter().collect();
+    let mut diffs = Vec::new();
+    for (n, (id, p)) in anchors(before).into_iter().enumerate() {
+        let Some(&q) = after_anchors.get(&id) else {
+            continue;
+        };
+        for off in COMPARE_WINDOW {
+            let x = p.checked_add_signed(off).and_then(|i| before.get(i));
+            let y = q.checked_add_signed(off).and_then(|i| after.get(i));
+            if let (Some(&x), Some(&y)) = (x, y) {
+                if x != y {
+                    diffs.push(FieldDiff {
+                        person: n + 1,
+                        offset: off,
+                        before: x,
+                        after: y,
+                    });
+                }
+            }
+        }
+    }
+    Ok(diffs)
+}
+
 /// Erzeugt eine Noten42-ähnliche Datei mit **erfundenen** Personen – für Tests.
 /// Nachgebaut nach dem echten Aufbau: Kopf, Schüler-Records, Fächerlisten mit Kursbezeichnungen,
 /// Restmüll in Puffern und E-Mail-Feld am Ende (das der Leser ignorieren muss).
@@ -535,6 +609,34 @@ mod tests {
             fill(&broken, "GE-ZK2", &values),
             Err(FillError::UnknownLayout(101))
         ));
+    }
+
+    /// Unterschiedsanalyse: findet genau die geänderten Felder, mit Offset und laufender Nummer.
+    #[test]
+    fn unterschiede_nur_im_eigenen_kurs() {
+        let data = sample();
+        let mut values = BTreeMap::new();
+        values.insert(
+            102,
+            N42Values {
+                so1: Some(11),
+                fehl1: Some(2),
+                ..Default::default()
+            },
+        );
+        let (out, _) = fill(&data, "GE-ZK2", &values).unwrap();
+        let diffs = compare_fields(&data, &out, "GE-ZK2").unwrap();
+        let seen: Vec<(usize, isize, u8)> = diffs
+            .iter()
+            .map(|d| (d.person, d.offset, d.after))
+            .collect();
+        // Ben ist Person 2; So1 = Code 6 mit Flag 1, Fehl1 = 2
+        assert!(seen.contains(&(2, FIELD_SO1, 6)));
+        assert!(seen.contains(&(2, FIELD_FEHL1, 2)));
+        assert!(diffs.iter().all(|d| d.person == 2));
+        // Im anderen Kurs keine Abweichung, gleiche Datei ergibt nichts
+        assert!(compare_fields(&data, &out, "D-GK2").unwrap().is_empty());
+        assert!(compare_fields(&data, &data, "GE-ZK2").unwrap().is_empty());
     }
 
     #[test]

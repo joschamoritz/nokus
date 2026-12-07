@@ -35,6 +35,8 @@ pub mod store;
 pub mod sync;
 pub mod syncmeta;
 pub mod teaching;
+#[cfg(test)]
+mod testreihe;
 pub mod wlan;
 pub mod yearly;
 
