@@ -270,16 +270,16 @@ final class PeriodsDraft {
 
     func save(_ app: AppModel, course: String?) -> Bool {
         guard let y = app.schoolYear else { return false }
-        let ok = app.perform {
-            try $0.setPeriods(
+        let ok = app.perform { (s: NokusStore) throws -> Void in
+            try s.setPeriods(
                 schoolYearId: y.id, courseId: course,
                 half1Start: ISODay.string(h1Start), half1End: ISODay.string(h1End),
                 half2Start: ISODay.string(h2Start), half2End: ISODay.string(h2End),
                 q1End: quarters ? ISODay.string(q1End) : nil, q3End: quarters ? ISODay.string(q3End) : nil)
-            try $0.setGradeClose(schoolYearId: y.id, courseId: course, half: 1,
-                                 dateValue: close1On ? ISODay.string(close1) : nil)
-            try $0.setGradeClose(schoolYearId: y.id, courseId: course, half: 2,
-                                 dateValue: close2On ? ISODay.string(close2) : nil)
+            try s.setGradeClose(schoolYearId: y.id, courseId: course, half: 1,
+                                dateValue: close1On ? ISODay.string(close1) : nil)
+            try s.setGradeClose(schoolYearId: y.id, courseId: course, half: 2,
+                                dateValue: close2On ? ISODay.string(close2) : nil)
         } != nil
         app.refreshOpen()
         return ok
