@@ -191,6 +191,7 @@ impl Store {
     /// Kopplung beginnen: Inhalt für den QR-Code. Ein früher angezeigter Code wird ungültig.
     /// `label` ist der Name, unter dem das andere Gerät hier erscheinen soll (z. B. „iPad“).
     pub fn start_pairing(&mut self, label: &str) -> Result<String, CoreError> {
+        self.refuse_in_demo("das Koppeln")?;
         let me = self.device_id()?;
         let secret = StaticSecret::random_from_rng(OsRng);
         let public = PublicKey::from(&secret);
@@ -230,6 +231,7 @@ impl Store {
         qr: &str,
         label: &str,
     ) -> Result<(PairingInfo, Vec<u8>), CoreError> {
+        self.refuse_in_demo("das Koppeln")?;
         let me = self.device_id()?;
         let bad = || invalid("Das ist kein NoKuS-Kopplungscode.");
         let parts: Vec<&str> = qr.trim().split(':').collect();
@@ -271,6 +273,7 @@ impl Store {
 
     /// Hallo-Nachricht des anderen Geräts übernehmen und die Kopplung abschließen.
     pub fn complete_pairing(&mut self, hello: &[u8]) -> Result<PairingInfo, CoreError> {
+        self.refuse_in_demo("das Koppeln")?;
         let me = self.device_id()?;
         let env = parse(hello)?;
         if env.kind != KIND_HELLO {
@@ -382,6 +385,7 @@ impl Store {
 
     /// Verschlüsseltes Paket mit allen unbestätigten Änderungen für `peer`.
     pub fn export_sealed(&self, peer: &str) -> Result<Vec<u8>, CoreError> {
+        self.refuse_in_demo("der Abgleich")?;
         self.seal_package(&self.export_changes(peer)?)
     }
 
@@ -405,6 +409,7 @@ impl Store {
 
     /// Verschlüsseltes Paket eines gekoppelten Geräts öffnen und übernehmen.
     pub fn apply_sealed(&mut self, bytes: &[u8]) -> Result<ApplyReport, CoreError> {
+        self.refuse_in_demo("der Abgleich")?;
         let me = self.device_id()?;
         let env = parse(bytes)?;
         if env.kind != KIND_PACKAGE {
@@ -481,7 +486,7 @@ mod tests {
     #[test]
     fn abgleich_ueber_verschluesselte_pakete() {
         let mut t = paired();
-        crate::demo::build(&mut t.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut t.ipad, date!(2026 - 11 - 30)).unwrap();
         let pc_id = t.pc.device_id().unwrap();
         let ipad_id = t.ipad.device_id().unwrap();
         let sealed = t.ipad.export_sealed(&pc_id).unwrap();
@@ -505,7 +510,7 @@ mod tests {
     fn veraenderte_pakete_werden_abgelehnt() {
         let mut t = paired();
         let pc_id = t.pc.device_id().unwrap();
-        crate::demo::build(&mut t.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut t.ipad, date!(2026 - 11 - 30)).unwrap();
         let sealed = t.ipad.export_sealed(&pc_id).unwrap();
         // ein Bit im verschlüsselten Teil
         let mut bad = sealed.clone();

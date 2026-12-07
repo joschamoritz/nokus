@@ -40,6 +40,7 @@ pub(crate) fn remove_db_files(p: &Path) -> Result<(), CoreError> {
 impl Store {
     /// Schreibt eine mit `password` verschlüsselte Kopie der Datenbank nach `path`.
     pub fn export_backup(&self, path: &Path, password: &str) -> Result<(), CoreError> {
+        self.refuse_in_demo("das Sichern")?;
         check_password(password)?;
         remove_db_files(path)?;
         let conn = self.conn();

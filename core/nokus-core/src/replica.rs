@@ -1112,7 +1112,7 @@ mod tests {
 
     fn with_demo() -> Pair {
         let mut p = pair();
-        crate::demo::build(&mut p.a, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut p.a, date!(2026 - 11 - 30)).unwrap();
         sync(&mut p);
         p
     }
@@ -1124,7 +1124,7 @@ mod tests {
     #[test]
     fn leeres_geraet_bekommt_alles() {
         let mut p = pair();
-        crate::demo::build(&mut p.a, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut p.a, date!(2026 - 11 - 30)).unwrap();
         let rep = send(&p.a, &mut p.b, &p.idb);
         assert!(rep.rows > 1000, "nur {} Zeilen", rep.rows);
         assert_eq!((rep.conflicts, rep.notices), (0, 0));

@@ -76,7 +76,8 @@ extension AppModel {
     /// Abgleich auf dem eingestellten Weg. Automatisch (beim Öffnen) nur im Ordner-Modus und
     /// höchstens jede Minute; von Hand immer.
     func syncWithPc(manual: Bool = false) async {
-        guard case .ready = phase, let store, !pcSyncRunning else { return }
+        // Im Beispiel kein Abgleich (der Kern sperrt ihn ohnehin)
+        guard case .ready = phase, !isDemo, let store, !pcSyncRunning else { return }
         let mode = SyncMode.current
         guard mode != .off, let pairing = pcPairing else {
             refreshPcConflicts()

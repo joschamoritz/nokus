@@ -90,9 +90,10 @@ $("#privacyBtn").addEventListener("click", () => setPrivacy(!state.privacy));
 function apply(o) {
   state.overview = o;
   state.courses = o.courses;
-  $("#yearLabel").textContent = o.school_year ? `Schuljahr ${o.school_year}` : "Noch keine Daten";
+  $("#yearLabel").textContent = o.school_year ? `${o.demo ? "Beispiel · " : ""}Schuljahr ${o.school_year}` : "Noch keine Daten";
   const mode = { off: "Abgleich aus", folder: "Abgleich: Cloud-Ordner", wlan: "Abgleich: WLAN" }[o.settings.mode] ?? "";
-  $("#syncLabel").textContent = o.pairings.length ? mode : "nicht gekoppelt";
+  $("#syncLabel").textContent = o.demo ? "Abgleich im Beispiel gesperrt" : o.pairings.length ? mode : "nicht gekoppelt";
+  $("#demoBand").classList.toggle("hidden", !o.demo);
   $("#conflictCount").textContent = o.conflicts || "";
   renderCourses();
   markNav();
@@ -120,6 +121,44 @@ $("#startPair").addEventListener("click", () => {
 });
 
 $("#startImport").addEventListener("click", pickBackup);
+$("#startDemo").addEventListener("click", () => startDemo());
+$("#endDemo").addEventListener("click", () => endDemo());
+
+// ------------------------------------------------------------ Beispiel
+
+/// „Beispiel ansehen“: erfundenes Schuljahr in eigener Datenbank, frisch zum heutigen Datum.
+async function startDemo() {
+  clearInterval(autoTimer);
+  showError("#startError", "");
+  try {
+    apply(await invoke("start_demo"));
+  } catch (e) {
+    showError("#startError", e);
+    showError("#error", e);
+    return;
+  }
+  setPrivacy(false);
+  showMain();
+  state.view = "today";
+  state.settingsPage = null;
+  await startDay();
+  render();
+}
+
+/// „Beispiel beenden“: zurück zu den echten Daten bzw. zum Startbildschirm.
+async function endDemo() {
+  apply(await invoke("end_demo"));
+  state.settingsPage = null;
+  if (state.overview.school_year) {
+    state.view = "today";
+    await startDay();
+    render();
+  } else {
+    $("#main").classList.add("hidden");
+    $("#start").classList.remove("hidden");
+  }
+  autoSync();
+}
 
 async function pickBackup() {
   showError("#startError", "");
@@ -170,7 +209,7 @@ let autoTimer = null;
 function autoSync() {
   clearInterval(autoTimer);
   const o = state.overview;
-  if (o.settings.mode !== "folder" || !o.settings.folder) return;
+  if (o.demo || o.settings.mode !== "folder" || !o.settings.folder) return;
   const run = async () => {
     try {
       const msg = await invoke("sync_folder");

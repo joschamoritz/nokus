@@ -187,6 +187,7 @@ impl Store {
         file: &[u8],
         file_course: &str,
     ) -> Result<N42Export, CoreError> {
+        self.refuse_in_demo("das Füllen einer Noten42-Datei")?;
         let parsed = noten42::parse(file).map_err(|e| data_err(e.to_string()))?;
         if !parsed.courses.iter().any(|(c, _)| c == file_course) {
             return Err(data_err(format!(

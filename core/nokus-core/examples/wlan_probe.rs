@@ -61,7 +61,8 @@ fn main() {
                 .parse()
                 .unwrap();
             let mut ipad = Store::open(&dir.join("ipad.db"), &[22u8; 32]).unwrap();
-            nokus_core::demo::build(&mut ipad, time::macros::date!(2026 - 11 - 30)).unwrap();
+            nokus_core::demo::build_unmarked(&mut ipad, time::macros::date!(2026 - 11 - 30))
+                .unwrap();
             let (info, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
             let r = ipad
                 .sync_wlan(addr, &info.peer, Some(&hello), None)

@@ -72,7 +72,8 @@ extension AppModel {
     /// Themen aus den Stundenentwürfen übernehmen (beim Öffnen der App und auf Knopfdruck).
     @discardableResult
     func syncObsidian() -> TopicSummaryInfo? {
-        guard case .ready = phase, let y = schoolYear, let read = ObsidianFolder.readFrontmatters() else { return nil }
+        // Im Beispiel keine echten Stundenthemen einlesen
+        guard case .ready = phase, !isDemo, let y = schoolYear, let read = ObsidianFolder.readFrontmatters() else { return nil }
         return perform { try $0.applyPlanTopics(schoolYearId: y.id, notes: read.notes) }
     }
 }

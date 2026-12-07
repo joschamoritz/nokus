@@ -2329,6 +2329,24 @@ impl NokusStore {
     }
 }
 
+// ---------------------------------------------------------------- Beispiel („Beispiel ansehen“)
+
+#[uniffi::export]
+impl NokusStore {
+    /// Baut das erfundene Beispiel-Schuljahr zum Datum `today` in diese (leere) Datenbank.
+    /// Danach sind Abgleich, Kopplung, Sicherung und Noten42-Export darin gesperrt.
+    pub fn build_demo(&self, today: String) -> Result<(), NokusError> {
+        let day = date(&today)?;
+        let mut store = self.lock()?;
+        Ok(nokus_core::demo::build(&mut store, day)?)
+    }
+
+    /// Ist diese Datenbank das Beispiel?
+    pub fn is_demo(&self) -> Result<bool, NokusError> {
+        Ok(self.lock()?.is_demo()?)
+    }
+}
+
 // ---------------------------------------------------------------- Löschfristen (§ 9 Abs. 2 VO-DV I)
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]

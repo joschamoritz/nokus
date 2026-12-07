@@ -123,6 +123,7 @@ impl Store {
         s: &mut S,
         snapshot: Option<&Path>,
     ) -> Result<WlanReport, CoreError> {
+        self.refuse_in_demo("der Abgleich")?;
         match self.serve_inner(s, snapshot) {
             Ok(r) => Ok(r),
             Err(e) => {
@@ -263,7 +264,7 @@ mod tests {
     fn kopplung_und_abgleich_im_wlan() {
         let (dir, mut pc, mut ipad) = stores();
         let pc_id = pc.device_id().unwrap();
-        crate::demo::build(&mut ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut ipad, date!(2026 - 11 - 30)).unwrap();
         let qr = pc.start_pairing("iPad").unwrap();
         let (_, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
 
@@ -299,7 +300,7 @@ mod tests {
     fn aenderungen_vom_pc_kommen_an() {
         let (_dir, mut pc, mut ipad) = stores();
         let pc_id = pc.device_id().unwrap();
-        crate::demo::build(&mut ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut ipad, date!(2026 - 11 - 30)).unwrap();
         let qr = pc.start_pairing("iPad").unwrap();
         let (_, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
         let (l, addr) = listener();

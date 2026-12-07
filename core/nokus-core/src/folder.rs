@@ -110,6 +110,7 @@ impl Store {
         dir: &Path,
         snapshot: Option<&Path>,
     ) -> Result<FolderReport, CoreError> {
+        self.refuse_in_demo("der Abgleich")?;
         if !dir.is_dir() {
             return Err(CoreError::Data(
                 "Der Abgleichordner ist nicht erreichbar.".into(),
@@ -365,7 +366,7 @@ mod tests {
     fn kopplung_und_abgleich_ueber_den_ordner() {
         let mut s = paired();
         let cloud = s.cloud();
-        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
 
         // iPad: schreibt sein Paket (das Hallo hat der PC beim Koppeln schon entfernt)
         let r = s.ipad.sync_folder(&cloud, None).unwrap();
@@ -412,7 +413,7 @@ mod tests {
     fn aenderungen_wandern_hin_und_her() {
         let mut s = paired();
         let cloud = s.cloud();
-        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
         for _ in 0..2 {
             s.ipad.sync_folder(&cloud, None).unwrap();
             s.pc.sync_folder(&cloud, None).unwrap();
@@ -443,7 +444,7 @@ mod tests {
     fn loeschmarken_werden_nach_bestaetigung_entfernt() {
         let mut s = paired();
         let cloud = s.cloud();
-        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
         s.ipad
             .conn()
             .execute(
@@ -532,7 +533,7 @@ mod tests {
     fn sicherung_zurueckholen() {
         let mut s = paired();
         let cloud = s.cloud();
-        crate::demo::build(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
         s.ipad.sync_folder(&cloud, None).unwrap();
         let snap = s.snap("pc");
         s.pc.sync_folder(&cloud, Some(&snap)).unwrap();

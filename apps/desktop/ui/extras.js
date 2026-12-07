@@ -458,7 +458,7 @@ async function noten42FillDialog() {
 // ------------------------------------------------------------ Thema aus Notizen
 
 async function syncNotes(quiet) {
-  if (!state.overview?.settings?.notes_folder || !yearId()) return null;
+  if (state.overview?.demo || !state.overview?.settings?.notes_folder || !yearId()) return null;
   try {
     const s = await invoke("sync_notes");
     if (!quiet || s.set) toast(`Notizen: ${s.notes} Stundenentwürfe, ${s.set} Themen übernommen.`);

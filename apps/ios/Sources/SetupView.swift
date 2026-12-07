@@ -81,6 +81,17 @@ private struct SchoolYearStep: View {
                 }
             } else {
                 Section {
+                    Button {
+                        Task { await model.startDemo() }
+                    } label: {
+                        Label("Beispiel ansehen", systemImage: "sparkles")
+                    }
+                } header: {
+                    Text("Erst ausprobieren?")
+                } footer: {
+                    Text("Ein erfundenes Schuljahr mit fünf Lerngruppen, Stundenplan, Eindrücken, Fehlzeiten und Noten – passend zum heutigen Datum. Deine eigenen Daten richtest du danach ein; das Beispiel bleibt davon getrennt.")
+                }
+                Section {
                     TextField("Bezeichnung", text: $label)
                     DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
                     DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)

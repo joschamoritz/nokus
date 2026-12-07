@@ -26,6 +26,9 @@ final class AppModel {
     let coreVersion = NoKuS.coreVersion()
 
     func load() {
+        // Ein liegengebliebenes Beispiel (App im Beispiel beendet) wegräumen
+        isDemo = false
+        try? StorageLocation.deleteDemo()
         do {
             let key = try KeyStore.dataKey(length: Int(keyLength()))
             let url = try StorageLocation.databaseURL()
@@ -51,8 +54,16 @@ final class AppModel {
                 phase = .setup
             }
             status = try store.status()
-            try loadSubjectColors(store)
-            try migrateWebUntisLink(store)
+            if isDemo {
+                // Im Beispiel nichts aus den echten App-Einstellungen übernehmen
+                var map: [String: Int] = [:]
+                for c in try store.subjectColors() { map[c.subject] = Int(c.palette) }
+                subjectColors = map
+                webUntisLink = ""
+            } else {
+                try loadSubjectColors(store)
+                try migrateWebUntisLink(store)
+            }
             retentionDue = try store.retentionOverview(today: ISODay.string(.now))
                 .filter(\.due).reduce(0) { $0 + Int($1.persons) }
         } catch {
@@ -67,6 +78,8 @@ final class AppModel {
 
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
     func resetAll() {
+        // Im Beispiel würde das die echten Daten treffen
+        guard !isDemo else { return }
         store = nil
         deviations = []
         lastSync = nil
@@ -89,6 +102,55 @@ final class AppModel {
             phase = .failed("Löschen fehlgeschlagen: \(error.localizedDescription)")
             return
         }
+        load()
+    }
+
+    // MARK: Beispiel
+
+    /// Das erfundene Beispiel ist geöffnet (eigene Datenbank, echte Daten bleiben unberührt).
+    private(set) var isDemo = false
+    /// Das Beispiel wird gerade angelegt (Hinweis statt „Datenbank wird geöffnet“).
+    private(set) var preparingDemo = false
+
+    /// „Beispiel ansehen“: legt das Beispiel frisch zum heutigen Datum an und öffnet es.
+    /// Die echte Datenbank wird nur geschlossen, nicht verändert.
+    func startDemo() async {
+        store = nil
+        deviations = []
+        lastSync = nil
+        pcConflicts = []
+        privacyManual = false
+        preparingDemo = true
+        phase = .loading
+        defer { preparingDemo = false }
+        // der Oberfläche Zeit geben, „Beispiel wird vorbereitet“ zu zeigen
+        try? await Task.sleep(for: .milliseconds(100))
+        do {
+            try StorageLocation.deleteDemo()
+            let url = try StorageLocation.demoURL()
+            let key = try KeyStore.randomKey(length: Int(keyLength()))
+            let demo = try NokusStore.open(path: url.path, key: key)
+            try demo.buildDemo(today: ISODay.string(.now))
+            isDemo = true
+            store = demo
+            reload()
+        } catch {
+            load()
+            message = "Das Beispiel ließ sich nicht anlegen: \(error.localizedDescription)"
+        }
+    }
+
+    /// „Beispiel beenden“: Beispiel wegwerfen und die echten Daten öffnen
+    /// (ohne Schuljahr startet die Einrichtung).
+    func endDemo() {
+        store = nil
+        deviations = []
+        lastSync = nil
+        pcConflicts = []
+        schoolYear = nil
+        courses = []
+        privacyManual = false
+        phase = .loading
         load()
     }
 
@@ -118,6 +180,10 @@ final class AppModel {
 
     /// Ersetzt alle Daten auf diesem Gerät durch die Sicherung.
     func restoreBackup(from picked: URL, password: String) -> Bool {
+        guard !isDemo else {
+            message = "Im Beispiel ist das Wiederherstellen gesperrt. Beende zuerst das Beispiel."
+            return false
+        }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("restore.nokus-backup")
         defer { try? FileManager.default.removeItem(at: tmp) }
         do {

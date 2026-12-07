@@ -1,9 +1,12 @@
-//! Testdatensatz für den Probelauf (v0.1 Umfang, M4): ein vollständig **erfundenes** Schuljahr
-//! mit Lerngruppen, Personen, Stundenplan, Eindrücken, Fehlzeiten, Leistungen und Noten.
-//! Wird als Sicherungsdatei ausgegeben und am iPad über „Sicherung wiederherstellen“ eingespielt.
+//! Beispiel („Beispiel ansehen“): ein vollständig **erfundenes** Schuljahr mit Lerngruppen,
+//! Personen, Stundenplan, Eindrücken, Fehlzeiten, Leistungen und Noten. Die App baut es bei
+//! jedem Öffnen frisch in eine eigene Datenbank, passend zum heutigen Datum; echte Daten
+//! berührt es nie. Im Beispiel sind Abgleich, Kopplung, Sicherung und Noten42-Export gesperrt
+//! ([`Store::refuse_in_demo`]), damit nichts Erfundenes das Gerät verlässt.
+//! Für Tests gibt es denselben Datensatz auch als Sicherungsdatei (`testdaten_schreiben`).
 
-use time::macros::{date, time};
-use time::{Date, Time, Weekday};
+use time::macros::time;
+use time::{Date, Month, Time, Weekday};
 use uuid::Uuid;
 
 use crate::calendar::WeekPattern;
@@ -13,6 +16,47 @@ use crate::schedule::{LessonStatus, Slot};
 use crate::setup::ImportPerson;
 use crate::store::Store;
 use crate::CoreError;
+
+/// Abgeglichene Einstellung, die eine Beispiel-Datenbank kennzeichnet.
+pub const DEMO_MARKER: &str = "beispiel";
+
+impl Store {
+    /// Ist diese Datenbank das Beispiel?
+    pub fn is_demo(&self) -> Result<bool, CoreError> {
+        Ok(self.setting(DEMO_MARKER)?.is_some())
+    }
+
+    /// Fehler, wenn diese Datenbank das Beispiel ist: Erfundenes verlässt das Gerät nie.
+    pub fn refuse_in_demo(&self, what: &str) -> Result<(), CoreError> {
+        if self.is_demo()? {
+            return Err(CoreError::Data(format!(
+                "Im Beispiel ist {what} gesperrt. Beende zuerst das Beispiel."
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Datum im Schuljahr, das im August von `start_year` beginnt: August bis Dezember liegen im
+/// Startjahr, Januar bis Juli im Folgejahr.
+fn sd(start_year: i32, month: u8, day: u8) -> Date {
+    let year = if month >= 8 {
+        start_year
+    } else {
+        start_year + 1
+    };
+    let m = Month::try_from(month).expect("Monat");
+    Date::from_calendar_date(year, m, day).expect("gültiges Datum im Beispiel")
+}
+
+/// Startjahr des Schuljahres, in dem `today` liegt (Wechsel am 1. August).
+fn school_year_start(today: Date) -> i32 {
+    if u8::from(today.month()) >= 8 {
+        today.year()
+    } else {
+        today.year() - 1
+    }
+}
 
 /// Einfacher, reproduzierbarer Zufall (immer derselbe Datensatz).
 struct Rng(u64);
@@ -150,23 +194,34 @@ const COURSES: [DemoCourse; 5] = [
     },
 ];
 
-/// Baut den Testdatensatz in einen leeren Speicher. `today` = Stichtag, bis zu dem es Einträge gibt.
+/// Baut das Beispiel in einen leeren Speicher: das Schuljahr, in dem `today` liegt, mit
+/// Einträgen bis `today` (ausschließlich). Kennzeichnet die Datenbank als Beispiel, sodass
+/// Abgleich, Kopplung, Sicherung und Noten42-Export darin gesperrt sind.
 pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
+    fill(store, today)?;
+    store.set_setting(DEMO_MARKER, Some("1"))
+}
+
+/// Derselbe Datensatz **ohne** Kennzeichnung – nur für Tests des Abgleichs und für die
+/// Test-Sicherungsdatei, nie in der App.
+pub fn build_unmarked(store: &mut Store, today: Date) -> Result<(), CoreError> {
+    fill(store, today)
+}
+
+fn fill(store: &mut Store, today: Date) -> Result<(), CoreError> {
     let mut rng = Rng(20261130);
+    let sy = school_year_start(today);
     let y = store.create_school_year(
-        "2026/27",
-        date!(2026 - 08 - 01),
-        date!(2027 - 07 - 31),
+        &format!("{}/{:02}", sy, (sy + 1) % 100),
+        sd(sy, 8, 1),
+        sd(sy, 7, 31),
         "NRW",
     )?;
     store.set_periods(
         y.id,
         None,
-        [
-            (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
-            (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
-        ],
-        Some([date!(2026 - 11 - 13), date!(2027 - 04 - 16)]),
+        [(sd(sy, 8, 1), sd(sy, 1, 31)), (sd(sy, 2, 1), sd(sy, 7, 31))],
+        Some([sd(sy, 11, 13), sd(sy, 4, 16)]),
     )?;
     if let Some(h) = nrw::holidays(y.start, y.end) {
         store.add_exceptions(y.id, &h, "nrw")?;
@@ -212,7 +267,7 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
                 }
             })
             .collect();
-        store.add_people(c.id, &people, date!(2026 - 09 - 02))?;
+        store.add_people(c.id, &people, sd(sy, 9, 2))?;
         for (wd, s, e, p, pat, room) in dc.slots {
             slots.push(Slot {
                 id: Uuid::now_v7(),
@@ -227,12 +282,12 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
         }
         courses.push(c);
     }
-    store.save_timetable(y.id, date!(2026 - 09 - 02), &slots, "demo")?;
+    store.save_timetable(y.id, sd(sy, 9, 2), &slots, "demo")?;
     store.apply_schedule(&y, y.start)?;
 
     // Eindrücke und Fehlzeiten bis zum Stichtag; jede Person hat eine eigene „Grundtendenz“
     let symbols = ["++", "+", "o", "-", "--"];
-    let mut day = date!(2026 - 09 - 02);
+    let mut day = sd(sy, 9, 2);
     while day < today {
         for l in store.lessons_on(day)? {
             if l.status == LessonStatus::Cancelled {
@@ -267,11 +322,15 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
         let oberstufe = book.scale == Scale::Points;
         for (node, label) in leaves.iter().take(2) {
             let (name, when, scale) = match label.as_str() {
-                "Schriftlich" => ("KA 1", date!(2026 - 10 - 09), Scale::GradesTendency),
-                "Klausuren" => ("Klausur 1", date!(2026 - 10 - 14), Scale::Points),
-                _ if oberstufe => ("Referat", date!(2026 - 11 - 18), Scale::Points),
-                _ => ("Abgabe 1", date!(2026 - 11 - 20), Scale::GradesTendency),
+                "Schriftlich" => ("KA 1", sd(sy, 10, 9), Scale::GradesTendency),
+                "Klausuren" => ("Klausur 1", sd(sy, 10, 14), Scale::Points),
+                _ if oberstufe => ("Referat", sd(sy, 11, 18), Scale::Points),
+                _ => ("Abgabe 1", sd(sy, 11, 20), Scale::GradesTendency),
             };
+            // Nur Leistungen, die schon stattgefunden haben
+            if when >= today {
+                continue;
+            }
             let a = store.add_assessment(*node, name, when, scale)?;
             for (pi, m) in members.iter().enumerate() {
                 if pi == 3 {
@@ -304,6 +363,49 @@ pub fn build(store: &mut Store, today: Date) -> Result<(), CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::date;
+
+    fn demo_store(today: Date) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("demo.db"), &[4; 32]).unwrap();
+        build(&mut s, today).unwrap();
+        (dir, s)
+    }
+
+    #[test]
+    fn beispiel_liegt_im_aktuellen_schuljahr() {
+        // Frühjahr: Schuljahr hat im Vorjahr begonnen, Einträge bis gestern
+        let (_d, s) = demo_store(date!(2028 - 03 - 15));
+        let y = s.school_years().unwrap().remove(0);
+        assert_eq!(y.label, "2027/28");
+        assert_eq!(y.start, date!(2027 - 08 - 01));
+        assert!(s.is_demo().unwrap());
+        assert!(!s.lessons_on(date!(2028 - 03 - 14)).unwrap().is_empty());
+
+        // Früh im Schuljahr: Leistungen aus der Zukunft gibt es noch nicht
+        let (_d, mut s) = demo_store(date!(2027 - 09 - 20));
+        let y = s.school_years().unwrap().remove(0);
+        assert_eq!(y.label, "2027/28");
+        let c = s.courses(y.id).unwrap().remove(0);
+        let book = s.gradebook(c.id, 1, 0, date!(2027 - 09 - 20)).unwrap();
+        assert!(book.assessments.is_empty());
+    }
+
+    #[test]
+    fn im_beispiel_verlaesst_nichts_das_geraet() {
+        let (d, mut s) = demo_store(date!(2026 - 12 - 01));
+        let backup = d.path().join("b.nokus-backup");
+        assert!(s.export_backup(&backup, "NoKuS-Probe").is_err());
+        assert!(!backup.exists());
+        assert!(s.start_pairing("iPad").is_err());
+        assert!(s.sync_folder(d.path(), None).is_err());
+        assert!(s.export_sealed("peer").is_err());
+
+        // Eine echte Datenbank ist kein Beispiel
+        let real = Store::open(&d.path().join("echt.db"), &[5; 32]).unwrap();
+        assert!(!real.is_demo().unwrap());
+        assert!(real.refuse_in_demo("x").is_ok());
+    }
 
     #[test]
     fn testdatensatz_aufbauen() {
@@ -334,7 +436,7 @@ mod tests {
     fn testdaten_schreiben() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Store::open(&dir.path().join("demo.db"), &[4; 32]).unwrap();
-        build(&mut s, date!(2026 - 12 - 01)).unwrap();
+        build_unmarked(&mut s, date!(2026 - 12 - 01)).unwrap();
         let out = std::env::var("NOKUS_DEMO_OUT").expect("NOKUS_DEMO_OUT setzen");
         s.export_backup(std::path::Path::new(&out), "NoKuS-Probe")
             .unwrap();

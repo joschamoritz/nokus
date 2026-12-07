@@ -24,6 +24,33 @@ use wlan_server::Server;
 /// Geöffnete Datenbank. Über `NokusStore` nutzt der PC dieselben Anwendungsfälle wie das iPad.
 struct Session {
     ffi: Arc<NokusStore>,
+    /// Gesetzt, wenn das Beispiel offen ist: sein Ordner (wird beim Beenden gelöscht).
+    demo: Option<PathBuf>,
+}
+
+/// Ordner des Beispiels: im Temp-Ordner, getrennt von den echten Daten.
+fn demo_dir() -> PathBuf {
+    std::env::temp_dir().join("NoKuS-Beispiel")
+}
+
+/// Ist gerade das Beispiel offen?
+fn in_demo(app: &State<App>) -> Result<bool, String> {
+    Ok(app
+        .session
+        .lock()
+        .map_err(err)?
+        .as_ref()
+        .is_some_and(|s| s.demo.is_some()))
+}
+
+/// Fehler, wenn das Beispiel offen ist (alles, was die echte Datenbank ersetzen würde).
+fn refuse_in_demo(app: &State<App>, what: &str) -> Result<(), String> {
+    if in_demo(app)? {
+        return Err(format!(
+            "Im Beispiel ist {what} gesperrt. Beende zuerst das Beispiel."
+        ));
+    }
+    Ok(())
 }
 
 /// Zugriff auf den Kern-Speicher innerhalb eines Befehls.
@@ -96,6 +123,8 @@ struct Overview {
     webuntis: bool,
     /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
     retention_due: u32,
+    /// Das erfundene Beispiel ist offen
+    demo: bool,
 }
 
 fn open_session(paths: &Paths) -> Result<Session, String> {
@@ -103,6 +132,7 @@ fn open_session(paths: &Paths) -> Result<Session, String> {
     let store = Store::open(&paths.db(), &key).map_err(err)?;
     Ok(Session {
         ffi: NokusStore::from_core(store),
+        demo: None,
     })
 }
 
@@ -136,6 +166,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
         None => (None, false),
     };
     let settings = load_settings(&app.paths);
+    let demo = in_demo(app)?;
     with(app, |s| {
         let year = s.store.school_years().map_err(err)?.pop();
         let mut courses: Vec<CourseRow> = match &year {
@@ -186,8 +217,50 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                 .filter(|g| g.due)
                 .map(|g| g.persons)
                 .sum(),
+            demo,
         })
     })
+}
+
+/// „Beispiel ansehen“: das erfundene Schuljahr frisch zum heutigen Datum in einer eigenen
+/// Datenbank (Temp-Ordner, Schlüssel nur im Speicher). Die echte Datenbank bleibt unberührt.
+#[tauri::command]
+fn start_demo(app: State<App>) -> Result<Overview, String> {
+    if let Some(s) = app.server.lock().map_err(err)?.take() {
+        s.stop();
+    }
+    {
+        let mut guard = app.session.lock().map_err(err)?;
+        guard.take(); // echte Datenbank schließen
+        let dir = demo_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let mut key = Vec::with_capacity(32);
+        key.extend_from_slice(Uuid::new_v4().as_bytes());
+        key.extend_from_slice(Uuid::new_v4().as_bytes());
+        let mut store = Store::open(&dir.join("beispiel.db"), &key).map_err(err)?;
+        nokus_core::demo::build(&mut store, today()).map_err(err)?;
+        *guard = Some(Session {
+            ffi: NokusStore::from_core(store),
+            demo: Some(dir),
+        });
+    }
+    overview(&app)
+}
+
+/// „Beispiel beenden“: Beispiel wegwerfen; beim nächsten Zugriff öffnen sich die echten Daten.
+#[tauri::command]
+fn end_demo(app: State<App>) -> Result<Overview, String> {
+    {
+        let mut guard = app.session.lock().map_err(err)?;
+        if let Some(Session {
+            demo: Some(dir), ..
+        }) = guard.take()
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+    overview(&app)
 }
 
 /// Start: Datenbank öffnen (beim ersten Mal anlegen) und Überblick liefern.
@@ -199,6 +272,7 @@ fn init(app: State<App>) -> Result<Overview, String> {
 /// Sicherung vom iPad übernehmen: ersetzt den Stand auf diesem PC.
 #[tauri::command]
 fn import_backup(app: State<App>, path: String, password: String) -> Result<Overview, String> {
+    refuse_in_demo(&app, "das Übernehmen einer Sicherung")?;
     {
         let mut guard = app.session.lock().map_err(err)?;
         guard.take(); // Datenbank schließen
@@ -332,6 +406,7 @@ fn wlan(app: State<App>, handle: tauri::AppHandle, on: bool) -> Result<Overview,
             s.stop();
         }
         if on {
+            refuse_in_demo(&app, "der Abgleich")?;
             let device = with(&app, |s| s.store.device_id().map_err(err))?;
             *server = Some(Server::start(handle, device)?);
         }
@@ -386,6 +461,7 @@ fn dismiss_conflict(app: State<App>, id: i64) -> Result<(), String> {
 /// Stand vor dem letzten Abgleich zurückholen; schaltet den Abgleich aus.
 #[tauri::command]
 fn restore_snapshot(app: State<App>) -> Result<Overview, String> {
+    refuse_in_demo(&app, "das Zurückholen")?;
     let snap = app.paths.snapshot();
     if !snap.exists() {
         return Err("Es gibt noch keinen Stand vor einem Abgleich.".into());
@@ -950,6 +1026,8 @@ fn note_heads(dir: &std::path::Path) -> Vec<nokus_ffi::PlanNoteInput> {
 /// Themen aus den Stundenentwürfen im eingestellten Notizordner übernehmen.
 #[tauri::command]
 fn sync_notes(app: State<App>) -> Result<serde_json::Value, String> {
+    // Im Beispiel keine echten Stundenthemen einlesen
+    refuse_in_demo(&app, "das Einlesen der Notizen")?;
     let settings = load_settings(&app.paths);
     let dir = settings.notes_folder.ok_or("Kein Notizordner gewählt.")?;
     let notes = note_heads(&PathBuf::from(&dir));
@@ -982,6 +1060,8 @@ fn write_text(path: String, content: String) -> Result<(), String> {
 
 fn main() {
     let paths = Paths::new().expect("Ablageort für NoKuS nicht verfügbar");
+    // Ein liegengebliebenes Beispiel (App im Beispiel beendet) wegräumen
+    let _ = std::fs::remove_dir_all(demo_dir());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(App {
@@ -992,6 +1072,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call,
             init,
+            start_demo,
+            end_demo,
             import_backup,
             start_pairing,
             cancel_pairing,

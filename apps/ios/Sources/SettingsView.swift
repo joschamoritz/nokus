@@ -25,11 +25,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if model.isDemo {
+                Section {
+                    Button("Beispiel beenden") { model.endDemo() }.bold()
+                } header: {
+                    Text("Beispiel")
+                } footer: {
+                    Text("Im Beispiel sind Abgleich, Sicherung und Löschen gesperrt. Deine echten Daten bleiben unberührt; „Beispiel beenden“ führt zu ihnen zurück.")
+                }
+            }
+
             // 1. Am häufigsten
             Section {
                 NavigationLink { SyncSettingsView(model: model) } label: {
-                    LabeledContent("Abgleich mit dem PC", value: syncStatus)
+                    LabeledContent("Abgleich mit dem PC", value: model.isDemo ? "im Beispiel gesperrt" : syncStatus)
                 }
+                .disabled(model.isDemo)
             }
 
             // 2. Gelegentlich im Schuljahr
@@ -37,6 +48,7 @@ struct SettingsView: View {
                 NavigationLink("Lerngruppen und Namen") { CoursesSettingsView(model: model) }
                 NavigationLink("Stundenplan ändern") { TimetableSettingsView(model: model) }
                 Button("Sicherung erstellen …") { backupSheet = true }
+                    .disabled(model.isDemo)
             } header: {
                 Text("Im Schuljahr")
             } footer: {
@@ -74,7 +86,11 @@ struct SettingsView: View {
 
             // 5. Selten
             Section {
+                if !model.isDemo {
+                    Button("Beispiel ansehen") { Task { await model.startDemo() } }
+                }
                 Button("Sicherung wiederherstellen …") { pickingBackup = true }
+                    .disabled(model.isDemo)
                 DisclosureGroup("Angaben zur Datenbank") {
                     LabeledContent("Kern", value: model.coreVersion)
                     if let s = model.status {
@@ -87,10 +103,11 @@ struct SettingsView: View {
                     deleteWord = ""
                     confirmDelete = true
                 }
+                .disabled(model.isDemo)
             } header: {
                 Text("Gerät")
             } footer: {
-                Text("„Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
+                Text("„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten. „Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
             }
         }
         .navigationTitle("Einstellungen")

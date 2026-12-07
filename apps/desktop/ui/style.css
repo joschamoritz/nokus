@@ -263,3 +263,11 @@ dialog:has(table.manual) { width: 900px; }
 body.privacy .wcard .sub { visibility: hidden; }
 .norm { padding: 8px 0; border-top: 1px dashed var(--line); }
 .norm p { margin: 4px 0; }
+
+/* Beispiel: Band über dem Inhalt, solange das erfundene Schuljahr offen ist */
+.demo-band { display: flex; align-items: center; gap: 16px; padding: 8px 16px; background: var(--accent); color: #fff; font-size: 13px; }
+.demo-band > span { flex: 1; line-height: 1.35; }
+.demo-band .small { opacity: .85; }
+.demo-band button { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.45); color: #fff; }
+.demo-band.hidden { display: none; }
+@media print { .demo-band { display: none !important; } }

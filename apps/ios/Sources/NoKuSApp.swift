@@ -46,13 +46,42 @@ struct RootView: View {
     var body: some View {
         switch model.phase {
         case .loading:
-            ProgressView("Datenbank wird geöffnet")
+            ProgressView(model.preparingDemo ? "Beispiel wird vorbereitet" : "Datenbank wird geöffnet")
         case .failed(let message):
             ContentUnavailableView("NoKuS kann nicht starten", systemImage: "lock.trianglebadge.exclamationmark", description: Text(message))
         case .setup:
             SetupView(model: model)
         case .ready:
-            MainView(model: model)
+            VStack(spacing: 0) {
+                if model.isDemo { DemoBand(model: model) }
+                MainView(model: model)
+            }
         }
+    }
+}
+
+/// Band über allem, solange das Beispiel offen ist.
+struct DemoBand: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Beispiel · alle Namen und Noten sind erfunden").bold()
+                Text("Probier alles aus. Abgleich und Sicherung sind gesperrt; beim nächsten Öffnen beginnt das Beispiel frisch.")
+                    .font(.caption)
+                    .opacity(0.85)
+            }
+            Spacer()
+            Button("Beispiel beenden") { model.endDemo() }
+                .buttonStyle(.borderedProminent)
+                .tint(.white.opacity(0.25))
+        }
+        .font(.subheadline)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.accent)
     }
 }

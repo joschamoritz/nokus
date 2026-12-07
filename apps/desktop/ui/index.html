@@ -16,7 +16,9 @@
       <p class="muted">Noten- und Kurssystem · Desktop</p>
       <p>Auf diesem PC sind noch keine Daten. Am einfachsten koppelst du den PC mit deinem iPad: Beim ersten Abgleich kommt alles vom iPad hierher.</p>
       <button id="startPair" class="primary">Mit iPad koppeln …</button>
+      <button id="startDemo">Beispiel ansehen</button>
       <button id="startImport">Sicherung vom iPad übernehmen …</button>
+      <p class="muted small">„Beispiel ansehen“ zeigt ein erfundenes Schuljahr mit fünf Lerngruppen zum Ausprobieren, getrennt von deinen Daten.</p>
       <form id="pwform" class="hidden">
         <p class="file" id="pickedName"></p>
         <label>Passwort der Sicherung
@@ -52,6 +54,10 @@
     </aside>
 
     <div class="content">
+      <div id="demoBand" class="demo-band hidden">
+        <span><strong>Beispiel · alle Namen und Noten sind erfunden</strong><br><span class="small">Probier alles aus. Abgleich und Sicherung sind gesperrt; beim nächsten Öffnen beginnt das Beispiel frisch.</span></span>
+        <button id="endDemo">Beispiel beenden</button>
+      </div>
       <header class="toolbar">
         <h2 id="title"></h2>
         <div class="seg" id="modeSeg">

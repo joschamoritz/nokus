@@ -412,20 +412,27 @@ async function renderSettings() {
   }
   const o = state.overview;
   const groups = [];
+  if (o.demo) {
+    groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Beispiel"),
+      actionRow("Beispiel beenden", endDemo),
+      el("p", { class: "muted small" }, "Im Beispiel sind Abgleich, Sicherung und das Einlesen der Notizen gesperrt. Deine echten Daten bleiben unberührt; „Beispiel beenden“ führt zu ihnen zurück.")));
+  }
   if (!y) groups.push(yearForm());
 
   // 1. Am häufigsten: Abgleich mit Kurzstatus
   const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
-  groups.push(el("div", { class: "setgroup" },
-    settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync")));
+  if (!o.demo) {
+    groups.push(el("div", { class: "setgroup" },
+      settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync")));
+  }
 
   // 2. Gelegentlich im Schuljahr
   if (y) {
     groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Im Schuljahr"),
       settingsRow("Lerngruppen und Namen", `${o.courses.length}`, "courses"),
       settingsRow("Stundenplan ändern", "", "timetable"),
-      actionRow("Sicherung erstellen …", backupDialog),
-      el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")));
+      o.demo ? null : actionRow("Sicherung erstellen …", backupDialog),
+      o.demo ? null : el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab.")));
 
     // 3. Einmal am Anfang
     const years = await call("school_years");
@@ -443,11 +450,14 @@ async function renderSettings() {
     el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")));
 
   // 5. Selten
-  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Gerät"),
+  // Im Beispiel entfällt die Gruppe; der Hinweis steht oben unter „Beispiel“.
+  if (!o.demo) groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Gerät"),
+    actionRow("Beispiel ansehen", startDemo),
     actionRow("Sicherung vom iPad übernehmen …", () => {
       if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
       pickBackup();
     }),
+    el("p", { class: "muted small" }, "„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten."),
     el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS-Daten; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }

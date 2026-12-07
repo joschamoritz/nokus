@@ -21,12 +21,18 @@ enum KeyStore {
     /// Liefert den vorhandenen Datenschlüssel oder legt beim ersten Start einen neuen an.
     static func dataKey(length: Int) throws -> Data {
         if let existing = try read() { return existing }
+        let bytes = try randomKey(length: length)
+        try write(bytes)
+        return bytes
+    }
+
+    /// Zufallsschlüssel, der nur im Speicher lebt (Beispiel-Datenbank: nach dem Beenden unlesbar).
+    static func randomKey(length: Int) throws -> Data {
         var bytes = Data(count: length)
         let status = bytes.withUnsafeMutableBytes {
             SecRandomCopyBytes(kSecRandomDefault, length, $0.baseAddress!)
         }
         guard status == errSecSuccess else { throw KeyError.random(status) }
-        try write(bytes)
         return bytes
     }
 
