@@ -37,6 +37,8 @@ pub const LAENDER: [(&str, &str); 16] = [
 ];
 
 /// Länder, deren Rechtsregeln (Fristen, Rechtstexte) wörtlich geprüft in NoKuS stehen.
+/// NoKuS ist auf das Gymnasium ausgerichtet; andere Schulformen sind in keinem Land geprüft.
+/// NW: Gymnasium (APO-S I, APO-GOSt), geprüft am 24./25.11.2026 an BASS und recht.nrw.de.
 /// NI: geprüft am 08.12.2026 an NI-VORIS (`10 Recherche/Rechtsregeln Niedersachsen.md`).
 /// BY: geprüft am 08.12.2026 an BAYERN.RECHT, Gymnasium (`10 Recherche/Rechtsregeln Bayern.md`).
 /// BW: geprüft am 08.12.2026 an landesrecht-bw.de, Gymnasium der Normalform

@@ -113,7 +113,7 @@ struct SettingsView: View {
             } header: {
                 Text("Datenschutz und Recht")
             } footer: {
-                Text("Pseudonyme für Korrekturen: Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen; die Liste steht im Kurs unter „Mehr“. Die App-Sperre fragt nach Face ID oder Gerätecode, höchstens nach 15 Minuten im Hintergrund. Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")
+                Text("Pseudonyme für Korrekturen: Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen; die Liste steht im Kurs unter „Mehr“. Die App-Sperre fragt nach Face ID oder Gerätecode, höchstens nach 15 Minuten im Hintergrund. Für private Geräte braucht es je nach Land eine Genehmigung der Schulleitung oder eine Anzeige an die Schule; NoKuS erstellt die Anlage dazu. Fristen und Rechtsgrundlagen richten sich nach dem Land des Schuljahres und gelten für das Gymnasium.")
             }
 
             // 5. Selten

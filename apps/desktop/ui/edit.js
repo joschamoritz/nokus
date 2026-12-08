@@ -623,7 +623,7 @@ async function renderSettings() {
     settingsRow("Rechtsgrundlagen", "", "legal"),
     el("div", { class: "setrow static" }, await pseudonymSwitch()),
     el("p", { class: "muted small" }, "Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen. Die Liste erscheint im Kurs unter „Mehr …“."),
-    el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")));
+    el("p", { class: "muted small" }, "Für private Geräte braucht es je nach Land eine Genehmigung der Schulleitung oder eine Anzeige an die Schule; NoKuS erstellt die Anlage dazu. Fristen und Rechtsgrundlagen richten sich nach dem Land des Schuljahres und gelten für das Gymnasium.")));
 
   // 5. Selten
   // Im Beispiel entfällt die Gruppe; der Hinweis steht oben unter „Beispiel“.
