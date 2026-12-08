@@ -39,6 +39,18 @@ pub struct PersonNote {
     pub follow_up: Option<Date>,
 }
 
+/// Eine Leistung als Notenwert für die Verlaufsgrafik im Profil.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProfileGradePoint {
+    pub date: Date,
+    pub label: String,
+    /// Oberster Bereich (z. B. „Schriftlich“), nach ihm wird gefärbt
+    pub area: String,
+    /// Notenwert (1,0 = 1; 2/3 = 1+ …), auch bei Punkten und Prozent
+    pub value: f64,
+    pub counts: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PersonProfile {
     pub person: Uuid,
@@ -60,6 +72,12 @@ pub struct PersonProfile {
     pub warnings: Vec<(String, u8, Date)>,
     /// Gesprächsnotizen, neueste zuerst
     pub notes: Vec<PersonNote>,
+    /// Leistungen mit Wert, chronologisch (Grafik)
+    pub grade_points: Vec<ProfileGradePoint>,
+    /// Gesamtwert und Werte der obersten Bereiche als Notenwert
+    pub total_value: Option<f64>,
+    pub area_values: Vec<(String, f64)>,
+    pub scale: crate::grades::Scale,
 }
 
 impl Store {
@@ -78,8 +96,57 @@ impl Store {
             .ok_or_else(|| CoreError::Data("Halbjahr unbekannt.".into()))?;
         let (start, end) = (h.start, h.end);
         let book = self.gradebook(course, half, 0, today)?;
-        let row = book.rows.into_iter().find(|r| r.person_id == person);
+        let row = book.rows.iter().find(|r| r.person_id == person).cloned();
         let proposal = row.as_ref().and_then(|r| r.proposal.clone());
+        // oberster Bereich eines Knotens
+        let top_of = |mut id: Uuid| -> String {
+            while let Some(n) = book.nodes.iter().find(|n| n.id == id) {
+                match n.parent {
+                    Some(p) => id = p,
+                    None => return n.label.clone(),
+                }
+            }
+            String::new()
+        };
+        let key = crate::grades::GradingKey::deutsch_sek1();
+        let grade_points: Vec<ProfileGradePoint> = match &row {
+            None => Vec::new(),
+            Some(r) => book
+                .assessments
+                .iter()
+                .filter_map(|(a, date)| {
+                    let (raw, status) = r.scores.get(&a.id)?;
+                    if *status != crate::grades::ScoreStatus::Value {
+                        return None;
+                    }
+                    let value = match r.percent_grades.get(&a.id) {
+                        Some(g) => crate::grades::parse_tendency(&g.replace('\u{2212}', "-")),
+                        None => crate::grades::score_value(raw, a.scale, &key),
+                    }?;
+                    Some(ProfileGradePoint {
+                        date: *date,
+                        label: a.label.clone(),
+                        area: top_of(a.node),
+                        value,
+                        counts: a.counts,
+                    })
+                })
+                .collect(),
+        };
+        let total_value = row.as_ref().and_then(|r| r.evaluation.value);
+        let area_values: Vec<(String, f64)> = row
+            .as_ref()
+            .map(|r| {
+                book.nodes
+                    .iter()
+                    .filter(|n| n.parent.is_none())
+                    .filter_map(|n| {
+                        let v = r.evaluation.nodes.iter().find(|x| x.node == n.id)?.value?;
+                        Some((n.label.clone(), v))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
         let impressions = {
             let mut st = self.conn().prepare(
@@ -156,6 +223,10 @@ impl Store {
             absence_totals: h.absence_totals,
             warnings: report.warnings,
             notes,
+            grade_points,
+            total_value,
+            area_values,
+            scale: book.scale,
         })
     }
 
@@ -326,6 +397,35 @@ mod tests {
             .person_profile(c.id, anna, 1, date!(2026 - 12 - 01))
             .unwrap();
         assert_eq!(p.impressions[0].value, "o");
+        assert!(p.grade_points.is_empty(), "noch keine Leistung");
+
+        // Leistung in Prozent → Notenwert für die Verlaufsgrafik, mit oberstem Bereich
+        let book = s.gradebook(c.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        let schriftlich = book
+            .nodes
+            .iter()
+            .find(|n| n.label == "Schriftlich")
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(
+                schriftlich,
+                "KA 1",
+                date!(2026 - 11 - 20),
+                crate::grades::Scale::Percent,
+            )
+            .unwrap();
+        s.set_score(ka, anna, "73", crate::grades::ScoreStatus::Value)
+            .unwrap();
+        let p = s
+            .person_profile(c.id, anna, 1, date!(2026 - 12 - 01))
+            .unwrap();
+        assert_eq!(p.grade_points.len(), 1);
+        let g = &p.grade_points[0];
+        assert_eq!((g.label.as_str(), g.area.as_str()), ("KA 1", "Schriftlich"));
+        assert_eq!(crate::grades::tendency_label(g.value), "2\u{2212}");
+        assert!(p.total_value.is_some());
+        assert!(p.area_values.iter().any(|(l, _)| l == "Schriftlich"));
 
         // Notizen: anlegen, ändern, leerer Text löscht
         let n = s

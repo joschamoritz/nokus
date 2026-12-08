@@ -1,0 +1,177 @@
+import Charts
+import SwiftUI
+
+// Grafiken im Personenprofil: Verlauf der Eindrücke und der Leistungen im Halbjahr.
+// Die Listen darunter bleiben zum Nachsehen und Ändern.
+
+/// Eindrücke als Verlauf: ein Punkt je Stunde auf fünf Stufen (++ oben, −− unten),
+/// darunter die Verteilung als Leiste.
+struct ImpressionChart: View {
+    /// neueste zuerst (wie im Profil)
+    let impressions: [ProfileImpressionInfo]
+
+    private struct Point: Identifiable {
+        let id: Int
+        let date: Date
+        let level: Int
+    }
+
+    private var points: [Point] {
+        impressions.reversed().enumerated().compactMap { i, x in
+            ISODay.date(x.date).map { Point(id: i, date: $0, level: Theme.level(x.value)) }
+        }
+    }
+
+    private static let labels = [2: "++", 1: "+", 0: "o", -1: "\u{2212}", -2: "\u{2212}\u{2212}"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Chart(points) { p in
+                LineMark(x: .value("Datum", p.date), y: .value("Eindruck", p.level))
+                    .foregroundStyle(Theme.lineStrong)
+                    .interpolationMethod(.monotone)
+                PointMark(x: .value("Datum", p.date), y: .value("Eindruck", p.level))
+                    .foregroundStyle(color(p.level))
+                    .symbolSize(70)
+            }
+            .chartYScale(domain: -2.4...2.4)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [-2, -1, 0, 1, 2]) { v in
+                    AxisGridLine()
+                    AxisValueLabel { Text(Self.labels[v.as(Int.self) ?? 0] ?? "").monospaced() }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.day().month(.twoDigits))
+                }
+            }
+            .frame(height: 150)
+            .accessibilityLabel(Text("Verlauf der Eindrücke"))
+            distribution
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func color(_ level: Int) -> Color {
+        level > 0 ? Theme.pos : level < 0 ? Theme.neg : Theme.text2
+    }
+
+    /// Verteilung ++ … −− als gestapelte Leiste mit Anzahl
+    private var distribution: some View {
+        let counts = [2, 1, 0, -1, -2].map { l in (l, impressions.filter { Theme.level($0.value) == l }.count) }
+        let total = max(1, impressions.count)
+        return VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(counts.filter { $0.1 > 0 }, id: \.0) { l, n in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(color(l).opacity(l == 0 ? 0.35 : abs(l) == 2 ? 1 : 0.6))
+                            .frame(width: max(4, (geo.size.width - 8) * CGFloat(n) / CGFloat(total)))
+                    }
+                }
+            }
+            .frame(height: 10)
+            HStack(spacing: 14) {
+                ForEach(counts, id: \.0) { l, n in
+                    Text("\(n)× \(Self.labels[l] ?? "")")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(n == 0 ? Theme.text3 : color(l))
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Leistungen als Verlauf (1 oben, 6 unten), Farbe je oberstem Bereich, gestrichelte Linie
+/// für den Gesamtwert; darüber die Bereiche mit Note groß und Wert klein.
+struct GradeChart: View {
+    let points: [ProfileGradePointInfo]
+    let areas: [ProfileAreaInfo]
+    let total: ProfileAreaInfo?
+    /// Oberstufe in der Notenansicht: Punkte als Note zeigen
+    let shown: (String) -> String
+
+    private struct Point: Identifiable {
+        let id: Int
+        let date: Date
+        let y: Double
+        let label: String
+        let area: String
+        let counts: Bool
+    }
+
+    /// Notenwert umgedreht, damit die 1 oben steht
+    private func flip(_ v: Double) -> Double { 7 - v }
+
+    private var data: [Point] {
+        points.enumerated().compactMap { i, p in
+            ISODay.date(p.date).map {
+                Point(id: i, date: $0, y: flip(p.value), label: "\(p.label): \(shown(p.grade))", area: p.area, counts: p.counts)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !areas.isEmpty || total != nil {
+                HStack(alignment: .top, spacing: 22) {
+                    ForEach(areas, id: \.label) { a in fact(a.label, a) }
+                    if let total { fact("Gesamt", total, accent: true) }
+                }
+            }
+            if data.isEmpty {
+                Text("Noch keine Leistungen mit Wert.").foregroundStyle(.secondary)
+            } else {
+                Chart {
+                    ForEach(data) { p in
+                        PointMark(x: .value("Datum", p.date), y: .value("Note", p.y))
+                            .foregroundStyle(by: .value("Bereich", p.area))
+                            .symbol(p.counts ? .circle : .square)
+                            .symbolSize(80)
+                            .annotation(position: .top, spacing: 3) {
+                                Text(p.label).font(.caption2).foregroundStyle(Theme.text3)
+                            }
+                    }
+                    if let total {
+                        RuleMark(y: .value("Gesamt", flip(total.value)))
+                            .foregroundStyle(Theme.accent)
+                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                            .annotation(position: .trailing, alignment: .leading) {
+                                Text(shown(total.grade)).font(.caption.bold()).foregroundStyle(Theme.accent)
+                            }
+                    }
+                }
+                .chartYScale(domain: 0.6...6.5)
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: [1, 2, 3, 4, 5, 6]) { v in
+                        AxisGridLine()
+                        AxisValueLabel { Text("\(7 - (v.as(Int.self) ?? 0))") }
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.day().month(.twoDigits))
+                    }
+                }
+                .chartLegend(position: .bottom, alignment: .leading)
+                .frame(height: 190)
+                .accessibilityLabel(Text("Verlauf der Leistungen"))
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func fact(_ label: String, _ a: ProfileAreaInfo, accent: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(shown(a.grade)).font(.title3.monospacedDigit().weight(.semibold))
+                .foregroundStyle(accent ? Theme.accent : Color.primary)
+            Text(a.display).font(.caption2.monospacedDigit()).foregroundStyle(Theme.text3)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

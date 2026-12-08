@@ -87,6 +87,14 @@ struct PersonProfileView: View {
             } header: {
                 Text("\(p.courseLabel) · \(p.half). Halbjahr (\(ISODay.short(p.start)) – \(ISODay.short(p.end)))")
             }
+            if !p.impressions.isEmpty {
+                Section("Eindrücke im Verlauf") {
+                    ImpressionChart(impressions: p.impressions)
+                }
+            }
+            Section("Leistungen im Verlauf") {
+                GradeChart(points: p.gradePoints, areas: p.areas, total: p.total, shown: grade)
+            }
             Section {
                 if p.impressions.isEmpty {
                     Text("Noch keine Eindrücke in diesem Halbjahr.").foregroundStyle(.secondary)
@@ -198,7 +206,8 @@ struct PersonProfileView: View {
         let mat = p.marks.filter { $0.kind == "material_missing" }.count
         return Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
             GridRow {
-                fact("Vorschlag", p.proposal.map { "≈ \(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–")
+                fact("Vorschlag", p.proposal.map { "\(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–",
+                     sub: p.total?.display)
                 fact("Note", p.setGrade.map(grade) ?? "–")
                 fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
                      sub: dist.isEmpty ? nil : dist.joined(separator: " "))

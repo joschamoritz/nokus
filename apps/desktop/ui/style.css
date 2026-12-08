@@ -71,7 +71,12 @@ th.name, td.name { position: sticky; left: 0; background: var(--bg); text-align:
 th.name { z-index: 3; background: var(--sunk); }
 td.val { text-align: center; font-family: var(--mono); }
 td.sum { text-align: center; font-family: var(--mono); color: var(--text2); background: var(--sunk); }
-td.prop { text-align: center; font-family: var(--mono); color: var(--text2); cursor: pointer; }
+td.prop { text-align: center; font-family: var(--mono); color: var(--accent); background: var(--accent-soft, var(--sunk)); cursor: pointer; }
+/* Note groß, genauer Wert klein darunter (gerechnete Spalten) */
+.gs { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.gs .g { font-size: 15px; font-weight: 600; color: var(--text); }
+td.prop .gs .g { color: var(--accent); }
+.gs .d { font-size: 11px; color: var(--text3); }
 td.grade { text-align: center; font-family: var(--mono); font-weight: 700; }
 td.dim, th.dim { color: var(--text3); text-decoration: line-through; }
 tr:hover td { background: var(--hover); }
@@ -320,5 +325,17 @@ dialog.profile { width: 760px; }
 .profilehead button.on { background: var(--text); color: var(--bg); }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; margin: 8px 0 4px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .fact .mono { font-size: 15px; font-weight: 600; }
+/* Profil-Grafiken */
+.chartbox { margin: 4px 0 8px; }
+svg.chart { width: 100%; height: auto; display: block; }
+svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+svg.chart .trend { fill: none; stroke: var(--line-strong, var(--text3)); stroke-width: 1.2; }
+svg.chart .total { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 5 4; }
+svg.chart .axis { fill: var(--text3); font-size: 11px; font-family: var(--mono); }
+svg.chart .axis.small { font-size: 10px; }
+.distbar { display: flex; gap: 2px; height: 10px; margin-top: 6px; }
+.distbar span { border-radius: 3px; min-width: 4px; }
+.areafacts { display: flex; gap: 24px; margin: 4px 0 6px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: 0; }
 a.plink { color: inherit; text-decoration: none; }
 a.plink:hover { text-decoration: underline; }

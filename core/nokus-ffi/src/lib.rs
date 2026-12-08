@@ -1201,6 +1201,8 @@ pub struct NodeValueInfo {
     pub node_id: String,
     /// Anzeige („2,17“ bzw. „10,5 P“), leer ohne Wert
     pub display: Option<String>,
+    /// Note dazu („2+“ bzw. „11“), leer ohne Wert
+    pub grade: Option<String>,
     pub uncertain: bool,
 }
 
@@ -1211,6 +1213,8 @@ pub struct GradeRowInfo {
     pub first_name: String,
     pub impressions: Vec<String>,
     pub impression_display: Option<String>,
+    /// Note zum Eindruckswert („2+“ bzw. „11“)
+    pub impression_grade: Option<String>,
     pub impressions_below_threshold: bool,
     pub scores: Vec<ScoreInfo>,
     pub node_values: Vec<NodeValueInfo>,
@@ -1260,6 +1264,14 @@ fn grade_display(v: f64, scale: grades::Scale) -> String {
             format!("{:.1} P", (17.0 - 3.0 * v).clamp(0.0, 15.0)).replace('.', ",")
         }
         _ => format!("{v:.2}").replace('.', ","),
+    }
+}
+
+/// Note zu einem Notenwert, wie der Vorschlag sie bildet: Drittelstufe („2+“) bzw. Punkte („11“).
+fn grade_label(v: f64, scale: grades::Scale) -> String {
+    match scale {
+        grades::Scale::Points => grades::propose_points(v).label,
+        _ => grades::propose_tendency(v).label,
     }
 }
 
@@ -1358,6 +1370,10 @@ impl NokusStore {
                         .impression_result
                         .as_ref()
                         .map(|i| grade_display(i.value, b.scale)),
+                    impression_grade: r
+                        .impression_result
+                        .as_ref()
+                        .map(|i| grade_label(i.value, b.scale)),
                     impressions_below_threshold: r
                         .impression_result
                         .as_ref()
@@ -1385,6 +1401,7 @@ impl NokusStore {
                         .map(|n| NodeValueInfo {
                             node_id: n.node.to_string(),
                             display: n.value.map(|v| grade_display(v, b.scale)),
+                            grade: n.value.map(|v| grade_label(v, b.scale)),
                             uncertain: n.uncertain,
                         })
                         .collect(),
@@ -2612,6 +2629,33 @@ pub struct PersonProfileInfo {
     pub absence_open: u32,
     pub warnings: Vec<String>,
     pub notes: Vec<PersonNoteInfo>,
+    /// Leistungen mit Wert, chronologisch (Verlaufsgrafik)
+    pub grade_points: Vec<ProfileGradePointInfo>,
+    /// Gesamt und oberste Bereiche: Notenwert, Anzeige, Note
+    pub areas: Vec<ProfileAreaInfo>,
+    pub total: Option<ProfileAreaInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ProfileGradePointInfo {
+    pub date: String,
+    pub label: String,
+    pub area: String,
+    /// Notenwert (1,0 = 1), auch bei Punkten und Prozent
+    pub value: f64,
+    /// Note dazu („2+“ bzw. „11“)
+    pub grade: String,
+    pub counts: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ProfileAreaInfo {
+    pub label: String,
+    pub value: f64,
+    /// „2,17“ bzw. „10,5 P“
+    pub display: String,
+    /// „2+“ bzw. „11“
+    pub grade: String,
 }
 
 fn warning_text((k, h, d): (String, u8, time::Date)) -> String {
@@ -2819,6 +2863,34 @@ impl NokusStore {
             absence_open: p.absence_totals.open,
             warnings: p.warnings.into_iter().map(warning_text).collect(),
             notes: p.notes.into_iter().map(note_info).collect(),
+            grade_points: p
+                .grade_points
+                .into_iter()
+                .map(|g| ProfileGradePointInfo {
+                    date: g.date.to_string(),
+                    label: g.label,
+                    area: g.area,
+                    value: g.value,
+                    grade: grade_label(g.value, p.scale),
+                    counts: g.counts,
+                })
+                .collect(),
+            areas: p
+                .area_values
+                .into_iter()
+                .map(|(label, v)| ProfileAreaInfo {
+                    label,
+                    value: v,
+                    display: grade_display(v, p.scale),
+                    grade: grade_label(v, p.scale),
+                })
+                .collect(),
+            total: p.total_value.map(|v| ProfileAreaInfo {
+                label: "Gesamt".into(),
+                value: v,
+                display: grade_display(v, p.scale),
+                grade: grade_label(v, p.scale),
+            }),
         })
     }
 

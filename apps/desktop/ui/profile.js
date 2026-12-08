@@ -38,7 +38,7 @@ async function openProfile(personId) {
       el("button", { class: "primary", onclick: () => $("#dlg").close() }, "Fertig")));
 
   const facts = el("div", { class: "facts" },
-    fact("Vorschlag", p.proposal ? `≈ ${pl(p.proposal)}${p.proposal_alternative ? " / " + pl(p.proposal_alternative) : ""}` : "–"),
+    fact("Vorschlag", p.proposal ? `${pl(p.proposal)}${p.proposal_alternative ? " / " + pl(p.proposal_alternative) : ""}` : "–", p.total?.display ?? null),
     fact("Note", p.set_grade ? pl(p.set_grade) : "–"),
     fact("Eindrücke", p.impressions.length ? String(p.impressions.length) : "keine",
       dist.length ? dist.map(([v, n]) => `${n}× ${minus(v)}`).join("  ") : null),
@@ -68,6 +68,9 @@ async function openProfile(personId) {
   openDialog(...[
     head,
     facts,
+    p.impressions.length ? [el("div", { class: "seclabel" }, "Eindrücke im Verlauf"), impressionChart(p.impressions)] : null,
+    el("div", { class: "seclabel" }, "Leistungen im Verlauf"),
+    gradeChart(p, pl),
     el("div", { class: "seclabel" }, "Eindrücke"),
     profileTalk ? null : el("p", { class: "muted small" }, "Wert anklicken ändert ihn, × löscht den Eindruck. Der Vorschlag rechnet sofort neu."),
     impressions,
@@ -80,6 +83,98 @@ async function openProfile(personId) {
   ].flat(3).filter(Boolean));
   $("#dlg").classList.add("profile");
   $("#dlg").addEventListener("close", () => $("#dlg").classList.remove("profile"), { once: true });
+}
+
+// ---------------------------------------------------------------- Grafiken
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs = {}, ...kids) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  for (const k of kids) if (k) e.append(typeof k === "string" ? document.createTextNode(k) : k);
+  return e;
+}
+const IMP_LEVEL = { "++": 2, "+": 1, "o": 0, "-": -1, "--": -2 };
+const levelColor = (l) => (l > 0 ? "var(--pos)" : l < 0 ? "var(--neg)" : "var(--text2)");
+const dayNum = (iso) => parseIso(iso).getTime() / 86400000;
+/// Erstes und letztes Datum unter die Grafik
+function dateLabels(svg, first, last, x0, x1, H) {
+  const short = (iso) => dateDe(iso).slice(0, 6);
+  if (first === last) { svg.append(svgEl("text", { x: x0, y: H - 6, "text-anchor": "middle", class: "axis" }, short(first))); return; }
+  svg.append(svgEl("text", { x: x0, y: H - 6, "text-anchor": "start", class: "axis" }, short(first)),
+    svgEl("text", { x: x1, y: H - 6, "text-anchor": "end", class: "axis" }, short(last)));
+}
+
+/// Eindrücke als Verlauf: ein Punkt je Stunde auf fünf Stufen, darunter die Verteilung.
+function impressionChart(list) {
+  const items = [...list].reverse(); // chronologisch
+  const W = 640, H = 150, L = 34, R = 10, T = 10, B = 22;
+  const days = items.map((i) => dayNum(i.date));
+  const d0 = Math.min(...days), d1 = Math.max(...days);
+  const x = (d) => (d1 === d0 ? (L + W - R) / 2 : L + ((d - d0) / (d1 - d0)) * (W - L - R));
+  const y = (l) => T + ((2 - l) / 4) * (H - T - B);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Verlauf der Eindrücke" });
+  for (const l of [2, 1, 0, -1, -2]) {
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(l), y2: y(l), class: "grid" }),
+      svgEl("text", { x: L - 8, y: y(l) + 4, "text-anchor": "end", class: "axis" }, minus(Object.keys(IMP_LEVEL).find((k) => IMP_LEVEL[k] === l))));
+  }
+  const pts = items.map((i, n) => [x(days[n]), y(IMP_LEVEL[i.value] ?? 0)]);
+  if (pts.length > 1) svg.append(svgEl("polyline", { points: pts.map((p) => p.join(",")).join(" "), class: "trend" }));
+  items.forEach((i, n) => {
+    const l = IMP_LEVEL[i.value] ?? 0;
+    svg.append(svgEl("circle", { cx: pts[n][0], cy: pts[n][1], r: 4.5, fill: l === 0 ? "var(--bg)" : levelColor(l), stroke: levelColor(l), "stroke-width": 1.5 },
+      svgEl("title", {}, `${dateDe(i.date)}: ${minus(i.value)}${i.comment && !profileTalk ? " – " + i.comment : ""}`)));
+  });
+  dateLabels(svg, items[0].date, items[items.length - 1].date, x(d0), x(d1), H);
+  const counts = [2, 1, 0, -1, -2].map((l) => [l, items.filter((i) => (IMP_LEVEL[i.value] ?? 0) === l).length]);
+  const bar = el("div", { class: "distbar" }, counts.filter(([, n]) => n).map(([l, n]) =>
+    el("span", { style: `flex: ${n}; background: ${levelColor(l)}; opacity: ${l === 0 ? 0.35 : Math.abs(l) === 2 ? 1 : 0.6}` })));
+  const legend = el("div", { class: "row small mono", style: "gap: 14px; margin-top: 4px" }, counts.map(([l, n]) =>
+    el("span", { style: `color: ${n ? levelColor(l) : "var(--text3)"}` }, `${n}× ${minus(Object.keys(IMP_LEVEL).find((k) => IMP_LEVEL[k] === l))}`)));
+  return el("div", { class: "chartbox" }, svg, bar, legend);
+}
+
+const AREA_COLORS = ["var(--accent)", "#b0603a", "#2d6a4f", "#7a5a00", "#6b4fb0"];
+
+/// Leistungen als Verlauf (1 oben, 6 unten), Farbe je oberstem Bereich, gestrichelt der Gesamtwert;
+/// darüber die Bereiche mit Note groß und Wert klein.
+function gradeChart(p, pl) {
+  const areaNames = [...new Set([...(p.areas ?? []).map((a) => a.label), ...(p.grade_points ?? []).map((g) => g.area)])];
+  const colorOf = (a) => AREA_COLORS[Math.max(0, areaNames.indexOf(a)) % AREA_COLORS.length];
+  const head = el("div", { class: "areafacts" },
+    (p.areas ?? []).map((a) => el("div", { class: "fact" }, el("div", { class: "muted small" }, a.label),
+      el("div", { class: "mono", style: `color: ${colorOf(a.label)}` }, pl(a.grade)), el("div", { class: "muted small mono" }, a.display))),
+    p.total ? el("div", { class: "fact" }, el("div", { class: "muted small" }, "Gesamt"),
+      el("div", { class: "mono", style: "color: var(--accent)" }, pl(p.total.grade)), el("div", { class: "muted small mono" }, p.total.display)) : null);
+  const pts = p.grade_points ?? [];
+  if (!pts.length) return [head, el("p", { class: "muted small" }, "Noch keine Leistungen mit Wert.")];
+  const W = 640, H = 190, L = 34, R = 44, T = 18, B = 22;
+  const days = pts.map((g) => dayNum(g.date));
+  const d0 = Math.min(...days), d1 = Math.max(...days);
+  const x = (d) => (d1 === d0 ? (L + W - R) / 2 : L + ((d - d0) / (d1 - d0)) * (W - L - R));
+  const y = (v) => T + ((Math.min(6.3, Math.max(0.67, v)) - 0.67) / (6.3 - 0.67)) * (H - T - B);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Verlauf der Leistungen" });
+  for (let n = 1; n <= 6; n++) {
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(n), y2: y(n), class: "grid" }),
+      svgEl("text", { x: L - 8, y: y(n) + 4, "text-anchor": "end", class: "axis" }, String(n)));
+  }
+  if (p.total) {
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(p.total.value), y2: y(p.total.value), class: "total" }),
+      svgEl("text", { x: W - R + 6, y: y(p.total.value) + 4, class: "axis", style: "fill: var(--accent); font-weight: 600" }, pl(p.total.grade)));
+  }
+  pts.forEach((g, n) => {
+    const cx = x(days[n]), cy = y(g.value);
+    const mark = g.counts
+      ? svgEl("circle", { cx, cy, r: 5, fill: colorOf(g.area) })
+      : svgEl("rect", { x: cx - 4.5, y: cy - 4.5, width: 9, height: 9, fill: "none", stroke: colorOf(g.area), "stroke-width": 1.5 });
+    mark.append(svgEl("title", {}, `${dateDe(g.date)} · ${g.label} (${g.area}): ${pl(g.grade)}${g.counts ? "" : " – zählt nicht"}`));
+    svg.append(mark, svgEl("text", { x: cx, y: cy - 9, "text-anchor": "middle", class: "axis small" }, pl(g.grade)));
+  });
+  dateLabels(svg, pts[0].date, pts[pts.length - 1].date, x(d0), x(d1), H);
+  const legend = el("div", { class: "row small", style: "gap: 14px; margin-top: 2px" },
+    areaNames.map((a) => el("span", {}, el("span", { class: "dot", style: `background: ${colorOf(a)}` }), " ", a)),
+    pts.some((g) => !g.counts) ? el("span", { class: "muted" }, "□ zählt nicht") : null);
+  return [head, el("div", { class: "chartbox" }, svg, legend)];
 }
 
 function fact(label, value, sub) {

@@ -632,8 +632,7 @@ struct GradebookView: View {
                                     if impNode != nil {
                                         HStack(spacing: 6) {
                                             DotTrack(history: r.impressions, maxDots: 12).frame(width: 96, height: 26)
-                                            Text(r.impressionDisplay.map(shown) ?? "–").font(.footnote.monospacedDigit())
-                                                .foregroundStyle(Theme.text2)
+                                            GradeStack(grade: r.impressionGrade.map(shown), detail: r.impressionDisplay)
                                             if r.impressionsBelowThreshold {
                                                 Text("!").font(.footnote.bold()).foregroundStyle(Theme.late)
                                             }
@@ -645,8 +644,7 @@ struct GradebookView: View {
                                             // eingeklappt: nur der Wert des Bereichs
                                             let v = model.nodeValue(r, g.node)
                                             Button { explain = r } label: {
-                                                Text(v?.display.map(shown) ?? "–").font(.footnote.monospacedDigit())
-                                                    .foregroundStyle(Theme.text2)
+                                                GradeStack(grade: v?.grade.map(shown), detail: v?.display)
                                                     .frame(width: colWidth * k, height: rowHeight)
                                                     .background(tint(model.nodeColor(g.node.id)))
                                             }
@@ -669,20 +667,23 @@ struct GradebookView: View {
                                     ForEach(model.topNodes, id: \.id) { n in
                                         let v = model.nodeValue(r, n)
                                         Button { explain = r } label: {
-                                            Text(v?.display.map(shown) ?? "–").font(.footnote.monospacedDigit())
-                                                .foregroundStyle(Theme.text2)
+                                            GradeStack(grade: v?.grade.map(shown), detail: v?.display)
                                                 .frame(width: 96 * k, height: rowHeight)
                                         }
                                     }
                                     Button { explain = r } label: {
-                                        HStack(spacing: 2) {
-                                            Text(r.proposal.map { "≈ \(points ? shown($0) : Theme.glyph($0))" } ?? "–")
-                                            if let alt = r.proposalAlternative { Text("/ \(points ? shown(alt) : Theme.glyph(alt))") }
+                                        HStack(spacing: 3) {
+                                            GradeStack(
+                                                grade: r.proposal.map { p in
+                                                    let main = points ? shown(p) : Theme.glyph(p)
+                                                    return r.proposalAlternative.map { "\(main) / \(points ? shown($0) : Theme.glyph($0))" } ?? main
+                                                },
+                                                detail: r.totalDisplay,
+                                                tint: Theme.accent)
                                             if r.uncertain { Text("!").bold().foregroundStyle(Theme.late) }
                                         }
-                                        .font(.callout.monospacedDigit())
-                                        .foregroundStyle(Theme.text2)
                                         .frame(width: 104 * k, height: rowHeight)
+                                        .background(Theme.accentSoft)
                                     }
                                     .accessibilityIdentifier("gradebook.proposal")
                                     if model.partKey != nil {
@@ -725,6 +726,27 @@ struct GradebookView: View {
             .frame(width: width - 16, height: height, alignment: alignment)
             .padding(.horizontal, 8)
             .background(Theme.sunk)
+    }
+}
+
+/// Gerechneter Wert im Notenbuch: oben die Note groß, darunter klein der genaue Wert.
+/// Eingetragene Noten stehen ohne Unterzeile; so sieht jede Spalte gleich aus.
+struct GradeStack: View {
+    let grade: String?
+    let detail: String?
+    var tint: Color = .primary
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(grade ?? "–")
+                .font(.body.monospacedDigit().weight(.semibold))
+                .foregroundStyle(grade == nil ? Theme.text3 : tint)
+            if grade != nil, let d = detail {
+                Text(d).font(.caption2.monospacedDigit()).foregroundStyle(Theme.text3)
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .accessibilityElement(children: .combine)
     }
 }
 

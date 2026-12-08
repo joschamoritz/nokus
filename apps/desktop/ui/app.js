@@ -602,6 +602,22 @@ function pointsLabel(x) {
   return t !== "" && Number.isInteger(n) && n >= 0 && n <= 15 ? minus(POINT_LABELS[n]) : minus(t);
 }
 
+/// Note zu einem Notenwert wie im Vorschlag: nächste Drittelstufe („2+“) bzw. Punkte („11“).
+function gradeOf(v, scale) {
+  if (v === null || v === undefined) return "";
+  if (scale === "Points") return String(Math.round(Math.min(15, Math.max(0, 17 - 3 * v)) + 1e-9));
+  const steps = Math.round(Math.min(6, Math.max(2 / 3, v)) * 3);
+  const base = Math.floor((steps + 1) / 3);
+  const r = steps - base * 3;
+  return r === -1 ? `${base}+` : r === 1 ? `${base}−` : String(base);
+}
+
+/// Gerechneter Wert in einer Zelle: Note groß, darunter klein der genaue Wert.
+function gradeStack(grade, detail) {
+  if (!grade) return el("span", { class: "muted" }, "–");
+  return el("span", { class: "gs" }, el("span", { class: "g" }, grade), detail ? el("span", { class: "d" }, detail) : null);
+}
+
 function display(v, scale) {
   if (v === null || v === undefined) return "";
   return scale === "Points" ? `${(17 - 3 * v).toFixed(1).replace(".", ",")} P` : fmt2(v);
@@ -616,6 +632,8 @@ async function renderBook() {
   const g = b.scale === "Points" && state.asGrades;
   const disp = (v) => (v === null || v === undefined ? "" : g ? fmt2(v) : display(v, b.scale));
   const pts = (x) => (g ? pointsLabel(x) : minus(x));
+  const big = (v) => (v === null || v === undefined ? "" : pts(gradeOf(v, b.scale)));
+  const stack = (v) => gradeStack(big(v), disp(v));
   const parts = b.scale === "Points" ? await invoke("part_grades", { course: state.course.id, half: state.half }) : [];
   const partKey = state.part === 1 ? "somi_q1" : state.part === 2 ? "somi_q2" : "somi";
   const partOf = (p) => parts.find(([q, k]) => q === p && k === partKey)?.[2] ?? "";
@@ -711,24 +729,24 @@ async function renderBook() {
       if (!collapsed.has(gr.node.id)) return gr.cols.map(cell);
       const nv = r.evaluation.nodes.find((x) => x.node === gr.node.id);
       const c = nodeColor(gr.node.id);
-      return [el("td", { class: `sum shut${tinted(c)}`, ...tint(c), title: `${gr.node.label} – zum Eintragen aufklappen` }, disp(nv?.value))];
+      return [el("td", { class: `sum shut${tinted(c)}`, ...tint(c), title: `${gr.node.label} – zum Eintragen aufklappen` }, stack(nv?.value))];
     });
     const sums = top.map((n) => {
       const nv = r.evaluation.nodes.find((x) => x.node === n.id);
-      return el("td", { class: "sum" }, disp(nv?.value));
+      return el("td", { class: "sum" }, stack(nv?.value));
     });
     const pl = (x) => (b.scale === "Points" ? pts(x) : minus(x));
-    const prop = r.proposal ? `≈ ${pl(r.proposal.label)}${r.proposal.alternative ? " / " + pl(r.proposal.alternative) : ""}` : "";
+    const prop = r.proposal ? `${pl(r.proposal.label)}${r.proposal.alternative ? " / " + pl(r.proposal.alternative) : ""}` : "";
     csv.push([r.last_name, r.first_name, ...(hasImp ? [imp ? display(imp.value, b.scale) : ""] : []),
       ...allCols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
-      prop.replace("≈ ", ""), r.set_grade ?? ""]);
+      prop, r.set_grade ?? ""]);
     const tr = el("tr", {},
       el("td", { class: "name" }, nr(i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`)),
-      hasImp && el("td", { class: "val" }, imp ? `${disp(imp.value)} (${imp.count})` : "–",
+      hasImp && el("td", { class: "val", title: imp ? `${imp.count} Eindrücke` : "" }, imp ? gradeStack(big(imp.value), `${disp(imp.value)} · ${imp.count}×`) : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
-      el("td", { class: "prop", title: "So wurde gerechnet" }, prop, r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
+      el("td", { class: "prop", title: "So wurde gerechnet" }, gradeStack(prop, disp(r.evaluation.value)), r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
       showPart && (() => {
         const td = el("td", { class: "grade" }, pts(partOf(r.person_id)));
         editable(td, partOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: partKey, person: r.person_id, value: v || null }), "Doppelklick: Teilnote setzen (leer = löschen)");

@@ -184,6 +184,14 @@ private struct TodayView: View {
                 WeekView(model: model, day: $day, privacy: privacyOn, open: { openLesson = $0 }, ask: { prompt = $0 })
             } else {
                 dayList
+                    // Wie in der Woche: mit einem Tipp zum vorigen/nächsten Schultag (Mo–Fr)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            Button { stepDay(-1) } label: { Label("Voriger Tag", systemImage: "chevron.left") }
+                            Button("Heute") { day = model.nextTeachingDay() }
+                            Button { stepDay(1) } label: { Label("Nächster Tag", systemImage: "chevron.right") }
+                        }
+                    }
             }
         }
         .lessonPrompts(model: model, prompt: $prompt)
@@ -220,6 +228,16 @@ private struct TodayView: View {
         guard let t = model.openLessonRequest else { return }
         model.openLessonRequest = nil
         openLesson = t.lesson
+    }
+
+    /// Einen Werktag vor oder zurück; Samstag und Sonntag werden übersprungen.
+    private func stepDay(_ dir: Int) {
+        let cal = Calendar.current
+        var d = day
+        repeat {
+            d = cal.date(byAdding: .day, value: dir, to: d) ?? d
+        } while cal.isDateInWeekend(d)
+        day = d
     }
 
     private var dayList: some View {
