@@ -25,11 +25,13 @@ struct MainView: View {
             List(selection: $selection) {
                 Section("Heute") {
                     Label("Stunden", systemImage: "calendar").tag(Item.today)
+                        .accessibilityIdentifier("sidebar.today")
                     // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
                     if model.openCount > 0 {
                         Label("Offen", systemImage: "checklist")
                             .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
                             .tag(Item.open)
+                            .accessibilityIdentifier("sidebar.open")
                     }
                 }
                 Section("Kurse") {
@@ -43,6 +45,8 @@ struct MainView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .tag(Item.course(c.id))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("sidebar.course.\(c.label)")
                     }
                 }
                 Section {
@@ -311,6 +315,7 @@ private struct TodayView: View {
                     }
                     }
                     .foregroundStyle(.primary)
+                    .accessibilityIdentifier("lesson.row")
                     // Langer Druck: Schnellaktionen (entfällt, Thema …)
                     .contextMenu {
                         LessonQuickMenu(model: model, lesson: l, open: { openLesson = l.id }, ask: { prompt = $0 })

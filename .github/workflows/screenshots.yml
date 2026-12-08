@@ -1,0 +1,77 @@
+name: Bildschirmfotos App Store
+
+# Nur auf Knopfdruck (macOS-Minuten zählen zehnfach). Startet die App im Simulator
+# „iPad Pro 13-inch“ im erfundenen Beispiel und legt die Bilder (2752 × 2064) als Artefakt ab.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keine Schuldaten im Repository
+        run: bash scripts/check-no-schooldata.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Rust-Kern für iOS bauen, Swift-Bindings erzeugen
+        run: bash scripts/build-ios-core.sh
+
+      - name: Xcode-Projekt erzeugen
+        run: |
+          brew install xcodegen
+          cd apps/ios && xcodegen generate
+
+      - name: Simulator vorbereiten (iPad Pro 13-inch, Statusleiste 9:41)
+        run: |
+          xcrun simctl list devices available | grep -E "iPad Pro 13" || true
+          SIM=$(xcrun simctl list devices available | grep -m1 -E "iPad Pro 13-inch" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$SIM" || { echo "Kein iPad Pro 13-inch im Simulator gefunden"; exit 1; }
+          echo "SIM=$SIM" >> $GITHUB_ENV
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+          xcrun simctl status_bar "$SIM" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+
+      - name: Bildschirmfotos aufnehmen
+        run: |
+          xcodebuild test \
+            -project apps/ios/NoKuS.xcodeproj \
+            -scheme NoKuSScreenshots \
+            -destination "id=$SIM" \
+            -resultBundlePath $RUNNER_TEMP/Screenshots.xcresult \
+            CODE_SIGNING_ALLOWED=NO || echo "TESTFEHLER=1" >> $GITHUB_ENV
+
+      - name: Bilder aus dem Ergebnis holen
+        if: always()
+        run: |
+          mkdir -p $RUNNER_TEMP/raw $RUNNER_TEMP/shots
+          xcrun xcresulttool export attachments --path $RUNNER_TEMP/Screenshots.xcresult --output-path $RUNNER_TEMP/raw
+          python3 - "$RUNNER_TEMP/raw" "$RUNNER_TEMP/shots" <<'PY'
+          import json, os, re, shutil, sys
+          raw, out = sys.argv[1], sys.argv[2]
+          manifest = json.load(open(os.path.join(raw, "manifest.json")))
+          for test in manifest:
+              for a in test.get("attachments", []):
+                  name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  m = re.match(r"(\d\d-[^_.]+)", name)
+                  target = (m.group(1) if m else os.path.splitext(name)[0]) + ".png"
+                  shutil.copy(os.path.join(raw, a["exportedFileName"]), os.path.join(out, target))
+                  print(target)
+          PY
+          sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/shots/*.png | grep -v "^$" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bildschirmfotos
+          path: ${{ runner.temp }}/shots
+
+      - name: Ergebnis
+        run: test -z "$TESTFEHLER" || { echo "Nicht alle Bildschirme erreicht – siehe Log und Bilder"; exit 1; }

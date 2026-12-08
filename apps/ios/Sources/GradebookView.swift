@@ -684,6 +684,7 @@ struct GradebookView: View {
                                         .foregroundStyle(Theme.text2)
                                         .frame(width: 104 * k, height: rowHeight)
                                     }
+                                    .accessibilityIdentifier("gradebook.proposal")
                                     if model.partKey != nil {
                                         Button { partEntry = r } label: {
                                             Text(model.partGrade(r).map(shown) ?? "")

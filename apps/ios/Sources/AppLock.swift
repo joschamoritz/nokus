@@ -21,6 +21,13 @@ final class AppLock {
         return min(max(v, 0), 15)
     }
 
+    /// Nur für die Store-Bildschirmfotos im Simulator (siehe `ScreenshotMode`); auf Geräten wirkungslos.
+    func unlockForScreenshots() {
+        guard ScreenshotMode.isOn else { return }
+        locked = false
+        error = nil
+    }
+
     func didEnterBackground() {
         if backgroundAt == nil { backgroundAt = .now }
     }
@@ -55,6 +62,19 @@ final class AppLock {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Bildschirmfotos für den App Store: Startargument `-screenshots`, **nur im Simulator** wirksam
+/// (UI-Test `UITests/ScreenshotTests.swift`, Workflow `screenshots.yml`). Öffnet direkt das
+/// erfundene Beispiel ohne Sperre und ohne Beispiel-Band. Auf einem Gerät ist es immer aus.
+enum ScreenshotMode {
+    static var isOn: Bool {
+        #if targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("-screenshots")
+        #else
+        return false
+        #endif
     }
 }
 

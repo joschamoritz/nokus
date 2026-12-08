@@ -9,10 +9,10 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"               # UniFFI-Code ist noch nicht Swift-6-streng
-    TARGETED_DEVICE_FAMILY: "2"          # nur iPad (v0.1)
+    TARGETED_DEVICE_FAMILY: "2"          # nur iPad
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:
@@ -76,6 +76,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app.tests
         GENERATE_INFOPLIST_FILE: YES
 
+  # Bildschirmfotos für den App Store (nur Schema NoKuSScreenshots, Workflow screenshots.yml)
+  NoKuSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: NoKuS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: NoKuS
+
 schemes:
   NoKuS:
     build:
@@ -85,3 +99,11 @@ schemes:
     test:
       targets:
         - NoKuSTests
+  NoKuSScreenshots:
+    build:
+      targets:
+        NoKuS: all
+        NoKuSUITests: [test]
+    test:
+      targets:
+        - NoKuSUITests

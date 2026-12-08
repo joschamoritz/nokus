@@ -16,6 +16,11 @@ struct NoKuSApp: App {
                 }
                 .task {
                     model.load()
+                    if ScreenshotMode.isOn {
+                        lock.unlockForScreenshots()
+                        await model.startDemo()
+                        return
+                    }
                     await lock.unlock()
                     model.syncObsidian()
                     await model.syncWithPc()
@@ -53,7 +58,7 @@ struct RootView: View {
             SetupView(model: model)
         case .ready:
             VStack(spacing: 0) {
-                if model.isDemo { DemoBand(model: model) }
+                if model.isDemo, !ScreenshotMode.isOn { DemoBand(model: model) }
                 MainView(model: model)
             }
         }
