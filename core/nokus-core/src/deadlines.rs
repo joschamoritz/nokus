@@ -65,6 +65,19 @@ fn is_deficient(v: f64) -> bool {
     grades::whole_grade(v) >= 5
 }
 
+/// Erster Tag der Sommerferien nach dem 2. Halbjahr: die längsten hinterlegten Ferien, die
+/// zwischen Halbjahresbeginn und zwei Monaten nach Halbjahresende anfangen. Ohne hinterlegte
+/// Ferien der Tag nach dem Halbjahresende.
+fn summer_start(land: &str, s2: Date, e2: Date) -> Date {
+    crate::laender::holidays(land, s2, e2 + Duration::days(60))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h.start > s2 && h.start <= e2 + Duration::days(60))
+        .max_by_key(|h| (h.end - h.start, std::cmp::Reverse(h.start)))
+        .map(|h| h.start)
+        .unwrap_or(e2 + Duration::days(1))
+}
+
 impl Store {
     /// Vermerkt, dass die Benachrichtigung bzw. der Vermerk erledigt ist.
     pub fn record_warning(
@@ -142,10 +155,12 @@ impl Store {
         school_year: Uuid,
         today: Date,
     ) -> Result<Vec<DeadlineItem>, CoreError> {
-        // Fristen beruhen auf Landesrecht: nur für geprüfte Länder (derzeit NRW)
-        if !crate::laender::legal_checked(&self.school_year_land(school_year)?) {
+        // Fristen beruhen auf Landesrecht: nur für geprüfte Länder (NRW, Niedersachsen)
+        let land = crate::laender::code(&self.school_year_land(school_year)?);
+        if !crate::laender::legal_checked(&land) {
             return Ok(Vec::new());
         }
+        let ni = land == "NI";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -164,6 +179,11 @@ impl Store {
                 book.template,
                 Template::DeutschSek1 | Template::GeschichteSek1
             ) {
+                // Niedersachsen: keine Quartalsrückmeldung (VO-GO, EB-VO-GO), und in der
+                // Einführungsphase gilt die EB-WeSchVO nicht (EB-VO-GO Nr. 9.1)
+                if ni {
+                    continue;
+                }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
                 if let Some(split) = periods.quarter_split {
                     let mid = split[half as usize - 1];
@@ -194,7 +214,11 @@ impl Store {
                 }
                 continue;
             }
-            let ef = c.label.to_uppercase().starts_with("EF");
+            let stage = crate::laender::stage(&land, &c.label);
+            if ni && stage != crate::laender::Stage::SekI {
+                continue;
+            }
+            let ef = stage == crate::laender::Stage::Einfuehrung;
             let first = if half == 2 {
                 Some(self.gradebook(c.id, 1, 0, today)?)
             } else {
@@ -245,12 +269,32 @@ impl Store {
                     if was_deficient {
                         continue;
                     }
-                    let norm = if ef {
-                        "§ 50 Abs. 4 SchulG, § 9 Abs. 7 APO-GOSt"
+                    if ni {
+                        // EB-WeSchVO Nr. 2.7: Mitteilung bis zum 30. April; Nr. 2.8: tritt die
+                        // Gefährdung erst danach ein, spätestens vier Wochen vor den Sommerferien
+                        let april = Date::from_calendar_date(e2.year(), time::Month::April, 30)
+                            .expect("festes Datum");
+                        if today <= april {
+                            item(DeadlineKind::Mahnung, fh, april, "EB-WeSchVO Nr. 2.7")
+                        } else {
+                            let summer = summer_start(&land, s2, e2);
+                            item(
+                                DeadlineKind::Mahnung,
+                                fh,
+                                summer - Duration::weeks(4),
+                                "EB-WeSchVO Nr. 2.8",
+                            )
+                        }
                     } else {
-                        "§ 50 Abs. 4 SchulG, § 7 Abs. 4 APO-S I"
-                    };
-                    item(DeadlineKind::Mahnung, fh, e2 - Duration::weeks(10), norm)
+                        let norm = if ef {
+                            "§ 50 Abs. 4 SchulG, § 9 Abs. 7 APO-GOSt"
+                        } else {
+                            "§ 50 Abs. 4 SchulG, § 7 Abs. 4 APO-S I"
+                        };
+                        item(DeadlineKind::Mahnung, fh, e2 - Duration::weeks(10), norm)
+                    }
+                } else if ni {
+                    item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
                     item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 3 APO-S I")
                 };
@@ -368,6 +412,87 @@ mod tests {
         assert_eq!(
             s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap()[0].done_on,
             None
+        );
+    }
+
+    #[test]
+    fn niedersachsen_mitteilung_bis_30_april() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[2; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NI",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        let e = s.create_course(y.id, "11b Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(e.id, &[p("Eva")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let eva = s.members(e.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // 1. Halbjahr: Vermerk im Halbjahreszeugnis (EB-WeSchVO Nr. 2.7)
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        // Einführungsphase (Jg. 11): EB-WeSchVO gilt nicht, auch mit schwacher Leistung nichts
+        let ne = node(&mut s, e.id, 1, date!(2026 - 12 - 01));
+        let ke = s
+            .add_assessment(ne, "Klausur 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(ke, eva, "2", ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 1);
+        assert_eq!(
+            (d1[0].person, d1[0].kind, d1[0].norm.as_str()),
+            (anna, DeadlineKind::Vermerk, "EB-WeSchVO Nr. 2.7")
+        );
+
+        // 2. Halbjahr: Halbjahresnote 4, jetzt 5 → Mitteilung bis 30. April
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline, d2[0].norm.as_str()),
+            (
+                DeadlineKind::Mahnung,
+                date!(2027 - 04 - 30),
+                "EB-WeSchVO Nr. 2.7"
+            )
+        );
+        // Nach dem 1. Mai: vier Wochen vor den Sommerferien (08.07.2027)
+        let d3 = s.deadlines(y.id, date!(2027 - 05 - 10)).unwrap();
+        assert_eq!(
+            (d3[0].deadline, d3[0].norm.as_str()),
+            (date!(2027 - 06 - 10), "EB-WeSchVO Nr. 2.8")
         );
     }
 }

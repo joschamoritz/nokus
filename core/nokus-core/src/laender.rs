@@ -37,7 +37,8 @@ pub const LAENDER: [(&str, &str); 16] = [
 ];
 
 /// Länder, deren Rechtsregeln (Fristen, Rechtstexte) wörtlich geprüft in NoKuS stehen.
-pub const LEGAL_CHECKED: [&str; 1] = ["NW"];
+/// NI: geprüft am 08.12.2026 an NI-VORIS (`10 Recherche/Rechtsregeln Niedersachsen.md`).
+pub const LEGAL_CHECKED: [&str; 2] = ["NW", "NI"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -367,6 +368,39 @@ pub fn legal_checked(land: &str) -> bool {
     LEGAL_CHECKED.contains(&code(land).as_str())
 }
 
+/// Stufe einer Lerngruppe, aus ihrem Namen gelesen (Sek I, Einführungs-, Qualifikationsphase).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    SekI,
+    Einfuehrung,
+    Qualifikation,
+}
+
+/// Stufe aus dem Namen: NRW „EF“, „Q1“, „Q2“; Niedersachsen zusätzlich „11“ (Einführungsphase,
+/// § 9 VO-GO) sowie „12“ und „13“ (Qualifikationsphase), auch mit Klassenbuchstaben („11b“).
+pub fn stage(land: &str, label: &str) -> Stage {
+    let up = label.trim().to_uppercase();
+    if up.starts_with("EF") {
+        return Stage::Einfuehrung;
+    }
+    if up.starts_with("Q1") || up.starts_with("Q2") {
+        return Stage::Qualifikation;
+    }
+    let first = up.split_whitespace().next().unwrap_or_default();
+    if code(land) == "NI" {
+        let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let rest = &first[digits.len()..];
+        if rest.chars().all(|c| c.is_ascii_alphabetic()) {
+            match digits.as_str() {
+                "11" => return Stage::Einfuehrung,
+                "12" | "13" => return Stage::Qualifikation,
+                _ => {}
+            }
+        }
+    }
+    Stage::SekI
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LandInfo {
     pub code: String,
@@ -544,6 +578,19 @@ mod tests {
         assert!(legal_checked("NRW"));
         assert!(!legal_checked("BY"));
         assert!(is_known("TH") && !is_known("XX"));
+    }
+
+    #[test]
+    fn stufen_aus_dem_namen() {
+        assert_eq!(stage("NW", "EF Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("NRW", "Q2 Deutsch GK"), Stage::Qualifikation);
+        assert_eq!(stage("NW", "11 Deutsch"), Stage::SekI);
+        assert_eq!(stage("NI", "11b Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("NI", "12 Deutsch eA"), Stage::Qualifikation);
+        assert_eq!(stage("NI", "13 Geschichte"), Stage::Qualifikation);
+        assert_eq!(stage("NI", "10c Deutsch"), Stage::SekI);
+        assert_eq!(stage("NI", "Q1 Deutsch"), Stage::Qualifikation);
+        assert!(legal_checked("NI") && !legal_checked("HB"));
     }
 
     #[test]

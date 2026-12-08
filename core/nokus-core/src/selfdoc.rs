@@ -165,10 +165,23 @@ impl Store {
             });
         }
 
+        // Niedersachsen: Erlass zu privaten IT-Systemen (PDVLKRdErl) statt VO-DV I
+        let ni = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == "NI");
+        let ipad = input.lock_minutes.is_some();
+
         let mut sections = Vec::new();
 
         let mut s = section("1. Angaben zur Genehmigung");
-        s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten digitalen Geräten (§ 2 Abs. 2 VO-DV I). Sie enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        if ni {
+            s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+            if ipad {
+                s.paragraphs.push("Achtung: Nach PDVLKRdErl Nr. 1.1 ist „die Speicherung personenbezogener Daten auf dem Festspeicher privater mobiler Endgeräte (Smartphones und Tablets) … nicht zulässig“. NoKuS speichert am iPad lokal. Auf einem privaten iPad ist die Nutzung in Niedersachsen daher nicht genehmigungsfähig; diese Anlage passt nur für ein dienstliches iPad nach den Regeln der Schule oder für den PC.".into());
+            }
+        } else {
+            s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten digitalen Geräten (§ 2 Abs. 2 VO-DV I). Sie enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        }
         s.rows = vec![
             ("Lehrkraft".into(), or_blank(teacher.clone())),
             (
@@ -182,7 +195,12 @@ impl Store {
             ),
             (
                 "Verantwortlich".into(),
-                "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)".into(),
+                if ni {
+                    "die Schule, vertreten durch die Schulleitung".into()
+                } else {
+                    "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
+                        .into()
+                },
             ),
             (
                 "Schuljahr".into(),
@@ -194,7 +212,11 @@ impl Store {
         sections.push(s);
 
         let mut s = section("2. Zweck der Verarbeitung");
-        s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen nach § 50 Abs. 4 SchulG in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist zur Aufgabenerfüllung der Lehrkraft erforderlich (§ 2 Abs. 2 Satz 2 VO-DV I).".into());
+        if ni {
+            s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+        } else {
+            s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen nach § 50 Abs. 4 SchulG in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist zur Aufgabenerfüllung der Lehrkraft erforderlich (§ 2 Abs. 2 Satz 2 VO-DV I).".into());
+        }
         sections.push(s);
 
         let mut s = section("3. Betroffene Personen");
@@ -256,6 +278,23 @@ impl Store {
             ));
         }
         s.after.push("Nicht gespeichert: Geburtsdatum, Konfession, Anschrift und Erreichbarkeit, Gesundheitsdaten, Förderbedarf, Nachteilsausgleich, Gründe für Fehlzeiten, Atteste. Die App hat für diese Daten keine Felder.".into());
+        if ni {
+            // Datenrahmen nach PDVLKRdErl Nr. 3.2 (u. a. Namen, Geschlecht, Klasse/Kurs, Fächer,
+            // Fehlzeiten, „Art, Datum und Ergebnisse von Leistungskontrollen“, Zeugnisnoten).
+            // Was dort nicht ausdrücklich steht, ist zur Prüfung markiert.
+            s.heading = "4. Datenarten (PDVLKRdErl Nr. 3.2)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen im Rahmen von Nr. 3.2 des Erlasses:".into()];
+            for row in &mut s.rows {
+                let unclear = ["Kennung", "Vermerke", "Gesprächsnotizen", "Dauerkürzel"]
+                    .iter()
+                    .any(|w| row.0.starts_with(w));
+                row.1 = if unclear {
+                    "Nr. 3.2 – Zuordnung mit der Schulleitung prüfen".into()
+                } else {
+                    "Nr. 3.2".into()
+                };
+            }
+        }
         sections.push(s);
 
         let mut s = section("5. Empfänger und Weitergabe");
@@ -268,6 +307,9 @@ impl Store {
                 .push((dv.label.clone(), owner_line(&dv.owner, &dv.name)));
         }
         s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        if ni {
+            s.after.push("Niedersachsen: Auf privaten Smartphones und Tablets dürfen keine personenbezogenen Daten gespeichert werden (PDVLKRdErl Nr. 1.1). Ein privates iPad mit NoKuS ist deshalb nicht genehmigungsfähig, ein privater PC mit Genehmigung schon.".into());
+        }
         sections.push(s);
 
         let mut s = section("7. Abgleich zwischen den Geräten");
@@ -281,13 +323,20 @@ impl Store {
                     input.cloud_service.clone()
                 };
                 s.paragraphs.push(format!("Abgleich über einen Cloud-Ordner ({service}). Dort liegen nur Ende-zu-Ende verschlüsselte Pakete (X25519, XChaCha20-Poly1305); der Anbieter kann sie nicht lesen. Dateinamen enthalten nur zufällige Gerätekennungen."));
-                s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
+                if ni {
+                    s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
+                } else {
+                    s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
+                }
             }
         }
         sections.push(s);
 
-        let mut s =
-            section("8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 5 VO-DV I)");
+        let mut s = section(if ni {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
+        } else {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 5 VO-DV I)"
+        });
         s.rows = vec![
             ("Datenbank".into(), "vollständig verschlüsselt (SQLCipher, AES-256)".into()),
             (
@@ -337,19 +386,36 @@ impl Store {
         ];
         sections.push(s);
 
-        let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
-        let deadline = year.as_ref().map(|y| y.end.year() + 1);
-        s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien und Exporte eingeschlossen. Als Zeitpunkt des letzten Unterrichts gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
-        if let Some(d) = deadline {
-            s.paragraphs.push(format!(
-                "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am 31.12.{d}."
-            ));
-        }
+        let mut s = if ni {
+            let mut s = section("9. Löschfristen (PDVLKRdErl Nr. 4.3)");
+            s.paragraphs.push("Die Daten werden nur so lange gespeichert, wie die Lehrkraft die Schülerin oder den Schüler unterrichtet, und danach gelöscht; Sicherungsdateien und Exporte eingeschlossen. Als Ende gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also am {}.",
+                    de(y.end)
+                ));
+            }
+            s
+        } else {
+            let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
+            let deadline = year.as_ref().map(|y| y.end.year() + 1);
+            s.paragraphs.push("Die Daten werden ein Jahr nach Ablauf des Kalenderjahres gelöscht, in dem die Lehrkraft die Schülerin oder den Schüler zuletzt unterrichtet hat; Sicherungsdateien und Exporte eingeschlossen. Als Zeitpunkt des letzten Unterrichts gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
+            if let Some(d) = deadline {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am 31.12.{d}."
+                ));
+            }
+            s
+        };
         s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien und Exporte löscht die Lehrkraft.".into());
         sections.push(s);
 
         let mut s = section("10. Rechte der Betroffenen");
-        s.paragraphs.push("Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into());
+        s.paragraphs.push(if ni {
+            "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+        } else {
+            "Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+        });
         sections.push(s);
 
         let mut s = section("11. Unterschriften");
@@ -373,7 +439,11 @@ impl Store {
 
         Ok(SelfDoc {
             title: "Selbstdokumentation NoKuS".into(),
-            subtitle: "Anlage zur Genehmigung nach § 2 Abs. 2 VO-DV I (Nordrhein-Westfalen)".into(),
+            subtitle: if ni {
+                "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
+            } else {
+                "Anlage zur Genehmigung nach § 2 Abs. 2 VO-DV I (Nordrhein-Westfalen)".into()
+            },
             sections,
             footer: format!(
                 "Erstellt mit NoKuS {} am {} auf dem Gerät „{}“. Vorlage zur Ergänzung; maßgeblich ist das Formular deiner Schule.",
@@ -456,6 +526,35 @@ mod tests {
             .last_name
             .clone();
         assert!(!text.contains(&name));
+    }
+
+    #[test]
+    fn niedersachsen_nach_erlass() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'NI'", [])
+            .unwrap();
+        let end = s.school_years().unwrap()[0].end;
+        let d = s.self_documentation(&input("off")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("Niedersachsen"));
+        assert!(!text.contains("VO-DV"), "NRW-Norm in der NI-Fassung");
+        assert!(text.contains("PDVLKRdErl Nr. 4.3") && text.contains(&de(end)));
+        // iPad: Hinweis auf Nr. 1.1 gleich oben
+        assert!(d.sections[0]
+            .paragraphs
+            .iter()
+            .any(|p| p.contains("Nr. 1.1")));
+        // PC: kein Warnabsatz in Abschnitt 1, aber der Hinweis bei den Geräten
+        let pc = SelfDocInput {
+            lock_minutes: None,
+            ..input("off")
+        };
+        let d = s.self_documentation(&pc).unwrap();
+        assert_eq!(d.sections[0].paragraphs.len(), 1);
+        assert!(d.sections[5].after.iter().any(|p| p.contains("Nr. 1.1")));
     }
 
     #[test]

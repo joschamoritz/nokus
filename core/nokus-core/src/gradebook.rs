@@ -131,7 +131,8 @@ impl Store {
             [course.to_string()],
             |r| r.get(0),
         )?;
-        self.apply_template(course, half, Template::suggest(&label))
+        let land = self.course_land(course)?;
+        self.apply_template(course, half, Template::suggest_for(&label, &land))
     }
 
     /// Setzt den Baum auf eine Vorlage zurück – nur, solange es keine Leistungen gibt.
@@ -153,6 +154,7 @@ impl Store {
             ));
         }
         let curve = serde_json::to_string(&Curve::linear()).map_err(data)?;
+        let land = self.course_land(course)?;
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
         tx.execute(
@@ -170,7 +172,7 @@ impl Store {
                 curve
             ],
         )?;
-        for nd in template.nodes(&format!("{course}|{half}")) {
+        for nd in template.nodes_for(&format!("{course}|{half}"), &land) {
             tx.execute(
                 "INSERT INTO grade_node(id, course, half, parent, label, weight, method, kind, locked, position)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",

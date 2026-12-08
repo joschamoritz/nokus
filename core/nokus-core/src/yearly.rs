@@ -131,8 +131,16 @@ impl Store {
             [course.to_string()],
             |r| r.get(0),
         )?;
-        let ef = label.to_uppercase().starts_with("EF");
-        let (norm_title, norm_text) = if ef {
+        let land = self.course_land(course)?;
+        let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
+        let (norm_title, norm_text) = if land == "NI" {
+            // Niedersachsen: Berichtszeitraum ist das ganze Schuljahr, nicht vorrangig das
+            // 2. Halbjahr; ein Anteil von 1/2 entspricht dem Wortlaut am ehesten.
+            (
+                "Niedersachsen · AbSZRdErl Nr. 3.1, § 4 Abs. 1 WeSchVO".to_string(),
+                "„Berichtszeitraum der am Ende eines Schuljahres angegebenen Zeugnisnoten ist das gesamte Schuljahr; … Einzelne Lernkontrollen dürfen kein unangemessenes Gewicht bei der Erteilung der Zeugnisnoten erhalten; … Bei positiver Entwicklung der Leistungen ist im Zweifelsfall die für die Schülerin oder den Schüler bessere Note zu erteilen.“ Ein Anteil des 2. Halbjahres von 1/2 entspricht dem Wortlaut am ehesten.".to_string(),
+            )
+        } else if ef {
             (
                 "NRW · § 9 Abs. 2 und 3 APO-GOSt".to_string(),
                 "„Die Gesamtentwicklung der Schülerin oder des Schülers während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“ Grundlage sind die Leistungen „im zweiten Halbjahr der Einführungsphase seit der letzten Zeugniserteilung“.".to_string(),
@@ -313,6 +321,29 @@ mod tests {
     use crate::grades::{NodeKind, Scale, ScoreStatus};
     use crate::setup::ImportPerson;
     use time::macros::date;
+
+    #[test]
+    fn niedersachsen_ganzes_schuljahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[4; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NI",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let e = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        let today = date!(2027 - 06 - 20);
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable);
+        assert!(o.norm_title.contains("AbSZRdErl Nr. 3.1"));
+        // Einführungsphase in Punkten: Halbjahresprinzip wie in der Oberstufe
+        assert!(!s.year_overview(e.id, today).unwrap().applicable);
+    }
 
     #[test]
     fn jahresnote_mit_regler() {

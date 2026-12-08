@@ -25,6 +25,13 @@ fn continued_key(course: Uuid) -> String {
 /// Vorschlag für den Namen im nächsten Jahr: „9b Deutsch“ → „10b Deutsch“, „EF …“ → „Q1 …“,
 /// „Q1 …“ → „Q2 …“. Was nicht passt, bleibt.
 pub fn next_label(label: &str) -> String {
+    next_label_for(label, "NW")
+}
+
+/// Wie [`next_label`], aber nach dem Land des alten Schuljahres. In Niedersachsen heißen die
+/// Jahrgänge der Oberstufe 11, 12, 13 (§ 1 VO-GO): „10b“ → „11b“ → „12b“ → „13b“.
+pub fn next_label_for(label: &str, land: &str) -> String {
+    let ni = crate::laender::code(land) == "NI";
     let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
     let Some(first) = words.first_mut() else {
         return label.to_string();
@@ -38,6 +45,7 @@ pub fn next_label(label: &str) -> String {
             let rest = &first[digits.len()..];
             match digits.parse::<u32>() {
                 Ok(n) if (5..=9).contains(&n) => Some(format!("{}{rest}", n + 1)),
+                Ok(n) if ni && (10..=12).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 // nach der 10 (G9): Einführungsphase
                 Ok(10) => Some("EF".to_string()),
                 _ => None,
@@ -94,7 +102,7 @@ impl Store {
             };
             out.push(ContinuationCandidate {
                 course: c.id,
-                suggestion: next_label(&c.label),
+                suggestion: next_label_for(&c.label, &prev.land),
                 label: c.label,
                 school_year_label: prev.label.clone(),
                 members,
@@ -250,6 +258,12 @@ mod tests {
         assert_eq!(next_label("Q1 Deutsch GK"), "Q2 Deutsch GK");
         assert_eq!(next_label("Q2 Geschichte Z2"), "Q2 Geschichte Z2");
         assert_eq!(next_label("AG Theater"), "AG Theater");
+        // Niedersachsen: Jahrgänge 11–13 statt EF/Q1/Q2
+        assert_eq!(next_label_for("10b Deutsch", "NI"), "11b Deutsch");
+        assert_eq!(next_label_for("11 Geschichte", "NI"), "12 Geschichte");
+        assert_eq!(next_label_for("12 Deutsch eA", "NI"), "13 Deutsch eA");
+        assert_eq!(next_label_for("13 Deutsch eA", "NI"), "13 Deutsch eA");
+        assert_eq!(next_label_for("10b Deutsch", "NRW"), "EF Deutsch");
     }
 
     fn p(l: &str, f: &str) -> ImportPerson {

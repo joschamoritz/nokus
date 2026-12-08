@@ -131,11 +131,24 @@ struct DeadlinesSection: View {
                 } header: {
                     Text("Fristen")
                 } footer: {
-                    Text("NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
+                    Text(LandNames.code(land) == "NI"
+                         ? "NoKuS erinnert nur. Ob die Versetzung gefährdet ist, entscheidet die Konferenz (EB-WeSchVO Nr. 2.7)."
+                         : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             }
         }
         .onAppear(perform: refresh)
+    }
+
+    /// Land des Schuljahres: Fristen und Normen richten sich danach.
+    private var land: String { app.schoolYear?.land ?? "NW" }
+
+    /// Norm zur Frist auf der Seite „Rechtsgrundlagen“ des Landes.
+    private func normId(_ i: DeadlineInfo) -> String {
+        if LandNames.code(land) == "NI" {
+            return i.norm.contains("2.8") ? "eb-weschvo-2-8" : "eb-weschvo-2-7"
+        }
+        return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }
 
     private func row(_ i: DeadlineInfo) -> some View {
@@ -167,9 +180,9 @@ struct DeadlinesSection: View {
                 }
                 Spacer()
                 NavigationLink {
-                    LegalView(highlight: i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3")
+                    LegalView(land: land, highlight: normId(i))
                 } label: {
-                    Text("NRW · \(i.norm)").font(.caption)
+                    Text("\(LegalNorms.badge(land)) · \(i.norm)").font(.caption)
                 }
             }
         }

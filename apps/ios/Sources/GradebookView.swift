@@ -944,13 +944,26 @@ private struct ExplanationSheet: View {
                     } footer: {
                         Text("Alles, was NoKuS zu dieser Person in der Lerngruppe gespeichert hat – für Auskunftsanfragen von Eltern oder Schülerinnen und Schülern.")
                     }
-                    Section {
-                        if model.book?.template == "oberstufe_schriftlich" || model.book?.template == "oberstufe_muendlich" {
-                            NormHint(normId: "gost-13-1", summary: "Die Kursabschlussnote ist nicht rein rechnerisch zu bilden; die Gesamtentwicklung im Kurshalbjahr ist zu berücksichtigen.")
-                        } else if model.course.label.uppercased().hasPrefix("EF") {
-                            NormHint(normId: "gost-9-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
-                        } else {
-                            NormHint(normId: "vv21-1-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
+                    // Normhinweis nach dem Land des Schuljahres; ungeprüfte Länder ohne Hinweis
+                    let land = LandNames.code(model.app.schoolYear?.land ?? "NW")
+                    let oberstufe = model.book?.template == "oberstufe_schriftlich" || model.book?.template == "oberstufe_muendlich"
+                    if land == "NI" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "vogo-7-3", summary: "Schriftliche Arbeiten, Facharbeit und Mitarbeit werden unter Berücksichtigung der Leistungsentwicklung zu einer Bewertung zusammengefasst.")
+                            } else {
+                                NormHint(land: land, normId: "absz-3-4", summary: "Die Fachlehrkraft setzt die Bewertung in ihrem Fach fest.")
+                            }
+                        }
+                    } else if land == "NW" {
+                        Section {
+                            if oberstufe {
+                                NormHint(normId: "gost-13-1", summary: "Die Kursabschlussnote ist nicht rein rechnerisch zu bilden; die Gesamtentwicklung im Kurshalbjahr ist zu berücksichtigen.")
+                            } else if model.course.label.uppercased().hasPrefix("EF") {
+                                NormHint(normId: "gost-9-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
+                            } else {
+                                NormHint(normId: "vv21-1-2", summary: "Die Fachlehrkraft entscheidet über die Note in ihrem Fach.")
+                            }
                         }
                     }
                 }

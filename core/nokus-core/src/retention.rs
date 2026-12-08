@@ -6,6 +6,9 @@
 //! zuletzt Mitglied einer eigenen Lerngruppe war (Entscheidung 30.11.2026). Frist = 31.12. des
 //! Folgejahres. NoKuS erinnert und löscht auf Knopfdruck; über den Abgleich auch auf dem anderen
 //! Gerät (Löschmarken). Das Löschprotokoll enthält keine Personendaten.
+//!
+//! Niedersachsen (PDVLKRdErl Nr. 4.3): keine Jahresfrist, die Frist ist das Ende des letzten
+//! Schuljahres. Maßgeblich ist das Land dieses Schuljahres ([`deadline_for_land`]).
 
 use rusqlite::params;
 use serde::Serialize;
@@ -47,9 +50,22 @@ pub struct DeletionLogEntry {
     pub school_years: u32,
 }
 
-/// Frist zu einem Schuljahresende: 31.12. des Folgejahres.
+/// Frist zu einem Schuljahresende in NRW: 31.12. des Folgejahres.
 pub fn deadline_for(end: Date) -> Date {
     Date::from_calendar_date(end.year() + 1, Month::December, 31).expect("gültiges Datum")
+}
+
+/// Frist nach dem Land des letzten Schuljahres.
+///
+/// - Niedersachsen: Daten nur so lange, wie die Lehrkraft die Person unterrichtet, danach zu
+///   vernichten (PDVLKRdErl Nr. 4.3) – also das Ende des letzten Schuljahres selbst.
+/// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
+pub fn deadline_for_land(end: Date, land: &str) -> Date {
+    if crate::laender::code(land) == "NI" {
+        end
+    } else {
+        deadline_for(end)
+    }
 }
 
 /// Person und (Ende, Kennung) ihres letzten Schuljahres.
@@ -89,19 +105,17 @@ impl Store {
         let years = self.school_years()?;
         let mut groups: Vec<RetentionGroup> = Vec::new();
         for (_, last) in self.last_years()? {
-            let (label, end, year_id) = match &last {
+            let (label, land, end, year_id) = match &last {
                 Some((end, year)) => {
                     let e = pd(end)?;
-                    let label = years
-                        .iter()
-                        .find(|y| y.id.to_string() == *year)
-                        .map(|y| y.label.clone())
-                        .unwrap_or_default();
-                    (label, Some(e), Some(year.clone()))
+                    let y = years.iter().find(|y| y.id.to_string() == *year);
+                    let label = y.map(|y| y.label.clone()).unwrap_or_default();
+                    let land = y.map(|y| y.land.clone()).unwrap_or_default();
+                    (label, land, Some(e), Some(year.clone()))
                 }
-                None => (String::new(), None, None),
+                None => (String::new(), String::new(), None, None),
             };
-            let deadline = end.map(deadline_for).unwrap_or(today);
+            let deadline = end.map(|e| deadline_for_land(e, &land)).unwrap_or(today);
             if let Some(g) = groups.iter_mut().find(|g| g.school_year_end == end) {
                 g.persons += 1;
                 continue;
@@ -135,26 +149,41 @@ impl Store {
     /// Löscht alle Personen, deren Frist erreicht ist, samt allen Einträgen; danach Lerngruppen
     /// und Schuljahre, die dadurch leer sind und deren Frist ebenfalls erreicht ist.
     pub fn delete_due_data(&mut self, today: Date) -> Result<DeletionReport, CoreError> {
+        let years: Vec<(String, String, String)> = {
+            let mut st = self
+                .conn()
+                .prepare("SELECT id, end, land FROM school_year")?;
+            let v = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            v
+        };
+        let land_of = |year: &str| {
+            years
+                .iter()
+                .find(|(id, _, _)| id == year)
+                .map(|(_, _, l)| l.as_str())
+                .unwrap_or("")
+        };
         let due: Vec<String> = self
             .last_years()?
             .into_iter()
             .filter(|(_, last)| match last {
-                Some((end, _)) => pd(end).map(|e| deadline_for(e) <= today).unwrap_or(false),
+                Some((end, year)) => pd(end)
+                    .map(|e| deadline_for_land(e, land_of(year)) <= today)
+                    .unwrap_or(false),
                 None => true,
             })
             .map(|(id, _)| id)
             .collect();
-        let years: Vec<(String, String)> = {
-            let mut st = self.conn().prepare("SELECT id, end FROM school_year")?;
-            let v = st
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            v
-        };
         let due_years: Vec<String> = years
-            .into_iter()
-            .filter(|(_, end)| pd(end).map(|e| deadline_for(e) <= today).unwrap_or(false))
-            .map(|(id, _)| id)
+            .iter()
+            .filter(|(_, end, land)| {
+                pd(end)
+                    .map(|e| deadline_for_land(e, land) <= today)
+                    .unwrap_or(false)
+            })
+            .map(|(id, _, _)| id.clone())
             .collect();
 
         let tx = self.conn_mut().transaction()?;
@@ -311,6 +340,31 @@ mod tests {
         let soon = s.retention_overview(date!(2028 - 11 - 01)).unwrap();
         assert!(soon[0].soon);
         assert!(s.retention_overview(date!(2028 - 12 - 31)).unwrap()[0].due);
+    }
+
+    #[test]
+    fn niedersachsen_loescht_mit_ende_des_unterrichts() {
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "NI"),
+            date!(2027 - 07 - 31)
+        );
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "NRW"),
+            date!(2028 - 12 - 31)
+        );
+        let (_d, mut s) = demo();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'NI'", [])
+            .unwrap();
+        let g = s.retention_overview(date!(2027 - 07 - 31)).unwrap();
+        assert_eq!(g[0].deadline, g[0].school_year_end.unwrap());
+        assert!(g[0].due);
+        let r = s
+            .delete_due_data(g[0].school_year_end.unwrap() - Duration::days(1))
+            .unwrap();
+        assert_eq!(r, DeletionReport::default());
+        let r = s.delete_due_data(g[0].school_year_end.unwrap()).unwrap();
+        assert_eq!((r.persons, r.school_years), (101, 1));
     }
 
     #[test]

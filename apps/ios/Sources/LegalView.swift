@@ -9,16 +9,26 @@ struct LegalNorm: Identifiable {
     let inApp: String
 }
 
-/// Rechtsgrundlagen aus dem Kern (core/nokus-core/data/legal_nrw.json) – dieselben Texte wie am PC.
+/// Rechtsgrundlagen aus dem Kern (core/nokus-core/data/legal_<land>.json) – dieselben Texte wie am PC.
+/// Je Land des Schuljahres; `nil`, solange die Regeln des Landes nicht geprüft sind.
 enum LegalNorms {
-    static let basis: LegalBasisInfo = legalBasis()
-
-    static let groups: [(String, [LegalNorm])] = basis.groups.map { g in
-        (g.title, g.norms.map { LegalNorm(id: $0.id, title: $0.title, source: $0.source, text: $0.text, inApp: $0.inApp) })
+    static func basis(_ land: String) -> LegalBasisInfo? {
+        legalBasisFor(land: land)
     }
 
-    static func norm(_ id: String) -> LegalNorm? {
-        groups.flatMap(\.1).first { $0.id == id }
+    static func groups(_ land: String) -> [(String, [LegalNorm])] {
+        (basis(land)?.groups ?? []).map { g in
+            (g.title, g.norms.map { LegalNorm(id: $0.id, title: $0.title, source: $0.source, text: $0.text, inApp: $0.inApp) })
+        }
+    }
+
+    static func norm(_ id: String, land: String) -> LegalNorm? {
+        groups(land).flatMap(\.1).first { $0.id == id }
+    }
+
+    /// Kurzzeichen für die Plakette („NRW“, „NI“ …).
+    static func badge(_ land: String) -> String {
+        LandNames.code(land) == "NW" ? "NRW" : LandNames.code(land)
     }
 }
 
@@ -93,32 +103,43 @@ struct PrivacyPolicyView: View {
 
 /// Einstellungen → Rechtsgrundlagen.
 struct LegalView: View {
+    /// Land des Schuljahres (Kürzel wie im Schuljahr, z. B. „NRW“, „NI“)
+    var land: String = "NW"
     /// Norm, die hervorgehoben und angesprungen wird (z. B. aus dem Rechenweg)
     var highlight: String?
 
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                Section {
-                    Text(LegalNorms.basis.note)
-                        .font(.callout.weight(.medium))
-                    Text(LegalNorms.basis.disclaimer)
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                ForEach(LegalNorms.groups, id: \.0) { group in
-                    Section(group.0) {
-                        ForEach(group.1) { n in
-                            NormRow(norm: n, highlighted: n.id == highlight)
-                                .id(n.id)
+                if let basis = LegalNorms.basis(land) {
+                    Section {
+                        Text(basis.note)
+                            .font(.callout.weight(.medium))
+                        Text(basis.disclaimer)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(LegalNorms.groups(land), id: \.0) { group in
+                        Section(group.0) {
+                            ForEach(group.1) { n in
+                                NormRow(norm: n, badge: LegalNorms.badge(land), highlighted: n.id == highlight)
+                                    .id(n.id)
+                            }
                         }
                     }
-                }
-                Section("Quellen und Stand") {
-                    ForEach(LegalNorms.basis.sources, id: \.self) {
-                        Text("NRW · \($0)").font(.footnote)
+                    Section("Quellen und Stand") {
+                        ForEach(basis.sources, id: \.self) {
+                            Text("\(LegalNorms.badge(land)) · \($0)").font(.footnote)
+                        }
+                        Text(basis.checked)
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Text(LegalNorms.basis.checked)
-                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        Text("Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")
+                            .font(.callout.weight(.medium))
+                        Text("NoKuS zeigt deshalb keine Fristen und keine Vorschriften an. Die Notenverwaltung funktioniert wie gewohnt; Gewichte und Noten legst du fest.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("Rechtsgrundlagen")
@@ -131,12 +152,13 @@ struct LegalView: View {
 
 private struct NormRow: View {
     let norm: LegalNorm
+    let badge: String
     let highlighted: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text("NRW").font(.caption2.weight(.bold))
+                Text(badge).font(.caption2.weight(.bold))
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 4))
                     .foregroundStyle(Theme.accent)
@@ -154,15 +176,16 @@ private struct NormRow: View {
 
 /// Kurzer Normhinweis mit Link zur Rechtsgrundlagen-Seite (für Rechenweg und gesperrte Gewichte).
 struct NormHint: View {
+    var land: String = "NW"
     let normId: String
     let summary: String
 
     var body: some View {
         NavigationLink {
-            LegalView(highlight: normId)
+            LegalView(land: land, highlight: normId)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Regel nach NRW-Recht · \(LegalNorms.norm(normId)?.title ?? "")")
+                Text("Regel nach \(LegalNorms.badge(land))-Recht · \(LegalNorms.norm(normId, land: land)?.title ?? "")")
                     .font(.footnote.weight(.semibold))
                 Text(summary).font(.footnote).foregroundStyle(.secondary)
             }

@@ -1,0 +1,138 @@
+{
+  "note": "Diese Regeln gelten für Schulen in Niedersachsen. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Erlasse sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den amtlichen Texten (NI-VORIS, jeweils aktuelle Fassung) am 08.12.2026. Der Erlass zu privaten IT-Systemen (PDVLKRdErl) tritt mit Ablauf des 31.12.2027 außer Kraft und ist vor dem Schuljahr 2027/28 neu zu prüfen.",
+  "sources": [
+    "WeSchVO vom 3. Mai 2016 · zuletzt geändert 25.01.2022",
+    "EB-WeSchVO · RdErl. d. MK v. 3.5.2016 · VORIS 22410",
+    "Zeugnisse in den allgemein bildenden Schulen (AbSZRdErl) · RdErl. d. MK v. 10.11.2023 · VORIS 22410",
+    "VO-GO vom 17. Februar 2005 · zuletzt geändert 25.01.2022",
+    "EB-VO-GO · Ergänzende Bestimmungen zur VO-GO",
+    "PDVLKRdErl · RdErl. d. MK v. 1.1.2020 · VORIS 20600 · geändert 11.11.2025 · gilt bis 31.12.2027"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "weschvo-2",
+          "title": "§ 2 WeSchVO",
+          "source": "WeSchVO vom 3. Mai 2016 · zuletzt geändert 25.01.2022",
+          "text": "„sehr gut (1)=eine den Anforderungen in besonderem Maß entsprechende Leistung; gut (2)=eine den Anforderungen voll entsprechende Leistung; befriedigend (3)=eine den Anforderungen im Allgemeinen entsprechende Leistung; ausreichend (4)=eine Leistung, die zwar Mängel aufweist, aber im Ganzen den Anforderungen noch entspricht; …“",
+          "in_app": "Notenskala 1 bis 6 mit Tendenzen in Sek I."
+        },
+        {
+          "id": "absz-3-5-2",
+          "title": "AbSZRdErl Nr. 3.5.2",
+          "source": "Zeugnisse in den allgemein bildenden Schulen (AbSZRdErl) · RdErl. d. MK v. 10.11.2023 · VORIS 22410",
+          "text": "„Zwischennoten und sogenannte Prädikatsanhängsel sind in Notenzeugnissen unzulässig.“",
+          "in_app": "Tendenzen nur im Notenbuch; die Zeugnisnote setzt du als ganze Note."
+        },
+        {
+          "id": "absz-3-4",
+          "title": "AbSZRdErl Nr. 3.4",
+          "source": "Zeugnisse in den allgemein bildenden Schulen (AbSZRdErl) · RdErl. d. MK v. 10.11.2023 · VORIS 22410",
+          "text": "„Die Bewertungen in den Fächern werden von der Fachlehrerin oder dem Fachlehrer festgesetzt.“",
+          "in_app": "NoKuS schlägt vor; die Note setzt du."
+        }
+      ]
+    },
+    {
+      "title": "Jahresnote Sek I",
+      "norms": [
+        {
+          "id": "absz-3-1",
+          "title": "AbSZRdErl Nr. 3.1",
+          "source": "Zeugnisse in den allgemein bildenden Schulen (AbSZRdErl) · RdErl. d. MK v. 10.11.2023 · VORIS 22410",
+          "text": "„Berichtszeitraum der am Ende eines Schuljahres angegebenen Zeugnisnoten ist das gesamte Schuljahr; … Einzelne Lernkontrollen dürfen kein unangemessenes Gewicht bei der Erteilung der Zeugnisnoten erhalten; … Bei positiver Entwicklung der Leistungen ist im Zweifelsfall die für die Schülerin oder den Schüler bessere Note zu erteilen.“",
+          "in_app": "Regler „Anteil 2. Halbjahr“: Grundlage ist das ganze Schuljahr, ein Anteil von 1/2 entspricht dem Wortlaut am ehesten."
+        },
+        {
+          "id": "weschvo-4-1",
+          "title": "§ 4 Abs. 1 WeSchVO",
+          "source": "WeSchVO vom 3. Mai 2016 · zuletzt geändert 25.01.2022",
+          "text": "„Der Entscheidung über die Versetzung sind die am Ende des Schuljahres für das Zeugnis vorgesehenen Noten zugrunde zu legen.“",
+          "in_app": "Die Jahresnote setzt du; NoKuS zeigt den Vorschlag mit Rechenweg."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "vogo-7-2",
+          "title": "§ 7 Abs. 2 VO-GO",
+          "source": "VO-GO vom 17. Februar 2005 · zuletzt geändert 25.01.2022",
+          "text": "„In jedem Fach wird die Leistung der Schülerin oder des Schülers je Schulhalbjahr mit 0 bis 15 Punkten bewertet.“",
+          "in_app": "Punkte 0–15 in der ganzen Oberstufe, schon in der Einführungsphase (Jahrgang 11)."
+        },
+        {
+          "id": "vogo-7-3",
+          "title": "§ 7 Abs. 3 VO-GO",
+          "source": "VO-GO vom 17. Februar 2005 · zuletzt geändert 25.01.2022",
+          "text": "„In jedem Schulhalbjahr sind in jedem Fach die Leistungen in schriftlichen Arbeiten unter Aufsicht, in der Facharbeit und bei der Mitarbeit im Unterricht unter Berücksichtigung der Unterrichtsziele und der Leistungsentwicklung der Schülerin oder des Schülers in einer Bewertung zusammenzufassen.“",
+          "in_app": "Kein festes Verhältnis von Klausuren und Mitarbeit: die Gewichte legst du fest, nichts ist gesperrt."
+        },
+        {
+          "id": "ebvogo-9-1",
+          "title": "EB-VO-GO Nr. 9.1",
+          "source": "EB-VO-GO · Ergänzende Bestimmungen zur VO-GO",
+          "text": "„Gemäß § 1 WeSchVO gilt die WeschVO nicht für die Schülerinnen und Schüler der gymnasialen Oberstufe. In der Einführungsphase sind für die Versetzung in die Qualifikationsphase § 4 Abs. 1 und 2 sowie § 5 Abs. 2 WeSchVO in der jeweils geltenden Fassung entsprechend anzuwenden.“",
+          "in_app": "Keine Mahnfrist für die Einführungsphase; eine Quartalsrückmeldung kennen VO-GO und EB-VO-GO nicht."
+        }
+      ]
+    },
+    {
+      "title": "Gefährdung der Versetzung",
+      "norms": [
+        {
+          "id": "eb-weschvo-2-7",
+          "title": "EB-WeSchVO Nr. 2.7",
+          "source": "EB-WeSchVO · RdErl. d. MK v. 3.5.2016 · VORIS 22410",
+          "text": "„Ist die Versetzung einer Schülerin oder eines Schülers nach Auffassung der Konferenz gefährdet, so benachrichtigt die Schule rechtzeitig die Schülerin oder den Schüler sowie die Erziehungsberechtigten. Die Benachrichtigung erfolgt durch eine Bemerkung im Halbjahreszeugnis oder durch eine Mitteilung bis zum 30. April. Die Mitteilung an die Erziehungsberechtigten erfolgt schriftlich.“",
+          "in_app": "Fristen-Radar: im 1. Halbjahr Bemerkung im Halbjahreszeugnis prüfen, im 2. Halbjahr Mitteilung bis 30. April. Ob benachrichtigt wird, entscheidet die Konferenz."
+        },
+        {
+          "id": "eb-weschvo-2-8",
+          "title": "EB-WeSchVO Nr. 2.8",
+          "source": "EB-WeSchVO · RdErl. d. MK v. 3.5.2016 · VORIS 22410",
+          "text": "„Zeigt sich bei einer Schülerin oder einem Schüler, die oder der keine Benachrichtigung über die Gefährdung der Versetzung erhalten hat, nach dem 1. Mai ein so erheblicher Leistungsabfall, dass ihre oder seine Versetzung jetzt gefährdet erscheint, so sind die Schülerin oder der Schüler und die Erziehungsberechtigten bis spätestens vier Wochen vor Beginn der Sommerferien zu benachrichtigen. Die Benachrichtigung der Erziehungsberechtigten erfolgt schriftlich.“",
+          "in_app": "Ab dem 1. Mai zeigt das Fristen-Radar die Frist vier Wochen vor den Sommerferien (aus dem Ferienkalender des Landes)."
+        },
+        {
+          "id": "absz-4-3-2",
+          "title": "AbSZRdErl Nr. 4.3.2",
+          "source": "Zeugnisse in den allgemein bildenden Schulen (AbSZRdErl) · RdErl. d. MK v. 10.11.2023 · VORIS 22410",
+          "text": "Zulässige Bemerkungen im Zeugnis sind u. a. „Hinweise auf mögliche Gefährdung der Versetzung, der Abschlusserteilung und des Verbleibens in der Schulform“.",
+          "in_app": "Vermerk „erledigt“ im Fristen-Radar, sobald die Bemerkung im Halbjahreszeugnis steht."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "pdvlk-1-1",
+          "title": "PDVLKRdErl Nr. 1.1",
+          "source": "PDVLKRdErl · RdErl. d. MK v. 1.1.2020 · VORIS 20600 · geändert 11.11.2025 · gilt bis 31.12.2027",
+          "text": "„Private Endgeräte (stationär oder mobil) dürfen genutzt werden, um personenbezogene Daten auf einem gesicherten Server der Schule oder einer beauftragten Stelle … zu verarbeiten. Die Speicherung personenbezogener Daten auf dem Festspeicher privater mobiler Endgeräte (Smartphones und Tablets) ist nicht zulässig.“",
+          "in_app": "NoKuS speichert am iPad lokal. Auf einem privaten iPad ist das in Niedersachsen nicht zulässig; nutze NoKuS dort nur auf einem dienstlichen iPad nach den Regeln deiner Schule oder auf dem PC."
+        },
+        {
+          "id": "pdvlk-2-1",
+          "title": "PDVLKRdErl Nr. 2.1",
+          "source": "PDVLKRdErl · RdErl. d. MK v. 1.1.2020 · VORIS 20600 · geändert 11.11.2025 · gilt bis 31.12.2027",
+          "text": "„Lehrkräfte, die auf einem privaten IT-System personenbezogene Daten nach Nummer 3 verarbeiten wollen, bedürfen dazu der schriftlichen Genehmigung der Schulleiterin oder des Schulleiters. In dem Antrag auf Genehmigung sind das IT-System, die Software und die Datenschutz- und Datensicherungsmaßnahmen nach Nummer 4.1 in Stichworten zu beschreiben. …“",
+          "in_app": "Die Selbstdokumentation beschreibt Gerät, Software und Schutzmaßnahmen für den Antrag."
+        },
+        {
+          "id": "pdvlk-4-3",
+          "title": "PDVLKRdErl Nr. 4.3",
+          "source": "PDVLKRdErl · RdErl. d. MK v. 1.1.2020 · VORIS 20600 · geändert 11.11.2025 · gilt bis 31.12.2027",
+          "text": "„Die Daten nach Nummer 3 dürfen nur so lange elektronisch gespeichert werden, wie die Lehrkraft in Bezug auf die einzelne Schülerin oder den einzelnen Schüler eine der dort genannten Funktionen wahrnimmt. Danach sind die elektronisch gespeicherten Daten zu vernichten und es ist - soweit erforderlich - auf nicht elektronisch geführte Unterlagen zurückzugreifen.“",
+          "in_app": "Löschfrist: Ende des letzten Schuljahres, in dem du die Person unterrichtet hast. NoKuS erinnert und löscht auf Knopfdruck."
+        }
+      ]
+    }
+  ]
+}

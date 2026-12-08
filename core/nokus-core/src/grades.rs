@@ -617,8 +617,19 @@ impl Template {
     /// Vorschlag aus dem Namen der Lerngruppe: Q1/Q2 Zusatzkurs → mündlich, Q1/Q2 → schriftlich,
     /// sonst Deutsch oder Geschichte (Sek I und EF).
     pub fn suggest(label: &str) -> Self {
+        Self::suggest_for(label, "NW")
+    }
+
+    /// Vorschlag je Land: In Niedersachsen wird die ganze Oberstufe, also schon die
+    /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO).
+    pub fn suggest_for(label: &str, land: &str) -> Self {
+        use crate::laender::{stage, Stage};
         let l = label.to_uppercase();
-        let q = l.starts_with("Q1") || l.starts_with("Q2");
+        let q = match stage(land, label) {
+            Stage::Qualifikation => true,
+            Stage::Einfuehrung => crate::laender::code(land) == "NI",
+            Stage::SekI => false,
+        };
         if q && (l.contains(" Z") || l.contains("ZK")) {
             Template::OberstufeMuendlich
         } else if q {
@@ -634,6 +645,14 @@ impl Template {
     /// `seed` macht die Kennungen fest (z. B. „<Lerngruppe>|<Halbjahr>“), damit derselbe Baum
     /// auf jedem Gerät dieselben IDs hat.
     pub fn nodes(self, seed: &str) -> Vec<Node> {
+        self.nodes_for(seed, "NW")
+    }
+
+    /// Baum der Vorlage je Land: Das Verhältnis Klausuren : Sonstige Mitarbeit 50 : 50 ist nur in
+    /// NRW vorgeschrieben (§ 13 Abs. 1 APO-GOSt) und nur dort gesperrt. Niedersachsen fasst die
+    /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO).
+    pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
+        let fixed = crate::laender::code(land) == "NW";
         let n = |parent: Option<Uuid>,
                  label: &str,
                  weight: f64,
@@ -677,8 +696,8 @@ impl Template {
                 ]
             }
             Template::OberstufeSchriftlich => {
-                let k = n(None, "Klausuren", 50.0, Assessments, true, 0);
-                let m = n(None, "Sonstige Mitarbeit", 50.0, Group, true, 1);
+                let k = n(None, "Klausuren", 50.0, Assessments, fixed, 0);
+                let m = n(None, "Sonstige Mitarbeit", 50.0, Group, fixed, 1);
                 let mid = Some(m.id);
                 vec![
                     k,
@@ -954,5 +973,27 @@ mod tests {
             Template::OberstufeMuendlich
         );
         assert_eq!(Template::suggest("EF Deutsch G1"), Template::DeutschSek1);
+        // Niedersachsen: Punkte ab Jg. 11 (§ 7 Abs. 2 VO-GO)
+        assert_eq!(
+            Template::suggest_for("11b Deutsch", "NI"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for("12 Deutsch eA", "NI"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for("11b Deutsch", "NW"),
+            Template::DeutschSek1
+        );
+    }
+
+    #[test]
+    fn oberstufe_gesperrt_nur_in_nrw() {
+        let nw = Template::OberstufeSchriftlich.nodes_for("x", "NRW");
+        assert!(nw.iter().filter(|n| n.parent.is_none()).all(|n| n.locked));
+        let ni = Template::OberstufeSchriftlich.nodes_for("x", "NI");
+        assert!(ni.iter().all(|n| !n.locked));
+        assert_eq!(nw.len(), ni.len());
     }
 }

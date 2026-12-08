@@ -3877,7 +3877,17 @@ pub struct LegalBasisInfo {
 /// Rechtsgrundlagen (NRW) mit Wortlaut – eine Quelle für iPad und PC.
 #[uniffi::export]
 pub fn legal_basis() -> LegalBasisInfo {
-    let b = nokus_core::legal::legal_basis();
+    legal_info(nokus_core::legal::legal_basis())
+}
+
+/// Rechtsgrundlagen des Landes (Kürzel wie im Schuljahr, z. B. „NRW“, „NI“); `None`, solange
+/// die Regeln des Landes nicht geprüft sind.
+#[uniffi::export]
+pub fn legal_basis_for(land: String) -> Option<LegalBasisInfo> {
+    nokus_core::legal::legal_basis_for(&land).map(legal_info)
+}
+
+fn legal_info(b: nokus_core::legal::LegalBasis) -> LegalBasisInfo {
     LegalBasisInfo {
         note: b.note,
         disclaimer: b.disclaimer,

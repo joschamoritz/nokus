@@ -617,16 +617,26 @@ async function renderNotes() {
 // ------------------------------------------------------------ Rechtsgrundlagen (aus dem Kern, wie am iPad)
 
 async function renderLegal() {
-  const b = await call("legal_basis");
+  // Land des aktuellen Schuljahres; ohne Schuljahr NRW
+  const sy = (await call("school_years").catch(() => [])).find((x) => x.id === yearId());
+  const land = sy?.land ?? "NRW";
+  const tag = land === "NRW" ? "NRW" : land;
+  const b = await call("legal_basis", { land });
+  if (!b) {
+    $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+      el("p", {}, el("strong", {}, "Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")),
+      el("p", { class: "muted small" }, "NoKuS zeigt deshalb keine Fristen und keine Vorschriften an. Die Notenverwaltung funktioniert wie gewohnt; Gewichte und Noten legst du fest.")));
+    return;
+  }
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
     el("p", {}, el("strong", {}, b.note)),
     el("p", { class: "muted small" }, b.disclaimer),
     b.groups.map((g) => section(g.title, g.norms.map((n) => el("div", { class: "norm", id: `norm-${n.id}` },
-      el("div", {}, el("span", { class: "badge" }, "NRW"), " ", el("strong", {}, n.title)),
+      el("div", {}, el("span", { class: "badge" }, tag), " ", el("strong", {}, n.title)),
       el("p", {}, n.text),
       el("p", { class: "small" }, "In NoKuS: ", n.in_app),
       el("p", { class: "muted small" }, n.source))))),
-    section("Quellen und Stand", b.sources.map((s) => el("p", { class: "small" }, `NRW · ${s}`)), el("p", { class: "muted small" }, b.checked))));
+    section("Quellen und Stand", b.sources.map((s) => el("p", { class: "small" }, `${tag} · ${s}`)), el("p", { class: "muted small" }, b.checked))));
 }
 
 // ------------------------------------------------------------ Dauerkürzel (Modul „Pseudonyme für Korrekturen“, Datenmodell 3a)

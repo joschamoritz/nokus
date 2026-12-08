@@ -98,7 +98,7 @@ struct SettingsView: View {
                     }
                 }
                 NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
-                NavigationLink("Rechtsgrundlagen") { LegalView() }
+                NavigationLink("Rechtsgrundlagen") { LegalView(land: model.schoolYear?.land ?? "NW") }
                 PseudonymToggle(model: model)
                 // Pflicht für den App Store (Guideline 5.1.1(i) und 1.5): Datenschutzerklärung und Kontakt in der App
                 NavigationLink { PrivacyPolicyView() } label: {

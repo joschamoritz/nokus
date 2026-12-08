@@ -291,6 +291,16 @@ impl Store {
         Ok(crate::laender::code(&land))
     }
 
+    /// Land des Schuljahres, zu dem die Lerngruppe gehört (Kürzel wie `laender::code`).
+    pub fn course_land(&self, course: Uuid) -> Result<String, CoreError> {
+        let land: String = self.conn().query_row(
+            "SELECT sy.land FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(crate::laender::code(&land))
+    }
+
     /// Legt die Halbjahresgrenze fest (jedes Schuljahr neu, Entscheidung 25.11.2026).
     /// Erzeugt zwei Halbjahre; Quartale folgen in M3 mit dem Notenbuch.
     pub fn set_half_years(

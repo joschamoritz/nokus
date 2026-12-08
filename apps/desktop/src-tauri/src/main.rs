@@ -670,7 +670,18 @@ fn call_on(
             return serde_json::to_value(nokus_ffi::preview_noten42(a.data).map_err(err)?)
                 .map_err(err);
         }
-        "legal_basis" => return serde_json::to_value(nokus_ffi::legal_basis()).map_err(err),
+        "legal_basis" => {
+            // Optional `land` (Kürzel des Schuljahres); ohne Angabe NRW wie bisher
+            #[derive(Deserialize)]
+            struct A {
+                land: Option<String>,
+            }
+            let a: A = serde_json::from_value(args).unwrap_or(A { land: None });
+            return match a.land {
+                Some(l) => serde_json::to_value(nokus_ffi::legal_basis_for(l)).map_err(err),
+                None => serde_json::to_value(nokus_ffi::legal_basis()).map_err(err),
+            };
+        }
         "preview_names" => {
             #[derive(Deserialize)]
             struct A {
