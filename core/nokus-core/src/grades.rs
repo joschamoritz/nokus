@@ -745,6 +745,22 @@ impl Template {
                     m,
                 ]
             }
+            Template::DeutschSek1 if crate::laender::code(land) == "BB" => {
+                // Brandenburg: schriftliche Arbeiten gehen in der Sek I mit 25 Prozent in die
+                // abschließende Leistungsbewertung ein (VV-Leistungsbewertung Nr. 5 Abs. 6).
+                // Nicht gesperrt: In Jg. 10 am Gymnasium gilt der Satz nur für die „sonstigen
+                // Fächer (vgl. Anlage)“; die Anlage (PDF) ist noch nicht gelesen.
+                let s = n(None, "Schriftlich", 25.0, Assessments, false, 0);
+                let m = n(None, "Sonstige Leistungen", 75.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
             Template::DeutschSek1 => {
                 let s = n(None, "Schriftlich", 50.0, Assessments, false, 0);
                 let m = n(None, "Sonstige Mitarbeit", 50.0, Group, false, 1);
@@ -780,10 +796,14 @@ impl Template {
                     m,
                 ]
             }
-            Template::OberstufeSchriftlich if crate::laender::code(land) == "TH" => {
+            Template::OberstufeSchriftlich
+                if matches!(crate::laender::code(land).as_str(), "TH" | "BB") =>
+            {
                 // Thüringen: „Das Ergebnis der Klausur geht zu einem Drittel in die
                 // Kurshalbjahresnote ein“, zwei Drittel aus sonstigen Leistungen (§ 74 Abs. 11
-                // ThürSchulO): fest, also gesperrt
+                // ThürSchulO): fest, also gesperrt. Brandenburg: Klausuren gehen „zu einem
+                // Drittel in die Kursabschlussnote ein“ (§ 11 Abs. 1 GOSTV); ein Anderer
+                // Leistungsnachweis zählt ebenfalls ein Drittel und gehört zu „Weitere“.
                 let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, true, 0);
                 let m = n(None, "Sonstige Leistungen", 200.0 / 3.0, Group, true, 1);
                 let mid = Some(m.id);
@@ -1237,5 +1257,18 @@ mod tests {
             .nodes_for("x", "TH")
             .iter()
             .all(|n| !n.locked));
+        // Brandenburg: Sek I schriftliche Arbeiten 25 % (VV-Leistungsbewertung Nr. 5 Abs. 6),
+        // Jg. 10 mit Noten, Q-Phase Klausuren 1/3 gesperrt (§ 11 Abs. 1 GOSTV)
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "BB"),
+            Template::DeutschSek1
+        );
+        let bb = Template::DeutschSek1.nodes_for("x", "BB");
+        let s = bb.iter().find(|n| n.label == "Schriftlich").unwrap();
+        assert_eq!(s.weight, 25.0);
+        assert!(bb.iter().all(|n| !n.locked));
+        let bbq = Template::OberstufeSchriftlich.nodes_for("x", "BB");
+        let k = bbq.iter().find(|n| n.label == "Klausuren").unwrap();
+        assert!(k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
     }
 }

@@ -1019,6 +1019,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "schulo-58-1", summary: "Art, Zahl und Gewichtung der Leistungsnachweise legt die Fachkonferenz fest; ein festes Verhältnis gibt es nicht. Die Klasse 10 ist Einführungsphase und wird mit Noten bewertet.")
                             }
                         }
+                    } else if land == "BB" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "gostv-11-1", summary: "Klausuren zählen zu einem Drittel; ein Anderer Leistungsnachweis oder eine mündliche Leistungsfeststellung ebenfalls zu je einem Drittel. Trage sie unter „Weitere“ ein.")
+                            } else {
+                                NormHint(land: land, normId: "vv-lb-5-6", summary: "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein. In Jahrgangsstufe 10 am Gymnasium gilt das für die „sonstigen Fächer“ laut Anlage; prüfe den Anteil mit deiner Fachkonferenz.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

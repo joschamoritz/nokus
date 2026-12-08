@@ -1,0 +1,119 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Brandenburg (Jahrgangsstufen 7 bis 10 in der Sekundarstufe I, Jahrgangsstufe 10 zugleich Einführungsphase, Qualifikationsphase in den Jahrgangsstufen 11 und 12). Andere Schulformen in Brandenburg hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Schulinterne Festlegungen der Fachkonferenz kennt NoKuS nicht. Für die Abschlussjahrgänge 9 und 10 gilt in den Schuljahren 2026/27 und 2027/28 noch die Sek I-V vom 2. August 2007. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Brandenburgisches Vorschriftensystem, bravors.brandenburg.de) am 09.12.2026.",
+  "sources": [
+    "BbgSchulG · Brandenburgisches Schulgesetz in der Fassung der Bekanntmachung vom 2. August 2002 (GVBl. I S. 78), zuletzt geändert durch Artikel 1 des Gesetzes vom 29. Januar 2026 (GVBl. I Nr. 1)",
+    "Sek I-V · Sekundarstufe I-Verordnung vom 6. August 2026 (GVBl. II Nr. 35)",
+    "GOSTV · Gymnasiale-Oberstufe-Verordnung vom 21. August 2009, zuletzt geändert durch Verordnung vom 16. Juni 2025",
+    "VV-Leistungsbewertung · Verwaltungsvorschriften zur Leistungsbewertung in den Schulen des Landes Brandenburg vom 21. Juli 2011, zuletzt geändert durch Verwaltungsvorschrift vom 18. August 2025",
+    "VV-GOSTV · Verwaltungsvorschriften zur Gymnasiale-Oberstufe-Verordnung vom 12. April 2011",
+    "DSV · Datenschutzverordnung Schulwesen vom 15. August 2012 (GVBl. II Nr. 72), zuletzt geändert durch Artikel 21 des Gesetzes vom 30. November 2026 (GVBl. I Nr. 33)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "schulg-57-2",
+          "title": "§ 57 Abs. 2 BbgSchulG",
+          "source": "BbgSchulG in der Fassung vom 2. August 2002",
+          "text": "„Grundlage der Leistungsbewertung sind alle im Zusammenhang mit dem Unterricht erbrachten Leistungen, insbesondere schriftliche Arbeiten, mündliche Beiträge und praktische Leistungen. Die Leistungen bei der Mitarbeit im Unterricht sind für die Beurteilung ebenso zu berücksichtigen wie die übrigen Leistungen.“",
+          "in_app": "NoKuS rechnet einen Vorschlag aus; die Note setzt du selbst. Die Herleitung im Notenbaum hilft dir, die Note zu begründen."
+        },
+        {
+          "id": "vv-lb-5-6",
+          "title": "VV-Leistungsbewertung Nr. 5 Abs. 2 und 6",
+          "source": "VV-Leistungsbewertung vom 21. Juli 2011",
+          "text": "„(2) Werden Noten auf der Grundlage mehrerer einzelner Leistungen ermittelt, bestimmt sich das Gewicht der jeweiligen einzelnen Leistung an deren Umfang und Anforderungen. … (6) In der Sekundarstufe I gehen schriftliche Arbeiten gemäß Nummer 8 mit 25 Prozent in die abschließende Leistungsbewertung ein. In der Jahrgangsstufe 10 an Gymnasien gehen schriftliche Arbeiten gemäß Nummer 8 in den sonstigen Fächern (vgl. Anlage) mit einem Anteil von 25 Prozent in die abschließende Leistungsbewertung ein.“",
+          "in_app": "Die Vorlage setzt „Schriftlich“ auf 25 Prozent. Sie ist nicht gesperrt, weil für die Jahrgangsstufe 10 am Gymnasium die Anlage zur VV festlegt, welche Fächer „sonstige Fächer“ sind; NoKuS hat diese Anlage noch nicht gelesen. Prüfe den Anteil in Jahrgangsstufe 10 mit deiner Fachkonferenz."
+        },
+        {
+          "id": "seki-13-6",
+          "title": "§ 13 Abs. 6 Sek I-V",
+          "source": "Sek I-V vom 6. August 2026",
+          "text": "„Am Ende des Schuljahres erfolgt die abschließende Leistungsbewertung in einem Fach oder Lernbereich, indem die Leistungen des gesamten Schuljahres zugrunde gelegt werden (Jahresnote). Dabei sind die Leistungen und Leistungsentwicklung der Schülerin oder des Schülers im Verlauf des zweiten Schulhalbjahres besonders zu berücksichtigen.“",
+          "in_app": "Die Jahresnote rechnet NoKuS über beide Halbjahre. Wie stark das zweite Halbjahr zählt, entscheidest du beim Festsetzen der Note."
+        }
+      ]
+    },
+    {
+      "title": "Versetzung und Benachrichtigung",
+      "norms": [
+        {
+          "id": "seki-45-3",
+          "title": "§ 45 Abs. 3 Sek I-V",
+          "source": "Sek I-V vom 6. August 2026",
+          "text": "„Versetzt wird, wer 1. in jedem Fach mindestens ausreichende Leistungen erreicht hat oder 2. bei ansonsten mindestens ausreichenden Leistungen höchstens zwei mangelhafte Leistungen aufweist. Dabei müssen in den Fächern Deutsch, Mathematik und einer Fremdsprache mindestens ausreichende Leistungen erreicht werden.“",
+          "in_app": "NoKuS zeigt eine Frist, sobald eine Note unter „ausreichend“ liegt. Ob die Versetzung insgesamt gefährdet ist, entscheidet die Klassenkonferenz."
+        },
+        {
+          "id": "vv-lb-4-3",
+          "title": "VV-Leistungsbewertung Nr. 4 Abs. 3",
+          "source": "VV-Leistungsbewertung vom 21. Juli 2011",
+          "text": "„Ist in den Jahrgangsstufen 3 bis 10 auf Grund der Leistungen im ersten Schulhalbjahr die Versetzung zum Schuljahresende gefährdet, ist ein entsprechender Vermerk in das Zeugnis zum Schulhalbjahr aufzunehmen. Zeichnet sich erst im zweiten Schulhalbjahr ab, dass die Versetzung gefährdet ist, sind die Eltern schriftlich zu benachrichtigen und zu einem Beratungsgespräch einzuladen. Die Benachrichtigung erfolgt in der Regel zehn Wochen vor der Zeugnisausgabe. Auf etwaige besondere Folgen einer Nichtversetzung ist hinzuweisen. Unterbleibt der Zeugnisvermerk oder die erforderliche Benachrichtigung, so kann daraus kein Anspruch auf Versetzung hergeleitet werden.“",
+          "in_app": "Im 1. Halbjahr erinnert NoKuS an den Vermerk im Halbjahreszeugnis. Im 2. Halbjahr nennt es als Frist zehn Wochen vor dem letzten Schultag vor den Sommerferien; den Termin der Zeugnisausgabe kennt NoKuS nicht genauer. In der Qualifikationsphase zeigt NoKuS keine Fristen."
+        },
+        {
+          "id": "vv-lb-4-2",
+          "title": "VV-Leistungsbewertung Nr. 4 Abs. 2",
+          "source": "VV-Leistungsbewertung vom 21. Juli 2011",
+          "text": "„Die Lehrkraft ist verpflichtet, eine Schülerin oder einen Schüler bei deutlicher Veränderung des Leistungsstandes sowie im Falle einer zu erwartenden nicht ausreichenden abschließenden Leistungsbewertung rechtzeitig zu informieren und mit ihr oder ihm Möglichkeiten der Leistungsverbesserung zu beraten.“",
+          "in_app": "Diese Beratung gilt auch in der Oberstufe. NoKuS setzt dafür keine Frist."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "gostv-1-2",
+          "title": "§ 1 Abs. 2 GOSTV",
+          "source": "GOSTV vom 21. August 2009",
+          "text": "„Die gymnasiale Oberstufe … umfasst an Gymnasien die Jahrgangsstufen 11 und 12. An Gymnasien bildet die Jahrgangsstufe 10 den Abschluss der Sekundarstufe I und gilt zugleich als Einführungsphase in die gymnasiale Oberstufe.“",
+          "in_app": "Jahrgangsstufe 10 rechnet NoKuS mit Noten wie die Sek I; 11 und 12 sind Qualifikationsphase mit Punkten."
+        },
+        {
+          "id": "gostv-11-1",
+          "title": "§ 11 Abs. 1 und 4 GOSTV",
+          "source": "GOSTV vom 21. August 2009",
+          "text": "„(1) Für jeden Halbjahreskurs ist eine Kursabschlussnote zu bilden. Klausuren, ein Anderer Leistungsnachweis gemäß § 12 Absatz 2 und eine mündliche Leistungsfeststellung gemäß § 12 Absatz 3 gehen jeweils zu einem Drittel in die Kursabschlussnote ein. … (4) In der gymnasialen Oberstufe werden Leistungen durch Noten mit Tendenz und zusätzlich durch Punkte von 15 bis null bewertet.“",
+          "in_app": "Die Klausuren zählen ein Drittel; dieser Anteil ist gesperrt. Einen Anderen Leistungsnachweis oder eine mündliche Leistungsfeststellung trägst du unter „Weitere“ ein und gewichtest sie dort so, dass sie ebenfalls ein Drittel ausmachen."
+        },
+        {
+          "id": "vv-gostv-9-3",
+          "title": "VV-GOSTV Nr. 9 Abs. 3",
+          "source": "VV-GOSTV vom 12. April 2011",
+          "text": "„Die Lehrkraft ist verpflichtet, die Schülerinnen und Schüler zu Beginn eines jeden Schulhalbjahres über die Zahl und Art der geforderten Klausuren und über weitere Leistungsnachweise sowie deren Gewichtung zu informieren.“",
+          "in_app": "Die Gewichtung im Notenbaum kannst du so, wie sie ist, zu Beginn des Halbjahres bekanntgeben."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "dsv-4-1",
+          "title": "§ 4 Abs. 1 DSV",
+          "source": "DSV vom 15. August 2012",
+          "text": "„Zur Verarbeitung personenbezogener Daten innerhalb der Schule sind grundsätzlich nur von der Schule zur Verfügung gestellte Datenverarbeitungsgeräte einzusetzen. Erfolgt die Verarbeitung personenbezogener Daten innerhalb der Schule auf privaten Datenverarbeitungsgeräten, gilt § 5 entsprechend.“",
+          "in_app": "Ein privates iPad oder einen privaten PC nutzt du nur mit Gestattung der Schulleitung, auch innerhalb der Schule."
+        },
+        {
+          "id": "dsv-5-1",
+          "title": "§ 5 DSV",
+          "source": "DSV vom 15. August 2012",
+          "text": "„(1) Die Schulleitung kann Lehrkräften, sonstigem pädagogischen Personal und Schulassistenzkräften gestatten, personenbezogene Daten außerhalb der Schule zu verarbeiten, soweit dies zur Erfüllung ihrer dienstlichen Aufgaben erforderlich ist. Die Gestattung ist zu dokumentieren. Die §§ 11 und 12 bleiben unberührt. (2) Wird ein Zugriff unberechtigter Dritter oder ein Verstoß gegen datenschutzrechtliche Bestimmungen festgestellt, ist die Genehmigung unverzüglich zu widerrufen.“",
+          "in_app": "Die Datenschutzdokumentation von NoKuS ist als Anlage zur Gestattung gedacht. Die Datenbank liegt verschlüsselt auf deinem Gerät (SQLCipher, AES-256), der Schlüssel im Schlüsselbund des iPad bzw. über Windows DPAPI."
+        },
+        {
+          "id": "dsv-12-1",
+          "title": "§ 12 Abs. 1 DSV",
+          "source": "DSV vom 15. August 2012",
+          "text": "„… Für die Speicherung in Dateisystemen und die Aufbewahrung von Akten in der Schule gelten als Fristen für … 3. Klassen- oder Kurs- sowie Notenbücher drei Jahre, … Alle in Dateisystemen gespeicherten oder in Akten aufbewahrten sonstigen personenbezogenen Daten von Schülerinnen, Schülern und deren Eltern sind nach Abschluss des Zwecks, für den sie erhoben wurden, zu löschen oder zu vernichten, spätestens zu dem Zeitpunkt, zu dem die Schülerin oder der Schüler die Schule verlässt.“",
+          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Die drei Jahre für Notenbücher betreffen die Bücher der Schule; kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch gilt."
+        }
+      ]
+    }
+  ]
+}

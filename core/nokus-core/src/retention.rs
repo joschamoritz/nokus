@@ -88,6 +88,9 @@ pub fn deadline_for(end: Date) -> Date {
 ///   Satz 4 ThürSchulO). Die Fristen in § 136 Abs. 8 und 9 (Notenbücher zwei Jahre nach der
 ///   Einschränkung ein Jahr nach dem Schulabgang) gelten für die Akten der Schule. NoKuS rechnet
 ///   wie in Sachsen mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
+/// - Brandenburg: sonstige Daten „nach Abschluss des Zwecks, für den sie erhoben wurden“ löschen,
+///   spätestens beim Verlassen der Schule (§ 12 Abs. 1 Satz 3 DSV); Notenbücher drei Jahre
+///   (Nr. 3) betreffen die Schule. Auslegung wie Thüringen: Ende des Schuljahres plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -100,7 +103,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -149,6 +152,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "TH" => (
             "§ 136 Abs. 10 Satz 4 ThürSchulO",
             "Gelöscht wird, sobald du die Daten für deine Aufgabe nicht mehr brauchst (§ 136 Abs. 10 Satz 4 ThürSchulO). Eine feste Frist für die Unterlagen der Lehrkraft gibt es in Thüringen nicht; die Aufbewahrungsfristen für Notenbücher (§ 136 Abs. 9) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch der Schule gilt. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "BB" => (
+            "§ 12 Abs. 1 DSV",
+            "Sonstige personenbezogene Daten sind nach Abschluss des Zwecks zu löschen, spätestens wenn die Person die Schule verlässt (§ 12 Abs. 1 Satz 3 DSV). Die drei Jahre für Notenbücher (§ 12 Abs. 1 Nr. 3 DSV) gelten für die Bücher der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch der Schule gilt. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -491,6 +498,12 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("TH").0, "§ 136 Abs. 10 Satz 4 ThürSchulO");
+        // Brandenburg: Abschluss des Zwecks (§ 12 Abs. 1 Satz 3 DSV), Auslegung wie TH
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "BB"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("BB").0, "§ 12 Abs. 1 DSV");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

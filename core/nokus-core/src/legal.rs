@@ -59,6 +59,9 @@ const DATA_SN: &str = include_str!("../data/legal_sn.json");
 /// 08.12.2026 (`10 Recherche/Rechtsregeln Schleswig-Holstein.md`).
 const DATA_SH: &str = include_str!("../data/legal_sh.json");
 const DATA_TH: &str = include_str!("../data/legal_th.json");
+/// Brandenburg (Gymnasium: BbgSchulG, Sek I-V, GOSTV, VV-Leistungsbewertung, VV-GOSTV, DSV),
+/// wörtlich geprüft am 09.12.2026 (`10 Recherche/Rechtsregeln Brandenburg.md`).
+const DATA_BB: &str = include_str!("../data/legal_bb.json");
 
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
@@ -78,6 +81,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
         "SN" => Some(serde_json::from_str(DATA_SN).expect("legal_sn.json ist gültig (Test)")),
         "SH" => Some(serde_json::from_str(DATA_SH).expect("legal_sh.json ist gültig (Test)")),
         "TH" => Some(serde_json::from_str(DATA_TH).expect("legal_th.json ist gültig (Test)")),
+        "BB" => Some(serde_json::from_str(DATA_BB).expect("legal_bb.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -303,6 +307,30 @@ mod tests {
             "schulo-136-6",
             "vwv-2000-private-geraete",
             "schulo-136-10",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
+    }
+
+    #[test]
+    fn brandenburg_gymnasium() {
+        let b = legal_basis_for("BB").unwrap();
+        assert!(b.note.contains("Gymnasien in Brandenburg"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "vv-lb-4-3",
+            "vv-lb-5-6",
+            "gostv-11-1",
+            "dsv-5-1",
+            "dsv-12-1",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
         }

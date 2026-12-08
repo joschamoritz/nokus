@@ -139,8 +139,16 @@ impl Store {
         let by = land == "BY";
         // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
         // Leistungen des Schuljahres
-        let whole_year = by || land == "BW" || land == "SN" || land == "SH" || land == "TH";
-        let (norm_title, norm_text) = if land == "TH" {
+        let whole_year =
+            by || land == "BW" || land == "SN" || land == "SH" || land == "TH" || land == "BB";
+        let (norm_title, norm_text) = if land == "BB" {
+            // Brandenburg: Jahresnote aus den Leistungen des gesamten Schuljahres, das zweite
+            // Halbjahr besonders berücksichtigt (§ 13 Abs. 6 Sek I-V); Jg. 10 ist Sek I
+            (
+                "Brandenburg · § 13 Abs. 6 Sek I-V".to_string(),
+                "„Am Ende des Schuljahres erfolgt die abschließende Leistungsbewertung in einem Fach oder Lernbereich, indem die Leistungen des gesamten Schuljahres zugrunde gelegt werden (Jahresnote). Dabei sind die Leistungen und Leistungsentwicklung der Schülerin oder des Schülers im Verlauf des zweiten Schulhalbjahres besonders zu berücksichtigen.“ (§ 13 Abs. 6 Sek I-V) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die besondere Berücksichtigung des zweiten Halbjahres ist deine pädagogische Entscheidung beim Festsetzen der Note.".to_string(),
+            )
+        } else if land == "TH" {
             // Thüringen: Bewertung der „gesamten während eines Schuljahres“ erbrachten Leistungen
             // (§ 48 Abs. 2 ThürSchulG, § 59 Abs. 1 ThürSchulO); gilt auch in der
             // Einführungsphase (Klasse 10), Punkte erst in der Qualifikationsphase (§ 74 Abs. 1)
@@ -740,6 +748,28 @@ mod tests {
             assert_eq!(o.rows[0].proposal.as_ref().unwrap().label, "2");
         }
         // Qualifikationsphase: Kurshalbjahre, keine Jahresnote
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn brandenburg_jahresnote_ueber_das_ganze_schuljahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("b.db"), &[13; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BB",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        let c = s.create_course(y.id, "10 Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 13 Abs. 6 Sek I-V"));
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }

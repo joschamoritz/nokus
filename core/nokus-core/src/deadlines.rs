@@ -199,6 +199,7 @@ impl Store {
         let sl = land == "SL";
         let sh = land == "SH";
         let th = land == "TH";
+        let bb = land == "BB";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -238,7 +239,9 @@ impl Store {
                 // Schleswig-Holstein: in der Oberstufe nur die regelmäßige Prüfung der
                 // Abiturzulassung mit Beratung (§ 3 Abs. 3 OAPVO), ohne Frist.
                 // Thüringen: in der Qualifikationsphase keine Versetzung (§ 81 Abs. 2 ThürSchulO).
-                if ni || by || bw || he || rp || sl || sh || th {
+                // Brandenburg: Vermerk und Benachrichtigung nur in den Jahrgangsstufen 3 bis 10
+                // (VV-Leistungsbewertung Nr. 4 Abs. 3), keine Quartalsrückmeldung in der GOSTV.
+                if ni || by || bw || he || rp || sl || sh || th || bb {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -272,7 +275,8 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl || th) && stage == crate::laender::Stage::Qualifikation)
+                || ((by || bw || rp || sl || th || bb)
+                    && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
                 continue;
@@ -403,6 +407,17 @@ impl Store {
                             report_day(&land, s2, e2) - Duration::weeks(8),
                             "§ 23 Abs. 2 VOGSV",
                         )
+                    } else if bb {
+                        // zeichnet sich die Gefährdung „erst im zweiten Schulhalbjahr“ ab:
+                        // schriftliche Benachrichtigung mit Einladung zum Beratungsgespräch, „in
+                        // der Regel zehn Wochen vor der Zeugnisausgabe“ (VV-Leistungsbewertung
+                        // Nr. 4 Abs. 3 Satz 2, 3)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            report_day(&land, s2, e2) - Duration::weeks(10),
+                            "VV-Leistungsbewertung Nr. 4 Abs. 3",
+                        )
                     } else if th {
                         // § 18 Abs. 1 ThürSchulO: „möglichst frühzeitig“ schriftlich, keine feste
                         // Frist; ein Versäumnis begründet kein Recht auf Versetzung (Satz 2)
@@ -458,6 +473,16 @@ impl Store {
                     )
                 } else if sh {
                     item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 1 Nr. 3 ZVO")
+                } else if bb {
+                    // Vermerk im Zeugnis zum Schulhalbjahr in den Jahrgangsstufen 3 bis 10
+                    // (VV-Leistungsbewertung Nr. 4 Abs. 3 Satz 1); Jg. 10 ist am Gymnasium
+                    // Sek I und Einführungsphase zugleich (§ 44 Abs. 1 Sek I-V)
+                    item(
+                        DeadlineKind::Vermerk,
+                        None,
+                        e1,
+                        "VV-Leistungsbewertung Nr. 4 Abs. 3",
+                    )
                 } else if th && ef {
                     item(
                         DeadlineKind::Vermerk,
@@ -1261,6 +1286,76 @@ mod tests {
                 date!(2027 - 03 - 01),
                 "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)"
             )
+        );
+    }
+
+    #[test]
+    fn brandenburg_vermerk_und_benachrichtigung_zehn_wochen_vorher() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("b.db"), &[17; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BB",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let mut eight = None;
+        for label in ["8a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+            let ka = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+            if label == "8a Deutsch" {
+                eight = Some((c.id, anna));
+            }
+        }
+        // Jg. 3–10 Vermerk im Halbjahreszeugnis; 11 ist Qualifikationsphase
+        let mut d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0].course_label, "10 Deutsch");
+        assert_eq!(d[1].course_label, "8a Deutsch");
+        assert_eq!(d[1].kind, DeadlineKind::Vermerk);
+        assert_eq!(d[1].norm, "VV-Leistungsbewertung Nr. 4 Abs. 3");
+        // 2. Halbjahr: Sommerferien ab 01.07.2027, Zeugnisausgabe 30.06., zehn Wochen vorher
+        let (c8, anna) = eight.unwrap();
+        s.set_grade(c8, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c8, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline),
+            (DeadlineKind::Mahnung, date!(2027 - 04 - 21))
         );
     }
 }

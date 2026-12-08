@@ -58,7 +58,12 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// TH: geprüft am 09.12.2026 an landesrecht.thueringen.de, Gymnasium G8 (ThürSchulG,
 /// ThürSchulO; Oberstufe 10–12, kein G9-Wechsel bekannt) (`10 Recherche/Rechtsregeln Thüringen.md`);
 /// private Geräte zusätzlich VwV TMBJS vom 05.05.2000 (zitiert nach TLfDI, Wortlaut nicht öffentlich).
-pub const LEGAL_CHECKED: [&str; 10] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH"];
+/// BB: geprüft am 09.12.2026 an bravors.brandenburg.de, Gymnasium Jg. 7–12 (BbgSchulG, Sek I-V
+/// vom 06.08.2026, GOSTV, VV-Leistungsbewertung, VV-GOSTV, DSV)
+/// (`10 Recherche/Rechtsregeln Brandenburg.md`).
+pub const LEGAL_CHECKED: [&str; 11] = [
+    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB",
+];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -450,6 +455,11 @@ pub fn stage(land: &str, label: &str) -> Stage {
             // (§ 7 Abs. 4 ThürSchulG)
             ("TH", "10") => return Stage::Einfuehrung,
             ("TH", "11" | "12") => return Stage::Qualifikation,
+            // Brandenburg (Gymnasium): Jahrgangsstufe 10 ist Abschluss der Sek I und zugleich
+            // Einführungsphase, 11 und 12 sind Qualifikationsphase (§ 44 Abs. 1 Sek I-V,
+            // § 1 Abs. 2 GOSTV)
+            ("BB", "10") => return Stage::Einfuehrung,
+            ("BB", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -693,6 +703,11 @@ mod tests {
         assert_eq!(stage("TH", "10b Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("TH", "11 Deutsch eA"), Stage::Qualifikation);
         assert_eq!(stage("TH", "12 Geschichte"), Stage::Qualifikation);
+        // Brandenburg: 10 Einführungsphase, 11/12 Qualifikationsphase (§ 44 Abs. 1 Sek I-V)
+        assert_eq!(stage("BB", "9b Deutsch"), Stage::SekI);
+        assert_eq!(stage("BB", "10a Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("BB", "12 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("BB"));
         assert!(legal_checked("TH"));
     }
 
