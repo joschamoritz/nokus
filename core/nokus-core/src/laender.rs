@@ -40,7 +40,7 @@ pub const LAENDER: [(&str, &str); 16] = [
 pub const LEGAL_CHECKED: [&str; 1] = ["NW"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
-/// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026).
+/// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
 const FERIEN: &[(&str, i32, &str)] = &[
     (
         "BB",
@@ -196,6 +196,11 @@ const FERIEN: &[(&str, i32, &str)] = &[
         "MV",
         2028,
         include_str!("../data/ferien/ferien_mv_2028-29.ics"),
+    ),
+    (
+        "MV",
+        2029,
+        include_str!("../data/ferien/ferien_mv_2029-30.ics"),
     ),
     (
         "NI",
@@ -646,9 +651,40 @@ mod tests {
                 );
             }
         }
-        // MV und TH: 2029/30 nicht amtlich festgelegt
-        assert!(holidays("MV", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).is_none());
+        // TH: 2029/30 nicht amtlich greifbar
+
         assert!(holidays("TH", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).is_none());
+    }
+
+    #[test]
+    fn ferien_mv_nach_afervo() {
+        // AFerVO 2024/2030 M-V i. d. F. vom 06.08.2025, § 1 Nr. 1 e/f und § 3 Nr. 1 e/f
+        let mv28 = holidays("MV", date!(2028 - 08 - 01), date!(2029 - 07 - 31)).unwrap();
+        assert!(mv28.iter().any(|h| h.label == "Sommerferien"
+            && h.start == date!(2029 - 06 - 18)
+            && h.end == date!(2029 - 07 - 28)));
+        assert!(mv28
+            .iter()
+            .any(|h| h.start == date!(2029 - 03 - 09) && h.end == date!(2029 - 03 - 09)));
+        let mv29 = holidays("MV", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).unwrap();
+        assert!(mv29.iter().any(|h| h.label == "Herbstferien"
+            && h.start == date!(2029 - 10 - 22)
+            && h.end == date!(2029 - 10 - 27)));
+        assert!(mv29.iter().any(|h| h.label == "Osterferien"
+            && h.start == date!(2030 - 04 - 17)
+            && h.end == date!(2030 - 04 - 26)));
+        assert!(mv29
+            .iter()
+            .any(|h| h.start == date!(2030 - 05 - 31) && h.end == date!(2030 - 05 - 31)));
+        assert!(mv29.iter().any(|h| h.label == "Sommerferien"
+            && h.start == date!(2030 - 07 - 01)
+            && h.end == date!(2030 - 08 - 10)));
+        assert!(laender()
+            .iter()
+            .find(|l| l.code == "MV")
+            .unwrap()
+            .holiday_years
+            .contains(&"2029/30".to_string()));
     }
 
     #[test]

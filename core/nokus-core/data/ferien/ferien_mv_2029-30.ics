@@ -1,0 +1,79 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NoKuS//Ferien MV//DE
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Ferien MV 2029-30
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-1@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20291022
+DTEND;VALUE=DATE:20291028
+SUMMARY:Herbstferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-2@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20291029
+DTEND;VALUE=DATE:20291030
+SUMMARY:Zusätzlicher feststehender Ferientag
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-3@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20291030
+DTEND;VALUE=DATE:20291031
+SUMMARY:Zusätzlicher feststehender Ferientag
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-4@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20291221
+DTEND;VALUE=DATE:20300105
+SUMMARY:Weihnachtsferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-5@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20300204
+DTEND;VALUE=DATE:20300216
+SUMMARY:Winterferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-6@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20300417
+DTEND;VALUE=DATE:20300427
+SUMMARY:Osterferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-7@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20300531
+DTEND;VALUE=DATE:20300601
+SUMMARY:Zusätzlicher feststehender Ferientag
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-8@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20300607
+DTEND;VALUE=DATE:20300612
+SUMMARY:Pfingstferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+BEGIN:VEVENT
+UID:ferien-mv-2029-30-9@nokus
+DTSTAMP:20261208T000000Z
+DTSTART;VALUE=DATE:20300701
+DTEND;VALUE=DATE:20300811
+SUMMARY:Sommerferien
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 f) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
+END:VEVENT
+END:VCALENDAR

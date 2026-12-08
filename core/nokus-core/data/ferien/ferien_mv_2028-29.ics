@@ -6,90 +6,90 @@ METHOD:PUBLISH
 X-WR-CALNAME:Ferien MV 2028-29
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-1@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20281002
 DTEND;VALUE=DATE:20281003
 SUMMARY:Zusätzlicher feststehender Ferientag
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-2@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20281023
 DTEND;VALUE=DATE:20281029
 SUMMARY:Herbstferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-3@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20281030
 DTEND;VALUE=DATE:20281031
 SUMMARY:Zusätzlicher feststehender Ferientag
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-4@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20281222
 DTEND;VALUE=DATE:20290103
 SUMMARY:Weihnachtsferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-5@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290205
 DTEND;VALUE=DATE:20290217
 SUMMARY:Winterferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-6@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290309
 DTEND;VALUE=DATE:20290310
 SUMMARY:Zusätzlicher feststehender Ferientag
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-7@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290328
 DTEND;VALUE=DATE:20290407
 SUMMARY:Osterferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-8@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290430
 DTEND;VALUE=DATE:20290501
 SUMMARY:Zusätzlicher feststehender Ferientag
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-9@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290511
 DTEND;VALUE=DATE:20290512
 SUMMARY:Zusätzlicher feststehender Ferientag
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 3 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-10@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290518
 DTEND;VALUE=DATE:20290523
 SUMMARY:Pfingstferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-mv-2028-29-11@nokus
-DTSTAMP:20261207T000000Z
+DTSTAMP:20261208T000000Z
 DTSTART;VALUE=DATE:20290618
 DTEND;VALUE=DATE:20290729
 SUMMARY:Sommerferien
-DESCRIPTION:Quelle: KMK-Ferienübersicht 2028/2029 (Stand 09.10.2025\, Angaben des Landes M-V); Ministerium M-V veröffentlicht dieses Schuljahr noch nicht
+DESCRIPTION:Quelle: AFerVO 2024/2030 M-V vom 20.07.2022\, zuletzt geändert durch VO vom 06.08.2025 (Mittl.bl. BM M-V 2025 S. 148)\, § 1 Nr. 1 e) (landesrecht-mv.de\, Gesamtausgabe gültig ab 16.08.2025\, abgerufen 08.12.2026)
 END:VEVENT
 END:VCALENDAR
