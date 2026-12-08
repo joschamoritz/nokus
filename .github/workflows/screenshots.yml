@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: macos-26
+    # Image mit Xcode 27 (iOS-27-SDK): Pflicht für App Store Connect ab April 2027
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
