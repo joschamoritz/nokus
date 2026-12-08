@@ -329,7 +329,7 @@ struct SyncSettingsView: View {
                 Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem iPad durch diese Kopie und schaltet den Abgleich aus.")
             }
         }
-        .navigationTitle("Abgleich mit dem PC")
+        .navigationTitle("Abgleich (WLAN oder Cloud)")
         .onAppear {
             pairing = model.pcPairing
             model.refreshPcConflicts()

@@ -916,6 +916,19 @@ impl NokusStore {
         undo_token(&u)
     }
 
+    /// Verspätung in Minuten setzen (macht die Person zu „verspätet“). Rückgängig-Zeichen.
+    pub fn set_late_minutes(
+        &self,
+        lesson_id: String,
+        person_id: String,
+        minutes: u32,
+    ) -> Result<String, NokusError> {
+        let u = self
+            .lock()?
+            .set_late_minutes(id(&lesson_id)?, id(&person_id)?, minutes)?;
+        undo_token(&u)
+    }
+
     /// Eindruck setzen (`value` = "++", "+", "o", "-", "--") oder mit `None` entfernen.
     pub fn set_impression(
         &self,
@@ -1712,6 +1725,18 @@ impl NokusStore {
             .end_membership(id(&course_id)?, id(&person_id)?, d)?)
     }
 
+    /// Einträge zu einer Person (0 = sie kann gelöscht werden).
+    pub fn person_entry_count(&self, person_id: String) -> Result<i64, NokusError> {
+        Ok(self.lock()?.person_entry_count(id(&person_id)?)?)
+    }
+
+    /// Person ohne Einträge aus der Lerngruppe löschen (sonst Fehler → austragen).
+    pub fn delete_person(&self, course_id: String, person_id: String) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .delete_person(id(&course_id)?, id(&person_id)?)?)
+    }
+
     pub fn rename_person(
         &self,
         person_id: String,
@@ -2230,7 +2255,9 @@ impl NokusStore {
 
 // ---------------------------------------------------------------- Thema aus Obsidian
 
-/// Ein Stundenentwurf aus dem Vault: Pfad und **nur das Frontmatter** (mit den `---`-Zeilen).
+/// Eine Notiz aus dem Vault: Pfad und Frontmatter (mit den `---`-Zeilen). Bei Stundenentwürfen
+/// zusätzlich der Anfang des Textes (bis 32 KB), damit das Thema wie im Wochen-Dashboard aus
+/// „Thema der Stunde“ bzw. der H1 kommt (Feldname aus Kompatibilität unverändert).
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PlanNoteInput {
     pub path: String,

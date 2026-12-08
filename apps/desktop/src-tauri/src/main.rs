@@ -700,10 +700,13 @@ fn call_on(
         memberships(course_id: String),
         add_person(course_id: String, last_name: String, first_name: String, valid_from: String),
         end_membership(course_id: String, person_id: String, last_day: Option<String>),
+        person_entry_count(person_id: String),
+        delete_person(course_id: String, person_id: String),
         rename_person(person_id: String, last_name: String, first_name: String),
         lessons_on(day: String),
         roster(lesson_id: String),
         cycle_attendance(lesson_id: String, person_id: String, late_minutes: u32),
+        set_late_minutes(lesson_id: String, person_id: String, minutes: u32),
         set_impression(lesson_id: String, person_id: String, value: Option<String>, comment: Option<String>),
         toggle_mark(lesson_id: String, person_id: String, kind: String),
         set_lesson_status(lesson_id: String, status: String, note: Option<String>),
@@ -1016,9 +1019,9 @@ fn write_bytes(path: String, data: Vec<u8>) -> Result<(), String> {
     std::fs::write(&path, data).map_err(err)
 }
 
-/// Kopf (Frontmatter) aller Markdown-Notizen unter `dir` – wie am iPad: nur die ersten 8 KB je
-/// Datei, YAML zwischen `---` oder Logseq-Eigenschaften `schlüssel:: wert`. Der Rest der Notiz
-/// wird nicht gelesen; NoKuS schreibt nie in den Ordner.
+/// Kopf (Frontmatter) aller Markdown-Notizen unter `dir` – wie am iPad: die ersten 32 KB je
+/// Datei, YAML zwischen `---` oder Logseq-Eigenschaften `schlüssel:: wert`. Bei Stundenentwürfen
+/// geht der gelesene Anfang mit, damit der Kern das Thema findet. NoKuS schreibt nie in den Ordner.
 fn note_heads(dir: &std::path::Path) -> Vec<nokus_ffi::PlanNoteInput> {
     use std::io::Read;
     fn walk(root: &std::path::Path, d: &std::path::Path, out: &mut Vec<nokus_ffi::PlanNoteInput>) {
@@ -1038,11 +1041,11 @@ fn note_heads(dir: &std::path::Path) -> Vec<nokus_ffi::PlanNoteInput> {
             if !name.to_lowercase().ends_with(".md") {
                 continue;
             }
-            let mut buf = vec![0u8; 8192];
-            let n = std::fs::File::open(&path)
-                .and_then(|mut f| f.read(&mut buf))
-                .unwrap_or(0);
-            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+            // 32 KB: reicht für Frontmatter und den Abschnitt „Thema der Stunde“
+            let mut buf = Vec::new();
+            let _ =
+                std::fs::File::open(&path).and_then(|f| f.take(32 * 1024).read_to_end(&mut buf));
+            let text = String::from_utf8_lossy(&buf).to_string();
             let all: Vec<&str> = text.split('\n').collect();
             let mut lines: Vec<&str> = Vec::new();
             if text.starts_with("---") {
@@ -1067,9 +1070,16 @@ fn note_heads(dir: &std::path::Path) -> Vec<nokus_ffi::PlanNoteInput> {
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
+            let head = lines.join("\n");
+            // Stundenentwürfe mit Text (für das Thema), alle anderen nur mit dem Kopf
+            let frontmatter = if head.contains("Stundenentwurf") {
+                text
+            } else {
+                head
+            };
             out.push(nokus_ffi::PlanNoteInput {
                 path: rel,
-                frontmatter: lines.join("\n"),
+                frontmatter,
             });
         }
     }
@@ -1518,8 +1528,10 @@ mod tests {
         assert_eq!(heads.len(), 2);
         assert_eq!(heads[0].path, "9b/DS1.md");
         assert!(heads[0].frontmatter.contains("kurs: 9b Deutsch"));
-        assert!(!heads[0].frontmatter.contains("Geheimer"));
+        // Stundenentwurf: Text geht für das Thema mit; andere Notizen nur der Kopf
+        assert!(heads[0].frontmatter.contains("Geheimer"));
         assert!(heads[1].frontmatter.contains("datum:: 2026-12-02"));
+        assert!(!heads[1].frontmatter.contains("Text"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

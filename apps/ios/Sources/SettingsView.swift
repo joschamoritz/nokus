@@ -39,9 +39,11 @@ struct SettingsView: View {
             // 1. Am häufigsten
             Section {
                 NavigationLink { SyncSettingsView(model: model) } label: {
-                    LabeledContent("Abgleich mit dem PC", value: model.isDemo ? "im Beispiel gesperrt" : syncStatus)
+                    LabeledContent("Abgleich (WLAN oder Cloud)", value: model.isDemo ? "im Beispiel gesperrt" : syncStatus)
                 }
                 .disabled(model.isDemo)
+            } footer: {
+                Text("Gleicht dieses iPad mit NoKuS auf deinem PC ab – direkt im WLAN oder über einen Cloud-Ordner wie iCloud Drive oder OneDrive.")
             }
 
             // 2. Gelegentlich im Schuljahr

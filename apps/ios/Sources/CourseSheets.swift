@@ -67,12 +67,14 @@ struct MembersSheet: View {
     @State private var newLast = ""
     @State private var newFirst = ""
     @State private var editing: MembershipInfo?
+    @State private var deleting: MembershipInfo?
+    @State private var blocked: (p: MembershipInfo, count: Int64)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("\(people.filter { $0.validTo == nil }.count) Personen") {
+                Section {
                     ForEach(Array(people.filter { $0.validTo == nil }.enumerated()), id: \.element.personId) { i, p in
                         Button { editing = p } label: {
                             HStack(spacing: 8) {
@@ -81,7 +83,14 @@ struct MembersSheet: View {
                                 Text("\(p.lastName), \(p.firstName)").foregroundStyle(.primary)
                             }
                         }
+                        .swipeActions(edge: .trailing) {
+                            Button("Löschen", role: .destructive) { askDelete(p) }
+                        }
                     }
+                } header: {
+                    Text("\(people.filter { $0.validTo == nil }.count) Personen")
+                } footer: {
+                    Text("Nach links wischen löscht eine Person ohne Einträge, z. B. einen falsch eingelesenen Namen. Wer schon Einträge hat, wird ausgetragen (antippen).")
                 }
                 let left = people.filter { $0.validTo != nil }
                 if !left.isEmpty {
@@ -90,6 +99,9 @@ struct MembersSheet: View {
                             Button { editing = p } label: {
                                 LabeledContent("\(p.lastName), \(p.firstName)", value: "bis \(ISODay.short(p.validTo ?? ""))")
                                     .foregroundStyle(Theme.text2)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button("Löschen", role: .destructive) { askDelete(p) }
                             }
                         }
                     }
@@ -118,7 +130,33 @@ struct MembersSheet: View {
             .sheet(item: Binding(get: { editing.map { PersonBox(p: $0) } }, set: { editing = $0?.p }), onDismiss: refresh) { box in
                 PersonEditor(app: app, course: course, person: box.p)
             }
+            .confirmationDialog(deleting.map { "\($0.firstName) \($0.lastName) löschen?" } ?? "",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    if let p = deleting,
+                       app.perform({ try $0.deletePerson(courseId: course.id, personId: p.personId) }) != nil {
+                        refresh()
+                    }
+                    deleting = nil
+                }
+            } message: {
+                Text("Die Person hat noch keine Einträge und verschwindet ganz aus \(course.label).")
+            }
+            .alert(blocked.map { "\($0.p.firstName) \($0.p.lastName) hat schon Einträge" } ?? "",
+                   isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } })) {
+                Button("Austragen …") { editing = blocked?.p; blocked = nil }
+                Button("Abbrechen", role: .cancel) { blocked = nil }
+            } message: {
+                Text("\(blocked?.count ?? 0) Einträge (Anwesenheit, Eindrücke, Noten …). Beim Austragen bleiben sie erhalten; die Person erscheint ab dem letzten Tag nicht mehr.")
+            }
         }
+    }
+
+    /// Löschen nur ohne Einträge, sonst Austragen anbieten.
+    private func askDelete(_ p: MembershipInfo) {
+        let n = app.perform { try $0.personEntryCount(personId: p.personId) } ?? 0
+        if n > 0 { blocked = (p, n) } else { deleting = p }
     }
 
     private func refresh() {

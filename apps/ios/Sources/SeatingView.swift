@@ -79,6 +79,7 @@ struct SeatingView: View {
                      onAttendance: { model.tapAttendance(e.personId) },
                      width: width)
                 .onTapGesture { model.tapPerson(e.personId) }
+                .contextMenu { LateMenu(model: model, personId: e.personId) }
                 .draggable(e.personId)
                 .dropDestination(for: String.self) { items, _ in
                     guard let id = items.first, id != e.personId else { return false }

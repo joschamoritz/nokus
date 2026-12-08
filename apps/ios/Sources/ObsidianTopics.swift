@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Thema der Stunde aus Obsidian, nur lesend: Die Lehrkraft gibt einmal den Unterrichtsordner frei
-/// (dauerhafte, sicherheitsbegrenzte Freigabe). NoKuS liest von jeder Notiz nur das Frontmatter
-/// und schreibt nie in den Vault.
+/// (dauerhafte, sicherheitsbegrenzte Freigabe). NoKuS liest das Frontmatter, bei Stundenentwürfen
+/// auch den Anfang des Textes (für das Thema), und schreibt nie in den Vault.
 enum ObsidianFolder {
     private static let key = "obsidianFolderBookmark"
 
@@ -27,7 +27,8 @@ enum ObsidianFolder {
     }
 
     /// Frontmatter (bis zum zweiten `---`) aller Markdown-Dateien unter dem Ordner.
-    /// Gelesen werden höchstens die ersten 8 KB je Datei; Text danach wird nicht angesehen.
+    /// Gelesen werden höchstens die ersten 32 KB je Datei. Bei Stundenentwürfen geht dieser Anfang
+    /// mit, damit der Kern das Thema wie im Wochen-Dashboard findet („Thema der Stunde“, H1).
     static func readFrontmatters() -> (notes: [PlanNoteInput], skipped: Int)? {
         guard let root = resolve() else { return nil }
         let scoped = root.startAccessingSecurityScopedResource()
@@ -38,12 +39,13 @@ enum ObsidianFolder {
         var skipped = 0
         for case let url as URL in walker where url.pathExtension.lowercased() == "md" {
             guard let handle = try? FileHandle(forReadingFrom: url),
-                  let data = try? handle.read(upToCount: 8192) else {
+                  let data = try? handle.read(upToCount: 32 * 1024) else {
                 skipped += 1 // z. B. noch nicht aus iCloud geladen
                 continue
             }
             try? handle.close()
-            guard let text = String(data: data, encoding: .utf8) else { continue }
+            // Ein am Ende abgeschnittenes Zeichen wird ersetzt statt die ganze Notiz zu verwerfen
+            let text = String(decoding: data, as: UTF8.self)
             var lines: [Substring] = []
             let all = text.split(separator: "\n", omittingEmptySubsequences: false)
             if text.hasPrefix("---") {
@@ -62,7 +64,9 @@ enum ObsidianFolder {
                 continue
             }
             let relative = url.path.replacingOccurrences(of: root.path + "/", with: "")
-            notes.append(PlanNoteInput(path: relative, frontmatter: lines.joined(separator: "\n")))
+            let head = lines.joined(separator: "\n")
+            // Stundenentwürfe mit Text (für das Thema), alle anderen nur mit dem Kopf
+            notes.append(PlanNoteInput(path: relative, frontmatter: head.contains("Stundenentwurf") ? text : head))
         }
         return (notes, skipped)
     }

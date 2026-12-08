@@ -245,7 +245,17 @@ async function membersDialog(c) {
           const day = prompt("Letzter Tag in der Lerngruppe (JJJJ-MM-TT):", isoToday());
           if (!day) return;
           try { await call("end_membership", { course_id: c.id, person_id: m.person_id, last_day: day }); $("#dlg").close(); membersDialog(c); } catch (e) { errP.textContent = String(e); }
-        } }, "Austritt …")));
+        } }, "Austritt …"),
+        // Löschen nur ohne Einträge (z. B. falsch eingelesener Name); sonst bleibt „Austritt …“
+        el("button", { class: "ghost", title: "Löschen (nur ohne Einträge)", onclick: async () => {
+          try {
+            const n = await call("person_entry_count", { person_id: m.person_id });
+            if (n > 0) { errP.textContent = `${m.first_name} ${m.last_name} hat schon ${n} Einträge – bitte „Austritt …“ nutzen, dann bleiben sie erhalten.`; return; }
+            if (!confirm(`${m.first_name} ${m.last_name} aus ${c.label} löschen?`)) return;
+            await call("delete_person", { course_id: c.id, person_id: m.person_id });
+            $("#dlg").close(); membersDialog(c);
+          } catch (e) { errP.textContent = String(e); }
+        } }, "Löschen")));
   });
   const names = el("textarea", { rows: 6, placeholder: "Namen einfügen, eine Person je Zeile (z. B. aus der Klassenliste)" });
   const lastFirst = el("input", { type: "checkbox" });
@@ -295,7 +305,17 @@ async function rosterView(lessonId) {
   },
     el("td", { class: "name", onclick: () => selectRosterPerson(e.person_id) }, `${e.last_name}, ${e.first_name}`,
       e.comment ? el("div", { class: "muted small" }, e.comment) : null),
-    el("td", {}, el("button", { class: `att ${e.attendance}`, onclick: () => guarded(() => call("cycle_attendance", { lesson_id: l.id, person_id: e.person_id, late_minutes: 5 }), refreshRoster) },
+    el("td", {}, el("button", { class: `att ${e.attendance}`, title: "Klick: da → fehlt → verspätet · Rechtsklick: Verspätung in Minuten",
+      onclick: () => guarded(() => call("cycle_attendance", { lesson_id: l.id, person_id: e.person_id, late_minutes: 5 }), refreshRoster),
+      // Rechtsklick: Minuten setzen oder ändern (macht die Person zu „verspätet“)
+      oncontextmenu: (ev) => {
+        ev.preventDefault();
+        const v = prompt(`Verspätung von ${e.first_name} ${e.last_name} in Minuten:`, e.attendance === "late" && e.late_minutes ? String(e.late_minutes) : "5");
+        if (v === null) return;
+        const m = parseInt(v, 10);
+        if (!(m >= 1 && m <= 240)) { toast("Bitte 1 bis 240 Minuten angeben."); return; }
+        guarded(() => call("set_late_minutes", { lesson_id: l.id, person_id: e.person_id, minutes: m }), refreshRoster);
+      } },
       att[e.attendance] ?? e.attendance, e.attendance === "late" && e.late_minutes ? ` ${e.late_minutes}′` : "")),
     el("td", { class: "imp" }, ["++", "+", "o", "-", "--"].map((v) => el("button", {
       class: e.impression === v ? "on" : "", disabled: e.attendance === "absent",
@@ -317,7 +337,7 @@ async function rosterView(lessonId) {
     l.status === "cancelled" ? el("p", { class: "muted" }, `Entfällt${l.status_note ? ": " + l.status_note : ""}.`) :
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Anwesenheit"), el("th", {}, "Eindruck"), el("th", {}, "Vermerke"), el("th", {}, "zuletzt"))),
         el("tbody", {}, rows)),
-    el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet. Eindruck erneut anklicken entfernt ihn."),
+    el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet; Rechtsklick setzt die Minuten. Eindruck erneut anklicken entfernt ihn."),
     l.status === "cancelled" ? null : el("p", { class: "muted small" },
       "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar."));
 }

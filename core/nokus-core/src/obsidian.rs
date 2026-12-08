@@ -1,6 +1,7 @@
 //! Thema der Stunde aus Obsidian, nur lesend (v0.1 Umfang, Soll): Aus dem Frontmatter der
-//! Stundenentwürfe (`kurs`, `datum`, `datum_<Klasse>`, `typ`, `status`) und dem Dateinamen wird das
-//! Thema einer Stunde. NoKuS liest nur das Frontmatter und schreibt nie in den Vault.
+//! Stundenentwürfe (`kurs`, `datum`, `datum_<Klasse>`, `typ`, `status`) kommen Lerngruppe und Tag,
+//! das Thema wie im Wochen-Dashboard aus „Thema der Stunde“ bzw. der H1 (seit 08.12.2026), zuletzt
+//! aus dem Dateinamen. NoKuS schreibt nie in den Vault.
 
 use std::collections::HashMap;
 
@@ -98,6 +99,175 @@ fn date(s: &str) -> Option<Date> {
     Date::parse(s.trim(), format_description!("[year]-[month]-[day]")).ok()
 }
 
+/// Markdown-Auszeichnung aus einer Zeile entfernen (wie `j()` im Wochen-Dashboard):
+/// Wikilinks → Anzeigename, Inline-Felder, Durchgestrichenes, Fett/Kursiv/Code, Leerraum.
+fn clean(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("[[") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let Some(j) = after.find("]]") else {
+            out.push_str(&rest[i..]);
+            rest = "";
+            break;
+        };
+        let link = &after[..j];
+        match link.split_once('|') {
+            Some((_, shown)) => out.push_str(shown),
+            None => {
+                let base = link.rsplit('/').next().unwrap_or(link);
+                out.push_str(
+                    base.strip_suffix(".md")
+                        .or(base.strip_suffix(".pdf"))
+                        .unwrap_or(base),
+                );
+            }
+        }
+        rest = &after[j + 2..];
+    }
+    out.push_str(rest);
+    // (prio:: …) und (frist:: …)
+    for key in ["(prio::", "(frist::"] {
+        while let Some(i) = out.find(key) {
+            let end = out[i..].find(')').map(|e| i + e + 1).unwrap_or(out.len());
+            out.replace_range(i..end, "");
+        }
+    }
+    // ~~durchgestrichen~~
+    while let Some(i) = out.find("~~") {
+        let Some(e) = out[i + 2..].find("~~") else {
+            break;
+        };
+        out.replace_range(i..i + 2 + e + 2, "");
+    }
+    let out = out.replace(['*', '`'], "").replace("__", "");
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.trim_matches([' ', '–', '-', '·']).to_string()
+}
+
+/// „Thema“ als eigenes Wort (nicht „Themen“, „Unterthema“).
+fn has_word(s: &str, word: &str) -> bool {
+    s.match_indices(word).any(|(i, _)| {
+        let before = s[..i].chars().next_back();
+        let after = s[i + word.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// „Thema: …“ oder „Thema (der Stunde): …“ in einer Zeile → Text danach.
+fn thema_colon(d: &str) -> Option<&str> {
+    for (i, _) in d.match_indices("Thema") {
+        if d[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace())
+        {
+            continue;
+        }
+        let mut rest = &d[i + "Thema".len()..];
+        let trimmed = rest.trim_start();
+        if let Some(inner) = trimmed.strip_prefix('(') {
+            match inner.find(')') {
+                Some(e) => rest = &inner[e + 1..],
+                None => continue,
+            }
+        }
+        let Some(after) = rest.strip_prefix(':') else {
+            continue;
+        };
+        return Some(after.trim());
+    }
+    None
+}
+
+/// Thema aus dem Text des Entwurfs, Regel wie im Wochen-Dashboard (Spezifikation, „Thema“):
+/// Abschnitt mit „Thema“ in der Überschrift (nicht Sequenz/Reihe) → Tabellenzeile „Thema | …“
+/// oder Zeile „Thema: …“; unter „Thema der Stunde“ sonst der erste Absatz; zuletzt die H1
+/// (ohne Präfix bis zum ersten „: “). Leer, wenn nichts davon passt.
+pub fn topic_from_body(text: &str) -> String {
+    let mut lines: Vec<&str> = text.lines().collect();
+    // Frontmatter überspringen (YAML-Kommentare mit # sind keine Überschriften)
+    if lines.first().is_some_and(|l| l.trim() == "---") {
+        if let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---") {
+            lines.drain(..end + 2);
+        }
+    }
+    let heading = |l: &str| -> Option<(usize, String)> {
+        let level = l.chars().take_while(|&c| c == '#').count();
+        (level > 0).then(|| (level, l[level..].trim().to_string()))
+    };
+    for (t, line) in lines.iter().enumerate() {
+        let Some((level, title)) = heading(line) else {
+            continue;
+        };
+        if !has_word(&title, "Thema") || title.contains("Sequenz") || title.contains("Reihe") {
+            continue;
+        }
+        let of_lesson = title.contains("Thema der Stunde");
+        let mut paragraph = String::new();
+        for o in &lines[t + 1..] {
+            let h =
+                heading(o).filter(|_| o.trim_start_matches('#').starts_with(char::is_whitespace));
+            if let Some((l, _)) = &h {
+                if *l <= level {
+                    break;
+                }
+            }
+            if o.starts_with('|') {
+                let cells: Vec<String> = o
+                    .trim()
+                    .trim_matches('|')
+                    .split('|')
+                    .map(|c| clean(c.trim()))
+                    .collect();
+                let thema_cell = cells[0]
+                    .strip_prefix("Thema")
+                    .is_some_and(|r| !r.chars().next().is_some_and(char::is_alphanumeric));
+                if cells.len() > 1 && thema_cell && !cells[1].is_empty() {
+                    return cells[1].clone();
+                }
+                continue;
+            }
+            if o.trim().is_empty() || o.starts_with('>') || o.trim() == "---" || h.is_some() {
+                continue;
+            }
+            let d = clean(o);
+            if let Some(rest) = thema_colon(&d) {
+                if rest
+                    .chars()
+                    .any(|c| !matches!(c, '…' | '.' | '*') && !c.is_whitespace())
+                {
+                    return rest.to_string();
+                }
+                // Platzhalter „Thema: …“ ist auch kein Absatz (das Dashboard nähme ihn)
+                continue;
+            }
+            if of_lesson
+                && paragraph.is_empty()
+                && !d.starts_with("Gegenstand")
+                && !d.contains("getrennt ausweisen")
+                && !d.contains("nicht das Gegenstandsetikett")
+            {
+                paragraph = d;
+            }
+        }
+        if !paragraph.is_empty() {
+            return paragraph;
+        }
+    }
+    for l in &lines {
+        if let Some(h1) = l.strip_prefix("# ") {
+            let n = clean(h1);
+            return match n.find(": ") {
+                Some(i) => n[i + 1..].trim_start().to_string(),
+                None => n,
+            };
+        }
+    }
+    String::new()
+}
+
 /// Liest einen Stundenentwurf. `None`, wenn es keiner ist, er ersetzt wurde oder kein Datum hat.
 pub fn parse_note(path: &str, text: &str) -> Option<PlanNote> {
     let fm = frontmatter(text)?;
@@ -122,22 +292,27 @@ pub fn parse_note(path: &str, text: &str) -> Option<PlanNote> {
     if dates.is_empty() {
         return None;
     }
-    // Thema: Feld „thema“, sonst der Dateiname ohne Kurs und ohne „Stundenentwurf“
-    let topic = first("thema").map(str::to_string).unwrap_or_else(|| {
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let mut stem = name.strip_suffix(".md").unwrap_or(name).to_string();
-        for c in &courses {
-            if let Some(rest) = stem.strip_prefix(&format!("{c} - ")) {
-                stem = rest.to_string();
+    // Thema: Feld „thema“, sonst wie im Wochen-Dashboard aus dem Entwurf („Thema der Stunde“, H1),
+    // zuletzt der Dateiname ohne Kurs und ohne „Stundenentwurf“
+    let from_body = topic_from_body(text);
+    let topic = first("thema")
+        .map(str::to_string)
+        .or((!from_body.is_empty()).then_some(from_body))
+        .unwrap_or_else(|| {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            let mut stem = name.strip_suffix(".md").unwrap_or(name).to_string();
+            for c in &courses {
+                if let Some(rest) = stem.strip_prefix(&format!("{c} - ")) {
+                    stem = rest.to_string();
+                }
             }
-        }
-        stem.replace(" Stundenentwurf", "")
-            .trim_end_matches("Stundenentwurf")
-            .trim()
-            .trim_end_matches('-')
-            .trim()
-            .to_string()
-    });
+            stem.replace(" Stundenentwurf", "")
+                .trim_end_matches("Stundenentwurf")
+                .trim()
+                .trim_end_matches('-')
+                .trim()
+                .to_string()
+        });
     Some(PlanNote {
         path: path.to_string(),
         topic,
@@ -259,13 +434,34 @@ mod tests {
     use time::macros::{date, time};
     use time::Weekday;
 
-    const DS1: &str = "---\nklasse: 10c\nfach: Deutsch\ndatum: 2026-11-03\nblock: 3./4. (9:45–11:15)\ntyp: Stundenentwurf\nkurs: 10c Deutsch\n---\n# D10.3 – Stundenentwurf DS 1\nText, der nicht gelesen wird\n";
-    const DS8: &str = "---\nuv: G8.1\ndatum: 2026-11-26\ndatum_8e: 2026-11-30\ntyp: Stundenentwurf\nkurs: [8a Geschichte, 8e Geschichte]\nmaterial: \"[[Pfad/G8.1 DS8 - Kreuzzüge im Urteil]]\"\n---\n# G8.1\n";
+    const DS1: &str = "---\nklasse: 10c\nfach: Deutsch\ndatum: 2026-11-03\nblock: 3./4. (9:45–11:15)\ntyp: Stundenentwurf\nkurs: 10c Deutsch\n---\n# D10.3 – Stundenentwurf DS 1\n## Übersicht\n| UV | Thema |\n|---|---|\n| D10.3 | Kurzprosa |\n## Thema der Stunde\n| | |\n|---|---|\n| **Thema** | **Was ist rätselhaft?** |\n## Verlaufsplan\nText\n";
+    // ohne H1 → Dateiname
+    const DS8: &str = "---\nuv: G8.1\ndatum: 2026-11-26\ndatum_8e: 2026-11-30\ntyp: Stundenentwurf\nkurs: [8a Geschichte, 8e Geschichte]\nmaterial: \"[[Pfad/G8.1 DS8 - Kreuzzüge im Urteil]]\"\n---\nText\n";
+
+    #[test]
+    fn thema_wie_im_dashboard() {
+        // Zeile „Thema: …“ mit Auszeichnung und Wikilink
+        assert_eq!(
+            topic_from_body("## Gegenstand und Thema\nGegenstand: Kleist\n**Thema:** Wer hat das Wort in [[Pfad/Der zerbrochne Krug|Kleists Krug]]?\n"),
+            "Wer hat das Wort in Kleists Krug?"
+        );
+        // Platzhalter zählt nicht; unter „Thema der Stunde“ dann der erste Absatz
+        assert_eq!(
+            topic_from_body("## Thema der Stunde\n> Hinweis\nThema: …\nWarum steht nirgends ‚Mord'?\n## Lernziel\nx\n"),
+            "Warum steht nirgends ‚Mord'?"
+        );
+        // Sequenz-Überschrift wird übergangen, dann H1 ohne Präfix
+        assert_eq!(
+            topic_from_body("---\n# kein Titel: im YAML\n---\n# G6.1 DS 3: Vom Lager zum Dorf\n## Thema der Sequenz\nThema: falsch\n"),
+            "Vom Lager zum Dorf"
+        );
+        assert_eq!(topic_from_body("nur Text\n"), "");
+    }
 
     #[test]
     fn stundenentwuerfe_lesen() {
         let a = parse_note("10c Deutsch/10c Deutsch - D10.3 DS1 Stundenentwurf.md", DS1).unwrap();
-        assert_eq!(a.topic, "D10.3 DS1");
+        assert_eq!(a.topic, "Was ist rätselhaft?");
         assert_eq!(a.dates, vec![("10c Deutsch".into(), date!(2026 - 11 - 03))]);
         let b = parse_note("8 Geschichte/G8.1 DS8 - Kreuzzüge im Urteil.md", DS8).unwrap();
         assert_eq!(b.topic, "G8.1 DS8 - Kreuzzüge im Urteil");
@@ -355,7 +551,7 @@ mod tests {
         assert_eq!(r.without_lesson.len(), 1);
         assert_eq!(
             s.lessons_on(date!(2026 - 11 - 03)).unwrap()[0].topic,
-            "D10.3 DS1"
+            "Was ist rätselhaft?"
         );
 
         // Obsidian-Name der Q1 hinterlegen → Thema wird zugeordnet

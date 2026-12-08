@@ -64,6 +64,19 @@ struct LessonView: View {
         }
         .sheet(isPresented: $commenting) { commentSheet }
         .sheet(isPresented: $editingRoom) { SeatRoomSheet(model: model) }
+        .sheet(item: Binding(get: { model.lateEditor.map(PersonIdBox.init) }, set: { model.lateEditor = $0?.id })) { box in
+            LateMinutesSheet(model: model, personId: box.id)
+        }
+        .confirmationDialog(
+            model.entry(model.confirmAbsent).map { "\($0.firstName) hat in dieser Stunde einen Eindruck" } ?? "",
+            isPresented: Binding(get: { model.confirmAbsent != nil }, set: { if !$0 { model.confirmAbsent = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Eindruck entfernen, fehlt eintragen", role: .destructive) { model.markAbsentRemovingImpression() }
+            Button("Abbrechen", role: .cancel) { model.confirmAbsent = nil }
+        } message: {
+            Text("Wer fehlt, hat keinen Eindruck. Beides lässt sich rückgängig machen.")
+        }
         .onAppear { privacy.refresh() }
     }
 
@@ -134,6 +147,7 @@ struct LessonView: View {
                                 Button("Unentschuldigt") { model.setExcused(e.personId, "no") }
                                 Button("Offen") { model.setExcused(e.personId, "open") }
                             }
+                            LateMenu(model: model, personId: e.personId)
                         }
                         .swipeActions(edge: .trailing) {
                             Button("Kommentar") {
@@ -236,6 +250,55 @@ struct PersonRow: View {
             }
         }
         .frame(minHeight: 54)
+    }
+}
+
+struct PersonIdBox: Identifiable {
+    let id: String
+}
+
+/// Langer Druck auf eine Person: Verspätung mit Minuten setzen oder ändern (auch nachträglich).
+struct LateMenu: View {
+    let model: LessonModel
+    let personId: String
+
+    var body: some View {
+        Section("Verspätet") {
+            ForEach([5, 10, 15, 20, 30, 45], id: \.self) { m in
+                Button("\(m) Minuten") { model.setLateMinutes(personId, m) }
+            }
+            Button("Andere Minuten …") { model.lateEditor = personId }
+        }
+    }
+}
+
+/// Eigene Minutenzahl für eine Verspätung.
+struct LateMinutesSheet: View {
+    let model: LessonModel
+    let personId: String
+    @State private var minutes = 5
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Stepper("\(minutes) Minuten", value: $minutes, in: 1...240)
+            }
+            .navigationTitle(model.entry(personId).map { "\($0.firstName) \($0.lastName)" } ?? "Verspätung")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") { model.setLateMinutes(personId, minutes); dismiss() }
+                }
+            }
+            .onAppear {
+                if let e = model.entry(personId), e.attendance == "late", e.lateMinutes > 0 {
+                    minutes = Int(e.lateMinutes)
+                }
+            }
+        }
+        .presentationDetents([.height(220)])
     }
 }
 

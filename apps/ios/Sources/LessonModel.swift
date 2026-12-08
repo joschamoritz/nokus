@@ -147,21 +147,50 @@ final class LessonModel {
         reload()
     }
 
+    /// Person, die auf „fehlt“ wechseln soll, aber schon einen Eindruck hat (Rückfrage in der Ansicht).
+    var confirmAbsent: String?
+    /// Person, deren Verspätungsminuten gerade eingestellt werden.
+    var lateEditor: String?
+
     func tapAttendance(_ id: String) {
+        // anwesend → fehlt: Ein Eindruck verträgt sich nicht mit Fehlen → erst fragen statt still scheitern
+        if let e = entry(id), e.attendance == "present", e.impression != nil {
+            confirmAbsent = id
+            return
+        }
         push(app.perform { try $0.cycleAttendance(lessonId: lessonId, personId: id, lateMinutes: lateMinutesNow()) },
              label: "Anwesenheit")
         reload()
     }
 
-    /// Minuten seit Stundenbeginn, falls die Stunde heute läuft (Vorschlag für „verspätet“).
+    /// Eindruck entfernen und als fehlend eintragen (zwei Schritte, beide rückgängig zu machen).
+    func markAbsentRemovingImpression() {
+        guard let id = confirmAbsent else { return }
+        confirmAbsent = nil
+        push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: nil, comment: nil) },
+             label: "Eindruck entfernt")
+        push(app.perform { try $0.cycleAttendance(lessonId: lessonId, personId: id, lateMinutes: 0) },
+             label: "fehlt")
+        reload()
+    }
+
+    /// Verspätung in Minuten setzen (macht die Person zu „verspätet“).
+    func setLateMinutes(_ id: String, _ minutes: Int) {
+        push(app.perform { try $0.setLateMinutes(lessonId: lessonId, personId: id, minutes: UInt32(minutes)) },
+             label: "verspätet \(minutes)′")
+        reload()
+    }
+
+    /// Minuten seit Stundenbeginn, falls die Stunde heute läuft; sonst 5 als Vorschlag
+    /// (nachträglich änderbar über langen Druck auf die Anwesenheit).
     private func lateMinutesNow() -> UInt32 {
-        guard let l = roster?.lesson, l.date == ISODay.string(.now) else { return 0 }
+        guard let l = roster?.lesson, l.date == ISODay.string(.now) else { return 5 }
         let parts = l.start.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return 0 }
+        guard parts.count == 2 else { return 5 }
         let cal = Calendar.current
         let now = cal.dateComponents([.hour, .minute], from: .now)
         let diff = ((now.hour ?? 0) * 60 + (now.minute ?? 0)) - (parts[0] * 60 + parts[1])
-        return diff > 0 && diff < 90 ? UInt32(diff) : 0
+        return diff > 0 && diff < 90 ? UInt32(diff) : 5
     }
 
     /// Entschuldigt-Status eines Fehlens ("yes", "no", "open").
@@ -179,7 +208,11 @@ final class LessonModel {
     }
 
     private func push(_ token: String?, label: String) {
-        guard let token else { return }
+        guard let token else {
+            // Fehler aus dem Kern sichtbar machen (vorher scheiterte z. B. „fehlt“ still)
+            if let m = app.message { show(m) }
+            return
+        }
         undoStack.append((token, label))
         show(label)
     }

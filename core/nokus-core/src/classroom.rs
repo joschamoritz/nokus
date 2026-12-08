@@ -163,6 +163,68 @@ impl Store {
         Ok(())
     }
 
+    /// Einträge zu einer Person (Anwesenheit, Eindrücke, Noten, Notizen …) über alle Tabellen mit
+    /// Spalte `person` – ohne Person, Mitgliedschaft und Sitzplatz, die zur Person selbst gehören.
+    pub fn person_entry_count(&self, person: Uuid) -> Result<i64, CoreError> {
+        let tables: Vec<String> = {
+            let mut st = self.conn().prepare(
+                "SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c
+                 WHERE m.type = 'table' AND c.name = 'person'
+                   AND m.name NOT IN ('person', 'membership', 'seat', 'tombstone')",
+            )?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut n = 0;
+        for t in tables {
+            n += self.conn().query_row(
+                &format!("SELECT count(*) FROM \"{t}\" WHERE person = ?1"),
+                [person.to_string()],
+                |r| r.get::<_, i64>(0),
+            )?;
+        }
+        Ok(n)
+    }
+
+    /// Person aus einer Lerngruppe löschen, z. B. ein falsch erkannter Name nach dem Einlesen.
+    /// Nur ohne Einträge; sonst austragen (`end_membership`). Ist die Person in keiner anderen
+    /// Lerngruppe, wird sie ganz gelöscht. Der Abgleich überträgt das über Löschmarken.
+    pub fn delete_person(&mut self, course: Uuid, person: Uuid) -> Result<(), CoreError> {
+        if self.person_entry_count(person)? > 0 {
+            return Err(CoreError::Data(
+                "Zu dieser Person gibt es schon Einträge. Trage sie stattdessen aus, dann bleiben die Einträge erhalten.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let (c, p) = (course.to_string(), person.to_string());
+        let n = tx.execute(
+            "DELETE FROM membership WHERE course = ?1 AND person = ?2",
+            params![c, p],
+        )?;
+        if n == 0 {
+            return Err(CoreError::Data(
+                "Person ist nicht in der Lerngruppe.".into(),
+            ));
+        }
+        tx.execute(
+            "DELETE FROM seat WHERE course = ?1 AND person = ?2",
+            params![c, p],
+        )?;
+        let elsewhere: i64 = tx.query_row(
+            "SELECT count(*) FROM membership WHERE person = ?1",
+            [&p],
+            |r| r.get(0),
+        )?;
+        if elsewhere == 0 {
+            tx.execute("DELETE FROM seat WHERE person = ?1", [&p])?;
+            tx.execute("DELETE FROM person WHERE id = ?1", [&p])?;
+        }
+        record::<()>(&tx, &device, "person", &person, None)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Namen korrigieren.
     pub fn rename_person(
         &mut self,
@@ -311,6 +373,30 @@ mod tests {
             (m.impressions, m.assessments.clone()),
             (1, vec!["KA 2".to_string()])
         );
+
+        // Löschen: Ben hat einen Eindruck → nur austragen; Anna ohne Einträge → ganz weg
+        assert_eq!(s.person_entry_count(ben).unwrap(), 1);
+        assert!(s.delete_person(c.id, ben).is_err());
+        let anna = s
+            .memberships(c.id)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.first_name == "Anna")
+            .unwrap()
+            .person_id;
+        assert_eq!(s.person_entry_count(anna).unwrap(), 0);
+        s.delete_person(c.id, anna).unwrap();
+        assert_eq!(s.memberships(c.id).unwrap().len(), 1);
+        let left: i64 = s
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM person WHERE id = ?1",
+                [anna.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        assert!(s.delete_person(c.id, anna).is_err());
     }
 }
 

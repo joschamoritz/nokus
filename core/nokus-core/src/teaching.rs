@@ -366,6 +366,30 @@ impl Store {
         })
     }
 
+    /// Minuten einer Verspätung nachträglich setzen (1–240); die Person gilt danach als verspätet.
+    pub fn set_late_minutes(
+        &mut self,
+        lesson: Uuid,
+        person: Uuid,
+        minutes: u32,
+    ) -> Result<Undo, CoreError> {
+        if !(1..=240).contains(&minutes) {
+            return Err(CoreError::Data(
+                "Verspätung zwischen 1 und 240 Minuten angeben.".into(),
+            ));
+        }
+        let l = self.lesson_by_id(lesson)?;
+        let (prev, prev_min) = self.attendance_of(lesson, person)?;
+        let periods = serde_json::to_string(&l.periods).map_err(data_err)?;
+        self.write_attendance(lesson, person, Attendance::Late, minutes, &periods)?;
+        Ok(Undo::Attendance {
+            lesson,
+            person,
+            previous: prev,
+            previous_minutes: prev_min,
+        })
+    }
+
     fn attendance_of(&self, lesson: Uuid, person: Uuid) -> Result<(Attendance, u32), CoreError> {
         Ok(self
             .conn()
@@ -829,6 +853,18 @@ mod tests {
         s.undo(&u).unwrap();
         assert_eq!(s.roster(l).unwrap().entries[1].attendance, Attendance::Late);
         assert!(s.lesson_has_entries(l).unwrap());
+
+        // Minuten nachträglich ändern, rückgängig, ungültige Werte
+        let u = s.set_late_minutes(l, ben, 20).unwrap();
+        let e = &s.roster(l).unwrap().entries[1];
+        assert_eq!((e.attendance, e.late_minutes), (Attendance::Late, 20));
+        s.undo(&u).unwrap();
+        assert_eq!(s.roster(l).unwrap().entries[1].late_minutes, 7);
+        assert!(s.set_late_minutes(l, ben, 0).is_err());
+        // Auch von „anwesend“ aus: Person wird verspätet
+        let ada = s.roster(l).unwrap().entries[0].person_id;
+        s.set_late_minutes(l, ada, 10).unwrap();
+        assert_eq!(s.roster(l).unwrap().entries[0].attendance, Attendance::Late);
     }
 
     #[test]

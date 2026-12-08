@@ -7,8 +7,9 @@
   - UserDefaults (CA92.1): Einstellungen nur dieser App
   - Dateizeitstempel (C617.1 App-Container, 3B52.1 vom Nutzer gewählte Dateien/Ordner):
     SQLite/SQLCipher und der Rust-Kern lesen Dateistatus, Sync- und Notizenordner wählt der Nutzer
-  Weitere Kategorien (Speicherplatz, Systemstart) nur ergänzen, wenn der CI-Schritt
-  „Privacy Manifest und Kern-Symbole prüfen“ sie im Kern findet.
+  - Speicherplatz (E174.1, vor dem Schreiben prüfen): der Kern ruft statfs/fstatfs auf
+    (gefunden am 08.12.2026 vom CI-Schritt „Privacy Manifest und Kern-Symbole prüfen“)
+  Systemstart (mach_absolute_time) nur ergänzen, wenn der CI-Schritt es im Kern findet.
 -->
 <plist version="1.0">
 <dict>
@@ -35,6 +36,14 @@
 			<array>
 				<string>C617.1</string>
 				<string>3B52.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>
