@@ -50,7 +50,10 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// SL: geprüft am 08.12.2026 an recht.saarland.de und saarland.de, Gymnasium G9
 /// (GymZeugnO 2023, GOS-VO, Erlass Leistungsbewertung 2024, SchulwDSG/SchulwDSV)
 /// (`10 Recherche/Rechtsregeln Saarland.md`).
-pub const LEGAL_CHECKED: [&str; 7] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL"];
+/// SN: geprüft am 08.12.2026 an revosax.sachsen.de, Gymnasium G8 (SOGYA, VwV Schuldatenschutz,
+/// VwV AusSchul, VwV Bedarf und Schuljahresablauf 2026/2027)
+/// (`10 Recherche/Rechtsregeln Sachsen.md`).
+pub const LEGAL_CHECKED: [&str; 8] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -400,6 +403,8 @@ pub enum Stage {
 /// und zweijährige Qualifikationsphase („12“, „13“, Halbjahre „Q1“ bis „Q4“).
 /// Rheinland-Pfalz (Gymnasium G9, § 80 Abs. 4 ÜSchO): Jahrgangsstufe 11 ist Einführungsphase
 /// (11/2 zählt zugleich zur Qualifikationsphase), 12 und 13 sind Qualifikationsphase.
+/// Sachsen (Gymnasium G8, § 2 Abs. 2 SOGYA): keine Einführungsphase, „11“ und „12“ sind die
+/// Qualifikationsphase; Klasse 10 gehört zur Sek I.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
     let first = up.split_whitespace().next().unwrap_or_default();
@@ -428,6 +433,7 @@ pub fn stage(land: &str, label: &str) -> Stage {
             ("NI" | "BY" | "HE" | "RP" | "SL", "12" | "13") => return Stage::Qualifikation,
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
+            ("SN", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -609,7 +615,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("SN"));
+        assert!(!legal_checked("SH"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -656,6 +662,11 @@ mod tests {
         assert_eq!(stage("SL", "11 Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("SL", "12 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("SL"));
+        // Sachsen (G8): keine Einführungsphase, 11/12 Qualifikationsphase (§ 2 Abs. 2 SOGYA)
+        assert_eq!(stage("SN", "10b Deutsch"), Stage::SekI);
+        assert_eq!(stage("SN", "11 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("SN", "12 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("SN"));
     }
 
     #[test]

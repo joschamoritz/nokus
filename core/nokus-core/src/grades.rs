@@ -692,7 +692,8 @@ impl Template {
     /// NRW vorgeschrieben (§ 13 Abs. 1 APO-GOSt) und nur dort gesperrt. Niedersachsen fasst die
     /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO). In Bayern ist die
     /// Endpunktzahl der Durchschnitt aus Schulaufgabe und kleinen Leistungsnachweisen
-    /// (§ 29 Abs. 2 Satz 2 GSO), also ebenfalls fest 1 : 1.
+    /// (§ 29 Abs. 2 Satz 2 GSO), also ebenfalls fest 1 : 1. In Sachsen beschließt die
+    /// Fachkonferenz die Gewichtung der beiden Teilbewertungen (§ 24 Abs. 6 SOGYA): nicht gesperrt.
     pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
         let fixed = matches!(crate::laender::code(land).as_str(), "NW" | "BY");
         let n = |parent: Option<Uuid>,
@@ -1163,6 +1164,24 @@ mod tests {
         assert!(top.iter().any(|n| n.label == "Schriftlich"));
         assert!(Template::OberstufeSchriftlich
             .nodes_for("x", "SL")
+            .iter()
+            .all(|n| !n.locked));
+        // Sachsen (G8): 11/12 mit Punkten (§ 25 Abs. 2 SOGYA); Gewichtung der beiden
+        // Teilbewertungen beschließt die Fachkonferenz (§ 24 Abs. 6 SOGYA), also nicht gesperrt
+        assert_eq!(
+            Template::suggest_for("10b Deutsch", "SN"),
+            Template::DeutschSek1
+        );
+        assert_eq!(
+            Template::suggest_for("11 Deutsch GK", "SN"),
+            Template::OberstufeSchriftlich
+        );
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "SN")
+            .iter()
+            .any(|n| n.label == "Schriftlich" && n.weight == 50.0 && !n.locked));
+        assert!(Template::OberstufeSchriftlich
+            .nodes_for("x", "SN")
             .iter()
             .all(|n| !n.locked));
     }

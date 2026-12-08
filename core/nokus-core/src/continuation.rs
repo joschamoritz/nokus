@@ -36,9 +36,11 @@ pub fn next_label(label: &str) -> String {
 /// Hessen (G9, § 8 Abs. 1 OAVO): „10b“ → „11b“ → „12b“ → „13b“; nach Halbjahren benannte
 /// Kurse „E1“/„E2“ → „Q1“, „Q1“/„Q2“ → „Q3“. Rheinland-Pfalz (G9, § 80 Abs. 4 ÜSchO):
 /// „10b“ → „11b“ → „12b“ → „13b“. Saarland (G9, § 3 Abs. 4 GymZeugnO): ebenso.
+/// Sachsen (G8, § 2 Abs. 2 SOGYA): „10b“ → „11b“ → „12b“; die 12 ist der letzte Jahrgang.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let he = crate::laender::code(land) == "HE";
+    let sn = crate::laender::code(land) == "SN";
     let ni = matches!(
         crate::laender::code(land).as_str(),
         "NI" | "BY" | "HE" | "RP" | "SL"
@@ -61,6 +63,7 @@ pub fn next_label_for(label: &str, land: &str) -> String {
             match digits.parse::<u32>() {
                 Ok(n) if (5..=9).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 Ok(n) if ni && (10..=12).contains(&n) => Some(format!("{}{rest}", n + 1)),
+                Ok(n) if sn && (10..=11).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 Ok(10) if bw => Some(format!("11{rest}")),
                 Ok(11) if bw => Some("J1".to_string()),
                 Ok(12) if bw => Some(format!("13{rest}")),
@@ -299,6 +302,10 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch LK", "RP"), "13 Deutsch LK");
         assert_eq!(next_label_for("10a Deutsch", "SL"), "11a Deutsch");
         assert_eq!(next_label_for("11 Deutsch", "SL"), "12 Deutsch");
+        // Sachsen (G8): 10 → 11 → 12, danach Abitur
+        assert_eq!(next_label_for("10b Deutsch", "SN"), "11b Deutsch");
+        assert_eq!(next_label_for("11 Deutsch LK", "SN"), "12 Deutsch LK");
+        assert_eq!(next_label_for("12 Deutsch LK", "SN"), "12 Deutsch LK");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

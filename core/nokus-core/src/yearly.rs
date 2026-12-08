@@ -137,9 +137,16 @@ impl Store {
         let land = self.course_land(course)?;
         let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
         let by = land == "BY";
-        // Bayern und Baden-Württemberg: Jahresnote aus allen Leistungen des Schuljahres
-        let whole_year = by || land == "BW";
-        let (norm_title, norm_text) = if land == "BW" {
+        // Bayern, Baden-Württemberg und Sachsen: Jahresnote aus allen Leistungen des Schuljahres
+        let whole_year = by || land == "BW" || land == "SN";
+        let (norm_title, norm_text) = if land == "SN" {
+            // Sachsen: Note über „die gesamten während eines Schuljahres“ erbrachten Leistungen;
+            // in Kl. 5–9 ist die Halbjahresinformation nur eine Mitteilung an die Eltern.
+            (
+                "Sachsen · § 25 Abs. 1, § 32 Abs. 4 SOGYA".to_string(),
+                "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres in den einzelnen Fächern erbrachten Leistungen werden in den Klassenstufen 5 bis 10 mit folgenden Noten bewertet: …“ (§ 25 Abs. 1 SOGYA) Jahreszeugnisse „enthalten Noten über die Leistungen in den einzelnen Fächern … während des ganzen Schuljahres“ (§ 32 Abs. 4 SOGYA). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Gewichtung hat die Fachkonferenz beschlossen und du hast sie zu Beginn bekanntgegeben (§ 24 Abs. 6 SOGYA).".to_string(),
+            )
+        } else if land == "BW" {
             // Baden-Württemberg: Jahreszeugnis über die Leistungen „während des ganzen
             // Schuljahres“; die Halbjahresinformation ist kein Zeugnis.
             (
@@ -537,6 +544,63 @@ mod tests {
 
         // Jahrgangsstufe J1: Punkte, keine Jahresnote
         let q = s.create_course(y.id, "J1 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn sachsen_jahresnote_ueber_das_ganze_schuljahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SN",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 08)).unwrap();
+        let c = s.create_course(y.id, "7a Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 06 - 20);
+        let node = |s: &mut Store, half: u8| {
+            s.gradebook(c.id, half, 0, today)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let n1 = node(&mut s, 1);
+        let n2 = node(&mut s, 2);
+        let k1 = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 10), Scale::GradesTendency)
+            .unwrap();
+        let k2 = s
+            .add_assessment(n2, "KA 2", date!(2027 - 05 - 10), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(k1, anna, "1", ScoreStatus::Value).unwrap();
+        s.set_score(k2, anna, "3", ScoreStatus::Value).unwrap();
+
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 25 Abs. 1, § 32 Abs. 4 SOGYA"));
+        assert_eq!(o.rows[0].proposal.as_ref().unwrap().label, "2");
+
+        // Jahrgangsstufe 11: Qualifikationsphase mit Punkten, keine Jahresnote
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 

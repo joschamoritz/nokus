@@ -995,6 +995,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "erlass-3-4-5", summary: "Gesamtnote der sonstigen Leistungen und große Leistungsnachweise zählen etwa gleich; in Geschichte ab Klasse 8 ein großer Leistungsnachweis je Halbjahr.")
                             }
                         }
+                    } else if land == "SN" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "sogya-25-2", summary: "In den Jahrgangsstufen 11 und 12 werden alle Leistungen mit Punkten bewertet; die Gewichtung beschließt die Fachkonferenz.")
+                            } else {
+                                NormHint(land: land, normId: "sogya-24-6", summary: "Die Gewichtung von Klassenarbeiten und sonstigen Leistungen beschließt die Fachkonferenz; du gibst sie zu Beginn des Schuljahres nachweislich bekannt.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

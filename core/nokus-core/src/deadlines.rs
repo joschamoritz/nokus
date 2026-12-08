@@ -185,6 +185,12 @@ impl Store {
         if !crate::laender::legal_checked(&land) {
             return Ok(Vec::new());
         }
+        // Sachsen: weder SchulG noch SOGYA noch die VwV Schuljahresablauf 2026/2027 kennen einen
+        // Vermerk oder eine Mitteilung bei gefährdeter Versetzung; die Lehrkraft gibt den
+        // Leistungsstand „auf Befragen“ an (§ 25 Abs. 3 SOGYA). Keine Quartalsrückmeldung.
+        if land == "SN" {
+            return Ok(Vec::new());
+        }
         let ni = land == "NI";
         let by = land == "BY";
         let bw = land == "BW";
@@ -1009,6 +1015,48 @@ mod tests {
         // schon im Halbjahreszeugnis mit Vermerk: keine zweite Mitteilung
         s.set_grade(c.id, 1, anna, Some("5")).unwrap();
         assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sachsen_ohne_fristen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[14; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SN",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 08)).unwrap();
+        let c = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Anna".into(),
+                first_name: "X".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let n1 = s
+            .gradebook(c.id, 1, 0, date!(2026 - 12 - 01))
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "6", ScoreStatus::Value).unwrap();
+        // kein Vermerk, keine Mitteilungsfrist (SOGYA, VwV Schuljahresablauf 2026/2027)
+        assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
     }
 }
 

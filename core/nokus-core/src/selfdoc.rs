@@ -193,6 +193,11 @@ impl Store {
         let sl = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "SL");
+        // Sachsen: Erlaubnis durch die unterschriebene Erklärung nach Anlage 4 (VwV
+        // Schuldatenschutz V.5 a); Speichern auf privaten Geräten nur mit Ausnahme des LaSuB (V.4 b)
+        let sn = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == "SN");
         let ipad = input.lock_minutes.is_some();
 
         let mut sections = Vec::new();
@@ -201,6 +206,8 @@ impl Store {
             "1. Angaben zur Anzeige"
         } else if sl {
             "1. Angaben zur Abstimmung mit der Schulleitung"
+        } else if sn {
+            "1. Angaben zur Erlaubnis"
         } else {
             "1. Angaben zur Genehmigung"
         });
@@ -215,6 +222,9 @@ impl Store {
             s.paragraphs.push("Anlage zur Genehmigung der Verwendung personenbezogener Daten auf einem privateigenen Datenverarbeitungsgerät zu dienstlichen Zwecken durch die Schulleiterin oder den Schulleiter im Einzelfall (§ 89 Abs. 4 ÜSchO). Voraussetzungen sind außerdem das Einverständnis, dass das Gerät unter den gleichen Bedingungen wie dienstliche Geräte kontrolliert werden kann (Abschnitt 6), und dass den Belangen des Datenschutzes Rechnung getragen ist (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
         } else if sl {
             s.paragraphs.push("Anlage zur Abstimmung mit der Schulleitung über die Verarbeitung personenbezogener Daten auf einem privaten Gerät. Das Schulwesen-Datenschutzgesetz und die Schulwesen-Datenschutzverordnung enthalten keine eigene Genehmigungsregel für private Geräte von Lehrkräften. Verantwortlich bleibt die Schule; sie stellt sicher, dass die Lehrkräfte die eingeführten Schutzmaßnahmen kennen (§ 10 SchulwDSG). Gibt es an der Schule eine Dienstanweisung oder ein Formular für private Geräte, gilt dieses. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        } else if sn {
+            s.paragraphs.push("Anlage zur Erlaubnis der Verwendung privater Datenverarbeitungsgeräte (VwV Schuldatenschutz V.5 a). Erlaubt ist die Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten Geräten, wenn die Lehrkraft die Erklärung zum Datenschutz in der Schule nach Anlage 4 unterzeichnet; diese Anlage ersetzt die Erklärung nicht. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+            s.paragraphs.push("Achtung: „Die Speicherung personenbezogener Daten auf privaten Datenverarbeitungsgeräten ist gestattet, wenn sie während eines Verarbeitungsvorgangs als temporäre Zwischenspeicherung aus technischen Gründen zwingend erforderlich ist; im Übrigen ist sie unzulässig.“ Ausnahmen lässt nur das Landesamt für Schule und Bildung im Einzelfall zu (V.4 b). NoKuS speichert seine Datenbank auf dem Gerät selbst. Auf einem privaten iPad oder PC brauchst du daher eine Ausnahme des Landesamtes; diese Anlage kann dem Antrag beiliegen. Auf einem dienstlichen Gerät gelten die Regeln der Schule.".into());
         } else if ni {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             if ipad {
@@ -238,7 +248,7 @@ impl Store {
                 "Verantwortlich".into(),
                 if he {
                     "die Schule, vertreten durch die Schulleitung (§ 20 Abs. 5 SchDSV)".into()
-                } else if ni || by || bw || rp || sl {
+                } else if ni || by || bw || rp || sl || sn {
                     "die Schule, vertreten durch die Schulleitung".into()
                 } else {
                     "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
@@ -265,6 +275,8 @@ impl Store {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung im eigenen Unterricht (§ 89 Abs. 2 ÜSchO: „insbesondere für die Erstellung von Zeugnissen“), Dokumentation von Fehlzeiten und Vermerke über Mitteilungen bei Gefährdung der Versetzung (§ 77 ÜSchO) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if sl {
             s.paragraphs.push("Den erreichten Lernstand zurückmelden und bescheinigen sowie Zeugnisse vorbereiten (Lernstandsdaten, § 5 Abs. 2 Satz 1 Nr. 1 Buchst. d SchulwDSG), die Teilnahme am Unterricht bestätigen (Teilnahmedaten, Buchst. a) und Vermerke über Mitteilungen bei Gefährdung der Versetzung festhalten (§ 16 GymZeugnO), jeweils in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+        } else if sn {
+            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen („Erfassungen von Lernständen, Bewertungen von Leistungen, Notizen von Lehrern“, VwV Schuldatenschutz II.3 a), Dokumentation von Fehlzeiten; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if ni {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else {
@@ -473,6 +485,31 @@ impl Store {
                 };
             }
         }
+        if sn {
+            // Geprüft am Wortlaut (08.12.2026): Datenrahmen VwV Schuldatenschutz V.2 b, u. a.
+            // (1) Name, Vorname, (3) Geschlecht, (6) Klassenstufe, Klasse, Gruppe, Kurs, (8) Fächer,
+            // (9) Leistungen mit Datum und Art, (12) Zeugnisdaten. Fehlzeiten, Sitzplatz, Vermerke,
+            // Gesprächsnotizen und Dauerkürzel stehen dort nicht ausdrücklich: zur Prüfung markiert.
+            s.heading = "4. Datenarten (VwV Schuldatenschutz V.2, Datenrahmen)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Schülerdaten der eigenen Lerngruppen aus dem Datenrahmen für private Geräte (VwV Schuldatenschutz V.2 b):".into()];
+            for row in &mut s.rows {
+                row.1 = if row.0.starts_with("Name") {
+                    "Nr. 1".into()
+                } else if row.0.starts_with("Geschlecht") {
+                    "Nr. 3".into()
+                } else if row.0.starts_with("Lerngruppe") {
+                    "Nr. 6 (Klasse, Gruppe, Kurs); Sitzplatz mit der Schulleitung prüfen".into()
+                } else if row.0.starts_with("Fach") {
+                    "Nr. 8".into()
+                } else if row.0.starts_with("Leistungsbewertungen") {
+                    "Nr. 9 (Leistungen mit Datum und Art), Nr. 12 (Noten)".into()
+                } else if row.0.starts_with("Fehlzeiten") {
+                    "nicht ausdrücklich genannt (am nächsten Nr. 5 Befreiung und Beurlaubung) – mit der Schulleitung prüfen".into()
+                } else {
+                    "Datenrahmen V.2 b – Zuordnung mit der Schulleitung prüfen".into()
+                };
+            }
+        }
         sections.push(s);
 
         let mut s = section("5. Empfänger und Weitergabe");
@@ -488,6 +525,8 @@ impl Store {
             s.after.push("Bayern: Ein privates Gerät ist der Schule anzuzeigen und nur zulässig, wenn kein geeignetes schulisches Endgerät zur Verfügung steht, die Datenschutz-Geschäftsordnung der Schule die Abläufe regelt und die technisch-organisatorischen Mindestvorgaben des Staatsministeriums eingehalten werden; die Schule belehrt darüber und dokumentiert die Belehrung (VollzBek DS – Schulen Nr. 3.2.4). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else if sl {
             s.after.push("Saarland: Gesetz und Verordnung regeln private Geräte von Lehrkräften nicht eigens. Frag die Schulleitung, ob es eine Dienstanweisung oder ein Formular dafür gibt; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        } else if sn {
+            s.after.push("Sachsen: Mit der unterschriebenen Erklärung nach Anlage 4 ist die Verarbeitung auf privaten Geräten erlaubt (VwV Schuldatenschutz V.5 a); speichern darf ein privates Gerät die Daten nur mit einer Ausnahme des Landesamtes für Schule und Bildung (V.4 b). Verstößt die Lehrkraft gegen die Vorgaben, kann die Schulleitung die Erlaubnis entziehen (V.5 b). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else {
             s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         }
@@ -526,6 +565,8 @@ impl Store {
                     s.paragraphs.push("Hinweis: Die ÜSchO regelt Cloud-Dienste für private Geräte nicht eigens; die Schule trifft die erforderlichen technischen und organisatorischen Maßnahmen gegen den Zugriff Unbefugter (§ 90 Abs. 1 ÜSchO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else if sl {
                     s.paragraphs.push("Hinweis: Das Schulwesen-Datenschutzgesetz regelt Cloud-Dienste für private Geräte nicht eigens; die Schutzmaßnahmen müssen der besonderen Schutzbedürftigkeit von Schülerinnen und Schülern Rechnung tragen (§ 10 SchulwDSG). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+                } else if sn {
+                    s.paragraphs.push("Hinweis: „Die Nutzung von Cloud-Computing-Diensten zur Notenverwaltung ist zulässig.“ (VwV Schuldatenschutz V.4 f) Welcher Dienst in Frage kommt, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if ni {
                     s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else {
@@ -545,6 +586,8 @@ impl Store {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 89 Abs. 4, § 90 Abs. 1 ÜSchO)"
         } else if sl {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 10 SchulwDSG)"
+        } else if sn {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, VwV Schuldatenschutz III.5, V.4)"
         } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
         } else {
@@ -609,6 +652,9 @@ impl Store {
         if sl {
             s.paragraphs.push("Datensparsamkeit nach § 5 Abs. 1 SchulwDSG: NoKuS hat keine Felder für Geburtsdatum, Anschrift, Gesundheits- oder Förderdaten und speichert nur die eigenen Lerngruppen. Automatisierte Verfahren zur Lernstandserhebung setzt NoKuS nicht ein; jede Note setzt die Lehrkraft selbst (§ 6 SchulwDSG).".into());
         }
+        if sn {
+            s.paragraphs.push("Gespeicherte Daten sind „zu verschlüsseln und zusätzlich mindestens mit einem Passwortschutz zu versehen“ (VwV Schuldatenschutz III.5 a). „Es ist Vorsorge zu treffen, dass alle gespeicherten Daten beim Ausfall des Datenverarbeitungsgeräts oder des mobilen Datenträgers jederzeit zur Verfügung stehen.“ (V.4 c) Dafür erstellt die Lehrkraft regelmäßig eine passwortverschlüsselte Sicherungsdatei.".into());
+        }
         if bw {
             s.paragraphs.push("Nach Nr. 1.13.2 sind alle personenbezogenen Daten verschlüsselt zu speichern. Die Bestätigung der Maßnahmen gibst du auf der Vorlage des Kultusministeriums (it.kultus-bw.de) ab; die Liste unten ersetzt sie nicht.".into());
         }
@@ -665,6 +711,16 @@ impl Store {
                 ));
             }
             s
+        } else if sn {
+            let mut s = section("9. Löschfristen (VwV Schuldatenschutz III.3, V.4 d)");
+            s.paragraphs.push("Personenbezogene Daten sind zu löschen, „sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt werden“ (VwV Schuldatenschutz III.3). Eine feste Frist für die Unterlagen der Lehrkraft nennt Sachsen nicht; die Aufbewahrungsfristen der VwV AusSchul (Notenbücher zehn Jahre) gelten für die Akten der Schule. Die Daten werden deshalb ein Jahr nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen. Ob die Notenliste zu den Schulakten gehört, klärt die Schulleitung.".into());
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    de(crate::retention::deadline_for_land(y.end, "SN"))
+                ));
+            }
+            s
         } else if ni {
             let mut s = section("9. Löschfristen (PDVLKRdErl Nr. 4.3)");
             s.paragraphs.push("Die Daten werden nur so lange gespeichert, wie die Lehrkraft die Schülerin oder den Schüler unterrichtet, und danach gelöscht; Sicherungsdateien und Exporte eingeschlossen. Als Ende gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
@@ -692,7 +748,7 @@ impl Store {
         let mut s = section("10. Rechte der Betroffenen");
         s.paragraphs.push(if sl {
             "Auskunft (Art. 15 DSGVO) und Einsicht (§ 8 Abs. 2 SchulwDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
-        } else if by || bw || he || rp {
+        } else if by || bw || he || rp || sn {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -723,6 +779,8 @@ impl Store {
                     "Im Einzelfall genehmigt (Schulleitung, § 89 Abs. 4 ÜSchO)".into()
                 } else if sl {
                     "Zur Kenntnis genommen und einverstanden (Schulleitung)".into()
+                } else if sn {
+                    "Zur Kenntnis genommen (Schulleitung; Erklärung nach Anlage 4 liegt vor)".into()
                 } else {
                     "Genehmigt (Schulleitung)".into()
                 },
@@ -744,6 +802,8 @@ impl Store {
             } else if sl {
                 "Anlage zur Abstimmung mit der Schulleitung nach SchulwDSG und SchulwDSV (Saarland)"
                     .into()
+            } else if sn {
+                "Anlage zur Erklärung nach Anlage 4 VwV Schuldatenschutz (Sachsen)".into()
             } else if ni {
                 "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
             } else {
@@ -991,6 +1051,39 @@ mod tests {
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "SL"))));
         assert!(d.sections[3].heading.contains("§ 5 SchulwDSV"));
         assert!(d.sections[8].heading.contains("§ 9 SchulwDSG"));
+    }
+
+    #[test]
+    fn sachsen_erklaerung_nach_anlage_4() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'SN'", [])
+            .unwrap();
+        let end = s.school_years().unwrap()[0].end;
+        let d = s.self_documentation(&input("icloud")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("Sachsen") && d.subtitle.contains("Anlage 4"));
+        for other in [
+            "VO-DV",
+            "SchulG",
+            "PDVLKRdErl",
+            "BaySchO",
+            "VwV Datenschutz",
+            "SchDSV",
+            "ÜSchO",
+            "SchulwDSG",
+            "Genehmigung nötig",
+        ] {
+            assert!(!text.contains(other), "{other} in der SN-Fassung");
+        }
+        // Speichern auf privaten Geräten nur mit Ausnahme des Landesamtes (V.4 b)
+        assert!(text.contains("Landesamt für Schule und Bildung"));
+        assert!(text.contains("V.5 a"));
+        assert!(text.contains(&de(crate::retention::deadline_for_land(end, "SN"))));
+        assert!(d.sections[3].heading.contains("V.2"));
+        assert!(d.sections[8].heading.contains("III.3"));
     }
 
     #[test]

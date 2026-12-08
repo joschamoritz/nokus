@@ -145,6 +145,15 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. Im Saarland steht der Vermerk im Halbjahreszeugnis; im 2. Halbjahr erhalten die Eltern eine schriftliche Mitteilung nach Anlage 12 (§ 16 GymZeugnO). In der Hauptphase gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
+            } else if LandNames.code(land) == "SN" {
+                // Sachsen: keine Vermerk- oder Mitteilungspflicht bei gefährdeter Versetzung
+                Section {
+                    Text("Keine Fristen").foregroundStyle(.secondary)
+                } header: {
+                    Text("Fristen")
+                } footer: {
+                    Text("In Sachsen schreiben Schulgesetz und Schulordnung keinen Zeugnisvermerk und keine Mitteilung bei gefährdeter Versetzung vor. Den Stand der Leistungen gibst du „auf Befragen“ an (§ 25 Abs. 3 SOGYA).")
+                }
             }
         }
         .onAppear(perform: refresh)
