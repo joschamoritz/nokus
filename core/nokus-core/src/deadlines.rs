@@ -282,10 +282,15 @@ impl Store {
                 continue;
             }
             // Schleswig-Holstein: nur der Hinweis im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO),
-            // keine Mitteilungsfrist im 2. Halbjahr; nur in der Sek I und nur in Jahrgangsstufen
-            // mit Versetzung (6, 9, 10): 5 → 6 und 7 → 8 → 9 ohne Versetzung (§ 8 Abs. 3,
-            // § 9 Abs. 1 GymVO). Die Einführungsphase regelt die OAPVO ohne Frist.
-            if sh {
+            // keine Mitteilungsfrist im 2. Halbjahr; nur in Jahrgangsstufen mit Versetzung:
+            // 6, 9, 10 (5 → 6 und 7 → 8 → 9 ohne Versetzung, § 8 Abs. 3, § 9 Abs. 1 GymVO) und
+            // die Einführungsphase (Versetzung in die Qualifikationsphase, § 3 Abs. 2 OAPVO; die
+            // ZVO gilt auch dort, Nr. 3 ist anders als Nr. 1 nicht auf die Sek I beschränkt).
+            if sh && stage == crate::laender::Stage::Einfuehrung {
+                if half == 2 {
+                    continue;
+                }
+            } else if sh {
                 let grade: String = c
                     .label
                     .trim()
@@ -418,6 +423,13 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
                 } else if bw {
                     item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
+                } else if sh && ef {
+                    item(
+                        DeadlineKind::Vermerk,
+                        None,
+                        e1,
+                        "§ 7 Abs. 1 Nr. 3 ZVO, § 3 Abs. 2 OAPVO",
+                    )
                 } else if sh {
                     item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 1 Nr. 3 ZVO")
                 } else if he {
@@ -1122,13 +1134,16 @@ mod tests {
                 .unwrap();
             s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
         }
-        // nur die 9a: Versetzung in die 10; 8 → 9 ohne Versetzung (§ 9 Abs. 1 GymVO),
-        // Einführungsphase ohne Frist (OAPVO)
-        let d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
-        assert_eq!(d.len(), 1);
-        assert_eq!(d[0].course_label, "9a Deutsch");
-        assert_eq!(d[0].kind, DeadlineKind::Vermerk);
-        assert_eq!(d[0].norm, "§ 7 Abs. 1 Nr. 3 ZVO");
+        // 9a: Versetzung in die 10; 8 → 9 ohne Versetzung (§ 9 Abs. 1 GymVO);
+        // Einführungsphase: Versetzung in die Qualifikationsphase (§ 3 Abs. 2 OAPVO)
+        let mut d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0].course_label, "11 Deutsch");
+        assert_eq!(d[0].norm, "§ 7 Abs. 1 Nr. 3 ZVO, § 3 Abs. 2 OAPVO");
+        assert_eq!(d[1].course_label, "9a Deutsch");
+        assert_eq!(d[1].kind, DeadlineKind::Vermerk);
+        assert_eq!(d[1].norm, "§ 7 Abs. 1 Nr. 3 ZVO");
         // 2. Halbjahr: keine Mitteilungsfrist
         assert!(s.deadlines(y.id, date!(2027 - 04 - 01)).unwrap().is_empty());
     }

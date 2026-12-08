@@ -548,6 +548,9 @@ impl Store {
 
         let mut s = section("5. Empfänger und Weitergabe");
         s.paragraphs.push("Keine Empfänger außerhalb der Schule. NoKuS hat keinen Server, kein Konto und überträgt keine Nutzungsdaten. Weitergaben erfolgen nur durch die Lehrkraft auf dem dienstlich vorgesehenen Weg (z. B. die gefüllte Noten42-Datei an das Stufenteam, eine Auskunft an Eltern oder Schülerinnen und Schüler).".into());
+        if sh {
+            s.paragraphs.push("Persönliche Notizen der Lehrkraft dürfen für Entscheidungen und Maßnahmen im Schulverhältnis verwendet werden; „eine Übermittlung der Daten ist nur an die zuständige Schulaufsichtsbehörde oder an ein Gericht für die Durchführung von Verwaltungs-, Rechtsbehelfs- oder Gerichtsverfahren zulässig“ (§ 30 Abs. 10 SchulG).".into());
+        }
         sections.push(s);
 
         let mut s = section("6. Geräte");
@@ -802,7 +805,9 @@ impl Store {
         let mut s = section("10. Rechte der Betroffenen");
         s.paragraphs.push(if sl {
             "Auskunft (Art. 15 DSGVO) und Einsicht (§ 8 Abs. 2 SchulwDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
-        } else if by || bw || he || rp || sn || sh {
+        } else if sh {
+            "Für persönliche Zwischenbewertungen und persönliche Notizen der Lehrkräfte bestehen die Rechte nach Art. 12 bis 21 DSGVO nicht (§ 30 Abs. 10 SchulG). Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF, etwa für ein Gespräch über die Noten. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+        } else if by || bw || he || rp || sn {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -1173,6 +1178,9 @@ mod tests {
         assert!(text.contains("§ 14 Abs. 2 Nr. 1 SchulDSVO"));
         assert!(text.contains("§ 13 Abs. 3 SchulDSVO"));
         assert!(text.contains("vier Jahre"));
+        // Notizen der Lehrkraft: keine Betroffenenrechte, Übermittlung nur an Schulaufsicht/Gericht
+        assert!(d.sections[9].paragraphs[0].contains("§ 30 Abs. 10 SchulG"));
+        assert!(d.sections[4].paragraphs[1].contains("Schulaufsichtsbehörde"));
         // Löschfrist zwei Jahre nach Ablauf des Schuljahres (§ 15 Abs. 2 SchulDSVO)
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "SH"))));
         assert!(d.sections[3].heading.contains("§ 13 Abs. 4"));

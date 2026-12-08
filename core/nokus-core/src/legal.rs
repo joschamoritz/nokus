@@ -268,6 +268,9 @@ mod tests {
         for id in [
             "zvo-7-1-3",
             "zvo-1-2",
+            "zvo-2-1",
+            "erlass-ln-2",
+            "schulg-30-10",
             "oapvo-11-3",
             "schuldsvo-14-1",
             "schuldsvo-14-6",

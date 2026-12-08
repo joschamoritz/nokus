@@ -1008,7 +1008,7 @@ private struct ExplanationSheet: View {
                             if oberstufe {
                                 NormHint(land: land, normId: "oapvo-11-3", summary: "In der Oberstufe geben die Unterrichtsbeiträge den Ausschlag; informiere über ihre Bewertung und deren Kriterien.")
                             } else {
-                                NormHint(land: land, normId: "zvo-2-1", summary: "Bewertet wird nach Kriterien, die du der Lerngruppe verdeutlicht hast. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
+                                NormHint(land: land, normId: "erlass-ln-2", summary: "Zwei Bereiche: Leistungsnachweise und Unterrichtsbeiträge; ein festes Verhältnis gibt es nicht. Tests bis 20 Minuten zählen zu den Unterrichtsbeiträgen. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
                             }
                         }
                     } else if land == "NW" {

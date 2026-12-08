@@ -144,7 +144,7 @@ struct DeadlinesSection: View {
                          : LandNames.code(land) == "SL"
                          ? "NoKuS erinnert nur. Im Saarland steht der Vermerk im Halbjahreszeugnis; im 2. Halbjahr erhalten die Eltern eine schriftliche Mitteilung nach Anlage 12 (§ 16 GymZeugnO). In der Hauptphase gibt es keine Frist."
                          : LandNames.code(land) == "SH"
-                         ? "NoKuS erinnert nur. In Schleswig-Holstein steht der Hinweis auf die Gefährdung der Versetzung „gegebenenfalls“ im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO), nur in den Jahrgangsstufen 6, 9 und 10. Im 2. Halbjahr und in der Oberstufe gibt es keine Frist."
+                         ? "NoKuS erinnert nur. In Schleswig-Holstein steht der Hinweis auf die Gefährdung der Versetzung „gegebenenfalls“ im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO), nur in den Jahrgangsstufen 6, 9, 10 und in der Einführungsphase (§ 3 Abs. 2 OAPVO). Im 2. Halbjahr und in der Qualifikationsphase gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             } else if LandNames.code(land) == "SN" {

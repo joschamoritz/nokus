@@ -1,12 +1,14 @@
 {
   "note": "Diese Regeln gelten für Gymnasien in Schleswig-Holstein (neunjähriger Bildungsgang: Jahrgangsstufen 5 bis 10, Einführungsphase in der Jahrgangsstufe 11, Qualifikationsphase in den Jahrgangsstufen 12 und 13). Andere Schularten in Schleswig-Holstein hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
-  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
-  "checked": "Wörtlich geprüft am amtlichen Text (Landesvorschriften Schleswig-Holstein, gesetze-rechtsprechung.sh.juris.de) am 08.12.2026.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Erlasse sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Landesvorschriften Schleswig-Holstein, gesetze-rechtsprechung.sh.juris.de) am 08.12.2026 und 09.12.2026; Erlass Leistungsnachweise aus dem Landesportal schleswig-holstein.de am 09.12.2026.",
   "sources": [
     "ZVO · Landesverordnung über Zeugnisse (Zeugnisverordnung) vom 18. Juni 2018 (NBl. MBWK. Schl.-H. 2018, S. 200), Gesamtausgabe gültig ab 18.12.2024, zuletzt geändert durch Artikel 4 der Landesverordnung vom 29. November 2024",
     "GymVO · Landesverordnung über Gymnasien vom 11. September 2024, gültig ab 01.10.2024",
     "OAPVO · Landesverordnung über die Gestaltung der Oberstufe und der Abiturprüfung in den Gymnasien und Gemeinschaftsschulen vom 23. Oktober 2020 (NBl. MBWK. Schl.-H. 2020, S. 388), zuletzt geändert durch Landesverordnung vom 29. Mai 2026 (NBl. MBWFK. Sch.-H. S. 11)",
-    "SchulDSVO · Landesverordnung über die Verarbeitung personenbezogener Daten an öffentlichen Schulen vom 18. Juni 2018, zuletzt geändert durch Landesverordnung vom 27. September 2024 (NBl. MBWFK. Sch.-H. S. 381)"
+    "SchulDSVO · Landesverordnung über die Verarbeitung personenbezogener Daten an öffentlichen Schulen vom 18. Juni 2018, zuletzt geändert durch Landesverordnung vom 27. September 2024 (NBl. MBWFK. Sch.-H. S. 381)",
+    "SchulG · Schleswig-Holsteinisches Schulgesetz vom 24. Januar 2007 (GVOBl. S. 39), zuletzt geändert durch Artikel 6 des Gesetzes vom 29. Januar 2025 (GVOBl. 2025 Nr. 17)",
+    "Erlass „Leistungsnachweise in der Sekundarstufe I“ vom 4. Juni 2025 – III 3 –, gültig vom 1. August 2025 bis 31. Juli 2030 (schleswig-holstein.de, abgerufen am 09.12.2026)"
   ],
   "groups": [
     {
@@ -39,6 +41,20 @@
           "source": "ZVO vom 18. Juni 2018",
           "text": "„Das Zeugnis am Ende des Schuljahres wird unter Berücksichtigung der Leistungen des gesamten Schuljahres erteilt, soweit nicht in den Schulart- oder Prüfungsverordnungen hierzu abweichende Regelungen getroffen werden.“",
           "in_app": "Die Jahresnote rechnet NoKuS aus allen Leistungen beider Halbjahre, im Notenbaum des 2. Halbjahres."
+        },
+        {
+          "id": "erlass-ln-2",
+          "title": "Erlass Leistungsnachweise Sek I, Nr. 2",
+          "source": "Erlass „Leistungsnachweise in der Sekundarstufe I“ vom 4. Juni 2025 – III 3 –",
+          "text": "„Bei der summativen Beurteilung der Leistungen der Schülerinnen und Schüler unterscheiden die Fachanforderungen zwei maßgebliche Beurteilungsbereiche: Leistungsnachweise und Unterrichtsbeiträge. … Schriftliche Leistungsüberprüfungen (Tests) sind nicht Bestandteil der Leistungsnachweise, wenn sie sich unmittelbar auf den Unterrichtszusammenhang beziehen und nicht länger als 20 Minuten dauern. Deren Ergebnisse werden im Rahmen der Unterrichtsbeiträge berücksichtigt.“",
+          "in_app": "Ein Verhältnis der beiden Bereiche legt der Erlass nicht fest; die Vorlage ist nicht gesperrt. Kurze Tests trägst du unter den Unterrichtsbeiträgen ein, nicht unter den Leistungsnachweisen."
+        },
+        {
+          "id": "erlass-ln-3g",
+          "title": "Erlass Leistungsnachweise Sek I, Nr. 3 g",
+          "source": "Erlass „Leistungsnachweise in der Sekundarstufe I“ vom 4. Juni 2025 – III 3 –",
+          "text": "„Wenn ein Drittel oder mehr der Leistungsnachweise einer Klasse mit schlechter als ausreichend bewertet werden soll, ist die Genehmigung der Schulleiterin bzw. des Schulleiters erforderlich. Dazu müssen die unterrichtende Lehrkraft und die Klassensprecherin oder der Klassensprecher gehört werden.“",
+          "in_app": "NoKuS prüft das nicht selbst. Schau beim Notenspiegel einer Klassenarbeit nach, ob ein Drittel oder mehr unter „ausreichend“ liegt."
         }
       ]
     },
@@ -50,7 +66,7 @@
           "title": "§ 7 Abs. 1 Nr. 3 ZVO",
           "source": "ZVO vom 18. Juni 2018",
           "text": "Zeugnisse enthalten „in Halbjahreszeugnissen gegebenenfalls Hinweise auf die Gefährdung der Versetzung in die nächste Jahrgangsstufe; unterbleibt der Hinweis oder eine entsprechende Benachrichtigung an die Eltern, kann daraus ein Recht auf Versetzung nicht hergeleitet werden“.",
-          "in_app": "Im 1. Halbjahr erinnert NoKuS an den Hinweis im Halbjahreszeugnis, wenn die Note schlechter als ausreichend ist, und nur in den Jahrgangsstufen mit Versetzung (6, 9 und 10). Im 2. Halbjahr gibt es keine Frist."
+          "in_app": "Im 1. Halbjahr erinnert NoKuS an den Hinweis im Halbjahreszeugnis, wenn die Note schlechter als ausreichend ist, und nur in den Jahrgangsstufen mit Versetzung: 6, 9, 10 und in der Einführungsphase (Versetzung in die Qualifikationsphase, § 3 Abs. 2 OAPVO). Im 2. Halbjahr und in der Qualifikationsphase gibt es keine Frist."
         },
         {
           "id": "zvo-8-5",
@@ -104,13 +120,27 @@
           "title": "§ 3 Abs. 3 OAPVO",
           "source": "OAPVO vom 23. Oktober 2020",
           "text": "„Die Schule überprüft ab dem ersten Schulhalbjahr der Qualifikationsphase regelmäßig die Leistungen daraufhin, ob eine Zulassung zur Abiturprüfung bei dem gegebenen Leistungsstand möglich ist. Ist dies nicht der Fall, ist die Schülerin oder der Schüler über den weiteren Bildungsweg zu beraten.“",
-          "in_app": "In der Oberstufe gibt es keine Frist für Hinweise; NoKuS erinnert dort nicht."
+          "in_app": "In der Qualifikationsphase gibt es keine Frist für Hinweise; NoKuS erinnert dort nicht."
         }
       ]
     },
     {
       "title": "Datenschutz",
       "norms": [
+        {
+          "id": "schulg-30-2",
+          "title": "§ 30 Abs. 2 SchulG",
+          "source": "SchulG vom 24. Januar 2007",
+          "text": "„Soweit die Verarbeitung automatisiert erfolgt, dürfen Schulen, Schulträger und Schulaufsichtsbehörden die Daten der Schülerinnen, Schüler und Eltern grundsätzlich nur mit dienstlich zur Verfügung gestellten informationstechnischen Geräten und Programmen verarbeiten, … Ausnahmen von der Pflicht zur Nutzung dienstlich zur Verfügung gestellter Geräte und Programme kann das für Bildung zuständige Ministerium durch Verordnung regeln.“",
+          "in_app": "Grundsätzlich gehören die Daten auf ein dienstliches Gerät. Die Ausnahme für private Geräte regelt § 14 SchulDSVO."
+        },
+        {
+          "id": "schulg-30-10",
+          "title": "§ 30 Abs. 10 SchulG",
+          "source": "SchulG vom 24. Januar 2007",
+          "text": "„Für persönliche Zwischenbewertungen des allgemeinen Lernverhaltens und des Sozialverhaltens in der Schule sowie persönliche Notizen der Lehrkräfte über Schülerinnen, Schüler und Eltern bestehen die Rechte der betroffenen Personen gemäß Artikel 12 bis 21 der Verordnung (EU) 2016/679 nicht. Die Daten dürfen für Entscheidungen und Maßnahmen innerhalb des Schulverhältnisses gemäß § 11 Absatz 1 verwendet werden. Eine Übermittlung der Daten ist nur an die zuständige Schulaufsichtsbehörde oder an ein Gericht für die Durchführung von Verwaltungs-, Rechtsbehelfs- oder Gerichtsverfahren zulässig.“",
+          "in_app": "Deine Notizen in NoKuS gibst du nur an die Schulaufsicht oder ein Gericht weiter. Die Übersicht je Person kannst du trotzdem erzeugen, etwa für ein Elterngespräch über Noten."
+        },
         {
           "id": "schuldsvo-13-3",
           "title": "§ 13 Abs. 3 SchulDSVO",
