@@ -137,7 +137,16 @@ impl Store {
         let land = self.course_land(course)?;
         let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
         let by = land == "BY";
-        let (norm_title, norm_text) = if by {
+        // Bayern und Baden-Württemberg: Jahresnote aus allen Leistungen des Schuljahres
+        let whole_year = by || land == "BW";
+        let (norm_title, norm_text) = if land == "BW" {
+            // Baden-Württemberg: Jahreszeugnis über die Leistungen „während des ganzen
+            // Schuljahres“; die Halbjahresinformation ist kein Zeugnis.
+            (
+                "Baden-Württemberg · § 3 Abs. 1, § 7 Abs. 2 NVO".to_string(),
+                "„Für jedes Schuljahr erhalten die Schülerinnen und Schüler, soweit nichts Abweichendes bestimmt ist, ein Zeugnis über ihre Leistungen in den einzelnen Unterrichtsfächern während des ganzen Schuljahres (Jahreszeugnis).“ (§ 3 Abs. 1 NVO) „Die Bildung der Note in einem Unterrichtsfach ist eine pädagogisch-fachliche Gesamtwertung der von der Schülerin oder dem Schüler im Beurteilungszeitraum erbrachten Leistungen.“ (§ 7 Abs. 2 NVO) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Gewichtung hast du zu Beginn bekanntgegeben (§ 7 Abs. 1 NVO).".to_string(),
+            )
+        } else if by {
             // Bayern: Jahresfortgangsnote aus allen Leistungsnachweisen des Schuljahres, kein
             // Halbjahresanteil. Gerechnet wird im Notenbaum des 2. Halbjahres.
             (
@@ -192,7 +201,7 @@ impl Store {
             }
         }
         let key = GradingKey::deutsch_sek1();
-        let (mut whole, unmapped) = if by && applicable {
+        let (mut whole, unmapped) = if whole_year && applicable {
             let (evs, unmapped) = self.year_evaluations(course, today)?;
             (
                 evs.into_iter().collect::<std::collections::HashMap<_, _>>(),
@@ -215,7 +224,7 @@ impl Store {
             let h2 = h2_set.or(r.evaluation.value);
             let h1 = half1.as_deref().and_then(grades::parse_tendency);
             let mut explanation = Vec::new();
-            let proposal = if by {
+            let proposal = if whole_year {
                 match whole
                     .remove(&r.person_id)
                     .and_then(|ev| ev.value.map(|v| (v, ev.explanation)))
@@ -295,7 +304,7 @@ impl Store {
         }
         Ok(YearOverview {
             applicable,
-            uses_share: !by,
+            uses_share: !whole_year,
             share,
             norm_title,
             norm_text,
@@ -450,6 +459,63 @@ mod tests {
 
         // Oberstufe 12/13: Halbjahresleistungen, keine Jahresnote
         let q = s.create_course(y.id, "Q12 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn baden_wuerttemberg_jahreszeugnis_ueber_das_ganze_schuljahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8b Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 06 - 20);
+        let node = |s: &mut Store, half: u8| {
+            s.gradebook(c.id, half, 0, today)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let n1 = node(&mut s, 1);
+        let n2 = node(&mut s, 2);
+        let k1 = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 10), Scale::GradesTendency)
+            .unwrap();
+        let k2 = s
+            .add_assessment(n2, "KA 2", date!(2027 - 05 - 10), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(k1, anna, "1", ScoreStatus::Value).unwrap();
+        s.set_score(k2, anna, "3", ScoreStatus::Value).unwrap();
+
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 3 Abs. 1, § 7 Abs. 2 NVO"));
+        assert_eq!(o.rows[0].proposal.as_ref().unwrap().label, "2");
+
+        // Jahrgangsstufe J1: Punkte, keine Jahresnote
+        let q = s.create_course(y.id, "J1 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 

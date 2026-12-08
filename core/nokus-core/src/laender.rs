@@ -39,7 +39,9 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// Länder, deren Rechtsregeln (Fristen, Rechtstexte) wörtlich geprüft in NoKuS stehen.
 /// NI: geprüft am 08.12.2026 an NI-VORIS (`10 Recherche/Rechtsregeln Niedersachsen.md`).
 /// BY: geprüft am 08.12.2026 an BAYERN.RECHT, Gymnasium (`10 Recherche/Rechtsregeln Bayern.md`).
-pub const LEGAL_CHECKED: [&str; 3] = ["NW", "NI", "BY"];
+/// BW: geprüft am 08.12.2026 an landesrecht-bw.de, Gymnasium der Normalform
+/// (`10 Recherche/Rechtsregeln Baden-Württemberg.md`).
+pub const LEGAL_CHECKED: [&str; 4] = ["NW", "NI", "BY", "BW"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -381,8 +383,17 @@ pub enum Stage {
 /// § 9 VO-GO) sowie „12“ und „13“ (Qualifikationsphase), auch mit Klassenbuchstaben („11b“).
 /// Bayern (Gymnasium): „12“, „13“, „Q12“, „Q13“ sind Qualifikationsphase (§ 29 GSO); die
 /// Jahrgangsstufe 11 wird wie die Sek I mit Noten bewertet (§§ 28, 39, 40 GSO).
+/// Baden-Württemberg (Gymnasium, G8): „J1“, „J2“ und „11“, „12“ sind die Jahrgangsstufen der
+/// Qualifikationsphase (§ 2 Abs. 1 AGVO); die Klasse 10 ist Einführungsphase mit den allgemeinen
+/// Regeln (Noten) und zählt deshalb wie die Sek I.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
+    if code(land) == "BW" {
+        let first = up.split_whitespace().next().unwrap_or_default();
+        if first == "J1" || first == "J2" {
+            return Stage::Qualifikation;
+        }
+    }
     if up.starts_with("EF") {
         return Stage::Einfuehrung;
     }
@@ -396,6 +407,7 @@ pub fn stage(land: &str, label: &str) -> Stage {
         match (code(land).as_str(), digits.as_str()) {
             ("NI", "11") => return Stage::Einfuehrung,
             ("NI" | "BY", "12" | "13") => return Stage::Qualifikation,
+            ("BW", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -597,6 +609,13 @@ mod tests {
         assert_eq!(stage("BY", "12 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("BY", "Q13 Geschichte"), Stage::Qualifikation);
         assert!(legal_checked("BY"));
+        // Baden-Württemberg (G8): 10 Einführungsphase mit Noten, J1/J2 = 11/12 mit Punkten
+        assert_eq!(stage("BW", "10b Deutsch"), Stage::SekI);
+        assert_eq!(stage("BW", "J1 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("BW", "j2 Geschichte"), Stage::Qualifikation);
+        assert_eq!(stage("BW", "11 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("NW", "J1 Deutsch"), Stage::SekI);
+        assert!(legal_checked("BW"));
     }
 
     #[test]

@@ -1,0 +1,138 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien der Normalform in Baden-Württemberg (NVO, GymVersV, AGVO). Andere Schularten in Baden-Württemberg (Realschule, Gemeinschaftsschule, berufliche Gymnasien) hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Verwaltungsvorschriften sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den amtlichen Texten (Landesrecht BW Bürgerservice, landesrecht-bw.de, jeweils aktuelle Fassung) am 08.12.2026. Die Genehmigungsvorlage des Kultusministeriums (it.kultus-bw.de) ist nicht amtlich veröffentlicht und nicht wörtlich geprüft.",
+  "sources": [
+    "NVO · Notenbildungsverordnung vom 5. Mai 1983 · zuletzt geändert durch Art. 15 der VO vom 8. April 2026 (GBl. 2026 Nr. 48)",
+    "GymVersV · Versetzungsordnung Gymnasien vom 30.01.1984 · zuletzt geändert durch Art. 20 der VO vom 8. April 2026 (GBl. 2026 Nr. 48)",
+    "AGVO · Abiturverordnung Gymnasien der Normalform · zuletzt geändert durch Art. 14 der VO vom 4. Februar 2025 (GBl. 2025 Nr. 7)",
+    "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019, Az. 13-0557.0/106 (K.u.U. 2019, S. 111)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "nvo-5-2",
+          "title": "§ 5 Abs. 2 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Die Note \"ausreichend\" soll erteilt werden, wenn die Leistung zwar Mängel aufweist, aber im ganzen den Anforderungen noch entspricht.“",
+          "in_app": "Notenskala 1 bis 6 mit Tendenzen; eine 5 oder 6 zählt als nicht ausreichend."
+        },
+        {
+          "id": "nvo-5-4",
+          "title": "§ 5 Abs. 4 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„In den Halbjahres- und Jahreszeugnissen sowie in den Abgangs-, Abschluss- und Prüfungszeugnissen sind nur ganze Noten zulässig.“",
+          "in_app": "NoKuS schlägt eine Note mit Tendenz vor; die Zeugnisnote setzt du als ganze Note."
+        },
+        {
+          "id": "nvo-7-1",
+          "title": "§ 7 Abs. 1 Satz 5 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Die Fachlehrkraft hat zum Beginn ihres Unterrichts bekanntzugeben, wie sie in der Regel die verschiedenen Leistungen bei der Notenbildung gewichten wird.“",
+          "in_app": "Gewichte legst du im Notenbaum fest; NoKuS schreibt kein Verhältnis vor, auch nicht in der Kursstufe."
+        },
+        {
+          "id": "nvo-7-2",
+          "title": "§ 7 Abs. 2 Satz 1 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Die Bildung der Note in einem Unterrichtsfach ist eine pädagogisch-fachliche Gesamtwertung der von der Schülerin oder dem Schüler im Beurteilungszeitraum erbrachten Leistungen.“",
+          "in_app": "NoKuS schlägt vor; die Note setzt du."
+        }
+      ]
+    },
+    {
+      "title": "Halbjahresinformation und Jahreszeugnis",
+      "norms": [
+        {
+          "id": "nvo-4-1",
+          "title": "§ 4 Abs. 1 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Für das erste Schulhalbjahr erhalten die Schülerinnen und Schüler, soweit nichts Abweichendes bestimmt ist, eine schriftliche Information über ihre Leistungen in den einzelnen Unterrichtsfächern, wobei ganze Noten, ganze Noten mit Notentendenz (Plus oder Minus) und halbe Noten zulässig sind.“",
+          "in_app": "Die Halbjahresnote darf eine Tendenz tragen."
+        },
+        {
+          "id": "nvo-4-2",
+          "title": "§ 4 Abs. 2 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Bei wesentlichen Veränderungen des Leistungsbildes und besonderen Vorkommnissen können ergänzende Aussagen gemacht werden. Falls ein Gespräch zwischen einzelnen Lehrkräften und den Erziehungsberechtigten angebracht erscheint, ist ein entsprechender Hinweis in die Halbjahresinformation aufzunehmen.“",
+          "in_app": "Fristen-Radar: Bei nicht ausreichender Leistung im 1. Halbjahr erinnert NoKuS an den Hinweis in der Halbjahresinformation (Frist: Halbjahresende). Eine Benachrichtigungspflicht bei Gefährdung der Versetzung gibt es für das Gymnasium nicht; NoKuS führt im 2. Halbjahr keine Mahnfrist."
+        },
+        {
+          "id": "nvo-3-1",
+          "title": "§ 3 Abs. 1 Satz 1 NVO",
+          "source": "NVO · zuletzt geändert durch Art. 15 der VO vom 8. April 2026",
+          "text": "„Für jedes Schuljahr erhalten die Schülerinnen und Schüler, soweit nichts Abweichendes bestimmt ist, ein Zeugnis über ihre Leistungen in den einzelnen Unterrichtsfächern während des ganzen Schuljahres (Jahreszeugnis).“",
+          "in_app": "Jahresnote: Vorschlag aus allen Leistungen beider Halbjahre im Notenbaum des 2. Halbjahres, ohne Regler für einen Halbjahresanteil."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "agvo-2-1",
+          "title": "§ 2 Abs. 1 AGVO",
+          "source": "AGVO · zuletzt geändert durch Art. 14 der VO vom 4. Februar 2025",
+          "text": "„Die gymnasiale Oberstufe umfasst … im achtjährigen Bildungsgang die Klasse 10 und im neunjährigen Bildungsgang die Klasse 11 als Einführungsphase und die Jahrgangsstufen 1 und 2. Die beiden Jahrgangsstufen bilden die Qualifikationsphase.“",
+          "in_app": "Klasse 10 mit Noten wie die Sekundarstufe I; Lerngruppen „J1“/„J2“ (im G8 auch „11“/„12“) mit Punkten. Fortführung 10 → J1 → J2."
+        },
+        {
+          "id": "agvo-6-1",
+          "title": "§ 6 Abs. 1 AGVO",
+          "source": "AGVO · zuletzt geändert durch Art. 14 der VO vom 4. Februar 2025",
+          "text": "„In der Qualifikationsphase sowie in der Abiturprüfung werden die Leistungen mit den Noten nach der Skala von »sehr gut« bis »ungenügend« und den ihnen je nach Notentendenz zugeordneten Punkten bewertet. … Es werden nur ganze Noten und volle Punkte gegeben.“",
+          "in_app": "Punkte 15 bis 0 in der Qualifikationsphase; Gewichte frei."
+        },
+        {
+          "id": "agvo-8-1",
+          "title": "§ 8 Abs. 1 AGVO",
+          "source": "AGVO · zuletzt geändert durch Art. 14 der VO vom 4. Februar 2025",
+          "text": "„Für jedes Schulhalbjahr wird ein Zeugnis über die in den einzelnen Kursen erreichten Bewertungen und über Verhalten und Mitarbeit erteilt.“",
+          "in_app": "Halbjahresnoten je Kurs; keine Rückmeldung zur Quartalsmitte und keine Jahresnote."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz auf privaten Geräten",
+      "norms": [
+        {
+          "id": "vwv-ds-1-13-1",
+          "title": "VwV Datenschutz Nr. 1.13.1",
+          "source": "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019",
+          "text": "„Lehrkräfte, die sich schriftlich zur Beachtung der datenschutzrechtlichen Hinweise der Anlage 1 zu dieser Verwaltungsvorschrift verpflichtet haben, dürfen mit Genehmigung der Schulleitung zur Erfüllung ihrer Aufgaben private Datenverarbeitungsgeräte zur Verarbeitung personenbezogener Daten verwenden. … Das Kultusministerium stellt für die Genehmigung ein Formular zur Verfügung.“",
+          "in_app": "Die Selbstdokumentation ist eine Anlage zur Genehmigung; das Formular des Kultusministeriums ersetzt sie nicht."
+        },
+        {
+          "id": "vwv-ds-1-13-2",
+          "title": "VwV Datenschutz Nr. 1.13.2",
+          "source": "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019",
+          "text": "„alle personenbezogenen Daten sind verschlüsselt zu speichern …“",
+          "in_app": "Datenbank verschlüsselt, nur auf diesem Gerät, nicht im iCloud-Backup."
+        },
+        {
+          "id": "vwv-ds-anl1-daten",
+          "title": "VwV Datenschutz, Anlage 1 (Umfang der Daten)",
+          "source": "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019",
+          "text": "„Auf privaten Datenverarbeitungsgeräten dürfen lediglich die personenbezogenen Daten jener Schülerinnen und Schüler verarbeitet werden, die von der jeweiligen Lehrkraft selbst unterrichtet werden … Art und Umfang der verarbeiteten Daten orientieren sich an den herkömmlich etwa in einem Notenbuch geführten oder bei der manuellen Zeugniserstellung benötigten Daten. Besonders schutzwürdige Daten, etwa über Krankheiten oder Erziehungs- und Ordnungsmaßnahmen von Schülerinnen und Schülern, dürfen nicht auf dem privaten Datenverarbeitungsgerät verarbeitet werden.“",
+          "in_app": "NoKuS führt nur eigene Lerngruppen. Notizen und Fehlzeitengründe: keine Angaben über Krankheiten oder Ordnungsmaßnahmen eintragen."
+        },
+        {
+          "id": "vwv-ds-anl1-loeschung",
+          "title": "VwV Datenschutz, Anlage 1 (Löschung)",
+          "source": "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019",
+          "text": "„Die Daten müssen spätestens nach dem Ende des nächsten Schuljahres gelöscht werden. Jeder Verlust ist sofort der Schulleitung zu melden …“",
+          "in_app": "Löschfrist: Ende des Schuljahres, das auf das letzte Schuljahr mit der Person folgt. NoKuS erinnert und löscht auf Knopfdruck."
+        },
+        {
+          "id": "vwv-ds-1-14-2",
+          "title": "VwV Datenschutz Nr. 1.14.2",
+          "source": "VwV Datenschutz an öffentlichen Schulen vom 4. Juli 2019",
+          "text": "„Die Speicherung personenbezogener Daten in einer „Cloud“ beziehungsweise die dienstliche Nutzung von sogenannten „Cloud-Diensten“ ist unzulässig, wenn die Voraussetzungen nach Artikel 28 EU-DSGVO nicht vorliegen oder wenn der Dienstleister oder die genutzten Server sich außerhalb des räumlichen Anwendungsbereichs der EU-DSGVO befinden.“",
+          "in_app": "NoKuS speichert nicht in einer Cloud. Sicherungsdateien legst du selbst ab: in eine Cloud nur, wenn die Voraussetzungen nach Art. 28 DSGVO vorliegen und die Server in der EU stehen."
+        }
+      ]
+    }
+  ]
+}

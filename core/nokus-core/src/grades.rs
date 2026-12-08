@@ -997,5 +997,16 @@ mod tests {
         let ni = Template::OberstufeSchriftlich.nodes_for("x", "NI");
         assert!(ni.iter().all(|n| !n.locked));
         assert_eq!(nw.len(), ni.len());
+        // Baden-Württemberg: Gewichtung gibt die Lehrkraft bekannt (§ 7 Abs. 1 NVO), frei
+        let bw = Template::OberstufeSchriftlich.nodes_for("x", "BW");
+        assert!(bw.iter().all(|n| !n.locked));
+        assert_eq!(
+            Template::suggest_for("J1 Deutsch", "BW"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "BW"),
+            Template::DeutschSek1
+        );
     }
 }

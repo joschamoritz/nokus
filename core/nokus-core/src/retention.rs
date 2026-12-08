@@ -9,7 +9,8 @@
 //!
 //! Niedersachsen (PDVLKRdErl Nr. 4.3): keine Jahresfrist, die Frist ist das Ende des letzten
 //! Schuljahres. Bayern (BaySchO Anlage 1 Abschnitt 2 Nr. 5): 30.09. nach dem Ende des letzten
-//! Schuljahres. Maßgeblich ist das Land dieses Schuljahres ([`deadline_for_land`]).
+//! Schuljahres. Baden-Württemberg (VwV Datenschutz an öffentlichen Schulen, Anlage 1): Ende des
+//! nächsten Schuljahres. Maßgeblich ist das Land dieses Schuljahres ([`deadline_for_land`]).
 
 use rusqlite::params;
 use serde::Serialize;
@@ -63,6 +64,8 @@ pub fn deadline_for(end: Date) -> Date {
 /// - Bayern: „spätestens zum 30. September des Schuljahres …, das dem Schuljahr nachfolgt, in dem
 ///   die Daten zuletzt verarbeitet wurden“ (BaySchO Anlage 1 Abschnitt 2 Nr. 5 Satz 2) – also
 ///   der 30.09. nach dem Ende des letzten Schuljahres.
+/// - Baden-Württemberg: „spätestens nach dem Ende des nächsten Schuljahres“ (VwV Datenschutz an
+///   öffentlichen Schulen, Anlage 1) – also das Ende des letzten Schuljahres plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -75,6 +78,8 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
+        "BW" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
+            .unwrap_or_else(|_| end + Duration::days(365)),
         _ => deadline_for(end),
     }
 }
@@ -90,6 +95,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "BY" => (
             "BaySchO Anlage 1 Abschnitt 2 Nr. 5",
             "Gelöscht wird spätestens zum 30. September des Schuljahres, das auf das letzte Schuljahr mit deinen Daten zu der Person folgt (BaySchO Anlage 1 Abschnitt 2 Nr. 5). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "BW" => (
+            "VwV Datenschutz an öffentlichen Schulen, Anlage 1",
+            "Gelöscht wird spätestens nach dem Ende des Schuljahres, das auf das letzte Schuljahr mit der Person folgt (VwV Datenschutz an öffentlichen Schulen, Anlage 1). Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -391,6 +400,12 @@ mod tests {
             deadline_for_land(date!(2027 - 07 - 31), "BY"),
             date!(2027 - 09 - 30)
         );
+        // Baden-Württemberg: Ende des nächsten Schuljahres
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "BW"),
+            date!(2028 - 07 - 31)
+        );
+        assert!(rule_for_land("BW").1.contains("nächsten Schuljahr"));
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

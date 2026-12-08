@@ -963,6 +963,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "bayeug-52-3", summary: "Die Lehrkraft bewertet die gesamten Leistungen in pädagogischer Verantwortung.")
                             }
                         }
+                    } else if land == "BW" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "agvo-6-1", summary: "In der Qualifikationsphase gibt es nur ganze Noten und volle Punkte.")
+                            } else {
+                                NormHint(land: land, normId: "nvo-7-2", summary: "Die Note ist eine pädagogisch-fachliche Gesamtwertung der Leistungen im Beurteilungszeitraum.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

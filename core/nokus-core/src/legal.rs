@@ -38,6 +38,10 @@ const DATA_NI: &str = include_str!("../data/legal_ni.json");
 /// 08.12.2026 (`10 Recherche/Rechtsregeln Bayern.md`).
 const DATA_BY: &str = include_str!("../data/legal_by.json");
 
+/// Baden-Württemberg (Gymnasium der Normalform: NVO, AGVO, VwV Datenschutz), wörtlich geprüft am
+/// 08.12.2026 (`10 Recherche/Rechtsregeln Baden-Württemberg.md`).
+const DATA_BW: &str = include_str!("../data/legal_bw.json");
+
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
     serde_json::from_str(DATA).expect("legal_nrw.json ist gültig (Test)")
@@ -49,6 +53,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
         "NW" => Some(legal_basis()),
         "NI" => Some(serde_json::from_str(DATA_NI).expect("legal_ni.json ist gültig (Test)")),
         "BY" => Some(serde_json::from_str(DATA_BY).expect("legal_by.json ist gültig (Test)")),
+        "BW" => Some(serde_json::from_str(DATA_BW).expect("legal_bw.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -92,6 +97,31 @@ mod tests {
             "bayeug-52-3",
             "bayscho-anl1-2-5",
             "vollzbek-3-2-4",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
+    }
+
+    #[test]
+    fn baden_wuerttemberg_gymnasium() {
+        let b = legal_basis_for("BW").unwrap();
+        assert!(b.note.contains("Baden-Württemberg"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "nvo-4-2",
+            "nvo-7-2",
+            "nvo-3-1",
+            "agvo-6-1",
+            "vwv-ds-1-13-1",
+            "vwv-ds-anl1-loeschung",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
         }

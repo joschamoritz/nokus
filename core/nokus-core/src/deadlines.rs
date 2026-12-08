@@ -162,6 +162,7 @@ impl Store {
         }
         let ni = land == "NI";
         let by = land == "BY";
+        let bw = land == "BW";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -184,7 +185,9 @@ impl Store {
                 // Einführungsphase gilt die EB-WeSchVO nicht (EB-VO-GO Nr. 9.1).
                 // Bayern: Zwischenzeugnis und Information über das Notenbild nur in Jg. 5–11
                 // (§ 40 GSO), keine Quartalsrückmeldung in der Qualifikationsphase.
-                if ni || by {
+                // Baden-Württemberg: Halbjahreszeugnisse in der Kursstufe (§ 8 Abs. 1 AGVO),
+                // keine Rückmeldung zur Quartalsmitte, keine Benachrichtigungspflicht.
+                if ni || by || bw {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -219,11 +222,16 @@ impl Store {
             }
             let stage = crate::laender::stage(&land, &c.label);
             if (ni && stage != crate::laender::Stage::SekI)
-                || (by && stage == crate::laender::Stage::Qualifikation)
+                || ((by || bw) && stage == crate::laender::Stage::Qualifikation)
             {
                 continue;
             }
             let ef = stage == crate::laender::Stage::Einfuehrung;
+            // Baden-Württemberg: keine Benachrichtigungspflicht bei Gefährdung der Versetzung
+            // (SchG, NVO, GymVersV); nur der Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO)
+            if bw && half == 2 {
+                continue;
+            }
             let first = if half == 2 {
                 Some(self.gradebook(c.id, 1, 0, today)?)
             } else {
@@ -309,6 +317,8 @@ impl Store {
                     }
                 } else if by {
                     item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
+                } else if bw {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
                 } else if ni {
                     item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
@@ -577,6 +587,78 @@ mod tests {
             (DeadlineKind::Mahnung, date!(2027 - 03 - 01))
         );
         assert!(d2[0].norm.contains("Art. 75 Abs. 1 BayEUG"));
+    }
+
+    #[test]
+    fn baden_wuerttemberg_nur_hinweis_in_der_halbjahresinformation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "10a Deutsch", "", "", "").unwrap();
+        let q = s.create_course(y.id, "J1 Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 15))
+            .unwrap();
+        s.add_people(q.id, &[p("Ben")], date!(2026 - 09 - 15))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let ben = s.members(q.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // Klasse 10: Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO); J1 ohne Frist
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        let nq = node(&mut s, q.id, 1, date!(2026 - 12 - 01));
+        let scale = s
+            .gradebook(q.id, 1, 0, date!(2026 - 12 - 01))
+            .unwrap()
+            .scale;
+        let kq = s
+            .add_assessment(nq, "Klausur 1", date!(2026 - 11 - 20), scale)
+            .unwrap();
+        let low = if scale == Scale::Points { "2" } else { "5" };
+        s.set_score(kq, ben, low, ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 1);
+        assert_eq!(
+            (d1[0].kind, d1[0].deadline, d1[0].norm.as_str()),
+            (
+                DeadlineKind::Vermerk,
+                date!(2027 - 01 - 31),
+                "§ 4 Abs. 2 NVO"
+            )
+        );
+        // 2. Halbjahr: keine Benachrichtigungspflicht, also keine Mahnung
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "6", ScoreStatus::Value).unwrap();
+        assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
     }
 }
 
