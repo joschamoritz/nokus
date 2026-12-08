@@ -1,0 +1,153 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien im Saarland im neunjährigen Bildungsgang (Klassenstufen 5 bis 10 nach der Zeugnis- und Versetzungsordnung 2023, gymnasiale Oberstufe nach der GOS-VO). Die Oberstufenverordnung für den neunjährigen Bildungsgang ist noch nicht erlassen; NoKuS rechnet schon jetzt mit Jahrgangsstufe 11 als Einführungsphase. Andere Schulformen im Saarland hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Erlasse sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Bürgerservice Rechtsinformation des Saarlandes, recht.saarland.de, und Amtsblatt des Saarlandes Teil I vom 25. Juli 2024) am 08.12.2026.",
+  "sources": [
+    "GymZeugnO · Zeugnis- und Versetzungsordnung – Schulordnung – für die Klassenstufen 5 bis 10 des neunjährigen Gymnasiums vom 27. Juni 2023 (Amtsbl. I S. 468)",
+    "GOS-VO · Verordnung – Schul- und Prüfungsordnung – über die gymnasiale Oberstufe und die Abiturprüfung im Saarland vom 2. Juli 2007 · zuletzt geändert durch Art. 234 des Gesetzes vom 8. Dezember 2021",
+    "Erlass zur Leistungsbewertung in den Schulen des Saarlandes vom 9. Juli 2024 (Amtsbl. I S. 506), in Kraft seit 1. August 2024",
+    "SchulwDSG · Gesetz über den Schutz personenbezogener Daten im Schulwesen (Schulwesen-Datenschutzgesetz) vom 10. Juli 2024 (Amtsbl. I S. 570, 610)",
+    "SchulwDSV · Schulwesen-Datenschutzverordnung vom 19. August 2024 (Amtsbl. I S. 624)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "gymzeugno-6-2",
+          "title": "§ 6 Abs. 2 GymZeugnO",
+          "source": "GymZeugnO vom 27. Juni 2023",
+          "text": "„Die Zeugnisnote in einem Fach darf nicht allein aus den Ergebnissen der schriftlichen Arbeiten beziehungsweise schriftlichen Überprüfungen hergeleitet werden; maßgeblichen Einfluss auf die Zeugnisnote haben auch die Qualität der übrigen Lernerfolgskontrollen und die Qualität der Mitarbeit … Demzufolge ist die Zeugnisnote das Ergebnis einer wertenden fachlich-pädagogischen Gesamtbeurteilung und kann nicht schematisch errechnet werden.“",
+          "in_app": "Die Gewichte sind ein Vorschlag und nicht gesperrt; die Zeugnisnote setzt du selbst."
+        },
+        {
+          "id": "erlass-3-3-3",
+          "title": "Erlass Leistungsbewertung Nr. 3.3.3",
+          "source": "Erlass zur Leistungsbewertung vom 9. Juli 2024",
+          "text": "Schriftliche Fächer, Gymnasium, Klassenstufen 5 – 10, pro Schuljahr: „2 große Leistungsnachweise in Form von schriftlichen Arbeiten (einer pro Halbjahr)“, „2 weitere große Leistungsnachweise (einer pro Halbjahr; keine schriftliche Arbeit)“, „in jedem der Fächer mindestens eine medien- und materialgestützte Arbeit“; Sonstige Leistungen: „in jedem Halbjahr mindestens zweimal Bewertung der SL einschließlich Mitarbeit und weiterer Leistungen aus dem Unterricht sowie, sofern gefordert, kleiner Leistungsnachweise ⇒ auf dieser Grundlage eine lernprozessbezogene Gesamtnote pro Halbjahr“.",
+          "in_app": "Vorlage Deutsch: Schriftlich, Großer Leistungsnachweis und Sonstige Leistungen als drei Teile."
+        },
+        {
+          "id": "erlass-3-3-4",
+          "title": "Erlass Leistungsbewertung Nr. 3.3.4",
+          "source": "Erlass zur Leistungsbewertung vom 9. Juli 2024",
+          "text": "Nicht schriftliche Fächer, Gymnasium: Klassenstufen 5/6/7 nur Sonstige Leistungen mit einer „lernprozessbezogene[n] Gesamtnote pro Halbjahr“; Klassenstufen 8/9/10: „2 große Leistungsnachweise (einer pro Halbjahr), darunter nicht mehr als eine schriftliche Überprüfung (einstündige Fächer: 1 großer Leistungsnachweis je Schuljahr)“ und Sonstige Leistungen.",
+          "in_app": "Vorlage Geschichte: nur Sonstige Leistungen (Klassen 5 bis 7). In den Klassen 8 bis 10 legst du einen Teil „Großer Leistungsnachweis“ mit etwa gleichem Gewicht an."
+        },
+        {
+          "id": "erlass-3-4-5",
+          "title": "Erlass Leistungsbewertung Nr. 3.4.5",
+          "source": "Erlass zur Leistungsbewertung vom 9. Juli 2024",
+          "text": "„In den schriftlichen Fächern gehen die lernprozessbezogene Gesamtnote und die einzelnen Noten aus den großen Leistungsnachweisen jeweils etwa gleichgewichtet in die jeweilige Halbjahresnote ein. In den Klassenstufen 5, 6 und 7 des Gymnasiums … wird die jeweilige Halbjahresnote in den nicht schriftlichen Fächern auf Grundlage der lernprozessbezogenen Gesamtnote ermittelt. In den Klassenstufen 8, 9 und 10 des Gymnasiums … gehen in den nicht schriftlichen Fächern die Note aus dem großen Leistungsnachweis und die lernprozessbezogene Gesamtnote jeweils etwa gleichgewichtet in die jeweilige Halbjahresnote ein.“",
+          "in_app": "Vorlage Deutsch: drei Teile zu je einem Drittel; Vorlage Geschichte siehe Nr. 3.3.4."
+        },
+        {
+          "id": "gymzeugno-6-3",
+          "title": "§ 6 Abs. 3 GymZeugnO",
+          "source": "GymZeugnO vom 27. Juni 2023",
+          "text": "„Die Noten des Jahreszeugnisses werden aufgrund der Entwicklung der Leistungen während des Schuljahres ermittelt. Wird ein Fach in beiden Halbjahren des Schuljahres unterrichtet, sind zur Ermittlung der Note des Jahreszeugnisses die Leistungen während der zweiten Hälfte des Schuljahres besonders zu berücksichtigen.“",
+          "in_app": "Jahresnote: Regler für den Anteil des 2. Halbjahres; ein Anteil über 1/2 entspricht der besonderen Berücksichtigung."
+        }
+      ]
+    },
+    {
+      "title": "Gefährdung der Versetzung",
+      "norms": [
+        {
+          "id": "gymzeugno-16-1",
+          "title": "§ 16 Abs. 1 GymZeugnO",
+          "source": "GymZeugnO vom 27. Juni 2023",
+          "text": "„Ist die Versetzung einer Schülerin oder eines Schülers nach den Leistungen im ersten Schulhalbjahr gefährdet, werden die Erziehungsberechtigten durch einen Vermerk im Halbjahreszeugnis „Versetzung gefährdet“ oder „Versetzung sehr gefährdet“ verständigt.“",
+          "in_app": "Fristen: Eine nicht ausreichende Halbjahresnote erscheint als Hinweis zum Vermerk im Halbjahreszeugnis."
+        },
+        {
+          "id": "gymzeugno-16-2",
+          "title": "§ 16 Abs. 2 GymZeugnO",
+          "source": "GymZeugnO vom 27. Juni 2023",
+          "text": "„Wird eine Gefährdung der Versetzung erst während des zweiten Schulhalbjahres festgestellt, erhalten die Erziehungsberechtigten spätestens zwei Monate vor dem letzten Unterrichtstag des Schuljahres eine schriftliche Mitteilung nach dem Muster der Anlage 12.“",
+          "in_app": "Fristen: Mitteilung bis zwei Monate vor dem letzten Unterrichtstag vor den Sommerferien, nur wenn die Halbjahresnote noch ausreichend war."
+        },
+        {
+          "id": "gymzeugno-16-4",
+          "title": "§ 16 Abs. 4 GymZeugnO",
+          "source": "GymZeugnO vom 27. Juni 2023",
+          "text": "„Sind nach den Absätzen 1, 2 und 3 erforderliche Vermerke oder Mitteilungen unterlassen worden, kann hieraus ein Recht auf Versetzung bzw. auf nochmaliges Wiederholen der Klassenstufe nicht hergeleitet werden.“",
+          "in_app": "Die Fristen sind eine Erinnerung; Vermerk und Mitteilung schreibt die Schule."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "gosvo-4-1",
+          "title": "§ 4 GOS-VO",
+          "source": "GOS-VO vom 2. Juli 2007 · zuletzt geändert am 8. Dezember 2021",
+          "text": "„(1) Die gymnasiale Oberstufe umfasst drei Jahrgangsstufen; sie gliedert sich in die einjährige Einführungsphase und in die zweijährige Hauptphase. (2) Die Hauptphase gliedert sich in vier Schulhalbjahre. …“ Dazu § 3 Abs. 4 GymZeugnO (Jahreszeugnis Klassenstufe 10): „… in die Jahrgangsstufe 11 versetzt. Die Schülerin / Der Schüler ist zur Einführungsphase der gymnasialen Oberstufe zugelassen.“",
+          "in_app": "Stufen: 11 ist Einführungsphase, 12 und 13 sind Hauptphase. Kursfortführung 10 → 11 → 12 → 13."
+        },
+        {
+          "id": "gosvo-26-1",
+          "title": "§ 26 Abs. 1 GOS-VO",
+          "source": "GOS-VO vom 2. Juli 2007 · zuletzt geändert am 8. Dezember 2021",
+          "text": "„Für die Einführungsphase aller Formen der gymnasialen Oberstufe im Geltungsbereich dieser Verordnung gelten die Bestimmungen der Zeugnis- und Versetzungsordnung für die Klassenstufen 5 bis 10 des Gymnasiums in der jeweils geltenden Fassung.“",
+          "in_app": "Die Einführungsphase bekommt die Vorlagen der Sekundarstufe I mit Noten, den Vermerk und die Mitteilung nach § 16 GymZeugnO."
+        },
+        {
+          "id": "gosvo-25-2",
+          "title": "§ 25 Abs. 2 GOS-VO",
+          "source": "GOS-VO vom 2. Juli 2007 · zuletzt geändert am 8. Dezember 2021",
+          "text": "„Je nach Notentendenz werden diesen Notenstufen Punktzahlen eines 15-Punkte-Systems zugeordnet: der Note „sehr gut“ 15/14/13, der Note „gut“ 12/11/10, der Note „befriedigend“ 9/8/7, der Note „ausreichend“ 6/5/4, der Note „mangelhaft“ 3/2/1 und der Note „ungenügend“ 0 Punkte. …“",
+          "in_app": "Kurse der Hauptphase (12, 13) bekommen die Oberstufen-Vorlage mit Punkten 0 bis 15."
+        },
+        {
+          "id": "gosvo-26-2",
+          "title": "§ 26 Abs. 2 GOS-VO",
+          "source": "GOS-VO vom 2. Juli 2007 · zuletzt geändert am 8. Dezember 2021",
+          "text": "„… Die Zeugnisnote in einem Fach darf nicht allein aus den Ergebnissen der Kursarbeiten hergeleitet werden; maßgeblichen Einfluss auf die Zeugnisnote haben auch die Qualität der übrigen Lernerfolgskontrollen (§ 24 Abs. 3) und die Qualität der Mitarbeit des Schülers/der Schülerin im Unterricht. Demzufolge ist die Zeugnisnote das Ergebnis einer wertenden fachlich-pädagogischen Gesamtbeurteilung und kann nicht schematisch errechnet werden.“",
+          "in_app": "Oberstufen-Vorlage: Klausuren 50 : Sonstige Mitarbeit 50 als Vorschlag, nicht gesperrt."
+        },
+        {
+          "id": "gosvo-26-4",
+          "title": "§ 26 Abs. 4 GOS-VO",
+          "source": "GOS-VO vom 2. Juli 2007 · zuletzt geändert am 8. Dezember 2021",
+          "text": "„Erscheint nach den Leistungen in der Hauptphase die Zulassung eines Schülers/einer Schülerin zur Abiturprüfung gefährdet, so wird im Halbjahreszeugnis darauf hingewiesen. … Sind nach den Sätzen 1 und 2 erforderliche Vermerke unterlassen worden, so kann hieraus kein Recht auf Zulassung zur Abiturprüfung beziehungsweise auf Verbleib an der Schule hergeleitet werden.“",
+          "in_app": "Der Hinweis hängt an der Zulassung insgesamt, nicht an einer Note; NoKuS zeigt für die Hauptphase keine Frist an."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "schulwdsv-5",
+          "title": "§ 5 Nr. 2 und 5 SchulwDSV",
+          "source": "SchulwDSV vom 19. August 2024",
+          "text": "„Zu den Schülerdaten gehören insbesondere … 2. Teilnahmedaten: Jahrgangsstufe und Zugehörigkeit zu Lerngruppen (Klasse oder Kurs), An- und Abwesenheit in Unterricht und anderen schulischen Veranstaltungen einschließlich Entschuldigungs- und Beurlaubungsgründen … 5. Lernstandsdaten: Noten, auch soweit sie nicht in ein Zeugnis aufzunehmen sind, Zeugnisse und andere Rückmeldungen über den individuellen Lernstand der betroffenen Person“",
+          "in_app": "NoKuS speichert Namen, Lerngruppen, Noten, Leistungen und Fehlzeiten; keine Gründe für Fehlzeiten, keine Gesundheitsdaten."
+        },
+        {
+          "id": "schulwdsg-5-1",
+          "title": "§ 5 Abs. 1 SchulwDSG",
+          "source": "SchulwDSG vom 10. Juli 2024",
+          "text": "„Die Verarbeitung personenbezogener Daten ist nur zulässig, soweit ohne die Information, die sich auf eine identifizierte oder identifizierbare natürliche Person bezieht, der Zweck der Datenverarbeitung nicht erreicht werden kann. …“",
+          "in_app": "Löschfrist: Ende des letzten Schuljahres, in dem du die Person unterrichtest, plus ein Jahr. Eine eigene Frist für Unterlagen der Lehrkraft nennt das Saarland nicht."
+        },
+        {
+          "id": "schulwdsg-9-1",
+          "title": "§ 9 Abs. 1 SchulwDSG",
+          "source": "SchulwDSG vom 10. Juli 2024",
+          "text": "„Unbeschadet der Regelung in Artikel 17 der Verordnung (EU) 2016/679 sind … 3. für die Dauer von fünf Jahren alle übrigen personenbezogenen Daten, soweit sie nicht zur Bereitstellung von Lehr- oder Lernmitteln in zentralen Einrichtungen gemäß § 46 Absatz 2 des Schulordnungsgesetzes verarbeitet werden, aufzubewahren. Die Aufbewahrungsfrist beginnt mit dem Ablauf des Kalenderjahres, in dem die Schülerin oder der Schüler aus der Schule ausgeschieden ist.“",
+          "in_app": "Die Aufbewahrung gilt für die Akten der Schule. Ob deine Notenliste dazugehört, klärst du mit der Schulleitung; NoKuS ist keine Schulakte."
+        },
+        {
+          "id": "schulwdsg-10",
+          "title": "§ 10 SchulwDSG",
+          "source": "SchulwDSG vom 10. Juli 2024",
+          "text": "„… Die oder der für die Datenverarbeitung Verantwortliche stellt sicher, dass die mit der Verarbeitung personenbezogener Daten betrauten Mitarbeiterinnen und Mitarbeiter die bei der Verarbeitung jeweils eingeführten Maßnahmen zur Gewährleistung eines angemessenen Schutzniveaus kennen.“",
+          "in_app": "Eine Genehmigungspflicht für private Geräte nennen Gesetz und Verordnung nicht. Die Selbstauskunft beschreibt die Maßnahmen für die Schulleitung als Verantwortliche."
+        }
+      ]
+    }
+  ]
+}

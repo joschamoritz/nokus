@@ -47,7 +47,10 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// (`10 Recherche/Rechtsregeln Hessen.md`).
 /// RP: geprüft am 08.12.2026 an landesrecht.rlp.de, Gymnasium G9 (Übergreifende Schulordnung)
 /// (`10 Recherche/Rechtsregeln Rheinland-Pfalz.md`).
-pub const LEGAL_CHECKED: [&str; 6] = ["NW", "NI", "BY", "BW", "HE", "RP"];
+/// SL: geprüft am 08.12.2026 an recht.saarland.de und saarland.de, Gymnasium G9
+/// (GymZeugnO 2023, GOS-VO, Erlass Leistungsbewertung 2024, SchulwDSG/SchulwDSV)
+/// (`10 Recherche/Rechtsregeln Saarland.md`).
+pub const LEGAL_CHECKED: [&str; 7] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -421,8 +424,8 @@ pub fn stage(land: &str, label: &str) -> Stage {
     let rest = &first[digits.len()..];
     if rest.chars().all(|c| c.is_ascii_alphabetic()) {
         match (code(land).as_str(), digits.as_str()) {
-            ("NI" | "HE" | "RP", "11") => return Stage::Einfuehrung,
-            ("NI" | "BY" | "HE" | "RP", "12" | "13") => return Stage::Qualifikation,
+            ("NI" | "HE" | "RP" | "SL", "11") => return Stage::Einfuehrung,
+            ("NI" | "BY" | "HE" | "RP" | "SL", "12" | "13") => return Stage::Qualifikation,
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
             _ => {}
@@ -648,6 +651,11 @@ mod tests {
         assert_eq!(stage("RP", "11 Deutsch GK"), Stage::Einfuehrung);
         assert_eq!(stage("RP", "13 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("RP"));
+        // Saarland (G9): 11 Einführungsphase (§ 3 Abs. 4 GymZeugnO), 12/13 Hauptphase
+        assert_eq!(stage("SL", "10a Deutsch"), Stage::SekI);
+        assert_eq!(stage("SL", "11 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("SL", "12 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("SL"));
     }
 
     #[test]

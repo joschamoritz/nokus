@@ -72,6 +72,10 @@ pub fn deadline_for(end: Date) -> Date {
 ///   jedoch ein Jahr nach dem Ende des Schuljahres, in dem die Schülerin oder der Schüler die
 ///   Schule verlassen hat“ (§ 90 Abs. 2 ÜSchO). Den Schulabgang kennt NoKuS nicht; es rechnet mit
 ///   dem Ende des letzten eigenen Schuljahres plus ein Jahr, das liegt nie später.
+/// - Saarland: Für Unterlagen der Lehrkraft gibt es keine eigene Frist. § 9 Abs. 1 SchulwDSG
+///   regelt die Aufbewahrung der Schulunterlagen (fünf Jahre nach dem Ausscheiden); für die
+///   Notizen der Lehrkraft gilt die Erforderlichkeit (§ 5 Abs. 1 SchulwDSG). NoKuS rechnet wie
+///   Hessen und Rheinland-Pfalz mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -84,8 +88,10 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
-            .unwrap_or_else(|_| end + Duration::days(365)),
+        "BW" | "HE" | "RP" | "SL" => {
+            Date::from_calendar_date(end.year() + 1, end.month(), end.day())
+                .unwrap_or_else(|_| end + Duration::days(365))
+        }
         _ => deadline_for(end),
     }
 }
@@ -113,6 +119,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "RP" => (
             "§ 90 Abs. 2 ÜSchO",
             "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem die Person die Schule verlassen hat (§ 90 Abs. 2 ÜSchO). Den Schulabgang kennt NoKuS nicht; es rechnet mit dem Ende des letzten Schuljahres, in dem du die Person unterrichtet hast, plus ein Jahr. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "SL" => (
+            "§ 5 Abs. 1 SchulwDSG",
+            "Gespeichert werden darf nur, was du noch brauchst (§ 5 Abs. 1 SchulwDSG). Eine eigene Frist für die Unterlagen der Lehrkraft gibt es im Saarland nicht; die fünf Jahre in § 9 SchulwDSG gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste zu den Schulakten gehört. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -431,6 +441,12 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("RP").0, "§ 90 Abs. 2 ÜSchO");
+        // Saarland: keine eigene Frist für die Lehrkraft, Auslegung wie RP
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "SL"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("SL").0, "§ 5 Abs. 1 SchulwDSG");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

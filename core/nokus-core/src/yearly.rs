@@ -167,6 +167,13 @@ impl Store {
                 "Rheinland-Pfalz · § 61 Abs. 6 ÜSchO".to_string(),
                 "„Die Zeugnisnoten des Jahreszeugnisses werden aufgrund der Leistungen im gesamten Schuljahr unter stärkerer Berücksichtigung der Leistungen im zweiten Schulhalbjahr festgelegt.“ Ein Anteil des 2. Halbjahres über 1/2 entspricht dem Wortlaut.".to_string(),
             )
+        } else if land == "SL" {
+            // Saarland: ganzes Schuljahr, die zweite Hälfte „besonders zu berücksichtigen“ –
+            // also ein Anteil über 1/2 (Regler wie in NRW).
+            (
+                "Saarland · § 6 Abs. 3 GymZeugnO".to_string(),
+                "„Die Noten des Jahreszeugnisses werden aufgrund der Entwicklung der Leistungen während des Schuljahres ermittelt. Wird ein Fach in beiden Halbjahren des Schuljahres unterrichtet, sind zur Ermittlung der Note des Jahreszeugnisses die Leistungen während der zweiten Hälfte des Schuljahres besonders zu berücksichtigen.“ Ein Anteil des 2. Halbjahres über 1/2 entspricht dem Wortlaut.".to_string(),
+            )
         } else if land == "NI" {
             // Niedersachsen: Berichtszeitraum ist das ganze Schuljahr, nicht vorrangig das
             // 2. Halbjahr; ein Anteil von 1/2 entspricht dem Wortlaut am ehesten.
@@ -561,6 +568,13 @@ mod tests {
         let o = s.year_overview(c.id, today).unwrap();
         assert!(o.applicable && o.uses_share);
         assert!(o.norm_title.contains("§ 61 Abs. 6 ÜSchO"));
+        // Saarland: zweite Hälfte besonders zu berücksichtigen (§ 6 Abs. 3 GymZeugnO)
+        s.conn()
+            .execute("UPDATE school_year SET land = 'SL'", [])
+            .unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && o.uses_share);
+        assert!(o.norm_title.contains("§ 6 Abs. 3 GymZeugnO"));
     }
 
     #[test]

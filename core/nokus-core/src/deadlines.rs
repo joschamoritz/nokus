@@ -190,6 +190,7 @@ impl Store {
         let bw = land == "BW";
         let he = land == "HE";
         let rp = land == "RP";
+        let sl = land == "SL";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -224,7 +225,9 @@ impl Store {
                 // nennt ihn nicht), keine Quartalsrückmeldung in der OAVO.
                 // Rheinland-Pfalz: in der Qualifikationsphase nur die Benachrichtigung über die
                 // Gefahr für die Abiturzulassung (§ 80 Abs. 9 ÜSchO), ohne Frist und je Person.
-                if ni || by || bw || he || rp {
+                // Saarland: in der Hauptphase nur der Hinweis im Halbjahreszeugnis, wenn die
+                // Zulassung zur Abiturprüfung gefährdet erscheint (§ 26 Abs. 4 GOS-VO).
+                if ni || by || bw || he || rp || sl {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -258,7 +261,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp) && stage == crate::laender::Stage::Qualifikation)
+                || ((by || bw || rp || sl) && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
                 continue;
@@ -321,7 +324,18 @@ impl Store {
                     if was_deficient && !he {
                         continue;
                     }
-                    if rp {
+                    if sl {
+                        // Gefährdung „erst während des zweiten Schulhalbjahres festgestellt“:
+                        // schriftliche Mitteilung spätestens zwei Monate vor dem letzten
+                        // Unterrichtstag (§ 16 Abs. 2 GymZeugnO); Jahreszeugnis am letzten
+                        // Unterrichtstag (§ 4 Abs. 1 GymZeugnO)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            minus_months(report_day(&land, s2, e2), 2),
+                            "§ 16 Abs. 2 GymZeugnO",
+                        )
+                    } else if rp {
                         // Gefährdung „erst während des zweiten Schulhalbjahres festgestellt“:
                         // Mitteilung bis spätestens zwei Monate vor dem letzten Unterrichtstag
                         // (§ 77 Abs. 3 ÜSchO); Jahreszeugnis am letzten Unterrichtstag (§ 58 Abs. 5)
@@ -379,6 +393,11 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
                 } else if he {
                     item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
+                } else if sl {
+                    // Vermerk „Versetzung gefährdet“ im Halbjahreszeugnis (§ 16 Abs. 1 GymZeugnO);
+                    // die Einführungsphase richtet sich nach der Zeugnisordnung 5–10
+                    // (§ 26 Abs. 1 GOS-VO)
+                    item(DeadlineKind::Vermerk, None, e1, "§ 16 Abs. 1 GymZeugnO")
                 } else if rp && ef {
                     item(DeadlineKind::Vermerk, None, e1, "§ 80 Abs. 5 ÜSchO")
                 } else if rp {
@@ -912,6 +931,82 @@ mod tests {
             )
         );
         // schon im Halbjahreszeugnis mangelhaft: keine zweite Mitteilung
+        s.set_grade(c.id, 1, anna, Some("5")).unwrap();
+        assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn saarland_vermerk_und_mitteilung_nach_gymzeugno() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[13; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SL",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        let q = s.create_course(y.id, "12 Deutsch LK", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(q.id, &[p("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let ben = s.members(q.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // 1. Halbjahr: Vermerk im Halbjahreszeugnis (§ 16 Abs. 1), Hauptphase ohne Frist
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        let nq = node(&mut s, q.id, 1, date!(2026 - 12 - 01));
+        let kq = s
+            .add_assessment(nq, "Kursarbeit 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(kq, ben, "2", ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 1);
+        assert_eq!(
+            (d1[0].person, d1[0].kind, d1[0].norm.as_str()),
+            (anna, DeadlineKind::Vermerk, "§ 16 Abs. 1 GymZeugnO")
+        );
+        // 2. Halbjahr: erst jetzt gefährdet → zwei Monate vor dem letzten Unterrichtstag
+        // (Fr 25.06.2027, Sommerferien Saarland ab 28.06.)
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline, d2[0].norm.as_str()),
+            (
+                DeadlineKind::Mahnung,
+                date!(2027 - 04 - 25),
+                "§ 16 Abs. 2 GymZeugnO"
+            )
+        );
+        // schon im Halbjahreszeugnis mit Vermerk: keine zweite Mitteilung
         s.set_grade(c.id, 1, anna, Some("5")).unwrap();
         assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
     }

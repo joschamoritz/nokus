@@ -715,6 +715,32 @@ impl Template {
         };
         use NodeKind::*;
         match self {
+            Template::DeutschSek1 if crate::laender::code(land) == "SL" => {
+                // Saarland: je Halbjahr eine schriftliche Arbeit, ein weiterer großer
+                // Leistungsnachweis und die lernprozessbezogene Gesamtnote der sonstigen
+                // Leistungen, „jeweils etwa gleichgewichtet“ (Erlass Leistungsbewertung 2024,
+                // 3.3.3 und 3.4.5); nicht gesperrt („kann nicht schematisch errechnet werden“,
+                // § 6 Abs. 2 GymZeugnO)
+                let s = n(None, "Schriftlich", 33.0, Assessments, false, 0);
+                let g = n(
+                    None,
+                    "Großer Leistungsnachweis",
+                    33.0,
+                    Assessments,
+                    false,
+                    1,
+                );
+                let m = n(None, "Sonstige Leistungen", 33.0, Group, false, 2);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    g,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
             Template::DeutschSek1 => {
                 let s = n(None, "Schriftlich", 50.0, Assessments, false, 0);
                 let m = n(None, "Sonstige Mitarbeit", 50.0, Group, false, 1);
@@ -1120,5 +1146,24 @@ mod tests {
             .nodes_for("x", "RP")
             .iter()
             .any(|n| n.label == "Schriftlich" && n.weight == 50.0 && !n.locked));
+        // Saarland: Einführungsphase nach der Zeugnisordnung 5–10 (Noten, § 26 Abs. 1 GOS-VO),
+        // Hauptphase mit Punkten; Deutsch Sek I drei etwa gleiche Teile (Erlass 2024, 3.4.5)
+        assert_eq!(
+            Template::suggest_for("11 Deutsch", "SL"),
+            Template::DeutschSek1
+        );
+        assert_eq!(
+            Template::suggest_for("12 Deutsch LK", "SL"),
+            Template::OberstufeSchriftlich
+        );
+        let sl = Template::DeutschSek1.nodes_for("x", "SL");
+        let top: Vec<_> = sl.iter().filter(|n| n.parent.is_none()).collect();
+        assert_eq!(top.len(), 3);
+        assert!(top.iter().all(|n| n.weight == 33.0 && !n.locked));
+        assert!(top.iter().any(|n| n.label == "Schriftlich"));
+        assert!(Template::OberstufeSchriftlich
+            .nodes_for("x", "SL")
+            .iter()
+            .all(|n| !n.locked));
     }
 }

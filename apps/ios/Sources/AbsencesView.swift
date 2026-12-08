@@ -141,6 +141,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Hessen ist die Benachrichtigung schriftlich, mit Beratungsangebot und Durchschrift zur Schülerakte (§ 23 Abs. 2 VOGSV); in der Oberstufe gibt es keine Frist."
                          : LandNames.code(land) == "RP"
                          ? "NoKuS erinnert nur. In Rheinland-Pfalz erhalten die Eltern eine schriftliche Mitteilung mit Gesprächsangebot; in den Klassen 9 und 10 statt des Zeugnisvermerks gesondert (§ 77 ÜSchO). In der Qualifikationsphase gibt es keine Frist."
+                         : LandNames.code(land) == "SL"
+                         ? "NoKuS erinnert nur. Im Saarland steht der Vermerk im Halbjahreszeugnis; im 2. Halbjahr erhalten die Eltern eine schriftliche Mitteilung nach Anlage 12 (§ 16 GymZeugnO). In der Hauptphase gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             }
@@ -168,6 +170,9 @@ struct DeadlinesSection: View {
         if LandNames.code(land) == "RP" {
             if i.kind == "mahnung" { return "uescho-77-3" }
             return i.norm.contains("§ 80") ? "uescho-80-5" : "uescho-77-1"
+        }
+        if LandNames.code(land) == "SL" {
+            return i.kind == "mahnung" ? "gymzeugno-16-2" : "gymzeugno-16-1"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

@@ -987,6 +987,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "uescho-61-2", summary: "Die Zeugnisnote ist der Durchschnitt der Gesamtnoten für Klassenarbeiten und für andere Leistungsnachweise; eine einzelne Klassenarbeit zählt geringer.")
                             }
                         }
+                    } else if land == "SL" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "gosvo-26-2", summary: "Die Kursnote darf nicht allein aus den Kursarbeiten hergeleitet werden und kann nicht schematisch errechnet werden.")
+                            } else {
+                                NormHint(land: land, normId: "erlass-3-4-5", summary: "Gesamtnote der sonstigen Leistungen und große Leistungsnachweise zählen etwa gleich; in Geschichte ab Klasse 8 ein großer Leistungsnachweis je Halbjahr.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {
