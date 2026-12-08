@@ -143,6 +143,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Rheinland-Pfalz erhalten die Eltern eine schriftliche Mitteilung mit Gesprächsangebot; in den Klassen 9 und 10 statt des Zeugnisvermerks gesondert (§ 77 ÜSchO). In der Qualifikationsphase gibt es keine Frist."
                          : LandNames.code(land) == "SL"
                          ? "NoKuS erinnert nur. Im Saarland steht der Vermerk im Halbjahreszeugnis; im 2. Halbjahr erhalten die Eltern eine schriftliche Mitteilung nach Anlage 12 (§ 16 GymZeugnO). In der Hauptphase gibt es keine Frist."
+                         : LandNames.code(land) == "SH"
+                         ? "NoKuS erinnert nur. In Schleswig-Holstein steht der Hinweis auf die Gefährdung der Versetzung „gegebenenfalls“ im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO), nur in den Jahrgangsstufen 6, 9 und 10. Im 2. Halbjahr und in der Oberstufe gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             } else if LandNames.code(land) == "SN" {
@@ -182,6 +184,9 @@ struct DeadlinesSection: View {
         }
         if LandNames.code(land) == "SL" {
             return i.kind == "mahnung" ? "gymzeugno-16-2" : "gymzeugno-16-1"
+        }
+        if LandNames.code(land) == "SH" {
+            return "zvo-7-1-3"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

@@ -80,6 +80,9 @@ pub fn deadline_for(end: Date) -> Date {
 ///   werden“ (VwV Schuldatenschutz III.3), auf privaten mobilen Datenträgern ebenso (V.4 d).
 ///   Die zehn Jahre für Notenbücher (VwV AusSchul, Anlage) gelten für die Akten der Schule.
 ///   NoKuS rechnet wie im Saarland mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
+/// - Schleswig-Holstein: Notizen der Lehrkraft zur Leistungsbewertung sind „noch für zwei Jahre
+///   nach Ablauf des Schuljahres“ aufzubewahren, in dem die Leistung bewertet wurde (§ 15 Abs. 2
+///   SchulDSVO), danach zu löschen (§ 15 Abs. 1). Ende des Schuljahres plus zwei Jahre.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -96,6 +99,8 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
+        "SH" => Date::from_calendar_date(end.year() + 2, end.month(), end.day())
+            .unwrap_or_else(|_| end + Duration::days(730)),
         _ => deadline_for(end),
     }
 }
@@ -131,6 +136,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "SN" => (
             "VwV Schuldatenschutz III.3, V.4 d",
             "Gelöscht wird, sobald du die Daten nicht mehr brauchst (VwV Schuldatenschutz III.3 und V.4 d). Eine feste Frist für die Unterlagen der Lehrkraft gibt es in Sachsen nicht; die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "SH" => (
+            "§ 15 Abs. 1 und 2 SchulDSVO",
+            "Deine Notizen zur Leistungsbewertung bewahrst du noch zwei Jahre nach dem Ende des Schuljahres auf, in dem die Leistung bewertet wurde (§ 15 Abs. 2 SchulDSVO); danach löschst du sie (§ 15 Abs. 1). NoKuS löscht zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -461,6 +470,12 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("SN").0, "VwV Schuldatenschutz III.3, V.4 d");
+        // Schleswig-Holstein: zwei Jahre nach Ablauf des Schuljahres (§ 15 Abs. 2 SchulDSVO)
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "SH"),
+            date!(2029 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("SH").0, "§ 15 Abs. 1 und 2 SchulDSVO");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

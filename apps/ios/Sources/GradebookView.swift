@@ -1003,6 +1003,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "sogya-24-6", summary: "Die Gewichtung von Klassenarbeiten und sonstigen Leistungen beschließt die Fachkonferenz; du gibst sie zu Beginn des Schuljahres nachweislich bekannt.")
                             }
                         }
+                    } else if land == "SH" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "oapvo-11-3", summary: "In der Oberstufe geben die Unterrichtsbeiträge den Ausschlag; informiere über ihre Bewertung und deren Kriterien.")
+                            } else {
+                                NormHint(land: land, normId: "zvo-2-1", summary: "Bewertet wird nach Kriterien, die du der Lerngruppe verdeutlicht hast. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

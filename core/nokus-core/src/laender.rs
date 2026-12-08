@@ -53,7 +53,9 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// SN: geprüft am 08.12.2026 an revosax.sachsen.de, Gymnasium G8 (SOGYA, VwV Schuldatenschutz,
 /// VwV AusSchul, VwV Bedarf und Schuljahresablauf 2026/2027)
 /// (`10 Recherche/Rechtsregeln Sachsen.md`).
-pub const LEGAL_CHECKED: [&str; 8] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN"];
+/// SH: geprüft am 08.12.2026 an gesetze-rechtsprechung.sh.juris.de, Gymnasium G9 (ZVO, GymVO,
+/// OAPVO, SchulDSVO) (`10 Recherche/Rechtsregeln Schleswig-Holstein.md`).
+pub const LEGAL_CHECKED: [&str; 9] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -405,6 +407,8 @@ pub enum Stage {
 /// (11/2 zählt zugleich zur Qualifikationsphase), 12 und 13 sind Qualifikationsphase.
 /// Sachsen (Gymnasium G8, § 2 Abs. 2 SOGYA): keine Einführungsphase, „11“ und „12“ sind die
 /// Qualifikationsphase; Klasse 10 gehört zur Sek I.
+/// Schleswig-Holstein (Gymnasium G9, § 2 Abs. 1 GymVO, § 1 OAPVO): „11“ ist Einführungsphase,
+/// „12“ und „13“ sind Qualifikationsphase.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
     let first = up.split_whitespace().next().unwrap_or_default();
@@ -429,8 +433,8 @@ pub fn stage(land: &str, label: &str) -> Stage {
     let rest = &first[digits.len()..];
     if rest.chars().all(|c| c.is_ascii_alphabetic()) {
         match (code(land).as_str(), digits.as_str()) {
-            ("NI" | "HE" | "RP" | "SL", "11") => return Stage::Einfuehrung,
-            ("NI" | "BY" | "HE" | "RP" | "SL", "12" | "13") => return Stage::Qualifikation,
+            ("NI" | "HE" | "RP" | "SL" | "SH", "11") => return Stage::Einfuehrung,
+            ("NI" | "BY" | "HE" | "RP" | "SL" | "SH", "12" | "13") => return Stage::Qualifikation,
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
             ("SN", "11" | "12") => return Stage::Qualifikation,
@@ -615,7 +619,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("SH"));
+        assert!(!legal_checked("TH"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -667,6 +671,11 @@ mod tests {
         assert_eq!(stage("SN", "11 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("SN", "12 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("SN"));
+        // Schleswig-Holstein (G9): 11 Einführungsphase, 12/13 Qualifikationsphase (§ 2 Abs. 1 GymVO)
+        assert_eq!(stage("SH", "10b Deutsch"), Stage::SekI);
+        assert_eq!(stage("SH", "11 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("SH", "13 Deutsch eA"), Stage::Qualifikation);
+        assert!(legal_checked("SH"));
     }
 
     #[test]

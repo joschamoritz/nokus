@@ -660,6 +660,8 @@ impl Template {
     /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO); in Hessen ebenso
     /// (§ 9 Abs. 1 OAVO: Punktsystem „in der gymnasialen Oberstufe“) und in Rheinland-Pfalz
     /// (§ 53 Abs. 3 ÜSchO: Noten der gymnasialen Oberstufe „werden in Punkte umgerechnet“).
+    /// Schleswig-Holstein gibt in der Einführungsphase Noten und Punkte zugleich an, die Tendenz
+    /// bestimmt den Punktwert (§ 11 Abs. 2 OAPVO): Noten mit Tendenz wie in der Sek I genügen.
     pub fn suggest_for(label: &str, land: &str) -> Self {
         use crate::laender::{stage, Stage};
         let l = label.to_uppercase();
@@ -1182,6 +1184,20 @@ mod tests {
             .any(|n| n.label == "Schriftlich" && n.weight == 50.0 && !n.locked));
         assert!(Template::OberstufeSchriftlich
             .nodes_for("x", "SN")
+            .iter()
+            .all(|n| !n.locked));
+        // Schleswig-Holstein (G9): Einführungsphase mit Noten und Tendenz, die den Punkten
+        // entsprechen (§ 11 Abs. 2 OAPVO), Qualifikationsphase mit Punkten; nichts gesperrt
+        assert_eq!(
+            Template::suggest_for("11 Deutsch", "SH"),
+            Template::DeutschSek1
+        );
+        assert_eq!(
+            Template::suggest_for("12 Deutsch eA", "SH"),
+            Template::OberstufeSchriftlich
+        );
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "SH")
             .iter()
             .all(|n| !n.locked));
     }

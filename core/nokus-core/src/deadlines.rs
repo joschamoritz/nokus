@@ -197,6 +197,7 @@ impl Store {
         let he = land == "HE";
         let rp = land == "RP";
         let sl = land == "SL";
+        let sh = land == "SH";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -233,7 +234,9 @@ impl Store {
                 // Gefahr für die Abiturzulassung (§ 80 Abs. 9 ÜSchO), ohne Frist und je Person.
                 // Saarland: in der Hauptphase nur der Hinweis im Halbjahreszeugnis, wenn die
                 // Zulassung zur Abiturprüfung gefährdet erscheint (§ 26 Abs. 4 GOS-VO).
-                if ni || by || bw || he || rp || sl {
+                // Schleswig-Holstein: in der Oberstufe nur die regelmäßige Prüfung der
+                // Abiturzulassung mit Beratung (§ 3 Abs. 3 OAPVO), ohne Frist.
+                if ni || by || bw || he || rp || sl || sh {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -277,6 +280,24 @@ impl Store {
             // (SchG, NVO, GymVersV); nur der Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO)
             if bw && half == 2 {
                 continue;
+            }
+            // Schleswig-Holstein: nur der Hinweis im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO),
+            // keine Mitteilungsfrist im 2. Halbjahr; nur in der Sek I und nur in Jahrgangsstufen
+            // mit Versetzung (6, 9, 10): 5 → 6 und 7 → 8 → 9 ohne Versetzung (§ 8 Abs. 3,
+            // § 9 Abs. 1 GymVO). Die Einführungsphase regelt die OAPVO ohne Frist.
+            if sh {
+                let grade: String = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect();
+                if half == 2
+                    || stage != crate::laender::Stage::SekI
+                    || !matches!(grade.as_str(), "6" | "9" | "10")
+                {
+                    continue;
+                }
             }
             let first = if half == 2 {
                 Some(self.gradebook(c.id, 1, 0, today)?)
@@ -397,6 +418,8 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
                 } else if bw {
                     item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
+                } else if sh {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 1 Nr. 3 ZVO")
                 } else if he {
                     item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
                 } else if sl {
@@ -1057,6 +1080,57 @@ mod tests {
         s.set_score(ka, anna, "6", ScoreStatus::Value).unwrap();
         // kein Vermerk, keine Mitteilungsfrist (SOGYA, VwV Schuljahresablauf 2026/2027)
         assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn schleswig_holstein_hinweis_nur_mit_versetzung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[15; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        for label in ["9a Deutsch", "8a Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n1 = s
+                .gradebook(c.id, 1, 0, date!(2026 - 12 - 01))
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id;
+            let ka = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        }
+        // nur die 9a: Versetzung in die 10; 8 → 9 ohne Versetzung (§ 9 Abs. 1 GymVO),
+        // Einführungsphase ohne Frist (OAPVO)
+        let d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].course_label, "9a Deutsch");
+        assert_eq!(d[0].kind, DeadlineKind::Vermerk);
+        assert_eq!(d[0].norm, "§ 7 Abs. 1 Nr. 3 ZVO");
+        // 2. Halbjahr: keine Mitteilungsfrist
+        assert!(s.deadlines(y.id, date!(2027 - 04 - 01)).unwrap().is_empty());
     }
 }
 

@@ -137,9 +137,23 @@ impl Store {
         let land = self.course_land(course)?;
         let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
         let by = land == "BY";
-        // Bayern, Baden-Württemberg und Sachsen: Jahresnote aus allen Leistungen des Schuljahres
-        let whole_year = by || land == "BW" || land == "SN";
-        let (norm_title, norm_text) = if land == "SN" {
+        // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
+        // Leistungen des Schuljahres
+        let whole_year = by || land == "BW" || land == "SN" || land == "SH";
+        let (norm_title, norm_text) = if land == "SH" && ef {
+            // Schleswig-Holstein, Einführungsphase: Ganzjahresnote (§ 11 Abs. 1 OAPVO)
+            (
+                "Schleswig-Holstein · § 11 Abs. 1 und 3 OAPVO".to_string(),
+                "„Am Ende der Einführungsphase wird eine Ganzjahresnote erteilt.“ (§ 11 Abs. 1 OAPVO) Grundlage sind die Unterrichtsbeiträge, die Klassenarbeiten und die gleichwertigen Leistungen, „wobei die Unterrichtsbeiträge den Ausschlag geben“ (§ 11 Abs. 3 OAPVO). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Note mit Tendenz entspricht dem Punktwert (§ 11 Abs. 2 OAPVO).".to_string(),
+            )
+        } else if land == "SH" {
+            // Schleswig-Holstein: Zeugnis am Ende des Schuljahres über die Leistungen des
+            // gesamten Schuljahres (§ 1 Abs. 2 ZVO); Zwischennoten sind unzulässig (§ 4 Abs. 2).
+            (
+                "Schleswig-Holstein · § 1 Abs. 2, § 4 Abs. 2 ZVO".to_string(),
+                "„Das Zeugnis am Ende des Schuljahres wird unter Berücksichtigung der Leistungen des gesamten Schuljahres erteilt, soweit nicht in den Schulart- oder Prüfungsverordnungen hierzu abweichende Regelungen getroffen werden.“ (§ 1 Abs. 2 ZVO) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. „Zwischennoten sind nicht zulässig.“ (§ 4 Abs. 2 ZVO) Ins Zeugnis gehört eine ganze Note.".to_string(),
+            )
+        } else if land == "SN" {
             // Sachsen: Note über „die gesamten während eines Schuljahres“ erbrachten Leistungen;
             // in Kl. 5–9 ist die Halbjahresinformation nur eine Mitteilung an die Eltern.
             (
@@ -601,6 +615,66 @@ mod tests {
 
         // Jahrgangsstufe 11: Qualifikationsphase mit Punkten, keine Jahresnote
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn schleswig_holstein_jahresnote_und_ganzjahresnote_der_einfuehrungsphase() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        for (label, title) in [
+            ("7a Deutsch", "§ 1 Abs. 2, § 4 Abs. 2 ZVO"),
+            ("11 Deutsch", "§ 11 Abs. 1 und 3 OAPVO"),
+        ] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Muster".into(),
+                    first_name: "Anna".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let node = |s: &mut Store, half: u8| {
+                s.gradebook(c.id, half, 0, today)
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .find(|n| n.kind == NodeKind::Assessments)
+                    .unwrap()
+                    .id
+            };
+            let n1 = node(&mut s, 1);
+            let n2 = node(&mut s, 2);
+            let k1 = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 10), Scale::GradesTendency)
+                .unwrap();
+            let k2 = s
+                .add_assessment(n2, "KA 2", date!(2027 - 05 - 10), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(k1, anna, "1", ScoreStatus::Value).unwrap();
+            s.set_score(k2, anna, "3", ScoreStatus::Value).unwrap();
+            let o = s.year_overview(c.id, today).unwrap();
+            assert!(o.applicable && !o.uses_share, "{label}");
+            assert!(o.norm_title.contains(title), "{label}");
+            assert_eq!(o.rows[0].proposal.as_ref().unwrap().label, "2");
+        }
+        // Qualifikationsphase: keine Jahresnote
+        let q = s.create_course(y.id, "12 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 

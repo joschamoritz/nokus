@@ -37,13 +37,14 @@ pub fn next_label(label: &str) -> String {
 /// Kurse „E1“/„E2“ → „Q1“, „Q1“/„Q2“ → „Q3“. Rheinland-Pfalz (G9, § 80 Abs. 4 ÜSchO):
 /// „10b“ → „11b“ → „12b“ → „13b“. Saarland (G9, § 3 Abs. 4 GymZeugnO): ebenso.
 /// Sachsen (G8, § 2 Abs. 2 SOGYA): „10b“ → „11b“ → „12b“; die 12 ist der letzte Jahrgang.
+/// Schleswig-Holstein (G9, § 2 Abs. 1 GymVO): „10b“ → „11b“ → „12b“ → „13b“.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let he = crate::laender::code(land) == "HE";
     let sn = crate::laender::code(land) == "SN";
     let ni = matches!(
         crate::laender::code(land).as_str(),
-        "NI" | "BY" | "HE" | "RP" | "SL"
+        "NI" | "BY" | "HE" | "RP" | "SL" | "SH"
     );
     let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
     let Some(first) = words.first_mut() else {
@@ -306,6 +307,9 @@ mod tests {
         assert_eq!(next_label_for("10b Deutsch", "SN"), "11b Deutsch");
         assert_eq!(next_label_for("11 Deutsch LK", "SN"), "12 Deutsch LK");
         assert_eq!(next_label_for("12 Deutsch LK", "SN"), "12 Deutsch LK");
+        // Schleswig-Holstein (G9): 10 → 11 → 12 → 13
+        assert_eq!(next_label_for("10b Deutsch", "SH"), "11b Deutsch");
+        assert_eq!(next_label_for("12 Deutsch eA", "SH"), "13 Deutsch eA");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

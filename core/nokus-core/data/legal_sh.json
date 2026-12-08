@@ -1,0 +1,159 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Schleswig-Holstein (neunjähriger Bildungsgang: Jahrgangsstufen 5 bis 10, Einführungsphase in der Jahrgangsstufe 11, Qualifikationsphase in den Jahrgangsstufen 12 und 13). Andere Schularten in Schleswig-Holstein hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Landesvorschriften Schleswig-Holstein, gesetze-rechtsprechung.sh.juris.de) am 08.12.2026.",
+  "sources": [
+    "ZVO · Landesverordnung über Zeugnisse (Zeugnisverordnung) vom 18. Juni 2018 (NBl. MBWK. Schl.-H. 2018, S. 200), Gesamtausgabe gültig ab 18.12.2024, zuletzt geändert durch Artikel 4 der Landesverordnung vom 29. November 2024",
+    "GymVO · Landesverordnung über Gymnasien vom 11. September 2024, gültig ab 01.10.2024",
+    "OAPVO · Landesverordnung über die Gestaltung der Oberstufe und der Abiturprüfung in den Gymnasien und Gemeinschaftsschulen vom 23. Oktober 2020 (NBl. MBWK. Schl.-H. 2020, S. 388), zuletzt geändert durch Landesverordnung vom 29. Mai 2026 (NBl. MBWFK. Sch.-H. S. 11)",
+    "SchulDSVO · Landesverordnung über die Verarbeitung personenbezogener Daten an öffentlichen Schulen vom 18. Juni 2018, zuletzt geändert durch Landesverordnung vom 27. September 2024 (NBl. MBWFK. Sch.-H. S. 381)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "zvo-2-1",
+          "title": "§ 2 Abs. 1 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "Die Leistungen werden an den Lehrplänen und Fachanforderungen gemessen, „deren Beurteilungskriterien den Schülerinnen und Schülern verdeutlicht worden sind“.",
+          "in_app": "Die Gewichte sind ein Vorschlag. NoKuS rechnet einen Vorschlag aus; die Note setzt du selbst. Erkläre deiner Lerngruppe zu Beginn, wie du bewertest."
+        },
+        {
+          "id": "zvo-3-1",
+          "title": "§ 3 Abs. 1 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "„Die Noten werden von der Lehrkraft erteilt, die die Schülerin oder den Schüler zuletzt unterrichtet hat.“",
+          "in_app": "Jede Note setzt du selbst; NoKuS macht nur einen Vorschlag."
+        },
+        {
+          "id": "zvo-4-2",
+          "title": "§ 4 Abs. 2 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "„Zwischennoten sind nicht zulässig. Sie liegen nicht vor, wenn die Benotung in eine Punktewertung umgesetzt wird.“",
+          "in_app": "Tendenzen wie „2−“ sind in NoKuS Arbeitswerte. Ins Zeugnis der Sek I gehört eine ganze Note; in der Oberstufe entspricht die Tendenz dem Punktwert."
+        },
+        {
+          "id": "zvo-1-2",
+          "title": "§ 1 Abs. 2 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "„Das Zeugnis am Ende des Schuljahres wird unter Berücksichtigung der Leistungen des gesamten Schuljahres erteilt, soweit nicht in den Schulart- oder Prüfungsverordnungen hierzu abweichende Regelungen getroffen werden.“",
+          "in_app": "Die Jahresnote rechnet NoKuS aus allen Leistungen beider Halbjahre, im Notenbaum des 2. Halbjahres."
+        }
+      ]
+    },
+    {
+      "title": "Zeugnisse und Versetzung",
+      "norms": [
+        {
+          "id": "zvo-7-1-3",
+          "title": "§ 7 Abs. 1 Nr. 3 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "Zeugnisse enthalten „in Halbjahreszeugnissen gegebenenfalls Hinweise auf die Gefährdung der Versetzung in die nächste Jahrgangsstufe; unterbleibt der Hinweis oder eine entsprechende Benachrichtigung an die Eltern, kann daraus ein Recht auf Versetzung nicht hergeleitet werden“.",
+          "in_app": "Im 1. Halbjahr erinnert NoKuS an den Hinweis im Halbjahreszeugnis, wenn die Note schlechter als ausreichend ist, und nur in den Jahrgangsstufen mit Versetzung (6, 9 und 10). Im 2. Halbjahr gibt es keine Frist."
+        },
+        {
+          "id": "zvo-8-5",
+          "title": "§ 8 Abs. 5 ZVO",
+          "source": "ZVO vom 18. Juni 2018",
+          "text": "„Zeugnisse für das erste Schulhalbjahr sollen am letzten Freitag vor dem Ende des ersten Schulhalbjahres ausgegeben werden.“",
+          "in_app": "Als Termin für den Hinweis gilt das Ende des 1. Halbjahres; der Hinweis muss im Halbjahreszeugnis stehen."
+        },
+        {
+          "id": "gymvo-9-1",
+          "title": "§ 9 Abs. 1 GymVO",
+          "source": "GymVO vom 11. September 2024",
+          "text": "„Das Aufsteigen in die Jahrgangsstufen 8 und 9 erfolgt ohne Versetzungsbeschluss …“",
+          "in_app": "In den Jahrgangsstufen 5, 7 und 8 gibt es keine Versetzung; NoKuS erinnert dort an keinen Hinweis."
+        }
+      ]
+    },
+    {
+      "title": "Oberstufe",
+      "norms": [
+        {
+          "id": "gymvo-2-1",
+          "title": "§ 2 Abs. 1 GymVO",
+          "source": "GymVO vom 11. September 2024",
+          "text": "„Die Oberstufe (Sekundarstufe II) umfasst die Einführungsphase (Jahrgangsstufe 11) und eine Qualifikationsphase (Jahrgangsstufen 12 und 13).“",
+          "in_app": "Lerngruppen „11…“ gelten als Einführungsphase, „12…“ und „13…“ als Qualifikationsphase."
+        },
+        {
+          "id": "oapvo-11-1",
+          "title": "§ 11 Abs. 1 OAPVO",
+          "source": "OAPVO vom 23. Oktober 2020",
+          "text": "„Jede Schülerin oder jeder Schüler erhält in der Oberstufe für jedes Schulhalbjahr ein Zeugnis, in dem die im Unterricht erbrachten Leistungen bewertet und erreichte Abschlüsse beurkundet werden. Am Ende der Einführungsphase wird eine Ganzjahresnote erteilt.“",
+          "in_app": "In der Einführungsphase rechnet NoKuS die Jahresnote aus beiden Halbjahren; in der Qualifikationsphase gibt es keine Jahresnote."
+        },
+        {
+          "id": "oapvo-11-2",
+          "title": "§ 11 Abs. 2 OAPVO",
+          "source": "OAPVO vom 23. Oktober 2020",
+          "text": "„Die Bewertungen werden in Ziffern sowohl der sechsstufigen als auch der sechzehnstufigen Notenskala angegeben. Es werden je nach Notentendenz vergeben bei der Note „sehr gut“ (1) 15/14/13 Punkte, … Note „ungenügend“ (6) 0 Punkte.“",
+          "in_app": "In der Einführungsphase nutzt NoKuS Noten mit Tendenz; „1+“ bis „6“ entsprechen 15 bis 0 Punkten."
+        },
+        {
+          "id": "oapvo-11-3",
+          "title": "§ 11 Abs. 3 OAPVO",
+          "source": "OAPVO vom 23. Oktober 2020",
+          "text": "„Dazu gehören die Leistungen in den Unterrichtsbeiträgen, die Leistungen in den Klassenarbeiten und die gleichwertigen sonstigen Feststellungen von Schülerleistungen gemäß Absatz 5 und 6, wobei die Unterrichtsbeiträge den Ausschlag geben. Die Lehrkräfte sind verpflichtet, die Schülerinnen und Schüler über Bewertung der Unterrichtsbeiträge und deren Kriterien zu informieren und ihnen rechtzeitig eine Verbesserung bis zum Abschluss des Schulhalbjahres zu ermöglichen.“",
+          "in_app": "Die Vorlagen sind nicht gesperrt. Gib den Unterrichtsbeiträgen in der Oberstufe mehr als die Hälfte des Gewichts."
+        },
+        {
+          "id": "oapvo-3-3",
+          "title": "§ 3 Abs. 3 OAPVO",
+          "source": "OAPVO vom 23. Oktober 2020",
+          "text": "„Die Schule überprüft ab dem ersten Schulhalbjahr der Qualifikationsphase regelmäßig die Leistungen daraufhin, ob eine Zulassung zur Abiturprüfung bei dem gegebenen Leistungsstand möglich ist. Ist dies nicht der Fall, ist die Schülerin oder der Schüler über den weiteren Bildungsweg zu beraten.“",
+          "in_app": "In der Oberstufe gibt es keine Frist für Hinweise; NoKuS erinnert dort nicht."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "schuldsvo-13-3",
+          "title": "§ 13 Abs. 3 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "„Abweichend von Absatz 2 können bei lokal installierten digitalen Notizbüchern die Daten im Sinne des § 30 Absatz 10 Satz 1 SchulG, sowie Daten im Umfang des Absatzes 4, ohne Zwei-Faktor-Authentisierung, verarbeitet werden, wenn es sich bei dem genutzten Gerät um ein Gerät nach § 11 Absatz 1 Satz 1 und 2 oder § 14 Absatz 1 handelt und wenn dem Schutzbedarf angemessene Sicherheitsmaßnahmen ergriffen werden. § 15 ist zu beachten.“",
+          "in_app": "NoKuS ist ein lokal installiertes Notizbuch: Die Datenbank liegt verschlüsselt auf deinem Gerät (SQLCipher, AES-256), der Schlüssel im Schlüsselbund des iPad bzw. über Windows DPAPI."
+        },
+        {
+          "id": "schuldsvo-13-4",
+          "title": "§ 13 Abs. 4 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "Verarbeitet werden dürfen unter anderem „1. Name, Vorname, Geburtsdatum, Geschlecht und ein rechtmäßig erhobenes Lichtbild, … 5. persönliche Zwischenbewertungen von Unterrichtsbeiträgen und des allgemeinen Lernverhaltens sowie Zwischennoten für schriftliche Leistungsnachweise, 6. Angaben zum Sozialverhalten.“",
+          "in_app": "NoKuS speichert Namen, Geschlecht (aus der Namensliste), Lerngruppen, Bewertungen und Noten. Fehlzeiten nennt § 13 Abs. 5 für digitale Klassen- und Kursbücher; ob sie in dein Notizbuch gehören, klärst du mit der Schulleitung."
+        },
+        {
+          "id": "schuldsvo-14-1",
+          "title": "§ 14 Abs. 1 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "„Der Einsatz eines privaten informationstechnischen Geräts darf abweichend von § 30 Absatz 2 Satz 1 SchulG ausnahmsweise erfolgen, wenn kein dienstlich bereitgestelltes informationstechnisches Gerät zur Verfügung steht und soweit hierfür zuvor eine schriftliche Genehmigung der Schulleiterin oder des Schulleiters erteilt worden und diese nicht nach Absatz 7 erloschen ist. Verantwortliche bleibt auch in diesem Fall die jeweilige Schule.“",
+          "in_app": "Die Selbstdokumentation ist als Anlage zum Antrag auf Genehmigung gedacht; sie ersetzt die Genehmigung nicht."
+        },
+        {
+          "id": "schuldsvo-14-2",
+          "title": "§ 14 Abs. 2 und 3 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "Die Genehmigung ist auf Antrag zu erteilen, wenn die Lehrkraft schriftlich zusichert, die Daten „nur dienstlich und persönlich zu verarbeiten“, sie „ausschließlich auf genehmigten informationstechnischen Geräten zu verarbeiten“ und „hinreichende technische und organisatorische Maßnahmen im Sinne von Artikel 32 Absatz 1 und 2“ DSGVO durchzuführen, und wenn sie „die für die Verarbeitung zu verwendenden informationstechnischen Geräte und Programme genau bezeichnet“. „Die Wirksamkeit der Genehmigung nach Absatz 1 Satz 1 endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt worden ist.“",
+          "in_app": "Die Selbstdokumentation nennt Geräte, Programm und Schutzmaßnahmen. Die Zusicherungen gibst du mit deiner Unterschrift ab."
+        },
+        {
+          "id": "schuldsvo-14-6",
+          "title": "§ 14 Abs. 6 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "„Eine Genehmigung nach Absatz 1 Satz 1 berechtigt nicht dazu, die personenbezogenen Daten durch Dritte verarbeiten zu lassen, auch nicht durch die Nutzung von so genannten „Cloud-Diensten“.“",
+          "in_app": "Sicher ist in Schleswig-Holstein der Abgleich im lokalen WLAN. Ob ein Cloud-Ordner mit Ende-zu-Ende verschlüsselten Paketen unter das Verbot fällt, regelt die Verordnung nicht ausdrücklich; nutze ihn nur, wenn die Schulleitung ihn in die Genehmigung aufnimmt."
+        },
+        {
+          "id": "schuldsvo-15",
+          "title": "§ 15 Abs. 1 bis 3 SchulDSVO",
+          "source": "SchulDSVO vom 18. Juni 2018",
+          "text": "„Haben Lehrkräfte personenbezogene Daten der betroffenen Personen bei sich gespeichert, sind diese Daten zu löschen, sobald sie für die konkrete Aufgabenerfüllung nicht mehr erforderlich sind …“ „Die Aufbewahrung von Notizen im Sinne des § 30 Absatz 10 SchulG, die zur Dokumentation von Leistungsbewertungen in gerichtlichen Verfahren notwendig sein können, ist noch für zwei Jahre nach Ablauf des Schuljahres erforderlich, in dem die Leistung bewertet worden ist.“ Die Lehrkräfte schützen diese Daten durch geeignete Maßnahmen im Sinne von Artikel 32 DSGVO vor dem Zugriff unbefugter Dritter.",
+          "in_app": "NoKuS löscht zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast."
+        }
+      ]
+    }
+  ]
+}
