@@ -131,16 +131,21 @@ extension AppModel {
         // Im Beispiel kein Abgleich (der Kern sperrt ihn ohnehin)
         guard case .ready = phase, !isDemo, let store, !pcSyncRunning else { return }
         let mode = SyncMode.current
+        let cloudKit = CloudKitSync.enabled
         let pairings = syncPairings
         PendingHello.migrate(pairings: pairings)
-        // Ohne Kopplung lohnt nur der Ordner: Dort kann die Hallo-Nachricht eines Geräts liegen,
-        // das gerade den hier gezeigten QR-Code gescannt hat.
-        guard mode != .off, !pairings.isEmpty || mode == .folder else {
+        // Mit iCloud (CloudKit) laufen iPad und iPhone dort; der PC weiter über Ordner oder WLAN.
+        // Jedes Gerätepaar nur über einen Weg.
+        let applePeers = pairings.filter { Device.isApple($0) }.map(\.peer)
+        let otherPeers = pairings.filter { !Device.isApple($0) }.map(\.peer)
+        // Ohne Kopplung lohnt nur der Ordner oder iCloud: Dort kann die Hallo-Nachricht eines
+        // Geräts liegen, das gerade den hier gezeigten QR-Code gescannt hat.
+        guard mode != .off || cloudKit, !pairings.isEmpty || mode == .folder || cloudKit else {
             refreshPcConflicts()
             return
         }
         if !manual {
-            guard mode == .folder else { return refreshPcConflicts() }
+            guard mode == .folder || cloudKit else { return refreshPcConflicts() }
             if !force, let last = pcSyncLast, Date.now.timeIntervalSince(last) < Self.autoSyncInterval { return }
         }
         pcSyncRunning = true
@@ -153,28 +158,32 @@ extension AppModel {
             switch mode {
             case .folder:
                 guard let dir = SyncFolder.resolve() else {
+                    if cloudKit { break }
                     pcSyncInfo = "Bitte zuerst den Abgleichordner wählen."
                     return
                 }
                 let scoped = dir.startAccessingSecurityScopedResource()
                 defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
-                for p in pairings {
-                    if let hello = PendingHello.take(for: p.peer) {
+                for p in pairings where !cloudKit || !applePeers.contains(p.peer) {
+                    // Erst nach dem Schreiben vergessen, sonst schließt die Kopplung nie ab
+                    if let hello = PendingHello.all[p.peer] {
                         try writeSyncHello(dir: dir.path, hello: hello)
+                        _ = PendingHello.take(for: p.peer)
                     }
                 }
-                result = try await Task.detached {
-                    try store.syncFolder(dir: dir.path, snapshot: snap)
+                let only: [String]? = cloudKit ? otherPeers : nil
+                let r = try await Task.detached {
+                    try store.syncFolderOnly(dir: dir.path, snapshot: snap, only: only)
                 }.value
-                // Stand nach dem Abgleich merken: Der Takt gleicht erst wieder ab, wenn er sich ändert
-                syncSeenStamp = try? store.syncStamp(dir: dir.path)
-                for path in result.pendingDownloads {
+                Self.add(r, to: &result)
+                for path in r.pendingDownloads {
                     try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
                 }
+                result.pendingDownloads += r.pendingDownloads
             case .wlan:
                 let pcs = pairings.filter { !Device.isApple($0) }
-                if pcs.isEmpty {
-                    pcSyncInfo = "Im WLAN gleicht NoKuS nur mit dem PC ab. iPad und iPhone untereinander: Cloud-Ordner wählen."
+                if pcs.isEmpty && !cloudKit {
+                    pcSyncInfo = "Im WLAN gleicht NoKuS nur mit dem PC ab. iPad und iPhone untereinander: Cloud-Ordner oder iCloud wählen."
                     return
                 }
                 for pc in pcs {
@@ -192,8 +201,20 @@ extension AppModel {
                     }
                 }
             case .off:
-                return
+                break
             }
+            if cloudKit {
+                do {
+                    // Sicherung nur einmal je Abgleich: vor dem ersten Zusammenführen
+                    let r = try await CloudKitSync.sync(store: store, peers: applePeers,
+                                                        snapshot: result.snapshot ? nil : snap)
+                    Self.add(r, to: &result)
+                } catch {
+                    result.errors.append("iCloud: \(error.localizedDescription)")
+                }
+            }
+            // Stand nach dem Abgleich merken: Der Takt gleicht erst wieder ab, wenn er sich ändert
+            syncSeenStamp = currentSyncStamp(store)
             pcSyncLast = .now
             pcSyncInfo = Self.describe(result)
             // Nur neu laden, wenn etwas angekommen ist – sonst stört der Takt beim Eintragen nicht
@@ -253,9 +274,8 @@ extension AppModel {
 
     /// Ein Schritt des Takts; gibt den gesehenen Stand zurück.
     private func autoSyncTick(previous: SyncStampRecord?) async -> SyncStampRecord? {
-        guard SyncMode.current == .folder, case .ready = phase, !isDemo, !pcSyncRunning,
-              let store, let dir = SyncFolder.resolve() else { return nil }
-        let stamp = Self.stamp(store, dir)
+        guard Self.autoSyncOn, case .ready = phase, !isDemo, !pcSyncRunning, let store else { return nil }
+        let stamp = currentSyncStamp(store)
         let since = syncLastTry.map { Date.now.timeIntervalSince($0) } ?? .infinity
         var due = since >= Self.autoSyncMax
         if let stamp, let seen = syncSeenStamp {
@@ -272,11 +292,26 @@ extension AppModel {
         return syncSeenStamp ?? stamp
     }
 
-    /// Stand von Datenbank und Ordner (Ordnerzugriff nur kurz freigeben)
-    private static func stamp(_ store: NokusStore, _ dir: URL) -> SyncStampRecord? {
-        let scoped = dir.startAccessingSecurityScopedResource()
-        defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
-        return try? store.syncStamp(dir: dir.path)
+    /// Automatischer Abgleich möglich: Cloud-Ordner gewählt oder iCloud (CloudKit) an
+    static var autoSyncOn: Bool {
+        (SyncMode.current == .folder && SyncFolder.resolve() != nil) || CloudKitSync.enabled
+    }
+
+    /// Stand von Datenbank, Cloud-Ordner und CloudKit-Spiegel (Ordnerzugriff nur kurz freigeben)
+    private func currentSyncStamp(_ store: NokusStore) -> SyncStampRecord? {
+        var dirs: [String] = []
+        if SyncMode.current == .folder, let dir = SyncFolder.resolve() {
+            let scoped = dir.startAccessingSecurityScopedResource()
+            defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
+            guard let s = try? store.syncStamp(dir: dir.path) else { return nil }
+            dirs.append(s.folder)
+        }
+        if CloudKitSync.enabled, let dir = try? CloudKitSync.mirrorDir(),
+           let s = try? store.syncStamp(dir: dir.path) {
+            dirs.append(s.folder)
+        }
+        guard let local = try? store.syncStamp(dir: nil) else { return nil }
+        return SyncStampRecord(local: local.local, folder: dirs.joined(separator: "|"))
     }
 
     func stopAutoSync() {
@@ -287,7 +322,7 @@ extension AppModel {
     /// Beim Verlassen der App: eigene Änderungen noch in den Ordner legen, damit die anderen
     /// Geräte sie bekommen (iOS gibt dafür einige Sekunden).
     func syncBeforeBackground() {
-        guard SyncMode.current == .folder, case .ready = phase, !isDemo else { return }
+        guard Self.autoSyncOn, case .ready = phase, !isDemo else { return }
         let box = BackgroundTaskBox()
         box.id = UIApplication.shared.beginBackgroundTask(withName: "NoKuS-Abgleich") {
             // iOS ruft das auf dem Hauptthread auf
@@ -424,8 +459,22 @@ struct SyncSettingsView: View {
     @State private var folderName = SyncFolder.resolve()?.lastPathComponent
     @State private var unpairing: PairingRecord?
     @State private var confirmRestore = false
+    @AppStorage(CloudKitSync.enabledKey) private var cloudKitRaw = false
+    /// iCloud-Schalter wartet auf die Bestätigung des Cloud-Hinweises
+    @State private var cloudKitAfterHint = false
 
     private var mode: SyncMode { SyncMode(rawValue: modeRaw) ?? .off }
+    private var cloudKitOn: Bool { CloudKitSync.available && cloudKitRaw }
+
+    private func setCloudKit(_ on: Bool) {
+        cloudKitRaw = on
+        if on {
+            // Push von CloudKit: Änderungen der anderen Geräte kommen ohne Warten
+            UIApplication.shared.registerForRemoteNotifications()
+            model.startAutoSync()
+            Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
+        }
+    }
 
     var body: some View {
         Form {
@@ -477,11 +526,28 @@ struct SyncSettingsView: View {
                 switch mode {
                 case .off: Text("Ohne Abgleich bleiben die Geräte getrennt.")
                 case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. NoKuS gleicht beim Öffnen und Verlassen ab und, solange es offen ist, wenige Sekunden nach jeder Änderung hier oder auf einem anderen Gerät.")
-                case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN. iPad und iPhone gleichen untereinander nur über den Cloud-Ordner ab.")
+                case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN. iPad und iPhone gleichen untereinander über iCloud oder den Cloud-Ordner ab.")
                 }
             }
 
-            if !pairings.isEmpty, mode != .off {
+            if CloudKitSync.available {
+                Section {
+                    Toggle("iCloud zwischen iPad und iPhone", isOn: Binding(
+                        get: { cloudKitOn },
+                        set: { on in
+                            if on && !cloudAccepted {
+                                cloudSheet = true
+                                cloudKitAfterHint = true
+                            } else {
+                                setCloudKit(on)
+                            }
+                        }))
+                } footer: {
+                    Text("iPad und iPhone gleichen dann über deine private iCloud ab, fast sofort nach jeder Änderung. Dort liegen nur Ende-zu-Ende-verschlüsselte Pakete; Apple kann sie nicht lesen. Auf beiden Geräten einschalten. Der PC gleicht weiter über den oben gewählten Weg ab.")
+                }
+            }
+
+            if !pairings.isEmpty, mode != .off || cloudKitOn {
                 Section {
                     Button {
                         Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
@@ -492,7 +558,7 @@ struct SyncSettingsView: View {
                             Text("Jetzt abgleichen").bold()
                         }
                     }
-                    .disabled(model.pcSyncRunning || (mode == .folder && folderName == nil))
+                    .disabled(model.pcSyncRunning || (mode == .folder && folderName == nil && !cloudKitOn))
                     if let info = model.pcSyncInfo {
                         Text(info).font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -528,10 +594,14 @@ struct SyncSettingsView: View {
         .sheet(isPresented: $showCodeSheet, onDismiss: { pairings = model.syncPairings }) {
             ShowPairingCodeSheet(model: model)
         }
-        .sheet(isPresented: $cloudSheet) {
-            CloudHintSheet {
+        .sheet(isPresented: $cloudSheet, onDismiss: { cloudKitAfterHint = false }) {
+            CloudHintSheet(title: cloudKitAfterHint ? "iCloud" : "Cloud-Ordner") {
                 cloudAccepted = true
-                modeRaw = SyncMode.folder.rawValue
+                if cloudKitAfterHint {
+                    setCloudKit(true)
+                } else {
+                    modeRaw = SyncMode.folder.rawValue
+                }
             }
         }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
@@ -576,6 +646,7 @@ struct SyncSettingsView: View {
 
 /// Hinweis zum Cloud-Ordner (Sync.md, Abschnitt 3); muss bestätigt werden.
 private struct CloudHintSheet: View {
+    var title = "Cloud-Ordner"
     let accept: () -> Void
     @State private var consent = false
     @Environment(\.dismiss) private var dismiss
@@ -592,7 +663,7 @@ private struct CloudHintSheet: View {
                     Toggle("Die Zustimmung liegt vor", isOn: $consent)
                 }
             }
-            .navigationTitle("Cloud-Ordner")
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -666,7 +737,7 @@ private struct PairingSheet: View {
             error = nil
             // Im Ordner-Modus gleich abgleichen: Das Hallo landet im Ordner, das andere Gerät
             // schließt die Kopplung beim nächsten Abgleich ab.
-            if SyncMode.current == .folder {
+            if AppModel.autoSyncOn {
                 Task { await model.syncWithPc(manual: true) }
             }
         } catch {
@@ -687,7 +758,8 @@ private struct ShowPairingCodeSheet: View {
     @State private var poll: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
-    private var folderReady: Bool { SyncMode.current == .folder && SyncFolder.resolve() != nil }
+    /// Die Antwort des anderen Geräts kommt über den Cloud-Ordner oder iCloud
+    private var folderReady: Bool { AppModel.autoSyncOn }
 
     var body: some View {
         NavigationStack {
@@ -701,7 +773,7 @@ private struct ShowPairingCodeSheet: View {
                     }
                 } else if !folderReady {
                     Section {
-                        Text("Zum Koppeln mit einem anderen iPad oder iPhone wähle zuerst den Weg „Cloud-Ordner“ und denselben Ordner auf beiden Geräten. Mit dem PC koppelst du, indem du hier den QR-Code des PCs scannst.")
+                        Text("Zum Koppeln mit einem anderen iPad oder iPhone schalte zuerst auf beiden Geräten „iCloud zwischen iPad und iPhone“ ein oder wähle den Weg „Cloud-Ordner“ mit demselben Ordner. Mit dem PC koppelst du, indem du hier den QR-Code des PCs scannst.")
                     }
                 } else {
                     Section {
@@ -723,7 +795,7 @@ private struct ShowPairingCodeSheet: View {
                     } header: {
                         Text("Am anderen Gerät scannen")
                     } footer: {
-                        Text("Dort: Einstellungen → Abgleich → QR-Code scannen. Der Code gilt 15 Minuten. Beide Geräte brauchen denselben Cloud-Ordner.")
+                        Text("Dort: Einstellungen → Abgleich → QR-Code scannen. Der Code gilt 15 Minuten. Beide Geräte brauchen iCloud oder denselben Cloud-Ordner.")
                     }
                     if let code {
                         Section("Code als Text") {

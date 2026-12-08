@@ -59,6 +59,22 @@ targets:
           - _nokus._tcp
         # Prüfpunkt Exportkontrolle: Verschlüsselung nur zum Schutz der eigenen Daten auf dem Gerät.
         ITSAppUsesNonExemptEncryption: false
+        # iCloud zwischen iPad und iPhone (CloudKitSync.swift). Leer = aus: Ohne Berechtigung
+        # würde CKContainer die App beenden. Zum Einschalten erst Container und Push im
+        # Developer-Konto anlegen und das Profil „NoKuS Distribution“ erneuern, dann hier
+        # "iCloud.de.nokus.app" eintragen und die Blöcke „entitlements“ und „UIBackgroundModes“
+        # unten einkommentieren.
+        NoKuSCloudKitContainer: ""
+        # UIBackgroundModes:
+        #   - remote-notification
+    # entitlements:
+    #   path: Sources/NoKuS.entitlements
+    #   properties:
+    #     com.apple.developer.icloud-container-identifiers:
+    #       - iCloud.de.nokus.app
+    #     com.apple.developer.icloud-services:
+    #       - CloudKit
+    #     aps-environment: production
     # Dateischutz „complete“ setzt die App selbst auf ihren Datenordner (StorageLocation.swift);
     # das spart die Data-Protection-Berechtigung im Provisioning-Profil.
     settings:

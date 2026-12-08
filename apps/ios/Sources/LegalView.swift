@@ -47,7 +47,7 @@ struct PrivacyPolicyView: View {
             "Die Daten werden nicht an den Anbieter oder an Dritte übertragen.",
         ]),
         ("Wann Daten das Gerät verlassen – nur auf deinen Wunsch", [
-            "Abgleich zwischen deinen Geräten (iPad, iPhone, PC): Die Geräte werden paarweise per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
+            "Abgleich zwischen deinen Geräten (iPad, iPhone, PC): Die Geräte werden paarweise per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Zwischen iPad und iPhone geht es auf Wunsch auch über deine private iCloud-Datenbank (CloudKit) mit denselben verschlüsselten Paketen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
             "Sicherung und Export: verschlüsselt mit einem Passwort, das du festlegst. Wohin du die Datei speicherst, entscheidest du.",
             "Stundenplan aus WebUntis: Trägst du einen Kalender-Link (iCal) ein, lädt NoKuS diesen Kalender. Der Server deiner Schule bzw. von WebUntis erhält dabei die üblichen Verbindungsdaten (z. B. IP-Adresse). Der Anbieter von NoKuS erhält nichts.",
             "Sonst stellt NoKuS keine Verbindung ins Internet her.",

@@ -3764,10 +3764,21 @@ impl NokusStore {
         dir: String,
         snapshot: Option<String>,
     ) -> Result<SyncResult, NokusError> {
+        self.sync_folder_only(dir, snapshot, None)
+    }
+
+    /// Wie `sync_folder`, aber Pakete nur mit den Geräten `only` (Kennungen aus `pairings`).
+    /// Für zwei Wege nebeneinander: iPad und iPhone über CloudKit, der PC über den Ordner.
+    pub fn sync_folder_only(
+        &self,
+        dir: String,
+        snapshot: Option<String>,
+        only: Option<Vec<String>>,
+    ) -> Result<SyncResult, NokusError> {
         let snap = snapshot.map(PathBuf::from);
-        let rep = self
-            .lock()?
-            .sync_folder(&PathBuf::from(dir), snap.as_deref())?;
+        let rep =
+            self.lock()?
+                .sync_folder_only(&PathBuf::from(dir), snap.as_deref(), only.as_deref())?;
         let mut out = SyncResult {
             written: rep.written,
             removed: rep.removed,

@@ -110,6 +110,19 @@ impl Store {
         dir: &Path,
         snapshot: Option<&Path>,
     ) -> Result<FolderReport, CoreError> {
+        self.sync_folder_only(dir, snapshot, None)
+    }
+
+    /// Wie [`Store::sync_folder`], aber Pakete nur mit den Geräten in `only` (Kennungen).
+    /// So kann ein Gerät mit einem Teil der Partner über einen anderen Weg abgleichen (z. B.
+    /// iPad und iPhone über CloudKit, der PC über den Cloud-Ordner). Jedes Gerätepaar darf nur
+    /// über einen Ordner laufen. Hallo-Nachrichten werden immer gelesen.
+    pub fn sync_folder_only(
+        &mut self,
+        dir: &Path,
+        snapshot: Option<&Path>,
+        only: Option<&[String]>,
+    ) -> Result<FolderReport, CoreError> {
         self.refuse_in_demo("der Abgleich")?;
         if !dir.is_dir() {
             return Err(CoreError::Data(
@@ -149,7 +162,12 @@ impl Store {
             }
         }
 
-        let pairings = self.pairings()?;
+        let all_pairings = self.pairings()?;
+        let pairings: Vec<PairingInfo> = all_pairings
+            .iter()
+            .filter(|p| only.is_none_or(|o| o.contains(&p.peer)))
+            .cloned()
+            .collect();
 
         // 2. Eingehende Pakete
         for p in &pairings {
@@ -217,7 +235,9 @@ impl Store {
         }
 
         // 4. Aufräumen
-        rep.removed += self.clean_folder(dir, &me, &pairings)?;
+        // Pakete an Partner, die über einen anderen Weg laufen, bleiben hier liegen, bis die
+        // Kopplung aufgehoben wird: aufgeräumt wird gegen alle Kopplungen.
+        rep.removed += self.clean_folder(dir, &me, &all_pairings)?;
         self.purge_tombstones()?;
         Ok(rep)
     }
@@ -644,6 +664,76 @@ mod tests {
             unwrap_placeholder(".a__b.nokus-sync.icloud"),
             "a__b.nokus-sync"
         );
+    }
+
+    #[test]
+    fn zwei_wege_nebeneinander() {
+        // PC ↔ iPad über den Cloud-Ordner, iPad ↔ iPhone über einen zweiten Ordner (CloudKit-Spiegel)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let mirror = s.tmp.path().join("spiegel");
+        std::fs::create_dir_all(&mirror).unwrap();
+        let mut phone = Store::open(&s.tmp.path().join("iphone.db"), &[9u8; 32]).unwrap();
+        let qr = s.ipad.start_pairing("iPhone").unwrap();
+        let (_, hello) = phone.accept_pairing(&qr, "iPad").unwrap();
+        write_hello(&mirror, &hello).unwrap();
+        let pc_id = s.pc.device_id().unwrap();
+        let phone_id = phone.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        let only_pc = [pc_id.clone()];
+        let only_phone = [phone_id.clone()];
+        let r = s
+            .ipad
+            .sync_folder_only(&mirror, None, Some(&only_phone))
+            .unwrap();
+        assert!(r.paired.is_some());
+        crate::demo::build_unmarked(&mut s.pc, date!(2026 - 11 - 30)).unwrap();
+        for _ in 0..3 {
+            s.pc.sync_folder(&cloud, None).unwrap();
+            s.ipad
+                .sync_folder_only(&cloud, None, Some(&only_pc))
+                .unwrap();
+            s.ipad
+                .sync_folder_only(&mirror, None, Some(&only_phone))
+                .unwrap();
+            phone.sync_folder(&mirror, None).unwrap();
+        }
+        let n = "SELECT count(*) FROM lesson";
+        let count = |st: &Store| -> i64 { st.conn().query_row(n, [], |r| r.get(0)).unwrap() };
+        assert!(count(&s.pc) > 0);
+        assert_eq!(count(&phone), count(&s.pc));
+        // Jeder Weg trägt nur sein Gerätepaar
+        let names = files(&cloud).join(" ") + " | " + &files(&mirror).join(" ");
+        assert!(
+            !files(&cloud).iter().any(|f| f.contains(&phone_id)),
+            "{names}"
+        );
+        assert!(
+            !files(&mirror).iter().any(|f| f.contains(&pc_id)),
+            "{names}"
+        );
+        assert!(
+            files(&mirror).iter().any(|f| f.starts_with(&ipad_id)),
+            "{names}"
+        );
+        // Rückweg iPhone → iPad → PC
+        let set = "UPDATE lesson SET topic = 'vom iPhone' WHERE id = (SELECT min(id) FROM lesson)";
+        phone.conn().execute(set, []).unwrap();
+        phone.sync_folder(&mirror, None).unwrap();
+        s.ipad
+            .sync_folder_only(&mirror, None, Some(&only_phone))
+            .unwrap();
+        s.ipad
+            .sync_folder_only(&cloud, None, Some(&only_pc))
+            .unwrap();
+        s.pc.sync_folder(&cloud, None).unwrap();
+        let t: String =
+            s.pc.conn()
+                .query_row("SELECT topic FROM lesson ORDER BY id LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+        assert_eq!(t, "vom iPhone");
     }
 
     #[test]

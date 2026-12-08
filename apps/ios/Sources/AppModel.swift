@@ -99,6 +99,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: SyncMode.key)
             SyncFolder.clear()
             PendingHello.all = [:]
+            CloudKitSync.reset()
             try? FileManager.default.removeItem(at: SyncPaths.snapshot())
             subjectColors = [:]
         } catch {
