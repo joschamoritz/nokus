@@ -262,9 +262,12 @@ const FIELD_FEHL: isize = -77;
 const FIELD_SO1: isize = -70;
 const FIELD_SO2: isize = -60;
 const FIELD_SOG: isize = -50;
+const FIELD_K1: isize = -40;
+const FIELD_K2: isize = -30;
+const FIELD_KG: isize = -20;
 const FIELD_FEHL1: isize = 33;
 // Ebenfalls bestätigt (08.12.2026), von NoKuS noch nicht geschrieben:
-// K1 −40, K2 −30, KG −20 (Notenslots wie So1), uFehl −75, Fehl2 +34, uFehl1 +36, uFehl2 +37.
+// uFehl −75, Fehl2 +34, uFehl1 +36, uFehl2 +37. Die Spalte „Note“ ist nicht entschlüsselt.
 
 /// Werte, die NoKuS in eine Noten42-Datei schreibt. `None` = Feld bleibt unverändert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -273,6 +276,10 @@ pub struct N42Values {
     pub so1: Option<u8>,
     pub so2: Option<u8>,
     pub sog: Option<u8>,
+    /// Klausuren (Punkte 0–15)
+    pub k1: Option<u8>,
+    pub k2: Option<u8>,
+    pub kg: Option<u8>,
     /// Fehlstunden
     pub fehl1: Option<u8>,
     pub fehl: Option<u8>,
@@ -330,8 +337,10 @@ pub fn fill(
         };
         let p = start + rel;
         let at = |off: isize| p.checked_add_signed(off).filter(|x| *x < data.len());
-        // Plausibilität: drei Notenslots mit Flag 0/1 und acht Nullbytes
-        for off in [FIELD_SO1, FIELD_SO2, FIELD_SOG] {
+        // Plausibilität: sechs Notenslots mit Flag 0/1 und acht Nullbytes
+        for off in [
+            FIELD_SO1, FIELD_SO2, FIELD_SOG, FIELD_K1, FIELD_K2, FIELD_KG,
+        ] {
             let ok = at(off)
                 .and_then(|s| data.get(s..s + 10))
                 .is_some_and(|slot| {
@@ -349,6 +358,9 @@ pub fn fill(
             ("So1", FIELD_SO1, v.so1),
             ("So2", FIELD_SO2, v.so2),
             ("SoG", FIELD_SOG, v.sog),
+            ("K1", FIELD_K1, v.k1),
+            ("K2", FIELD_K2, v.k2),
+            ("KG", FIELD_KG, v.kg),
         ] {
             if let Some(pts) = points {
                 if pts > 15 {
@@ -407,6 +419,9 @@ pub fn read_values(data: &[u8], course_label: &str, id: u32) -> Option<N42Values
             so1: pts(FIELD_SO1),
             so2: pts(FIELD_SO2),
             sog: pts(FIELD_SOG),
+            k1: pts(FIELD_K1),
+            k2: pts(FIELD_K2),
+            kg: pts(FIELD_KG),
             fehl1: byte(FIELD_FEHL1),
             fehl: byte(FIELD_FEHL),
         });
@@ -577,6 +592,9 @@ mod tests {
                 so1: Some(11),
                 so2: Some(12),
                 sog: Some(12),
+                k1: Some(9),
+                k2: Some(0),
+                kg: Some(15),
                 fehl1: Some(2),
                 fehl: Some(4),
             },
@@ -631,6 +649,16 @@ mod tests {
             fill(&broken, "GE-ZK2", &values),
             Err(FillError::UnknownLayout(101))
         ));
+        let mut broken = data.clone();
+        broken[p - 15] = 0xff; // mitten im KG-Slot
+        assert!(matches!(
+            fill(&broken, "GE-ZK2", &values),
+            Err(FillError::UnknownLayout(101))
+        ));
+        // Klausurslots: Code 17 − P mit Flag 1 an −40/−30/−20
+        assert_eq!(&out[p - 40..p - 38], &[8, 1]);
+        assert_eq!(&out[p - 30..p - 28], &[17, 1]);
+        assert_eq!(&out[p - 20..p - 18], &[2, 1]);
     }
 
     /// Unterschiedsanalyse: findet genau die geänderten Felder, mit Offset und laufender Nummer.
@@ -716,11 +744,14 @@ mod tests {
             let v = read_values(&data, &course, s.internal_id).unwrap();
             if v != N42Values::default() && v.fehl1.unwrap_or(0) + v.fehl.unwrap_or(0) > 0 {
                 println!(
-                    "Nr. {:>2}: So1 {:?} So2 {:?} SoG {:?} Fehl1 {:?} Fehl {:?}",
+                    "Nr. {:>2}: So1 {:?} So2 {:?} SoG {:?} K1 {:?} K2 {:?} KG {:?} Fehl1 {:?} Fehl {:?}",
                     i + 1,
                     v.so1,
                     v.so2,
                     v.sog,
+                    v.k1,
+                    v.k2,
+                    v.kg,
                     v.fehl1,
                     v.fehl
                 );

@@ -1837,7 +1837,7 @@ impl NokusStore {
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PartGradeInfo {
-    /// "somi_q1", "somi_q2", "somi"
+    /// "somi_q1", "somi_q2", "somi", "klausur"
     pub part: String,
     pub value: String,
 }
@@ -1864,7 +1864,7 @@ pub struct Noten42ExportInfo {
 
 #[uniffi::export]
 impl NokusStore {
-    /// Teilnote setzen: `part` "somi_q1", "somi_q2" oder "somi"; `None` entfernt sie.
+    /// Teilnote setzen: `part` "somi_q1", "somi_q2", "somi" oder "klausur" (KG); `None` entfernt sie.
     pub fn set_part_grade(
         &self,
         course_id: String,
@@ -1882,7 +1882,7 @@ impl NokusStore {
         )?)
     }
 
-    /// Füllt eine Kopie der Noten42-Datei mit So1, So2, SoG, Fehl1 und Fehl dieses Halbjahres.
+    /// Füllt eine Kopie der Noten42-Datei mit So1, So2, SoG, K1, K2, KG, Fehl1 und Fehl dieses Halbjahres.
     pub fn noten42_export(
         &self,
         course_id: String,
@@ -1901,7 +1901,14 @@ impl NokusStore {
                 .map(|r| {
                     let v = r.values;
                     let mut fields = Vec::new();
-                    for (n, x) in [("So1", v.so1), ("So2", v.so2), ("SoG", v.sog)] {
+                    for (n, x) in [
+                        ("So1", v.so1),
+                        ("So2", v.so2),
+                        ("SoG", v.sog),
+                        ("K1", v.k1),
+                        ("K2", v.k2),
+                        ("KG", v.kg),
+                    ] {
                         if let Some(p) = x {
                             fields.push(format!("{n} {p}"));
                         }

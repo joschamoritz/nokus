@@ -445,7 +445,7 @@ function printElement(node) {
 
 /// Auskunft je Person als Druckseite (§ 120 Abs. 9 SchulG, Art. 15 DSGVO) – Inhalt wie am iPad.
 function printReport(r) {
-  const part = (p) => (p === "somi_q1" ? "SoMi 1. Quartal" : p === "somi_q2" ? "SoMi 2. Quartal" : "SoMi Halbjahr");
+  const part = (p) => (p === "somi_q1" ? "SoMi 1. Quartal" : p === "somi_q2" ? "SoMi 2. Quartal" : p === "klausur" ? "Klausuren (KG)" : "SoMi Halbjahr");
   const exc = { yes: "entschuldigt", no: "unentschuldigt", open: "offen" };
   const doc = el("article", { class: "selfdoc" },
     el("h1", {}, "Auskunft über gespeicherte Daten"),
@@ -542,7 +542,7 @@ async function noten42FillDialog() {
   };
   sel.addEventListener("change", preview);
   openDialog(el("h3", {}, "Noten42-Datei füllen"),
-    el("p", { class: "note" }, "Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, Fehl1 und Fehl; Klausuren und Kursnote folgen nach der Testrunde."),
+    el("p", { class: "note" }, "Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, K1, K2, KG, Fehl1 und Fehl. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein."),
     el("label", {}, "Kurs in der Datei", sel),
     box, errP,
     el("div", { class: "row" },

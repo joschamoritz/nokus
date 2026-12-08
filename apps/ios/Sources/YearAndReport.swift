@@ -188,6 +188,7 @@ enum PersonReportPDF {
         switch p {
         case "somi_q1": "SoMi 1. Quartal"
         case "somi_q2": "SoMi 2. Quartal"
+        case "klausur": "Klausuren (KG)"
         default: "SoMi Halbjahr"
         }
     }

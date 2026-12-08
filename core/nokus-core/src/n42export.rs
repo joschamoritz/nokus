@@ -3,8 +3,10 @@
 //!
 //! Zuordnung: Noten42 → NoKuS über die interne Kennung, die beim Import als `noten42:<ID>`
 //! gespeichert wurde. Geschrieben werden nur **gesetzte** Noten, nie Vorschläge.
-//! Felder (bestätigt): So1, So2, SoG, Fehl1, Fehl. Klausuren, Kursnote und unentschuldigte
-//! Fehlstunden folgen nach der Testrunde mit einer GK-Datei.
+//! Felder (bestätigt 08.12.2026): So1, So2, SoG, K1, K2, KG, Fehl1, Fehl.
+//! K1/K2 sind die eingetragenen Punkte der ersten beiden zählenden Klausuren des Halbjahres
+//! (Bereich „Klausuren“, nach Datum); KG ist eine gesetzte Teilnote wie die SoMi-Noten.
+//! Unentschuldigte Fehlstunden und die Spalte „Note“ schreibt NoKuS nicht.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -20,7 +22,7 @@ use crate::store::Store;
 use crate::CoreError;
 
 /// Teilnoten, die gesetzt werden können.
-pub const PARTS: [&str; 3] = ["somi_q1", "somi_q2", "somi"];
+pub const PARTS: [&str; 4] = ["somi_q1", "somi_q2", "somi", "klausur"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct N42Row {
@@ -74,7 +76,58 @@ impl Store {
         ))
     }
 
-    /// Teilnote setzen (`part`: "somi_q1", "somi_q2", "somi"); `None` entfernt sie.
+    /// Eingetragene Punkte der ersten beiden zählenden Klausuren (Bereich „Klausuren“ auf oberster
+    /// Ebene, nach Datum): Person → [K1, K2]. Nachschreiben und Befreiung zählen als leer.
+    fn klausur_points(
+        &self,
+        course: Uuid,
+        half: u8,
+        notes: &mut Vec<String>,
+    ) -> Result<HashMap<Uuid, [Option<u8>; 2]>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT a.id, a.label, a.scale FROM assessment a JOIN grade_node g ON g.id = a.node
+             WHERE g.course = ?1 AND g.half = ?2 AND g.parent IS NULL AND g.label = 'Klausuren'
+               AND a.counts = 1
+             ORDER BY a.date, a.position",
+        )?;
+        let list: Vec<(String, String, String)> = st
+            .query_map(params![course.to_string(), half], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        if list.len() > 2 {
+            notes.push(format!(
+                "Im Bereich „Klausuren“ stehen {} Klausuren; K1 und K2 sind die ersten beiden nach Datum.",
+                list.len()
+            ));
+        }
+        let mut out: HashMap<Uuid, [Option<u8>; 2]> = HashMap::new();
+        for (i, (id, label, scale)) in list.iter().take(2).enumerate() {
+            let scale = Scale::parse(scale).unwrap_or(Scale::Points);
+            if scale == Scale::Percent {
+                notes.push(format!(
+                    "„{label}“ ist in Prozent erfasst; K{} wird nicht geschrieben.",
+                    i + 1
+                ));
+                continue;
+            }
+            let mut st = self.conn().prepare(
+                "SELECT person, raw FROM score WHERE assessment = ?1 AND status = 'value'",
+            )?;
+            let rows = st.query_map([id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (p, raw) = row?;
+                if let Some(pts) = to_points(&raw, scale) {
+                    out.entry(pu(&p)?).or_default()[i] = Some(pts);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Teilnote setzen (`part`: "somi_q1", "somi_q2", "somi", "klausur"); `None` entfernt sie.
     pub fn set_part_grade(
         &mut self,
         course: Uuid,
@@ -216,6 +269,7 @@ impl Store {
             }
         };
         let parts = self.part_grades(course, half)?;
+        let klausuren = self.klausur_points(course, half, &mut notes)?;
         let set: HashMap<Uuid, String> = {
             let mut st = self
                 .conn()
@@ -254,10 +308,14 @@ impl Store {
                     .then(|| set.get(&m.person_id).and_then(|v| to_points(v, scale)))
                     .flatten()
             });
+            let [k1, k2] = klausuren.get(&m.person_id).copied().unwrap_or_default();
             let v = N42Values {
                 so1: part("somi_q1"),
                 so2: part("somi_q2"),
                 sog,
+                k1,
+                k2,
+                kg: part("klausur"),
                 fehl1: fehl1
                     .as_ref()
                     .map(|f| f.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
@@ -294,6 +352,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::calendar::WeekPattern;
+    use crate::grades::ScoreStatus;
     use crate::schedule::Slot;
     use crate::setup::ImportPerson;
     use time::macros::{date, time};
@@ -394,5 +453,84 @@ mod tests {
             noten42::read_values(&file, "GE-ZK2", 102)
         );
         assert!(s.noten42_export(c.id, 1, &file, "D-GK9").is_err());
+    }
+
+    /// Schriftlicher GK: K1/K2 aus den ersten beiden Klausuren nach Datum, KG nur gesetzt.
+    #[test]
+    fn klausuren_k1_k2_kg() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_periods(
+            y.id,
+            None,
+            [
+                (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
+                (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
+            ],
+            None,
+        )
+        .unwrap();
+        let c = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        let p = |l: &str, f: &str, r: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: f.into(),
+            gender: String::new(),
+            source_ref: r.into(),
+        };
+        s.add_people(
+            c.id,
+            &[
+                p("Muster", "Anna", "noten42:101"),
+                p("Probe", "Clara", "noten42:103"),
+            ],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let members = s.members(c.id, date!(2026 - 12 - 01)).unwrap();
+        let id_of = |f: &str| {
+            members
+                .iter()
+                .find(|m| m.first_name == f)
+                .unwrap()
+                .person_id
+        };
+        let (anna, clara) = (id_of("Anna"), id_of("Clara"));
+        let b = s.gradebook(c.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        let klaus = b.nodes.iter().find(|n| n.label == "Klausuren").unwrap().id;
+        // Absichtlich in falscher Reihenfolge angelegt: K1 ist die frühere
+        let ka2 = s
+            .add_assessment(klaus, "Klausur 2", date!(2026 - 12 - 01), Scale::Points)
+            .unwrap();
+        let ka1 = s
+            .add_assessment(klaus, "Klausur 1", date!(2026 - 10 - 01), Scale::Points)
+            .unwrap();
+        s.add_assessment(klaus, "Klausur 3", date!(2027 - 01 - 10), Scale::Points)
+            .unwrap();
+        s.set_score(ka1, anna, "11", ScoreStatus::Value).unwrap();
+        s.set_score(ka2, anna, "8", ScoreStatus::Value).unwrap();
+        s.set_score(ka1, clara, "", ScoreStatus::MakeupPending)
+            .unwrap();
+        s.set_score(ka2, clara, "0", ScoreStatus::Value).unwrap();
+        s.set_part_grade(c.id, 1, "klausur", anna, Some("10"))
+            .unwrap();
+
+        let file = noten42::fixture(&[
+            ("Muster", "Anna", 4, 101, &["D-GK3"]),
+            ("Probe", "Clara", 4, 103, &["D-GK3"]),
+        ]);
+        let e = s.noten42_export(c.id, 1, &file, "D-GK3").unwrap();
+        let a = noten42::read_values(&e.data, "D-GK3", 101).unwrap();
+        assert_eq!((a.k1, a.k2, a.kg), (Some(11), Some(8), Some(10)));
+        let cl = noten42::read_values(&e.data, "D-GK3", 103).unwrap();
+        assert_eq!((cl.k1, cl.k2, cl.kg), (None, Some(0), None));
+        assert!(e.notes.iter().any(|n| n.contains("3 Klausuren")));
     }
 }

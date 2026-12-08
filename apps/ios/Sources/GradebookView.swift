@@ -94,21 +94,31 @@ final class GradebookModel {
         }
     }
 
-    func partGrade(_ r: GradeRowInfo) -> String? {
-        guard let k = partKey else { return nil }
+    /// Schriftlicher Oberstufenkurs, ganzes Halbjahr: Klausurnote KG für Noten42 (gesetzt, nie berechnet)
+    var showsKg: Bool { part == 0 && book?.template == "oberstufe_schriftlich" }
+
+    static let kgKey = "klausur"
+
+    func partLabel(for key: String) -> String { key == Self.kgKey ? "KG" : partTitle }
+
+    /// Gesetzte Teilnote; ohne `key` die SoMi-Teilnote der aktuellen Ansicht.
+    func partGrade(_ r: GradeRowInfo, key: String? = nil) -> String? {
+        guard let k = key ?? partKey else { return nil }
         return r.partGrades.first { $0.part == k }?.value
     }
 
-    /// Vorschlag für die SoMi-Teilnote aus dem Zwischenergebnis „Sonstige Mitarbeit“ (Punkte, gerundet).
-    func partProposal(_ r: GradeRowInfo) -> String? {
-        guard let node = topNodes.first(where: { $0.label.contains("Sonstige") }) ?? topNodes.last,
-              let disp = nodeValue(r, node)?.display else { return nil }
+    /// Vorschlag aus dem Zwischenergebnis „Sonstige Mitarbeit“ bzw. „Klausuren“ (Punkte, gerundet).
+    func partProposal(_ r: GradeRowInfo, key: String? = nil) -> String? {
+        let node = key == Self.kgKey
+            ? topNodes.first(where: { $0.label.contains("Klausur") })
+            : topNodes.first(where: { $0.label.contains("Sonstige") }) ?? topNodes.last
+        guard let node, let disp = nodeValue(r, node)?.display else { return nil }
         let num = disp.replacingOccurrences(of: " P", with: "").replacingOccurrences(of: ",", with: ".")
         return Double(num).map { String(Int($0.rounded())) }
     }
 
-    func setPartGrade(person: String, value: String?) -> Bool {
-        guard let k = partKey else { return false }
+    func setPartGrade(person: String, value: String?, key: String? = nil) -> Bool {
+        guard let k = key ?? partKey else { return false }
         let ok = app.perform { try $0.setPartGrade(courseId: course.id, half: half, part: k, personId: person, value: value) } != nil
         if ok { reload() }
         return ok
@@ -283,7 +293,7 @@ struct GradebookView: View {
     @State private var importing = false
     @State private var showTree = false
     @State private var exportList = false
-    @State private var partEntry: GradeRowInfo?
+    @State private var partEntry: PartTarget?
     @State private var noten42 = false
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
@@ -446,8 +456,8 @@ struct GradebookView: View {
         }
         .sheet(isPresented: $exportList) { GradeListExportSheet(model: model) }
         .sheet(isPresented: $noten42) { Noten42ExportSheet(model: model) }
-        .sheet(item: Binding(get: { partEntry.map { IdentifiedRow(row: $0) } }, set: { partEntry = $0?.row })) { box in
-            PartGradeSheet(model: model, personId: box.row.personId)
+        .sheet(item: $partEntry) { t in
+            PartGradeSheet(model: model, personId: t.personId, key: t.key)
         }
         .sheet(isPresented: $showMembers, onDismiss: { model.reload() }) {
             MembersSheet(app: model.app, course: model.course)
@@ -531,7 +541,7 @@ struct GradebookView: View {
         // Natürliche Breite der rechten Spalten; reicht der Platz, wird alles gleichmäßig gestreckt
         let natural = (impNode != nil ? 170 : 0) + CGFloat(visibleCount) * colWidth + 44
             + CGFloat(model.topNodes.count) * 96 + 104
-            + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? 80 : 0)
+            + (model.showsKg ? 90 : 0) + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? 80 : 0)
         return GeometryReader { geo in
             let k = max(1, (geo.size.width - nameWidth - 1) / natural)
             ScrollView(.vertical) {
@@ -623,6 +633,7 @@ struct GradebookView: View {
                                 .accessibilityLabel(Text("Leistung hinzufügen"))
                                 ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k, height: headHeight) }
                                 headerCell("Vorschlag", width: 104 * k, height: headHeight)
+                                if model.showsKg { headerCell("KG", width: 90 * k, height: headHeight) }
                                 if model.partKey != nil { headerCell(model.partTitle, width: 90 * k, height: headHeight) }
                                 if model.part == 0 { headerCell("Note", width: 80 * k, height: headHeight) }
                             }
@@ -686,17 +697,18 @@ struct GradebookView: View {
                                         .background(Theme.accentSoft)
                                     }
                                     .accessibilityIdentifier("gradebook.proposal")
-                                    if model.partKey != nil {
-                                        Button { partEntry = r } label: {
-                                            Text(model.partGrade(r).map(shown) ?? "")
+                                    ForEach([model.showsKg ? GradebookModel.kgKey : nil, model.partKey].compactMap { $0 }, id: \.self) { key in
+                                        Button { partEntry = PartTarget(personId: r.personId, key: key) } label: {
+                                            Text(model.partGrade(r, key: key).map(shown) ?? "")
                                                 .font(.body.monospacedDigit().bold())
                                                 .frame(width: 56, height: 32)
                                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(
-                                                    model.partGrade(r) == nil ? Theme.lineStrong : Color.clear,
+                                                    model.partGrade(r, key: key) == nil ? Theme.lineStrong : Color.clear,
                                                     style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                                                 .frame(width: 90 * k, height: rowHeight)
                                         }
                                         .foregroundStyle(.primary)
+                                        .accessibilityLabel(Text("\(model.partLabel(for: key)) \(model.partGrade(r, key: key) ?? "leer")"))
                                     }
                                     if model.part == 0 {
                                         Button { explain = r } label: {
@@ -753,6 +765,13 @@ struct GradeStack: View {
 private struct IdentifiedRow: Identifiable {
     let row: GradeRowInfo
     var id: String { row.personId }
+}
+
+/// Teilnote, die gerade gesetzt wird: Person und Teil („somi…“ oder „klausur“).
+private struct PartTarget: Identifiable {
+    let personId: String
+    let key: String
+    var id: String { personId + key }
 }
 
 private struct IdentifiedNode: Identifiable {

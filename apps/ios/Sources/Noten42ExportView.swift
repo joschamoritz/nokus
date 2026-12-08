@@ -1,23 +1,26 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// SoMi-Teilnote setzen (Oberstufe, für Noten42: So1, So2, SoG).
+/// Teilnote setzen (Oberstufe, für Noten42): SoMi (So1, So2, SoG) oder Klausurnote (KG).
 struct PartGradeSheet: View {
     let model: GradebookModel
     let personId: String
+    let key: String
     @State private var value = ""
     @Environment(\.dismiss) private var dismiss
 
     private var row: GradeRowInfo? { model.book?.rows.first { $0.personId == personId } }
+    private var isKg: Bool { key == GradebookModel.kgKey }
+    private var title: String { model.partLabel(for: key) }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let r = row {
                     Section {
-                        if let p = model.partProposal(r) {
+                        if let p = model.partProposal(r, key: key) {
                             HStack {
-                                Text("Vorschlag aus Sonstige Mitarbeit").foregroundStyle(.secondary)
+                                Text(isKg ? "Vorschlag aus Klausuren" : "Vorschlag aus Sonstige Mitarbeit").foregroundStyle(.secondary)
                                 Spacer()
                                 Button("\(p) P") { value = p }.buttonStyle(.bordered)
                             }
@@ -27,26 +30,28 @@ struct PartGradeSheet: View {
                             .font(.title3.monospacedDigit())
                         HStack {
                             Button("Setzen") {
-                                if model.setPartGrade(person: personId, value: value) { dismiss() }
+                                if model.setPartGrade(person: personId, value: value, key: key) { dismiss() }
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
-                            if model.partGrade(r) != nil {
+                            if model.partGrade(r, key: key) != nil {
                                 Button("Entfernen", role: .destructive) {
-                                    if model.setPartGrade(person: personId, value: nil) { dismiss() }
+                                    if model.setPartGrade(person: personId, value: nil, key: key) { dismiss() }
                                 }
                             }
                         }
                         if let m = model.app.message { Text(m).foregroundStyle(Theme.neg) }
                     } footer: {
-                        Text("Diese Note setzt du für die sonstige Mitarbeit im Zeitraum „\(model.partTitle)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag.")
+                        Text(isKg
+                             ? "Diese Note setzt du für die Klausuren des Halbjahres (KG). K1 und K2 übernimmt NoKuS aus den eingetragenen Klausuren. In die Noten42-Datei kommt nur die gesetzte Note, nie der Vorschlag."
+                             : "Diese Note setzt du für die sonstige Mitarbeit im Zeitraum „\(model.partTitle)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag.")
                     }
                 }
             }
-            .navigationTitle(row.map { "\($0.firstName) \($0.lastName) · \(model.partTitle)" } ?? "")
+            .navigationTitle(row.map { "\($0.firstName) \($0.lastName) · \(title)" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .onAppear { value = row.flatMap { model.partGrade($0) } ?? "" }
+            .onAppear { value = row.flatMap { model.partGrade($0, key: key) } ?? "" }
         }
         .presentationDetents([.medium])
     }
@@ -69,7 +74,7 @@ struct Noten42ExportSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Label("Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, Fehl1 und Fehl; Klausuren und Kursnote folgen nach der Testrunde mit einer GK-Datei.",
+                    Label("Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, K1, K2, KG, Fehl1 und Fehl. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein.",
                           systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Theme.late)
                 }

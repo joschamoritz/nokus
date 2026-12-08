@@ -640,6 +640,9 @@ async function renderBook() {
   const showPart = b.scale === "Points" && (state.part !== 0 || b.template === "OberstufeSchriftlich");
   const qn = state.half === 1 ? state.part : state.part + 2;
   const partTitle = state.part ? `SoMi ${qn}. Q.` : "SoMi Hj.";
+  // Schriftlicher Oberstufenkurs: Klausurnote KG für Noten42 (gesetzt, nie berechnet)
+  const showKg = b.scale === "Points" && state.part === 0 && b.template === "OberstufeSchriftlich";
+  const kgOf = (p) => parts.find(([q, k]) => q === p && k === "klausur")?.[2] ?? "";
   const top = b.nodes.filter((n) => !n.parent).sort((a, c) => a.position - c.position);
   const order = [];
   const walk = (p) => b.nodes.filter((n) => n.parent === p).sort((a, c) => a.position - c.position)
@@ -689,7 +692,7 @@ async function renderBook() {
     groupHead,
     el("th", { class: "addcol", ...r2 }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
     top.map((n) => el("th", r2, `Σ ${n.label}`)),
-    el("th", r2, "Vorschlag"), showPart && el("th", r2, partTitle), state.part === 0 && el("th", r2, "Note"));
+    el("th", r2, "Vorschlag"), showKg && el("th", r2, "KG"), showPart && el("th", r2, partTitle), state.part === 0 && el("th", r2, "Note"));
 
   const colHeads = groups.flatMap(({ node, cols: gc }) => collapsed.has(node.id)
     ? [el("th", { class: `shut${tinted(nodeColor(node.id))}`, ...tint(nodeColor(node.id)), title: `Wert des Bereichs ${pathOf(node)}` }, "Ø")]
@@ -704,7 +707,7 @@ async function renderBook() {
       hasImp && el("th", {}, "Eindrücke"),
       el("th", { class: "addcol" }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
       top.map((n) => el("th", {}, `Σ ${n.label}`)),
-      el("th", {}, "Vorschlag"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"))];
+      el("th", {}, "Vorschlag"), showKg && el("th", {}, "KG"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"))];
 
   const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...allCols.map((c) => c.a.label),
     ...top.map((n) => `Σ ${n.label}`), "Vorschlag", "Note"]];
@@ -747,6 +750,11 @@ async function renderBook() {
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
       el("td", { class: "prop", title: "So wurde gerechnet" }, gradeStack(prop, disp(r.evaluation.value)), r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
+      showKg && (() => {
+        const td = el("td", { class: "grade" }, pts(kgOf(r.person_id)));
+        editable(td, kgOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: "klausur", person: r.person_id, value: v || null }), "Doppelklick: Klausurnote KG setzen (leer = löschen)");
+        return td;
+      })(),
       showPart && (() => {
         const td = el("td", { class: "grade" }, pts(partOf(r.person_id)));
         editable(td, partOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: partKey, person: r.person_id, value: v || null }), "Doppelklick: Teilnote setzen (leer = löschen)");
@@ -797,7 +805,7 @@ async function showReport(person) {
   const blocks = r.halves.map((h) => el("div", {},
     el("h4", {}, `${h.half}. Halbjahr (${dateDe(h.start)} – ${dateDe(h.end)})`),
     h.set_grade && el("p", {}, `Gesetzte Note: ${minus(h.set_grade)}`),
-    h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `${p === "somi_q1" ? "SoMi 1. Q." : p === "somi_q2" ? "SoMi 2. Q." : "SoMi Hj."}: ${v}`).join(" · ")) : null,
+    h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `${p === "somi_q1" ? "SoMi 1. Q." : p === "somi_q2" ? "SoMi 2. Q." : p === "klausur" ? "Klausuren (KG)" : "SoMi Hj."}: ${v}`).join(" · ")) : null,
     el("p", { class: "small" }, el("strong", {}, "Leistungen: "), h.scores.length ? h.scores.map((s) => `${dateDe(s.date)} ${s.label} ${minus(s.value)}`).join(" · ") : "keine"),
     el("p", { class: "small" }, el("strong", {}, `Eindrücke (${h.impressions.length}): `),
       h.impressions.map((i) => `${dateDe(i.date)} ${minus(i.value)}${i.comment ? " – " + i.comment : ""}`).join(" · ") || "keine"),
