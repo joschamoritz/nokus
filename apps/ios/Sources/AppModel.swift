@@ -232,6 +232,10 @@ final class AppModel {
     var syncGeneration = 0
     /// Takt des automatischen Abgleichs, solange die App vorn ist
     @ObservationIgnored var autoSyncTask: Task<Void, Never>?
+    /// Stand von Datenbank und Ordner nach dem letzten Abgleich (für den Takt)
+    @ObservationIgnored var syncSeenStamp: SyncStampRecord?
+    /// Letzter Versuch des Takts (auch erfolglos), damit Fehler nicht alle 5 Sekunden kommen
+    @ObservationIgnored var syncLastTry: Date?
 
     /// Stand vor dem letzten Abgleich zurückholen und den Abgleich ausschalten.
     func restorePcSyncSnapshot() -> Bool {

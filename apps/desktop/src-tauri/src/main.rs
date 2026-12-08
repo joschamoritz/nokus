@@ -373,6 +373,16 @@ fn set_sync_settings(app: State<App>, settings: SyncSettings) -> Result<Overview
     overview(&app)
 }
 
+/// Billiger Stand für den Abgleich-Takt der Oberfläche: lokale Änderungsnummer und
+/// Fingerabdruck der Dateien an diesen PC im Ordner. Nur wenn sich einer ändert, wird abgeglichen.
+#[tauri::command]
+fn sync_stamp(app: State<App>) -> Result<serde_json::Value, String> {
+    let settings = load_settings(&app.paths);
+    let dir = settings.folder.map(PathBuf::from);
+    let st = with(&app, |s| s.store.sync_stamp(dir.as_deref()).map_err(err))?;
+    Ok(serde_json::json!({ "local": st.local, "folder": st.folder }))
+}
+
 /// Abgleich über den eingestellten Ordner (auch für die Hallo-Nachricht beim Koppeln).
 #[tauri::command]
 fn sync_folder(app: State<App>) -> Result<String, String> {
@@ -1152,6 +1162,7 @@ fn main() {
             unpair,
             set_sync_settings,
             sync_folder,
+            sync_stamp,
             wlan,
             conflicts,
             resolve_conflict,

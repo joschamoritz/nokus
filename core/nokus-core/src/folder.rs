@@ -305,6 +305,61 @@ impl Store {
     }
 }
 
+/// Stand für den Abgleich-Takt: lokale Änderungsnummer und Fingerabdruck der Dateien im Ordner,
+/// die an dieses Gerät gehen. Billig abzufragen (kein Entschlüsseln); ändert sich einer der
+/// beiden Werte, lohnt ein Abgleich.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncStamp {
+    pub local: i64,
+    /// leer, wenn kein Ordner angegeben oder nicht erreichbar
+    pub folder: String,
+}
+
+/// Name ohne iCloud-Platzhalter-Hülle: `.a__b.nokus-sync.icloud` → `a__b.nokus-sync`
+fn unwrap_placeholder(name: &str) -> &str {
+    match name.strip_suffix(".icloud") {
+        Some(inner) => inner.strip_prefix('.').unwrap_or(inner),
+        None => name,
+    }
+}
+
+/// Fingerabdruck über Name, Größe und Änderungszeit aller Pakete und Hallo-Nachrichten an `me`
+/// (auch iCloud-Platzhalter, damit schon das Eintreffen auffällt). Eigene Dateien zählen nicht.
+pub fn folder_stamp(dir: &Path, me: &str) -> String {
+    let Ok(names) = list(dir) else {
+        return String::new();
+    };
+    let mut h = Sha256::new();
+    for n in names {
+        let Some((_, to, ext, _)) = parse_name(unwrap_placeholder(&n)) else {
+            continue;
+        };
+        if to != me || (ext != EXT_PACKAGE && ext != EXT_HELLO) {
+            continue;
+        }
+        let meta = std::fs::metadata(dir.join(&n)).ok();
+        let len = meta.as_ref().map_or(0, |m| m.len());
+        let modified = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        h.update(format!("{n}\0{len}\0{modified}\n").as_bytes());
+    }
+    to_hex(&h.finalize())
+}
+
+impl Store {
+    /// Siehe [`SyncStamp`]. `dir`: Abgleichordner, falls der Ordner-Weg eingestellt ist.
+    pub fn sync_stamp(&self, dir: Option<&Path>) -> Result<SyncStamp, CoreError> {
+        let local = crate::syncmeta::current_seq(self.conn())?;
+        let folder = match dir {
+            Some(d) => folder_stamp(d, &self.device_id()?),
+            None => String::new(),
+        };
+        Ok(SyncStamp { local, folder })
+    }
+}
+
 fn list(dir: &Path) -> Result<Vec<String>, CoreError> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).map_err(io)? {
@@ -544,6 +599,51 @@ mod tests {
         assert!(pc.school_years().unwrap().is_empty());
         assert_eq!(pc.pairings().unwrap().len(), 1);
         drop((tmp, ipad));
+    }
+
+    #[test]
+    fn stempel_zeigt_nur_fremde_aenderungen() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            s.pc.sync_folder(&cloud, None).unwrap();
+        }
+        let start = s.ipad.sync_stamp(Some(&cloud)).unwrap();
+        assert!(!start.folder.is_empty());
+        assert_eq!(s.ipad.sync_stamp(Some(&cloud)).unwrap(), start);
+        // Eigener Abgleich ohne Neues ändert den Ordnerstempel nicht
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        assert_eq!(
+            s.ipad.sync_stamp(Some(&cloud)).unwrap().folder,
+            start.folder
+        );
+        // Eigene Änderung: lokale Nummer steigt
+        let set = "UPDATE lesson SET topic = 'neu' WHERE id = (SELECT min(id) FROM lesson)";
+        s.ipad.conn().execute(set, []).unwrap();
+        let after = s.ipad.sync_stamp(Some(&cloud)).unwrap();
+        assert!(after.local > start.local);
+        assert_eq!(after.folder, start.folder);
+        // Der PC schreibt ein neues Paket: Ordnerstempel am iPad ändert sich
+        s.pc.conn()
+            .execute(
+                "UPDATE lesson SET topic = 'vom PC' WHERE id = (SELECT max(id) FROM lesson)",
+                [],
+            )
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.pc.sync_folder(&cloud, None).unwrap();
+        assert_ne!(
+            s.ipad.sync_stamp(Some(&cloud)).unwrap().folder,
+            start.folder
+        );
+        // ohne Ordner nur die lokale Nummer
+        assert_eq!(s.ipad.sync_stamp(None).unwrap().folder, "");
+        assert_eq!(
+            unwrap_placeholder(".a__b.nokus-sync.icloud"),
+            "a__b.nokus-sync"
+        );
     }
 
     #[test]

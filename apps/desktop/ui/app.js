@@ -207,13 +207,48 @@ events.listen("nokus-synced", async (ev) => {
   render();
 });
 
-// Cloud-Ordner: beim Start und alle 20 Sekunden (liest nur Pakete, die sich geändert haben)
-const AUTO_SYNC_MS = 20000;
+// Cloud-Ordner: beim Start, dann alle 5 Sekunden nachsehen (billig, ohne Entschlüsseln) und
+// abgleichen, sobald ein anderes Gerät etwas in den Ordner gelegt hat oder hier gespeichert
+// wurde (entprellt: erst, wenn 5 Sekunden lang nichts Neues dazukam). Spätestens jede Minute.
+const AUTO_CHECK_MS = 5000;
+const AUTO_SYNC_MAX_MS = 60000;
 let autoTimer = null;
+
+/// Entscheidet anhand des Stands, ob jetzt abgeglichen wird. `seen`: Stand nach dem letzten
+/// Abgleich, `prev`: Stand beim letzten Nachsehen.
+function syncDue(stamp, seen, prev, sinceMs) {
+  if (!seen) return true;
+  if (stamp.folder !== seen.folder) return true;
+  if (stamp.local !== seen.local && prev && stamp.local === prev.local) return true;
+  return sinceMs >= AUTO_SYNC_MAX_MS;
+}
+
 function autoSync() {
   clearInterval(autoTimer);
   const o = state.overview;
   if (o.demo || o.settings.mode !== "folder" || !o.settings.folder) return;
+  let seen = null; // Stand nach dem letzten Abgleich
+  let prev = null; // Stand beim letzten Nachsehen
+  let last = 0;
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const stamp = await invoke("sync_stamp");
+      const due = syncDue(stamp, seen, prev, Date.now() - last);
+      prev = stamp;
+      if (due) {
+        await run();
+        last = Date.now();
+        seen = prev = await invoke("sync_stamp");
+      }
+    } catch (e) {
+      toast(String(e));
+    } finally {
+      busy = false;
+    }
+  };
   const run = async () => {
     try {
       const msg = await invoke("sync_folder");
@@ -227,8 +262,8 @@ function autoSync() {
       toast(String(e));
     }
   };
-  run();
-  autoTimer = setInterval(run, AUTO_SYNC_MS);
+  tick();
+  autoTimer = setInterval(tick, AUTO_CHECK_MS);
 }
 
 // ------------------------------------------------------------ Navigation
@@ -1058,7 +1093,7 @@ async function renderSync() {
         o.settings.folder && pair && el("button", { class: "primary", onclick: async () => {
           try { toast(await invoke("sync_folder")); await refresh(); renderSync(); } catch (e) { showError("#error", e); }
         } }, "Jetzt abgleichen")),
-      el("p", { class: "muted small" }, "Am iPad und iPhone denselben Ordner wählen (z. B. iCloud Drive/NoKuS). Dort liegen nur verschlüsselte Dateien. Der PC gleicht beim Start und alle 20 Sekunden ab."));
+      el("p", { class: "muted small" }, "Am iPad und iPhone denselben Ordner wählen (z. B. iCloud Drive/NoKuS). Dort liegen nur verschlüsselte Dateien. Der PC gleicht beim Start ab und sobald hier oder auf einem anderen Gerät etwas geändert wurde."));
   }
   blocks.push(el("div", { class: "item" }, way));
 

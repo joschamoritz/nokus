@@ -125,7 +125,7 @@ extension AppModel {
     static let autoSyncInterval: TimeInterval = 15
 
     /// Abgleich mit allen gekoppelten Geräten auf dem eingestellten Weg. Automatisch (beim
-    /// Öffnen, alle 15 Sekunden solange die App offen ist, beim Verlassen) nur im Ordner-Modus;
+    /// Öffnen höchstens alle 15 Sekunden, im Takt bei Änderungen, beim Verlassen) nur im Ordner-Modus;
     /// von Hand immer. Im WLAN gleicht NoKuS nur mit dem PC ab (er wartet im Netz).
     func syncWithPc(manual: Bool = false, force: Bool = false) async {
         // Im Beispiel kein Abgleich (der Kern sperrt ihn ohnehin)
@@ -166,6 +166,8 @@ extension AppModel {
                 result = try await Task.detached {
                     try store.syncFolder(dir: dir.path, snapshot: snap)
                 }.value
+                // Stand nach dem Abgleich merken: Der Takt gleicht erst wieder ab, wenn er sich ändert
+                syncSeenStamp = try? store.syncStamp(dir: dir.path)
                 for path in result.pendingDownloads {
                     try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
                 }
@@ -229,16 +231,52 @@ extension AppModel {
 
     // MARK: Takt
 
-    /// Solange die App vorn ist: alle 15 Sekunden abgleichen (nur Ordner-Modus).
+    /// Nachsehen, ob sich etwas geändert hat (billig, ohne Entschlüsseln)
+    static let autoCheckInterval: TimeInterval = 5
+    /// Spätestens so oft trotzdem abgleichen
+    static let autoSyncMax: TimeInterval = 60
+
+    /// Solange die App vorn ist (nur Ordner-Modus): alle 5 Sekunden nachsehen und abgleichen,
+    /// sobald ein anderes Gerät etwas in den Ordner gelegt hat oder hier gespeichert wurde.
+    /// Eigene Änderungen werden entprellt: erst, wenn 5 Sekunden lang nichts dazukam.
     func startAutoSync() {
         autoSyncTask?.cancel()
         autoSyncTask = Task { [weak self] in
+            var previous: SyncStampRecord?
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.autoSyncInterval))
-                guard !Task.isCancelled else { return }
-                await self?.syncWithPc()
+                try? await Task.sleep(for: .seconds(Self.autoCheckInterval))
+                guard !Task.isCancelled, let model = self else { return }
+                previous = await model.autoSyncTick(previous: previous)
             }
         }
+    }
+
+    /// Ein Schritt des Takts; gibt den gesehenen Stand zurück.
+    private func autoSyncTick(previous: SyncStampRecord?) async -> SyncStampRecord? {
+        guard SyncMode.current == .folder, case .ready = phase, !isDemo, !pcSyncRunning,
+              let store, let dir = SyncFolder.resolve() else { return nil }
+        let stamp = Self.stamp(store, dir)
+        let since = syncLastTry.map { Date.now.timeIntervalSince($0) } ?? .infinity
+        var due = since >= Self.autoSyncMax
+        if let stamp, let seen = syncSeenStamp {
+            if stamp.folder != seen.folder { due = true }
+            // eigene Änderung, die seit dem letzten Nachsehen ruht
+            if stamp.local != seen.local, stamp.local == previous?.local { due = true }
+        } else {
+            // noch kein erfolgreicher Abgleich: nicht öfter als beim Öffnen versuchen
+            due = since >= Self.autoSyncInterval
+        }
+        guard due else { return stamp }
+        syncLastTry = .now
+        await syncWithPc(force: true)
+        return syncSeenStamp ?? stamp
+    }
+
+    /// Stand von Datenbank und Ordner (Ordnerzugriff nur kurz freigeben)
+    private static func stamp(_ store: NokusStore, _ dir: URL) -> SyncStampRecord? {
+        let scoped = dir.startAccessingSecurityScopedResource()
+        defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
+        return try? store.syncStamp(dir: dir.path)
     }
 
     func stopAutoSync() {
@@ -438,7 +476,7 @@ struct SyncSettingsView: View {
             } footer: {
                 switch mode {
                 case .off: Text("Ohne Abgleich bleiben die Geräte getrennt.")
-                case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. Solange NoKuS offen ist, gleicht es alle 15 Sekunden ab, dazu beim Öffnen und beim Verlassen.")
+                case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. NoKuS gleicht beim Öffnen und Verlassen ab und, solange es offen ist, wenige Sekunden nach jeder Änderung hier oder auf einem anderen Gerät.")
                 case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN. iPad und iPhone gleichen untereinander nur über den Cloud-Ordner ab.")
                 }
             }

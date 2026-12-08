@@ -3643,6 +3643,14 @@ pub struct PairingAccepted {
     pub hello: Vec<u8>,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncStampRecord {
+    /// lokale Änderungsnummer
+    pub local: i64,
+    /// Fingerabdruck der Dateien an dieses Gerät im Ordner (leer ohne Ordner)
+    pub folder: String,
+}
+
 #[derive(Debug, Clone, Default, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct SyncResult {
     pub received_rows: u32,
@@ -3737,6 +3745,16 @@ impl NokusStore {
 
     pub fn unpair(&self, peer: String) -> Result<(), NokusError> {
         Ok(self.lock()?.unpair(&peer)?)
+    }
+
+    /// Billiger Stand für den Abgleich-Takt: Ändert sich `local` oder `folder`, lohnt ein Abgleich.
+    pub fn sync_stamp(&self, dir: Option<String>) -> Result<SyncStampRecord, NokusError> {
+        let dir = dir.map(PathBuf::from);
+        let st = self.lock()?.sync_stamp(dir.as_deref())?;
+        Ok(SyncStampRecord {
+            local: st.local,
+            folder: st.folder,
+        })
     }
 
     /// Abgleich über den Ordner `dir`. `snapshot`: Pfad für die Sicherung vor dem Zusammenführen
