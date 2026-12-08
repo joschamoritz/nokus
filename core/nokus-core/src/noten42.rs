@@ -255,12 +255,16 @@ fn positions(hay: &[u8], needle: &[u8]) -> Vec<usize> {
 // ---------------------------------------------------------------- Schreiben (Kopie füllen)
 
 /// Offsets relativ zum Längenbyte der Kursbezeichnung im Fach-Record
-/// (bestätigt per Unterschiedsanalyse am 24.11.2026, siehe Formatnotiz).
-const FIELD_FEHL1: isize = -77;
+/// (Unterschiedsanalysen 24.11. und 08.12.2026, siehe Formatnotiz). Am 08.12. mit
+/// Fehl1 = 4, Fehl2 = 8, Fehl = 12 geklärt: −77 ist Fehl **gesamt**, +33 ist Fehl1
+/// (vorher vertauscht, weil im 1. Quartal Fehl1 = Fehl war).
+const FIELD_FEHL: isize = -77;
 const FIELD_SO1: isize = -70;
 const FIELD_SO2: isize = -60;
 const FIELD_SOG: isize = -50;
-const FIELD_FEHL: isize = 33;
+const FIELD_FEHL1: isize = 33;
+// Ebenfalls bestätigt (08.12.2026), von NoKuS noch nicht geschrieben:
+// K1 −40, K2 −30, KG −20 (Notenslots wie So1), uFehl −75, Fehl2 +34, uFehl1 +36, uFehl2 +37.
 
 /// Werte, die NoKuS in eine Noten42-Datei schreibt. `None` = Feld bleibt unverändert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -524,8 +528,8 @@ pub fn fixture(students: &[(&str, &str, u8, u32, &[&str])]) -> Vec<u8> {
             out.extend_from_slice(b"chuelerListe\x00"); // Restmüll wie im Original
                                                         // 79 Byte vor der Kursbezeichnung (Offsets wie in der echten Datei, siehe FIELD_*)
             out.extend_from_slice(&[0x34, 0x12]); // Zeiger
-            out.push(0); // Fehl1
-            out.extend_from_slice(&[0; 6]); // vermutlich Fehl2, uFehl1, uFehl2
+            out.push(0); // Fehl (gesamt), −77
+            out.extend_from_slice(&[0; 6]); // −75 uFehl (gesamt), Rest unbekannt
             for _ in 0..6 {
                 out.extend_from_slice(&[0; 10]); // Notenslots So1, So2, SoG, K1, K2, KG (leer)
             }
@@ -533,7 +537,7 @@ pub fn fixture(students: &[(&str, &str, u8, u32, &[&str])]) -> Vec<u8> {
             out.extend_from_slice(&300u16.to_le_bytes());
             out.extend_from_slice(&[0; 7]);
             short(&mut out, c);
-            // bis +33 Zeiger, dann Fehl (gesamt)
+            // bis +33 Zeiger, dann Fehl1 (+33), Fehl2 (+34), uFehl1 (+36), uFehl2 (+37)
             out.extend(std::iter::repeat_n(0x95u8, 33 - (1 + c.len())));
             out.push(0);
             out.extend_from_slice(&[0, 0, 0]);
@@ -692,6 +696,35 @@ mod tests {
         }
         for no in ["APO-GOSt", "a-b", "GE-", "-GK2", "Q2", "ZK2", "x@y.de-AB"] {
             assert!(!is_course_label(no), "{no}");
+        }
+    }
+
+    /// Liest die geschriebenen Felder einer echten Datei zurück, nur laufende Nummer und Werte
+    /// (keine Namen). Prüft die Fehl-Zuordnung: in der Testdatei vom 08.12.2026 hat eine Person
+    /// Fehl1 = 4 und Fehl = 12.
+    /// Aufruf: `NOKUS_N42_FILLED=<Pfad> cargo test -p nokus-core echte_werte -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn echte_werte_zurueckgelesen() {
+        let Ok(path) = std::env::var("NOKUS_N42_FILLED") else {
+            return;
+        };
+        let data = std::fs::read(path).unwrap();
+        let f = parse(&data).unwrap();
+        let course = f.own_course.clone().unwrap_or_else(|| "GE-ZK2".into());
+        for (i, s) in f.students.iter().enumerate() {
+            let v = read_values(&data, &course, s.internal_id).unwrap();
+            if v != N42Values::default() && v.fehl1.unwrap_or(0) + v.fehl.unwrap_or(0) > 0 {
+                println!(
+                    "Nr. {:>2}: So1 {:?} So2 {:?} SoG {:?} Fehl1 {:?} Fehl {:?}",
+                    i + 1,
+                    v.so1,
+                    v.so2,
+                    v.sog,
+                    v.fehl1,
+                    v.fehl
+                );
+            }
         }
     }
 

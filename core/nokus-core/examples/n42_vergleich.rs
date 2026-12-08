@@ -54,6 +54,6 @@ fn main() {
         println!("{off:>6}  {n:>8}");
     }
     println!(
-        "\nNotencode = 17 − Punkte (0 = leer). Bekannt: Fehl1 −77, So1 −70, So2 −60, SoG −50, Fehl +33."
+        "\nNotencode = 17 − Punkte (0 = leer). Bekannt: Fehl −77, uFehl −75, So1 −70, So2 −60, SoG −50, K1 −40, K2 −30, KG −20, Fehl1 +33, Fehl2 +34, uFehl1 +36, uFehl2 +37."
     );
 }
