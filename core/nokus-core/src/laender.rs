@@ -383,9 +383,10 @@ pub enum Stage {
 /// § 9 VO-GO) sowie „12“ und „13“ (Qualifikationsphase), auch mit Klassenbuchstaben („11b“).
 /// Bayern (Gymnasium): „12“, „13“, „Q12“, „Q13“ sind Qualifikationsphase (§ 29 GSO); die
 /// Jahrgangsstufe 11 wird wie die Sek I mit Noten bewertet (§§ 28, 39, 40 GSO).
-/// Baden-Württemberg (Gymnasium, G8): „J1“, „J2“ und „11“, „12“ sind die Jahrgangsstufen der
-/// Qualifikationsphase (§ 2 Abs. 1 AGVO); die Klasse 10 ist Einführungsphase mit den allgemeinen
-/// Regeln (Noten) und zählt deshalb wie die Sek I.
+/// Baden-Württemberg (Gymnasium, G9-Fassung von § 2 Abs. 1 AGVO, Regelform seit 2025/26
+/// aufwachsend): „11“ ist Einführungsphase mit den allgemeinen Regeln (Noten), „J1“, „J2“ sowie
+/// „12“, „13“ sind die Jahrgangsstufen der Qualifikationsphase. Auslaufende G8-Jahrgänge heißen
+/// in der Kursstufe ohnehin „J1“/„J2“.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
     if code(land) == "BW" {
@@ -407,7 +408,8 @@ pub fn stage(land: &str, label: &str) -> Stage {
         match (code(land).as_str(), digits.as_str()) {
             ("NI", "11") => return Stage::Einfuehrung,
             ("NI" | "BY", "12" | "13") => return Stage::Qualifikation,
-            ("BW", "11" | "12") => return Stage::Qualifikation,
+            ("BW", "11") => return Stage::Einfuehrung,
+            ("BW", "12" | "13") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -613,7 +615,8 @@ mod tests {
         assert_eq!(stage("BW", "10b Deutsch"), Stage::SekI);
         assert_eq!(stage("BW", "J1 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("BW", "j2 Geschichte"), Stage::Qualifikation);
-        assert_eq!(stage("BW", "11 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("BW", "11b Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("BW", "12 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("NW", "J1 Deutsch"), Stage::SekI);
         assert!(legal_checked("BW"));
     }

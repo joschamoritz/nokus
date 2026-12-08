@@ -1004,8 +1004,9 @@ mod tests {
             Template::suggest_for("J1 Deutsch", "BW"),
             Template::OberstufeSchriftlich
         );
+        // Einführungsphase (G9: Klasse 11) mit Noten nach den allgemeinen Regeln
         assert_eq!(
-            Template::suggest_for("10a Deutsch", "BW"),
+            Template::suggest_for("11a Deutsch", "BW"),
             Template::DeutschSek1
         );
     }

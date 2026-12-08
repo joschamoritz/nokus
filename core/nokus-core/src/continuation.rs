@@ -30,8 +30,9 @@ pub fn next_label(label: &str) -> String {
 
 /// Wie [`next_label`], aber nach dem Land des alten Schuljahres. In Niedersachsen heißen die
 /// Jahrgänge der Oberstufe 11, 12, 13 (§ 1 VO-GO): „10b“ → „11b“ → „12b“ → „13b“; in Bayern
-/// ebenso (Gymnasium G9), dort auch „Q12“ → „Q13“. In Baden-Württemberg (G8) folgen auf die
-/// Klasse 10 die Jahrgangsstufen 1 und 2 (§ 2 Abs. 1 AGVO): „10b“ → „J1“ → „J2“, „11“ → „12“.
+/// ebenso (Gymnasium G9), dort auch „Q12“ → „Q13“. In Baden-Württemberg gilt schon die
+/// G9-Fassung (Regelform seit 2025/26, aufwachsend): Klasse 11 ist Einführungsphase, danach
+/// die Jahrgangsstufen 1 und 2 (§ 2 Abs. 1 AGVO): „10b“ → „11b“ → „J1“ → „J2“, „12“ → „13“.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let ni = matches!(crate::laender::code(land).as_str(), "NI" | "BY");
@@ -51,8 +52,9 @@ pub fn next_label_for(label: &str, land: &str) -> String {
             match digits.parse::<u32>() {
                 Ok(n) if (5..=9).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 Ok(n) if ni && (10..=12).contains(&n) => Some(format!("{}{rest}", n + 1)),
-                Ok(10) if bw => Some("J1".to_string()),
-                Ok(11) if bw => Some(format!("12{rest}")),
+                Ok(10) if bw => Some(format!("11{rest}")),
+                Ok(11) if bw => Some("J1".to_string()),
+                Ok(12) if bw => Some(format!("13{rest}")),
                 // nach der 10 (G9): Einführungsphase
                 Ok(10) => Some("EF".to_string()),
                 _ => None,
@@ -274,9 +276,10 @@ mod tests {
         // Bayern (G9): 10 → 11 → 12 → 13, Q12 → Q13
         assert_eq!(next_label_for("10a Deutsch", "BY"), "11a Deutsch");
         // Baden-Württemberg (G8): 10 → J1 → J2
-        assert_eq!(next_label_for("10b Deutsch", "BW"), "J1 Deutsch");
+        assert_eq!(next_label_for("10b Deutsch", "BW"), "11b Deutsch");
+        assert_eq!(next_label_for("11b Deutsch", "BW"), "J1 Deutsch");
         assert_eq!(next_label_for("J1 Deutsch", "BW"), "J2 Deutsch");
-        assert_eq!(next_label_for("11 Deutsch", "BW"), "12 Deutsch");
+        assert_eq!(next_label_for("12 Deutsch", "BW"), "13 Deutsch");
         assert_eq!(next_label_for("9c Deutsch", "BW"), "10c Deutsch");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
