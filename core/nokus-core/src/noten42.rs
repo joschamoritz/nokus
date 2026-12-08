@@ -44,18 +44,36 @@ pub struct N42File {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum N42Error {
-    #[error("Das ist keine Noten42-Datei (Schülerliste nicht gefunden).")]
+    #[error("Das ist keine Noten42-Datei (Schülerliste nicht gefunden). Wähle die .not-Datei, die du aus Noten42 gespeichert hast.")]
     NotNoten42,
+    #[error("NoKuS kann diese Datei nicht lesen: Sie ist vermutlich mit Kennwort geschützt oder als komprimierte .znot-Datei gespeichert. Speichere sie in Noten42 ohne Kennwort als .not-Datei und wähle sie erneut. An der Datei wurde nichts geändert.")]
+    Protected,
     #[error("Die Datei enthält keine Personen.")]
     Empty,
     #[error("Die Datei ist an Stelle {0} beschädigt oder hat ein unbekanntes Format.")]
     Corrupt(usize),
 }
 
+/// Verschlüsselt oder komprimiert? Eine echte `.not` besteht zu großen Teilen aus Nullbytes
+/// (Records fester Länge); verschlüsselte oder gepackte Daten haben fast keine. Dazu ZIP-Kopf.
+/// Wie Noten42 Dateien mit Kennwort speichert, ist nicht bekannt – das ist nur eine Einordnung
+/// für eine verständliche Meldung, kein Entschlüsseln.
+fn looks_protected(data: &[u8]) -> bool {
+    if data.starts_with(b"PK\x03\x04") {
+        return true;
+    }
+    let head = &data[..data.len().min(8192)];
+    head.len() >= 512 && head.iter().filter(|&&b| b == 0).count() * 100 < head.len() * 2
+}
+
 /// Liest eine Noten42-Datei.
 pub fn parse(data: &[u8]) -> Result<N42File, N42Error> {
     if !contains(data, b"\x0eTSchuelerListe") {
-        return Err(N42Error::NotNoten42);
+        return Err(if looks_protected(data) {
+            N42Error::Protected
+        } else {
+            N42Error::NotNoten42
+        });
     }
     let mut r = Reader { data, pos: 6 };
     let label = r.short_string().unwrap_or_default();
@@ -708,6 +726,24 @@ mod tests {
     #[test]
     fn fremde_dateien_werden_abgelehnt() {
         assert_eq!(parse(b"hallo welt"), Err(N42Error::NotNoten42));
+    }
+
+    #[test]
+    fn geschuetzte_dateien_werden_erkannt() {
+        // Pseudozufall wie verschlüsselte Daten: kaum Nullbytes
+        let mut x: u32 = 12345;
+        let noise: Vec<u8> = (0..4096)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (x >> 16) as u8
+            })
+            .collect();
+        assert_eq!(parse(&noise), Err(N42Error::Protected));
+        let mut zip = b"PK\x03\x04".to_vec();
+        zip.extend_from_slice(&[0; 100]);
+        assert_eq!(parse(&zip), Err(N42Error::Protected));
+        // ohne Schülerliste, aber nicht verschlüsselt: „keine Noten42-Datei“
+        assert_eq!(parse(&[0u8; 2048]), Err(N42Error::NotNoten42));
     }
 }
 
