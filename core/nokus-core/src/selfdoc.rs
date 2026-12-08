@@ -203,8 +203,9 @@ impl Store {
         let sh = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "SH");
-        // Thüringen: keine Genehmigung in ThürSchulG/ThürSchulO; Lehrkräfte gewährleisten die
-        // Maßnahmen nach Art. 24, 32 DSGVO und weisen sie auf Verlangen nach (§ 136 Abs. 6 ThürSchulO)
+        // Thüringen: schriftliche Genehmigung der Schulleitung nach Verwaltungsvorschrift vom
+        // 05.05.2000 (nur über TLfDI-FAQ belegt, Wortlaut nicht öffentlich); Lehrkräfte gewährleisten
+        // die Maßnahmen nach Art. 24, 32 DSGVO und weisen sie auf Verlangen nach (§ 136 Abs. 6 ThürSchulO)
         let th = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "TH");
@@ -218,8 +219,6 @@ impl Store {
             "1. Angaben zur Abstimmung mit der Schulleitung"
         } else if sn {
             "1. Angaben zur Erlaubnis"
-        } else if th {
-            "1. Angaben zum Nachweis der Sicherungsmaßnahmen"
         } else {
             "1. Angaben zur Genehmigung"
         });
@@ -241,8 +240,8 @@ impl Store {
             s.paragraphs.push("Anlage zum Antrag auf schriftliche Genehmigung des Einsatzes eines privaten informationstechnischen Geräts durch die Schulleiterin oder den Schulleiter (§ 14 Abs. 1 SchulDSVO). Ein privates Gerät ist nur zulässig, wenn kein dienstlich bereitgestelltes Gerät zur Verfügung steht. Die Genehmigung ist auf Antrag zu erteilen, wenn die Lehrkraft die Zusicherungen nach § 14 Abs. 2 Nr. 1 SchulDSVO schriftlich abgibt (Abschnitt 6), Geräte und Programme genau bezeichnet (Abschnitt 6) und diese die Maßnahmen nach Art. 32 DSGVO gewährleisten (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             s.paragraphs.push("NoKuS ist ein lokal installiertes digitales Notizbuch im Sinne von § 13 Abs. 3 SchulDSVO: Die Daten liegen verschlüsselt auf dem Gerät, ohne Auftragsverarbeitung und ohne Server. Die Genehmigung endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt wurde (§ 14 Abs. 3 SchulDSVO), und erlischt, sobald ein dienstliches Gerät bereitgestellt wird (§ 14 Abs. 7).".into());
         } else if th {
-            s.paragraphs.push("Anlage zum Nachweis der Sicherungsmaßnahmen bei der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf einem nicht vom Schulträger bereitgestellten Gerät (§ 136 Abs. 6 ThürSchulO). Die Lehrkraft hat durch geeignete technische und organisatorische Maßnahmen nach Art. 24 in Verbindung mit Art. 32 DSGVO zu gewährleisten, „dass dem Schutzbedarf der personenbezogenen Daten Rechnung getragen wird“ (Abschnitt 8); „auf Verlangen des Schulleiters, eines Bediensteten der unteren Schulaufsichtsbehörde oder des Landesbeauftragten für den Datenschutz sind diese Sicherungsmaßnahmen nachzuweisen“. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
-            s.paragraphs.push("Eine Genehmigung sehen Schulgesetz und Schulordnung nicht vor. Gibt es an der Schule eine Dienstanweisung, ein Formular oder eine Erklärung für private Geräte, gilt diese; die Anlage ersetzt sie nicht.".into());
+            s.paragraphs.push("Anlage zum Antrag auf schriftliche Genehmigung eines privaten Datenverarbeitungsgeräts durch die Schulleitung und zum Nachweis der Sicherungsmaßnahmen (§ 136 Abs. 6 ThürSchulO). Die Lehrkraft hat durch geeignete technische und organisatorische Maßnahmen nach Art. 24 in Verbindung mit Art. 32 DSGVO zu gewährleisten, „dass dem Schutzbedarf der personenbezogenen Daten Rechnung getragen wird“ (Abschnitt 8); „auf Verlangen des Schulleiters, eines Bediensteten der unteren Schulaufsichtsbehörde oder des Landesbeauftragten für den Datenschutz sind diese Sicherungsmaßnahmen nachzuweisen“. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+            s.paragraphs.push("Die Genehmigung verlangt nach Darstellung des Landesbeauftragten für den Datenschutz eine Verwaltungsvorschrift des Kultusministeriums vom 5. Mai 2000 (GZ.: Z/Z5/02 803): Ein privates Gerät, das eine Lehrkraft dienstlich zur Verarbeitung personenbezogener Daten einsetzen will, muss „zuvor von der Schulleitung schriftlich genehmigt werden“ (FAQ-Liste Schule, Stand Dezember 2021). Den Wortlaut der Vorschrift hat NoKuS nicht einsehen können. Gibt es an der Schule ein Formular dafür, gilt dieses; die Anlage ersetzt es nicht.".into());
         } else if ni {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             if ipad {
@@ -601,7 +600,7 @@ impl Store {
             s.after.push("Schleswig-Holstein: Für jedes oben genannte private Gerät erteilt die Schulleiterin oder der Schulleiter die Genehmigung schriftlich auf Antrag (§ 14 Abs. 1 SchulDSVO). Programm: NoKuS (lokal installiert, ohne Server). Änderungen an Geräten und Programmen teilst du unverzüglich mit (§ 14 Abs. 2 Nr. 2 SchulDSVO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
             s.after.push("Mit der Unterschrift unten sicherst du schriftlich zu (§ 14 Abs. 2 Nr. 1 SchulDSVO), a) die Daten nur dienstlich und persönlich zu verarbeiten und sie keinem Dritten offenzulegen, b) sie ausschließlich auf genehmigten Geräten zu verarbeiten, c) hinreichende technische und organisatorische Maßnahmen nach Art. 32 Abs. 1 und 2 DSGVO durchzuführen (Abschnitt 8) und d) dem Unabhängigen Landeszentrum für Datenschutz und der Schulleitung die Kontrolle zu ermöglichen.".into());
         } else if th {
-            s.after.push("Thüringen: Für jedes oben genannte Gerät, das nicht vom Schulträger bereitgestellt ist, gewährleistest du die Maßnahmen aus Abschnitt 8 und weist sie auf Verlangen der Schulleitung, des Schulamts oder des Landesbeauftragten für den Datenschutz nach (§ 136 Abs. 6 ThürSchulO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+            s.after.push("Thüringen: Jedes oben genannte Gerät, das nicht vom Schulträger bereitgestellt ist, braucht vorher die schriftliche Genehmigung der Schulleitung (Verwaltungsvorschrift vom 5. Mai 2000, nach Darstellung des Landesbeauftragten für den Datenschutz). Für diese Geräte gewährleistest du die Maßnahmen aus Abschnitt 8 und weist sie auf Verlangen der Schulleitung, des Schulamts oder des Landesbeauftragten für den Datenschutz nach (§ 136 Abs. 6 ThürSchulO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else {
             s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         }
@@ -895,7 +894,7 @@ impl Store {
                 } else if sh {
                     "Schriftlich genehmigt (Schulleitung, § 14 Abs. 1 SchulDSVO; wirksam bis vier Jahre nach Ablauf dieses Schuljahres)".into()
                 } else if th {
-                    "Zur Kenntnis genommen (Schulleitung, § 136 Abs. 6 ThürSchulO)".into()
+                    "Schriftlich genehmigt (Schulleitung, Verwaltungsvorschrift vom 5. Mai 2000; Nachweis nach § 136 Abs. 6 ThürSchulO)".into()
                 } else {
                     "Genehmigt (Schulleitung)".into()
                 },
@@ -922,7 +921,7 @@ impl Store {
             } else if sh {
                 "Anlage zum Antrag auf Genehmigung nach § 14 SchulDSVO (Schleswig-Holstein)".into()
             } else if th {
-                "Anlage zum Nachweis der Sicherungsmaßnahmen nach § 136 Abs. 6 ThürSchulO (Thüringen)"
+                "Anlage zur Genehmigung und zum Nachweis nach § 136 Abs. 6 ThürSchulO (Thüringen)"
                     .into()
             } else if ni {
                 "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
@@ -1260,7 +1259,7 @@ mod tests {
             "VO-DV",
             "PDVLKRdErl",
             "BaySchO",
-            "VwV",
+            "VwV Schuldatenschutz",
             "SchDSV",
             "ÜSchO",
             "SchulwDSG",
@@ -1270,8 +1269,9 @@ mod tests {
         ] {
             assert!(!text.contains(other), "{other} in der TH-Fassung");
         }
-        // keine Genehmigung, aber Nachweis der Maßnahmen auf Verlangen (§ 136 Abs. 6)
-        assert!(d.sections[0].heading.contains("Nachweis"));
+        // schriftliche Genehmigung (VwV vom 05.05.2000, nach TLfDI) und Nachweis (§ 136 Abs. 6)
+        assert!(d.sections[0].heading.contains("Genehmigung"));
+        assert!(text.contains("5. Mai 2000") && text.contains("Z/Z5/02 803"));
         assert!(text.contains("Landesbeauftragten für den Datenschutz"));
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "TH"))));
         assert!(d.sections[7].heading.contains("§ 136"));

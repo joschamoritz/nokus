@@ -301,6 +301,7 @@ mod tests {
             "schulo-58-1",
             "schulo-74-11",
             "schulo-136-6",
+            "vwv-2000-private-geraete",
             "schulo-136-10",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");

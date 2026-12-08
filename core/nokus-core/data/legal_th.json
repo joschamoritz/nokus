@@ -1,10 +1,11 @@
 {
   "note": "Diese Regeln gelten für Gymnasien in Thüringen (achtjähriger Bildungsgang: Klassenstufen 5 bis 9, Thüringer Oberstufe mit Einführungsphase in Klassenstufe 10 und Qualifikationsphase in den Klassenstufen 11 und 12). Andere Schulformen in Thüringen hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
   "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Schulinterne Festlegungen der Fachkonferenz (§ 58 Abs. 1 ThürSchulO) kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
-  "checked": "Wörtlich geprüft am amtlichen Text (Landesrecht Thüringen, landesrecht.thueringen.de) am 09.12.2026.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Landesrecht Thüringen, landesrecht.thueringen.de) am 09.12.2026. Die Verwaltungsvorschrift vom 5. Mai 2000 zu privaten Geräten ist nicht öffentlich; NoKuS gibt sie nach der FAQ-Liste des Landesbeauftragten für den Datenschutz wieder (abgerufen 09.12.2026).",
   "sources": [
     "ThürSchulO · Thüringer Schulordnung für die Grundschule, die Regelschule, die Gemeinschaftsschule, das Gymnasium, die Gesamtschule und die Förderschule vom 20. Januar 1994, zuletzt geändert durch Verordnung vom 6. Juni 2025 (GVBl. S. 179)",
-    "ThürSchulG · Thüringer Schulgesetz in der Fassung der Bekanntmachung vom 30. April 2003 (GVBl. S. 238), zuletzt geändert durch Artikel 2 des Gesetzes vom 2. Juli 2024 (GVBl. S. 206, 209)"
+    "ThürSchulG · Thüringer Schulgesetz in der Fassung der Bekanntmachung vom 30. April 2003 (GVBl. S. 238), zuletzt geändert durch Artikel 2 des Gesetzes vom 2. Juli 2024 (GVBl. S. 206, 209)",
+    "TLfDI · Thüringer Landesbeauftragter für den Datenschutz und die Informationsfreiheit, FAQ-Liste zum Datenschutz an Schulen, Stand Dezember 2021 (tlfdi.de)"
   ],
   "groups": [
     {
@@ -121,7 +122,14 @@
           "title": "§ 136 Abs. 6 ThürSchulO",
           "source": "ThürSchulO vom 20. Januar 1994",
           "text": "„Verwenden Lehrer bei der automatisierten Verarbeitung personenbezogener Daten von Schülern andere als vom Schulträger zu diesem Zweck zur Verfügung gestellte Datenverarbeitungsgeräte, haben sie durch geeignete technische und organisatorische Maßnahmen nach Artikel 24 in Verbindung mit Artikel 32 der Verordnung (EU) 2016/679 zu gewährleisten, dass dem Schutzbedarf der personenbezogenen Daten Rechnung getragen wird. Auf Verlangen des Schulleiters, eines Bediensteten der unteren Schulaufsichtsbehörde oder des Landesbeauftragten für den Datenschutz sind diese Sicherungsmaßnahmen nachzuweisen.“",
-          "in_app": "Die Datenbank liegt verschlüsselt auf deinem Gerät (SQLCipher, AES-256), der Schlüssel im Schlüsselbund des iPad bzw. über Windows DPAPI. Die Datenschutzdokumentation beschreibt diese Maßnahmen; damit kannst du sie auf Verlangen nachweisen. Eine Genehmigung verlangt die Vorschrift nicht."
+          "in_app": "Die Datenbank liegt verschlüsselt auf deinem Gerät (SQLCipher, AES-256), der Schlüssel im Schlüsselbund des iPad bzw. über Windows DPAPI. Die Datenschutzdokumentation beschreibt diese Maßnahmen; damit kannst du sie auf Verlangen nachweisen. Die schriftliche Genehmigung durch die Schulleitung verlangt zusätzlich die Verwaltungsvorschrift vom 5. Mai 2000 (nächster Eintrag)."
+        },
+        {
+          "id": "vwv-2000-private-geraete",
+          "title": "Verwaltungsvorschrift des Kultusministeriums vom 5. Mai 2000 (GZ.: Z/Z5/02 803)",
+          "source": "zitiert nach: Thüringer Landesbeauftragter für den Datenschutz und die Informationsfreiheit, FAQ-Liste Schule, Stand Dezember 2021",
+          "text": "„Zusammengefasst enthält die Vorschrift die Vorgabe, dass ein privates Datenverarbeitungsgerät, welches eine Lehrkraft dienstlich zur Verarbeitung personenbezogener Daten … einsetzen will, zuvor von der Schulleitung schriftlich genehmigt werden muss.“ (Zusammenfassung des Landesbeauftragten, nicht der Wortlaut der Vorschrift)",
+          "in_app": "Den Wortlaut der Verwaltungsvorschrift hat NoKuS nicht gefunden; sie ist nicht öffentlich abrufbar. Nach der Darstellung des Landesbeauftragten brauchst du vor der dienstlichen Nutzung deines eigenen Geräts die schriftliche Genehmigung der Schulleitung. Die Datenschutzdokumentation von NoKuS ist als Anlage zu diesem Antrag gedacht. Frage im Sekretariat oder bei der Schulleitung nach dem geltenden Formular."
         },
         {
           "id": "schulo-136-10",

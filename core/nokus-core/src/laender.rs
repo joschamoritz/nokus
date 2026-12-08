@@ -56,7 +56,8 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// SH: geprüft am 08.12.2026 an gesetze-rechtsprechung.sh.juris.de, Gymnasium G9 (ZVO, GymVO,
 /// OAPVO, SchulDSVO) (`10 Recherche/Rechtsregeln Schleswig-Holstein.md`).
 /// TH: geprüft am 09.12.2026 an landesrecht.thueringen.de, Gymnasium G8 (ThürSchulG,
-/// ThürSchulO; Oberstufe 10–12, kein G9-Wechsel bekannt) (`10 Recherche/Rechtsregeln Thüringen.md`).
+/// ThürSchulO; Oberstufe 10–12, kein G9-Wechsel bekannt) (`10 Recherche/Rechtsregeln Thüringen.md`);
+/// private Geräte zusätzlich VwV TMBJS vom 05.05.2000 (zitiert nach TLfDI, Wortlaut nicht öffentlich).
 pub const LEGAL_CHECKED: [&str; 10] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
@@ -356,6 +357,11 @@ const FERIEN: &[(&str, i32, &str)] = &[
         "TH",
         2028,
         include_str!("../data/ferien/ferien_th_2028-29.ics"),
+    ),
+    (
+        "TH",
+        2029,
+        include_str!("../data/ferien/ferien_th_2029-30.ics"),
     ),
 ];
 
@@ -795,9 +801,14 @@ mod tests {
                 );
             }
         }
-        // TH: 2029/30 nicht amtlich greifbar
-
-        assert!(holidays("TH", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).is_none());
+        // TH 2029/30: Ministeriumsseite bildung.thueringen.de, abgerufen 09.12.2026
+        let th29 = holidays("TH", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).unwrap();
+        assert!(th29.iter().any(|h| h.label == "Herbstferien"
+            && h.start == date!(2029 - 10 - 22)
+            && h.end == date!(2029 - 11 - 03)));
+        assert!(th29.iter().any(|h| h.label == "Winterferien"
+            && h.start == date!(2030 - 02 - 11)
+            && h.end == date!(2030 - 02 - 16)));
     }
 
     #[test]
