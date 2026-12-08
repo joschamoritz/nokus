@@ -696,6 +696,7 @@ impl Template {
     /// Endpunktzahl der Durchschnitt aus Schulaufgabe und kleinen Leistungsnachweisen
     /// (§ 29 Abs. 2 Satz 2 GSO), also ebenfalls fest 1 : 1. In Sachsen beschließt die
     /// Fachkonferenz die Gewichtung der beiden Teilbewertungen (§ 24 Abs. 6 SOGYA): nicht gesperrt.
+    /// In Thüringen zählt die Klausur fest zu einem Drittel (§ 74 Abs. 11 ThürSchulO): gesperrt.
     pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
         let fixed = matches!(crate::laender::code(land).as_str(), "NW" | "BY");
         let n = |parent: Option<Uuid>,
@@ -776,6 +777,20 @@ impl Template {
                     n(mid, "Eindrücke", 60.0, Impressions, false, 0),
                     n(mid, "Mappe", 20.0, Assessments, false, 1),
                     n(mid, "Überprüfung", 20.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::OberstufeSchriftlich if crate::laender::code(land) == "TH" => {
+                // Thüringen: „Das Ergebnis der Klausur geht zu einem Drittel in die
+                // Kurshalbjahresnote ein“, zwei Drittel aus sonstigen Leistungen (§ 74 Abs. 11
+                // ThürSchulO): fest, also gesperrt
+                let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Leistungen", 200.0 / 3.0, Group, true, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
                     m,
                 ]
             }
@@ -1198,6 +1213,28 @@ mod tests {
         );
         assert!(Template::DeutschSek1
             .nodes_for("x", "SH")
+            .iter()
+            .all(|n| !n.locked));
+        // Thüringen (G8): Einführungsphase (10) mit Noten (Punkte erst in der
+        // Qualifikationsphase, § 74 Abs. 1 ThürSchulO); Klausur 1/3, Sonstiges 2/3, gesperrt
+        // (§ 74 Abs. 11)
+        assert_eq!(
+            Template::suggest_for("10b Deutsch", "TH"),
+            Template::DeutschSek1
+        );
+        assert_eq!(
+            Template::suggest_for("11 Deutsch eA", "TH"),
+            Template::OberstufeSchriftlich
+        );
+        let th = Template::OberstufeSchriftlich.nodes_for("x", "TH");
+        let top: Vec<_> = th.iter().filter(|n| n.parent.is_none()).collect();
+        assert_eq!(top.len(), 2);
+        assert!(top.iter().all(|n| n.locked));
+        let k = top.iter().find(|n| n.label == "Klausuren").unwrap();
+        let total: f64 = top.iter().map(|n| n.weight).sum();
+        assert!((k.weight / total - 1.0 / 3.0).abs() < 1e-9);
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "TH")
             .iter()
             .all(|n| !n.locked));
     }

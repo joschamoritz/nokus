@@ -203,6 +203,11 @@ impl Store {
         let sh = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "SH");
+        // Thüringen: keine Genehmigung in ThürSchulG/ThürSchulO; Lehrkräfte gewährleisten die
+        // Maßnahmen nach Art. 24, 32 DSGVO und weisen sie auf Verlangen nach (§ 136 Abs. 6 ThürSchulO)
+        let th = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == "TH");
         let ipad = input.lock_minutes.is_some();
 
         let mut sections = Vec::new();
@@ -213,6 +218,8 @@ impl Store {
             "1. Angaben zur Abstimmung mit der Schulleitung"
         } else if sn {
             "1. Angaben zur Erlaubnis"
+        } else if th {
+            "1. Angaben zum Nachweis der Sicherungsmaßnahmen"
         } else {
             "1. Angaben zur Genehmigung"
         });
@@ -233,6 +240,9 @@ impl Store {
         } else if sh {
             s.paragraphs.push("Anlage zum Antrag auf schriftliche Genehmigung des Einsatzes eines privaten informationstechnischen Geräts durch die Schulleiterin oder den Schulleiter (§ 14 Abs. 1 SchulDSVO). Ein privates Gerät ist nur zulässig, wenn kein dienstlich bereitgestelltes Gerät zur Verfügung steht. Die Genehmigung ist auf Antrag zu erteilen, wenn die Lehrkraft die Zusicherungen nach § 14 Abs. 2 Nr. 1 SchulDSVO schriftlich abgibt (Abschnitt 6), Geräte und Programme genau bezeichnet (Abschnitt 6) und diese die Maßnahmen nach Art. 32 DSGVO gewährleisten (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             s.paragraphs.push("NoKuS ist ein lokal installiertes digitales Notizbuch im Sinne von § 13 Abs. 3 SchulDSVO: Die Daten liegen verschlüsselt auf dem Gerät, ohne Auftragsverarbeitung und ohne Server. Die Genehmigung endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt wurde (§ 14 Abs. 3 SchulDSVO), und erlischt, sobald ein dienstliches Gerät bereitgestellt wird (§ 14 Abs. 7).".into());
+        } else if th {
+            s.paragraphs.push("Anlage zum Nachweis der Sicherungsmaßnahmen bei der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf einem nicht vom Schulträger bereitgestellten Gerät (§ 136 Abs. 6 ThürSchulO). Die Lehrkraft hat durch geeignete technische und organisatorische Maßnahmen nach Art. 24 in Verbindung mit Art. 32 DSGVO zu gewährleisten, „dass dem Schutzbedarf der personenbezogenen Daten Rechnung getragen wird“ (Abschnitt 8); „auf Verlangen des Schulleiters, eines Bediensteten der unteren Schulaufsichtsbehörde oder des Landesbeauftragten für den Datenschutz sind diese Sicherungsmaßnahmen nachzuweisen“. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+            s.paragraphs.push("Eine Genehmigung sehen Schulgesetz und Schulordnung nicht vor. Gibt es an der Schule eine Dienstanweisung, ein Formular oder eine Erklärung für private Geräte, gilt diese; die Anlage ersetzt sie nicht.".into());
         } else if ni {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             if ipad {
@@ -259,7 +269,7 @@ impl Store {
                 } else if sh {
                     "die Schule, vertreten durch die Schulleitung (§ 14 Abs. 1 Satz 2 SchulDSVO)"
                         .into()
-                } else if ni || by || bw || rp || sl || sn {
+                } else if ni || by || bw || rp || sl || sn || th {
                     "die Schule, vertreten durch die Schulleitung".into()
                 } else {
                     "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
@@ -290,6 +300,8 @@ impl Store {
             s.paragraphs.push("Eigene Aufzeichnungen der Lehrkraft zur Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (digitales Notizbuch, § 13 Abs. 1 Satz 2 und Abs. 3 SchulDSVO), Dokumentation von Fehlzeiten und Vermerke über Hinweise auf die Gefährdung der Versetzung im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if sn {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen („Erfassungen von Lernständen, Bewertungen von Leistungen, Notizen von Lehrern“, VwV Schuldatenschutz II.3 a), Dokumentation von Fehlzeiten; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+        } else if th {
+            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (§ 57 Abs. 1 ThürSchulG: soweit für die Aufgabe erforderlich), Dokumentation von Fehlzeiten und Vermerke über die Gefährdung der Versetzung im Halbjahreszeugnis (§ 60 Abs. 5 ThürSchulO) und über die schriftliche Unterrichtung der Eltern (§ 18 Abs. 1 ThürSchulO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if ni {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else {
@@ -370,6 +382,27 @@ impl Store {
                     "Nr. 3.2 – Zuordnung mit der Schulleitung prüfen".into()
                 } else {
                     "Nr. 3.2".into()
+                };
+            }
+        }
+        if th {
+            // Geprüft am Wortlaut (09.12.2026): Thüringen hat keinen eigenen Datenrahmen für
+            // private Geräte. Maßstab ist die Erforderlichkeit (§ 57 Abs. 1 ThürSchulG); zur
+            // Orientierung der Inhalt der Klassen- und Kursbücher (§ 136 Abs. 4 ThürSchulO:
+            // Nr. 1 Namen, Nr. 4 Noten, Nr. 5 Fernbleiben). Übriges zur Prüfung markiert.
+            s.heading = "4. Datenarten (§ 57 Abs. 1 ThürSchulG, § 136 Abs. 4 ThürSchulO)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen, soweit sie für Leistungsbewertung und Unterricht erforderlich sind (§ 57 Abs. 1 ThürSchulG). Einen eigenen Datenrahmen für private Geräte gibt es nicht; zur Orientierung dient der Inhalt der Klassen- und Kursbücher (§ 136 Abs. 4 ThürSchulO):".into()];
+            for row in &mut s.rows {
+                row.1 = if row.0.starts_with("Name") {
+                    "§ 136 Abs. 4 Nr. 1".into()
+                } else if row.0.starts_with("Leistungsbewertungen") {
+                    "§ 136 Abs. 4 Nr. 4 (Noten)".into()
+                } else if row.0.starts_with("Fehlzeiten") {
+                    "§ 136 Abs. 4 Nr. 5 (Fernbleiben)".into()
+                } else if row.0.starts_with("Lerngruppe") || row.0.starts_with("Fach") {
+                    "erforderlich für die Zuordnung (§ 57 Abs. 1 ThürSchulG)".into()
+                } else {
+                    "§ 57 Abs. 1 ThürSchulG – Erforderlichkeit mit der Schulleitung prüfen".into()
                 };
             }
         }
@@ -567,6 +600,8 @@ impl Store {
         } else if sh {
             s.after.push("Schleswig-Holstein: Für jedes oben genannte private Gerät erteilt die Schulleiterin oder der Schulleiter die Genehmigung schriftlich auf Antrag (§ 14 Abs. 1 SchulDSVO). Programm: NoKuS (lokal installiert, ohne Server). Änderungen an Geräten und Programmen teilst du unverzüglich mit (§ 14 Abs. 2 Nr. 2 SchulDSVO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
             s.after.push("Mit der Unterschrift unten sicherst du schriftlich zu (§ 14 Abs. 2 Nr. 1 SchulDSVO), a) die Daten nur dienstlich und persönlich zu verarbeiten und sie keinem Dritten offenzulegen, b) sie ausschließlich auf genehmigten Geräten zu verarbeiten, c) hinreichende technische und organisatorische Maßnahmen nach Art. 32 Abs. 1 und 2 DSGVO durchzuführen (Abschnitt 8) und d) dem Unabhängigen Landeszentrum für Datenschutz und der Schulleitung die Kontrolle zu ermöglichen.".into());
+        } else if th {
+            s.after.push("Thüringen: Für jedes oben genannte Gerät, das nicht vom Schulträger bereitgestellt ist, gewährleistest du die Maßnahmen aus Abschnitt 8 und weist sie auf Verlangen der Schulleitung, des Schulamts oder des Landesbeauftragten für den Datenschutz nach (§ 136 Abs. 6 ThürSchulO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else {
             s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         }
@@ -607,6 +642,8 @@ impl Store {
                     s.paragraphs.push("Hinweis: Das Schulwesen-Datenschutzgesetz regelt Cloud-Dienste für private Geräte nicht eigens; die Schutzmaßnahmen müssen der besonderen Schutzbedürftigkeit von Schülerinnen und Schülern Rechnung tragen (§ 10 SchulwDSG). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if sh {
                     s.paragraphs.push("Achtung: „Eine Genehmigung nach Absatz 1 Satz 1 berechtigt nicht dazu, die personenbezogenen Daten durch Dritte verarbeiten zu lassen, auch nicht durch die Nutzung von so genannten „Cloud-Diensten“.“ (§ 14 Abs. 6 SchulDSVO) Ob das auch für Ende-zu-Ende verschlüsselte Pakete gilt, die der Anbieter nicht lesen kann, regelt die Verordnung nicht ausdrücklich; Ausnahmen kann nur das Bildungsministerium durch Verwaltungsvorschrift vorsehen. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
+                } else if th {
+                    s.paragraphs.push("Hinweis: Schulgesetz und Schulordnung regeln Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen müssen dem Schutzbedarf der Daten Rechnung tragen (§ 136 Abs. 6 ThürSchulO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if sn {
                     s.paragraphs.push("Hinweis: „Die Nutzung von Cloud-Computing-Diensten zur Notenverwaltung ist zulässig.“ (VwV Schuldatenschutz V.4 f) Welcher Dienst in Frage kommt, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if ni {
@@ -632,6 +669,8 @@ impl Store {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, VwV Schuldatenschutz III.5, V.4)"
         } else if sh {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 14 Abs. 2 Nr. 3, § 15 Abs. 3 SchulDSVO)"
+        } else if th {
+            "8. Technische und organisatorische Maßnahmen (Art. 24 und 32 DSGVO, § 136 Abs. 5 und 6 ThürSchulO)"
         } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
         } else {
@@ -702,6 +741,9 @@ impl Store {
         if sh {
             s.paragraphs.push("Geräte und Programm müssen Gewähr bieten, „das nach dem Stand der Technik und der Schutzbedürftigkeit der Daten erforderliche und angemessene Maß an Vertraulichkeit sicherzustellen“ (§ 14 Abs. 2 Nr. 3 SchulDSVO); die Lehrkraft schützt ihre Aufzeichnungen vor dem Zugriff unbefugter Dritter (§ 15 Abs. 3). NoKuS meldet sich ohne Zwei-Faktor-Authentisierung an; das ist bei lokal installierten Notizbüchern auf genehmigten Geräten zulässig, wenn dem Schutzbedarf angemessene Sicherheitsmaßnahmen ergriffen werden (§ 13 Abs. 3 SchulDSVO).".into());
         }
+        if th {
+            s.paragraphs.push("Diese Maßnahmen weist du auf Verlangen der Schulleitung, eines Bediensteten des Schulamts oder des Landesbeauftragten für den Datenschutz nach (§ 136 Abs. 6 Satz 2 ThürSchulO). NoKuS hat keine Felder für Geburtsdatum, Anschrift, Gesundheits- oder Förderdaten und speichert nur die eigenen Lerngruppen.".into());
+        }
         if bw {
             s.paragraphs.push("Nach Nr. 1.13.2 sind alle personenbezogenen Daten verschlüsselt zu speichern. Die Bestätigung der Maßnahmen gibst du auf der Vorlage des Kultusministeriums (it.kultus-bw.de) ab; die Liste unten ersetzt sie nicht.".into());
         }
@@ -768,6 +810,16 @@ impl Store {
                 ));
             }
             s
+        } else if th {
+            let mut s = section("9. Löschfristen (§ 136 Abs. 9 und 10 ThürSchulO)");
+            s.paragraphs.push("Automatisiert verarbeitete personenbezogene Daten „sind zu löschen, sobald ihre Kenntnis für den Verantwortlichen zur Erfüllung seiner Aufgabe nicht mehr erforderlich ist“ (§ 136 Abs. 10 Satz 4 ThürSchulO). Eine feste Frist für die Unterlagen der Lehrkraft nennt Thüringen nicht; die Aufbewahrungsfristen in § 136 Abs. 9 (Notenbücher zwei Jahre) gelten für die Akten der Schule. Die Daten werden deshalb ein Jahr nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen. Ob die Notenliste als Notenbuch der Schule gilt, klärt die Schulleitung.".into());
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    de(crate::retention::deadline_for_land(y.end, "TH"))
+                ));
+            }
+            s
         } else if sh {
             let mut s = section("9. Löschfristen (§ 15 Abs. 1 und 2 SchulDSVO)");
             s.paragraphs.push("Daten, die die Lehrkraft bei sich gespeichert hat, sind zu löschen, „sobald sie für die konkrete Aufgabenerfüllung nicht mehr erforderlich sind“ (§ 15 Abs. 1 SchulDSVO). Notizen zur Dokumentation von Leistungsbewertungen sind „noch für zwei Jahre nach Ablauf des Schuljahres“ aufzubewahren, in dem die Leistung bewertet worden ist (§ 15 Abs. 2). Die Daten werden deshalb zwei Jahre nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen. Die Schulleitung kann bestimmen, dass solche Unterlagen in der Schulverwaltung gespeichert werden (§ 15 Abs. 2 Satz 2).".into());
@@ -807,7 +859,7 @@ impl Store {
             "Auskunft (Art. 15 DSGVO) und Einsicht (§ 8 Abs. 2 SchulwDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if sh {
             "Für persönliche Zwischenbewertungen und persönliche Notizen der Lehrkräfte bestehen die Rechte nach Art. 12 bis 21 DSGVO nicht (§ 30 Abs. 10 SchulG). Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF, etwa für ein Gespräch über die Noten. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
-        } else if by || bw || he || rp || sn {
+        } else if by || bw || he || rp || sn || th {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -842,6 +894,8 @@ impl Store {
                     "Zur Kenntnis genommen (Schulleitung; Erklärung nach Anlage 4 liegt vor)".into()
                 } else if sh {
                     "Schriftlich genehmigt (Schulleitung, § 14 Abs. 1 SchulDSVO; wirksam bis vier Jahre nach Ablauf dieses Schuljahres)".into()
+                } else if th {
+                    "Zur Kenntnis genommen (Schulleitung, § 136 Abs. 6 ThürSchulO)".into()
                 } else {
                     "Genehmigt (Schulleitung)".into()
                 },
@@ -867,6 +921,9 @@ impl Store {
                 "Anlage zur Erklärung nach Anlage 4 VwV Schuldatenschutz (Sachsen)".into()
             } else if sh {
                 "Anlage zum Antrag auf Genehmigung nach § 14 SchulDSVO (Schleswig-Holstein)".into()
+            } else if th {
+                "Anlage zum Nachweis der Sicherungsmaßnahmen nach § 136 Abs. 6 ThürSchulO (Thüringen)"
+                    .into()
             } else if ni {
                 "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
             } else {
@@ -1185,6 +1242,40 @@ mod tests {
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "SH"))));
         assert!(d.sections[3].heading.contains("§ 13 Abs. 4"));
         assert!(d.sections[8].heading.contains("§ 15"));
+    }
+
+    #[test]
+    fn thueringen_nachweis_nach_schulordnung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[5; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'TH'", [])
+            .unwrap();
+        let end = s.school_years().unwrap()[0].end;
+        let d = s.self_documentation(&input("icloud")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("Thüringen") && d.subtitle.contains("§ 136 Abs. 6"));
+        for other in [
+            "VO-DV",
+            "PDVLKRdErl",
+            "BaySchO",
+            "VwV",
+            "SchDSV",
+            "ÜSchO",
+            "SchulwDSG",
+            "SchulDSVO",
+            "Genehmigung nötig",
+            "§ 120 Abs. 9",
+        ] {
+            assert!(!text.contains(other), "{other} in der TH-Fassung");
+        }
+        // keine Genehmigung, aber Nachweis der Maßnahmen auf Verlangen (§ 136 Abs. 6)
+        assert!(d.sections[0].heading.contains("Nachweis"));
+        assert!(text.contains("Landesbeauftragten für den Datenschutz"));
+        assert!(text.contains(&de(crate::retention::deadline_for_land(end, "TH"))));
+        assert!(d.sections[7].heading.contains("§ 136"));
+        assert!(d.sections[8].heading.contains("§ 136 Abs. 9 und 10"));
     }
 
     #[test]

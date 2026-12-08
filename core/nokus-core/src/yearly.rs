@@ -139,8 +139,16 @@ impl Store {
         let by = land == "BY";
         // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
         // Leistungen des Schuljahres
-        let whole_year = by || land == "BW" || land == "SN" || land == "SH";
-        let (norm_title, norm_text) = if land == "SH" && ef {
+        let whole_year = by || land == "BW" || land == "SN" || land == "SH" || land == "TH";
+        let (norm_title, norm_text) = if land == "TH" {
+            // Thüringen: Bewertung der „gesamten während eines Schuljahres“ erbrachten Leistungen
+            // (§ 48 Abs. 2 ThürSchulG, § 59 Abs. 1 ThürSchulO); gilt auch in der
+            // Einführungsphase (Klasse 10), Punkte erst in der Qualifikationsphase (§ 74 Abs. 1)
+            (
+                "Thüringen · § 48 Abs. 2 ThürSchulG, § 60 Abs. 3 ThürSchulO".to_string(),
+                "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres in den einzelnen Fächern und Lernbereichen erbrachten Leistungen werden nach folgenden sechs Notenstufen bewertet“ (§ 48 Abs. 2 ThürSchulG); „Zwischennoten werden nicht erteilt.“ Die Zeugnisnoten werden „aufgrund der Einzelnoten für schriftliche, mündliche und praktische Leistungsnachweise in pädagogischer Verantwortung festgesetzt“ (§ 60 Abs. 3 ThürSchulO). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; Art, Zahl und Gewichtung der Leistungsnachweise legt die Fachkonferenz fest (§ 58 Abs. 1 ThürSchulO).".to_string(),
+            )
+        } else if land == "SH" && ef {
             // Schleswig-Holstein, Einführungsphase: Ganzjahresnote (§ 11 Abs. 1 OAPVO)
             (
                 "Schleswig-Holstein · § 11 Abs. 1 und 3 OAPVO".to_string(),
@@ -675,6 +683,64 @@ mod tests {
         }
         // Qualifikationsphase: keine Jahresnote
         let q = s.create_course(y.id, "12 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn thueringen_jahresnote_ueber_das_ganze_schuljahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[12; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "TH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        // 10 ist Einführungsphase mit Noten (§ 74 Abs. 1 ThürSchulO: Punkte erst ab 11)
+        for label in ["7a Deutsch", "10 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Muster".into(),
+                    first_name: "Anna".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let node = |s: &mut Store, half: u8| {
+                s.gradebook(c.id, half, 0, today)
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .find(|n| n.kind == NodeKind::Assessments)
+                    .unwrap()
+                    .id
+            };
+            let n1 = node(&mut s, 1);
+            let n2 = node(&mut s, 2);
+            let k1 = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 10), Scale::GradesTendency)
+                .unwrap();
+            let k2 = s
+                .add_assessment(n2, "KA 2", date!(2027 - 05 - 10), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(k1, anna, "1", ScoreStatus::Value).unwrap();
+            s.set_score(k2, anna, "3", ScoreStatus::Value).unwrap();
+            let o = s.year_overview(c.id, today).unwrap();
+            assert!(o.applicable && !o.uses_share, "{label}");
+            assert!(o.norm_title.contains("§ 60 Abs. 3 ThürSchulO"), "{label}");
+            assert_eq!(o.rows[0].proposal.as_ref().unwrap().label, "2");
+        }
+        // Qualifikationsphase: Kurshalbjahre, keine Jahresnote
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 

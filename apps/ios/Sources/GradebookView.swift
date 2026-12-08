@@ -1011,6 +1011,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "erlass-ln-2", summary: "Zwei Bereiche: Leistungsnachweise und Unterrichtsbeiträge; ein festes Verhältnis gibt es nicht. Tests bis 20 Minuten zählen zu den Unterrichtsbeiträgen. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
                             }
                         }
+                    } else if land == "TH" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "schulo-74-11", summary: "Die Klausur zählt zu einem Drittel, die sonstigen Leistungen zu zwei Dritteln; kaufmännisch gerundet, ohne Zwischenrundung. Im vierten Kurshalbjahr gibt es Klausuren nur in den schriftlichen Prüfungsfächern.")
+                            } else {
+                                NormHint(land: land, normId: "schulo-58-1", summary: "Art, Zahl und Gewichtung der Leistungsnachweise legt die Fachkonferenz fest; ein festes Verhältnis gibt es nicht. Die Klasse 10 ist Einführungsphase und wird mit Noten bewertet.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

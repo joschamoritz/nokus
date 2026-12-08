@@ -198,6 +198,7 @@ impl Store {
         let rp = land == "RP";
         let sl = land == "SL";
         let sh = land == "SH";
+        let th = land == "TH";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -236,7 +237,8 @@ impl Store {
                 // Zulassung zur Abiturprüfung gefährdet erscheint (§ 26 Abs. 4 GOS-VO).
                 // Schleswig-Holstein: in der Oberstufe nur die regelmäßige Prüfung der
                 // Abiturzulassung mit Beratung (§ 3 Abs. 3 OAPVO), ohne Frist.
-                if ni || by || bw || he || rp || sl || sh {
+                // Thüringen: in der Qualifikationsphase keine Versetzung (§ 81 Abs. 2 ThürSchulO).
+                if ni || by || bw || he || rp || sl || sh || th {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -270,7 +272,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl) && stage == crate::laender::Stage::Qualifikation)
+                || ((by || bw || rp || sl || th) && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
                 continue;
@@ -301,6 +303,21 @@ impl Store {
                     || stage != crate::laender::Stage::SekI
                     || !matches!(grade.as_str(), "6" | "9" | "10")
                 {
+                    continue;
+                }
+            }
+            // Thüringen: Versetzung aus den Klassenstufen 6 bis 10 (§ 51 Abs. 1 ThürSchulO; aus 5
+            // rückt man auf), Klasse 10 ist die Einführungsphase (§ 81 Abs. 1). Vermerk der
+            // Gefährdung im Halbjahreszeugnis (§ 60 Abs. 5 Satz 3), danach nur die schriftliche
+            // Unterrichtung „möglichst frühzeitig“ über ein auffallendes Absinken (§ 18 Abs. 1).
+            if th {
+                let grade: String = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect();
+                if !matches!(grade.as_str(), "6" | "7" | "8" | "9" | "10") {
                     continue;
                 }
             }
@@ -386,6 +403,15 @@ impl Store {
                             report_day(&land, s2, e2) - Duration::weeks(8),
                             "§ 23 Abs. 2 VOGSV",
                         )
+                    } else if th {
+                        // § 18 Abs. 1 ThürSchulO: „möglichst frühzeitig“ schriftlich, keine feste
+                        // Frist; ein Versäumnis begründet kein Recht auf Versetzung (Satz 2)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            today,
+                            "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)",
+                        )
                     } else if by {
                         // Art. 75 Abs. 1 BayEUG: „möglichst frühzeitig“ in Textform – keine feste
                         // Frist, also sofort fällig, sobald das Absinken auffällt
@@ -432,6 +458,20 @@ impl Store {
                     )
                 } else if sh {
                     item(DeadlineKind::Vermerk, None, e1, "§ 7 Abs. 1 Nr. 3 ZVO")
+                } else if th && ef {
+                    item(
+                        DeadlineKind::Vermerk,
+                        None,
+                        e1,
+                        "§ 60 Abs. 5 Satz 3, § 81 Abs. 1 ThürSchulO",
+                    )
+                } else if th {
+                    item(
+                        DeadlineKind::Vermerk,
+                        None,
+                        e1,
+                        "§ 60 Abs. 5 Satz 3 ThürSchulO",
+                    )
                 } else if he {
                     item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
                 } else if sl {
@@ -1146,6 +1186,82 @@ mod tests {
         assert_eq!(d[1].norm, "§ 7 Abs. 1 Nr. 3 ZVO");
         // 2. Halbjahr: keine Mitteilungsfrist
         assert!(s.deadlines(y.id, date!(2027 - 04 - 01)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn thueringen_vermerk_6_bis_10_und_fruehzeitige_unterrichtung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[16; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "TH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let mut eight = None;
+        for label in ["5a Deutsch", "8a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+            let ka = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+            if label == "8a Deutsch" {
+                eight = Some((c.id, anna));
+            }
+        }
+        // 5 → 6 Aufrücken ohne Versetzung (§ 51 Abs. 1 Satz 1 ThürSchulO); 11 ist
+        // Qualifikationsphase ohne Versetzung (§ 81 Abs. 2); 10 ist die Einführungsphase
+        let mut d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0].course_label, "10 Deutsch");
+        assert_eq!(d[0].norm, "§ 60 Abs. 5 Satz 3, § 81 Abs. 1 ThürSchulO");
+        assert_eq!(d[1].course_label, "8a Deutsch");
+        assert_eq!(d[1].kind, DeadlineKind::Vermerk);
+        assert_eq!(d[1].norm, "§ 60 Abs. 5 Satz 3 ThürSchulO");
+        // 2. Halbjahr: erst jetzt gefährdet → schriftlich „möglichst frühzeitig“ (§ 18 Abs. 1)
+        let (c8, anna) = eight.unwrap();
+        s.set_grade(c8, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c8, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline, d2[0].norm.as_str()),
+            (
+                DeadlineKind::Mahnung,
+                date!(2027 - 03 - 01),
+                "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)"
+            )
+        );
     }
 }
 

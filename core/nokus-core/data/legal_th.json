@@ -1,0 +1,136 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Thüringen (achtjähriger Bildungsgang: Klassenstufen 5 bis 9, Thüringer Oberstufe mit Einführungsphase in Klassenstufe 10 und Qualifikationsphase in den Klassenstufen 11 und 12). Andere Schulformen in Thüringen hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Schulinterne Festlegungen der Fachkonferenz (§ 58 Abs. 1 ThürSchulO) kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Landesrecht Thüringen, landesrecht.thueringen.de) am 09.12.2026.",
+  "sources": [
+    "ThürSchulO · Thüringer Schulordnung für die Grundschule, die Regelschule, die Gemeinschaftsschule, das Gymnasium, die Gesamtschule und die Förderschule vom 20. Januar 1994, zuletzt geändert durch Verordnung vom 6. Juni 2025 (GVBl. S. 179)",
+    "ThürSchulG · Thüringer Schulgesetz in der Fassung der Bekanntmachung vom 30. April 2003 (GVBl. S. 238), zuletzt geändert durch Artikel 2 des Gesetzes vom 2. Juli 2024 (GVBl. S. 206, 209)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "schulg-48-3",
+          "title": "§ 48 Abs. 3 ThürSchulG",
+          "source": "ThürSchulG in der Fassung vom 30. April 2003",
+          "text": "„Die gesamten Leistungen eines Schülers werden vom Lehrer unter Wahrung der Gleichbehandlung aller Schüler in pädagogischer Verantwortung bewertet. Die Transparenz der Notengebung ist für Schüler und Eltern insbesondere durch die Bekanntgabe der Bewertungsmaßstäbe und die Begründung der Noten zu gewährleisten.“",
+          "in_app": "Die Gewichte sind ein Vorschlag. NoKuS rechnet einen Vorschlag aus; die Note setzt du selbst. Die Herleitung im Notenbaum hilft dir, die Note zu begründen."
+        },
+        {
+          "id": "schulo-58-1",
+          "title": "§ 58 Abs. 1 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die Art, die Zahl, der Umfang, die Schwierigkeit und die Gewichtung der Leistungsnachweise richten sich nach den Erfordernissen der jeweiligen Schulart, Klassenstufe und Anforderungsebene oder Kursart sowie der einzelnen Fächer. Nähere Festlegungen zu den Erfordernissen treffen die Fachkonferenzen der Schule auf Grundlage der Lehrpläne, soweit das für das Schulwesen zuständige Ministerium keine Regelungen getroffen hat. Für die Qualifikationsphase der gymnasialen Oberstufe bleiben die §§ 74 und 75 unberührt.“",
+          "in_app": "Ein festes Verhältnis zwischen Klassenarbeiten und anderen Leistungen gibt es bis Klasse 10 nicht. Die Vorlage ist nicht gesperrt; trage die Gewichtung deiner Fachkonferenz ein."
+        },
+        {
+          "id": "schulo-58-3",
+          "title": "§ 58 Abs. 3 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die Anzahl der zu erbringenden Leistungsnachweise im Schulhalbjahr orientiert sich an der Anzahl der Unterrichtswochenstunden im jeweiligen Fach; eine Mindestanzahl von drei Leistungsnachweisen soll dabei nicht unterschritten werden. In der Sekundarstufe I ist in den Fächern Deutsch, Mathematik und der ersten Fremdsprache jeweils mindestens ein schriftlicher Leistungsnachweis in Form einer Klassenarbeit zu erbringen.“",
+          "in_app": "NoKuS zählt die Leistungsnachweise nicht nach. Die Mindestzahl prüfst du selbst."
+        },
+        {
+          "id": "schulo-59-1",
+          "title": "§ 59 Abs. 1 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres oder eines sonstigen Ausbildungsabschnitts in den einzelnen Fächern erbrachten Leistungen werden nach sechs Notenstufen bewertet. Die Leistungsbewertung erfolgt punktuell oder epochal durch den unterrichtenden Lehrer auf der Grundlage von Bewertungskriterien, über die der Schüler zuvor informiert worden ist.“",
+          "in_app": "Bis Klasse 10 rechnet NoKuS mit Noten und Tendenz. Die Jahresnote entsteht aus den Leistungen beider Halbjahre."
+        },
+        {
+          "id": "schulo-60-3",
+          "title": "§ 60 Abs. 3 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die Zeugnisnoten werden vom Klassenlehrer im Einvernehmen mit den in der Klasse oder dem jeweiligen Kurs im betreffenden Fach unterrichtenden Lehrern aufgrund der Einzelnoten für schriftliche, mündliche und praktische Leistungsnachweise in pädagogischer Verantwortung festgesetzt. In der Qualifikationsphase der gymnasialen Oberstufe erfolgt die Notenfestlegung nach § 74 Abs. 11 und 12.“",
+          "in_app": "NoKuS schlägt die Zeugnisnote vor; festgesetzt wird sie in der Schule. Zwischennoten werden nicht erteilt (§ 48 Abs. 2 ThürSchulG): ins Zeugnis gehört eine ganze Note."
+        }
+      ]
+    },
+    {
+      "title": "Versetzung und Benachrichtigung",
+      "norms": [
+        {
+          "id": "schulo-51-1",
+          "title": "§ 51 Abs. 1 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Ein Schüler der Klassenstufe 5 rückt in die nächsthöhere Klassenstufe auf. Aus den Klassenstufen 6 bis 10 wird ein Schüler in die jeweils nächsthöhere Klassenstufe versetzt, wenn er, die zweite Fremdsprache in der Klassenstufe 6 ausgenommen, 1. in allen Fächern mindestens die Note „ausreichend“ erhalten hat oder 2. in höchstens einem Fach die Note „mangelhaft“ und im Übrigen keine schlechtere Note als „ausreichend“ erhalten hat oder …“",
+          "in_app": "Fristen zeigt NoKuS nur für die Klassenstufen 6 bis 10. In Klasse 5 rückt man auf, ohne Versetzung."
+        },
+        {
+          "id": "schulo-60-5",
+          "title": "§ 60 Abs. 5 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die Versetzung in die nächsthöhere Klassenstufe wird in den Jahreszeugnissen in folgenden Klassenstufen vermerkt: … 8. Klassenstufen 6 bis 10 des Gymnasiums. … Besteht ausgehend von den Leistungen des Schülers im ersten Schulhalbjahr der in den Sätzen 1 und 2 genannten Klassenstufen und Bildungsgänge die Gefahr, dass dieser am Ende des Schuljahres nicht versetzt werden kann, wird die Gefährdung im Zeugnis für das Schulhalbjahr vermerkt.“",
+          "in_app": "Im 1. Halbjahr nennt NoKuS bei „mangelhaft“ oder schlechter den Vermerk im Halbjahreszeugnis, in den Klassenstufen 6 bis 10."
+        },
+        {
+          "id": "schulo-18-1",
+          "title": "§ 18 Abs. 1 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die Schule ist im Sinne des § 31 Abs. 2 Satz 1 und 3 ThürSchulG verpflichtet, die Eltern möglichst frühzeitig über ein auffallendes Absinken der Leistungen und sonstige wesentliche, den Schüler betreffende Vorgänge schriftlich zu unterrichten. Ist eine Benachrichtigung unterblieben, so kann daraus ein Recht auf Versetzung nicht hergeleitet werden.“",
+          "in_app": "Sinkt eine Leistung erst im 2. Halbjahr unter „ausreichend“, zeigt NoKuS die schriftliche Unterrichtung als sofort fällig. Eine feste Frist gibt es nicht."
+        }
+      ]
+    },
+    {
+      "title": "Thüringer Oberstufe",
+      "norms": [
+        {
+          "id": "schulg-7-4",
+          "title": "§ 7 Abs. 4 ThürSchulG",
+          "source": "ThürSchulG in der Fassung vom 30. April 2003",
+          "text": "„Die Klassenstufen 10 bis 12 bilden die Thüringer Oberstufe. Die Klassenstufe 10 bildet die Einführungsphase und die Klassenstufen 11 und 12 bilden die Qualifikationsphase. Der Unterricht in der Qualifikationsphase wird in halbjährlichen Kursen durchgeführt und gliedert sich in Fächer mit erhöhtem Anforderungsniveau und Fächer mit grundlegendem Anforderungsniveau.“",
+          "in_app": "Lerngruppen der Klasse 10 gelten als Einführungsphase, 11 und 12 als Qualifikationsphase."
+        },
+        {
+          "id": "schulo-81",
+          "title": "§ 81 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„(1) Für die Versetzung von der Einführungsphase in die Qualifikationsphase gilt § 51 Abs. 1 und 2; Bestandteil der Versetzung ist die erfolgreiche Teilnahme an der besonderen Leistungsfeststellung nach § 68. … (2) In der Qualifikationsphase findet keine Versetzung statt.“",
+          "in_app": "In der Einführungsphase gelten Vermerk und Unterrichtung wie in der Sekundarstufe I. In der Qualifikationsphase zeigt NoKuS keine Versetzungsfristen."
+        },
+        {
+          "id": "schulo-74-1",
+          "title": "§ 74 Abs. 1 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Die in der Qualifikationsphase erzielten Noten werden in Punkte umgerechnet.“",
+          "in_app": "Die Einführungsphase rechnet mit Noten und Tendenz, die Qualifikationsphase mit Punkten."
+        },
+        {
+          "id": "schulo-74-11",
+          "title": "§ 74 Abs. 11 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Das Ergebnis der Klausur geht zu einem Drittel in die Kurshalbjahresnote ein. Die übrigen zwei Drittel der Kurshalbjahresnote ergeben sich aus sonstigen Leistungen. Ergibt sich bei der Bildung der jeweiligen Kurshalbjahresnoten ein Bruchwert, wird kaufmännisch gerundet; Zwischenrundungen sind nicht zulässig.“",
+          "in_app": "Die Oberstufenvorlage gewichtet Klausur und sonstige Leistungen fest 1 : 2 und ist gesperrt. Im vierten Kurshalbjahr gibt es Klausuren nur in den schriftlichen Prüfungsfächern (§ 74 Abs. 5); in den anderen Fächern nimm die Vorlage ohne Klausur."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "schulg-57-1",
+          "title": "§ 57 Abs. 1 ThürSchulG",
+          "source": "ThürSchulG in der Fassung vom 30. April 2003",
+          "text": "„Zur Erfüllung der den Schulen, Schulträgern und Schulaufsichtsbehörden durch Rechtsvorschriften zugewiesenen Aufgaben ist das Verarbeiten personenbezogener Daten der Schüler, der Eltern sowie der Lehrer, der Erzieher und der Sonderpädagogischen Fachkräfte zulässig, soweit dies für den jeweils mit den Aufgaben verbundenen Zweck erforderlich ist.“",
+          "in_app": "NoKuS speichert nur, was du für Leistungsbewertung und Unterricht brauchst."
+        },
+        {
+          "id": "schulo-136-6",
+          "title": "§ 136 Abs. 6 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„Verwenden Lehrer bei der automatisierten Verarbeitung personenbezogener Daten von Schülern andere als vom Schulträger zu diesem Zweck zur Verfügung gestellte Datenverarbeitungsgeräte, haben sie durch geeignete technische und organisatorische Maßnahmen nach Artikel 24 in Verbindung mit Artikel 32 der Verordnung (EU) 2016/679 zu gewährleisten, dass dem Schutzbedarf der personenbezogenen Daten Rechnung getragen wird. Auf Verlangen des Schulleiters, eines Bediensteten der unteren Schulaufsichtsbehörde oder des Landesbeauftragten für den Datenschutz sind diese Sicherungsmaßnahmen nachzuweisen.“",
+          "in_app": "Die Datenbank liegt verschlüsselt auf deinem Gerät (SQLCipher, AES-256), der Schlüssel im Schlüsselbund des iPad bzw. über Windows DPAPI. Die Datenschutzdokumentation beschreibt diese Maßnahmen; damit kannst du sie auf Verlangen nachweisen. Eine Genehmigung verlangt die Vorschrift nicht."
+        },
+        {
+          "id": "schulo-136-10",
+          "title": "§ 136 Abs. 9 und 10 ThürSchulO",
+          "source": "ThürSchulO vom 20. Januar 1994",
+          "text": "„(9) Aufzubewahren sind: … 4. Notenbücher für die Dauer von zwei Jahren, … Die Aufbewahrungsfrist nach Satz 1 beginnt mit dem Zeitpunkt der Einschränkung der Verarbeitung nach Absatz 8 Satz 1. (10) … Automatisiert verarbeitete personenbezogene Daten sind zu löschen, sobald ihre Kenntnis für den Verantwortlichen zur Erfüllung seiner Aufgabe nicht mehr erforderlich ist.“",
+          "in_app": "Eine feste Frist für die Unterlagen der Lehrkraft gibt es nicht; die Aufbewahrung der Notenbücher betrifft die Akten der Schule. NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch der Schule gilt."
+        }
+      ]
+    }
+  ]
+}

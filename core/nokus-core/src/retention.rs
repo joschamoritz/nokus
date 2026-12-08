@@ -83,6 +83,11 @@ pub fn deadline_for(end: Date) -> Date {
 /// - Schleswig-Holstein: Notizen der Lehrkraft zur Leistungsbewertung sind „noch für zwei Jahre
 ///   nach Ablauf des Schuljahres“ aufzubewahren, in dem die Leistung bewertet wurde (§ 15 Abs. 2
 ///   SchulDSVO), danach zu löschen (§ 15 Abs. 1). Ende des Schuljahres plus zwei Jahre.
+/// - Thüringen: automatisiert verarbeitete Daten sind zu löschen, „sobald ihre Kenntnis für den
+///   Verantwortlichen zur Erfüllung seiner Aufgabe nicht mehr erforderlich ist“ (§ 136 Abs. 10
+///   Satz 4 ThürSchulO). Die Fristen in § 136 Abs. 8 und 9 (Notenbücher zwei Jahre nach der
+///   Einschränkung ein Jahr nach dem Schulabgang) gelten für die Akten der Schule. NoKuS rechnet
+///   wie in Sachsen mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -95,7 +100,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -140,6 +145,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "SH" => (
             "§ 15 Abs. 1 und 2 SchulDSVO",
             "Deine Notizen zur Leistungsbewertung bewahrst du noch zwei Jahre nach dem Ende des Schuljahres auf, in dem die Leistung bewertet wurde (§ 15 Abs. 2 SchulDSVO); danach löschst du sie (§ 15 Abs. 1). NoKuS löscht zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "TH" => (
+            "§ 136 Abs. 10 Satz 4 ThürSchulO",
+            "Gelöscht wird, sobald du die Daten für deine Aufgabe nicht mehr brauchst (§ 136 Abs. 10 Satz 4 ThürSchulO). Eine feste Frist für die Unterlagen der Lehrkraft gibt es in Thüringen nicht; die Aufbewahrungsfristen für Notenbücher (§ 136 Abs. 9) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch der Schule gilt. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -476,6 +485,12 @@ mod tests {
             date!(2029 - 07 - 31)
         );
         assert_eq!(rule_for_land("SH").0, "§ 15 Abs. 1 und 2 SchulDSVO");
+        // Thüringen: Erforderlichkeit (§ 136 Abs. 10 Satz 4 ThürSchulO), Auslegung wie SN
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "TH"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("TH").0, "§ 136 Abs. 10 Satz 4 ThürSchulO");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

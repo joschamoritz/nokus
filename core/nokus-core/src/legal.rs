@@ -58,6 +58,7 @@ const DATA_SN: &str = include_str!("../data/legal_sn.json");
 /// Schleswig-Holstein (Gymnasium G9: ZVO, GymVO, OAPVO, SchulDSVO), wörtlich geprüft am
 /// 08.12.2026 (`10 Recherche/Rechtsregeln Schleswig-Holstein.md`).
 const DATA_SH: &str = include_str!("../data/legal_sh.json");
+const DATA_TH: &str = include_str!("../data/legal_th.json");
 
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
@@ -76,6 +77,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
         "SL" => Some(serde_json::from_str(DATA_SL).expect("legal_sl.json ist gültig (Test)")),
         "SN" => Some(serde_json::from_str(DATA_SN).expect("legal_sn.json ist gültig (Test)")),
         "SH" => Some(serde_json::from_str(DATA_SH).expect("legal_sh.json ist gültig (Test)")),
+        "TH" => Some(serde_json::from_str(DATA_TH).expect("legal_th.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -275,6 +277,31 @@ mod tests {
             "schuldsvo-14-1",
             "schuldsvo-14-6",
             "schuldsvo-15",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
+    }
+
+    #[test]
+    fn thueringen_gymnasium() {
+        let b = legal_basis_for("TH").unwrap();
+        assert!(b.note.contains("Gymnasien in Thüringen"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "schulo-60-5",
+            "schulo-18-1",
+            "schulo-58-1",
+            "schulo-74-11",
+            "schulo-136-6",
+            "schulo-136-10",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
         }

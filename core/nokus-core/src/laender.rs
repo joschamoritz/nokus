@@ -55,7 +55,9 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// (`10 Recherche/Rechtsregeln Sachsen.md`).
 /// SH: geprüft am 08.12.2026 an gesetze-rechtsprechung.sh.juris.de, Gymnasium G9 (ZVO, GymVO,
 /// OAPVO, SchulDSVO) (`10 Recherche/Rechtsregeln Schleswig-Holstein.md`).
-pub const LEGAL_CHECKED: [&str; 9] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH"];
+/// TH: geprüft am 09.12.2026 an landesrecht.thueringen.de, Gymnasium G8 (ThürSchulG,
+/// ThürSchulO; Oberstufe 10–12, kein G9-Wechsel bekannt) (`10 Recherche/Rechtsregeln Thüringen.md`).
+pub const LEGAL_CHECKED: [&str; 10] = ["NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -438,6 +440,10 @@ pub fn stage(land: &str, label: &str) -> Stage {
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
             ("SN", "11" | "12") => return Stage::Qualifikation,
+            // Thüringer Oberstufe: Klasse 10 Einführungsphase, 11 und 12 Qualifikationsphase
+            // (§ 7 Abs. 4 ThürSchulG)
+            ("TH", "10") => return Stage::Einfuehrung,
+            ("TH", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -619,7 +625,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("TH"));
+        assert!(!legal_checked("HB"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -676,6 +682,12 @@ mod tests {
         assert_eq!(stage("SH", "11 Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("SH", "13 Deutsch eA"), Stage::Qualifikation);
         assert!(legal_checked("SH"));
+        // Thüringen (G8): 10 Einführungsphase, 11/12 Qualifikationsphase (§ 7 Abs. 4 ThürSchulG)
+        assert_eq!(stage("TH", "9b Deutsch"), Stage::SekI);
+        assert_eq!(stage("TH", "10b Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("TH", "11 Deutsch eA"), Stage::Qualifikation);
+        assert_eq!(stage("TH", "12 Geschichte"), Stage::Qualifikation);
+        assert!(legal_checked("TH"));
     }
 
     #[test]
