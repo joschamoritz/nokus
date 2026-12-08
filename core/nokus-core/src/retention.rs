@@ -8,6 +8,7 @@
 //! Gerät (Löschmarken). Das Löschprotokoll enthält keine Personendaten.
 //!
 //! Niedersachsen (PDVLKRdErl Nr. 4.3): keine Jahresfrist, die Frist ist das Ende des letzten
+//! Schuljahres. Bayern (BaySchO Anlage 1 Abschnitt 2 Nr. 5): 30.09. nach dem Ende des letzten
 //! Schuljahres. Maßgeblich ist das Land dieses Schuljahres ([`deadline_for_land`]).
 
 use rusqlite::params;
@@ -59,12 +60,45 @@ pub fn deadline_for(end: Date) -> Date {
 ///
 /// - Niedersachsen: Daten nur so lange, wie die Lehrkraft die Person unterrichtet, danach zu
 ///   vernichten (PDVLKRdErl Nr. 4.3) – also das Ende des letzten Schuljahres selbst.
+/// - Bayern: „spätestens zum 30. September des Schuljahres …, das dem Schuljahr nachfolgt, in dem
+///   die Daten zuletzt verarbeitet wurden“ (BaySchO Anlage 1 Abschnitt 2 Nr. 5 Satz 2) – also
+///   der 30.09. nach dem Ende des letzten Schuljahres.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
-    if crate::laender::code(land) == "NI" {
-        end
-    } else {
-        deadline_for(end)
+    match crate::laender::code(land).as_str() {
+        "NI" => end,
+        "BY" => {
+            let year = if end.month() as u8 >= 9 {
+                end.year() + 1
+            } else {
+                end.year()
+            };
+            Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
+        }
+        _ => deadline_for(end),
+    }
+}
+
+/// Regel zur Löschfrist für die Oberflächen: (Norm, Erklärung). Noch nicht geprüfte Länder
+/// bekommen die NRW-Regel mit Hinweis, weil [`deadline_for_land`] dort wie in NRW rechnet.
+pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
+    match crate::laender::code(land).as_str() {
+        "NI" => (
+            "PDVLKRdErl Nr. 4.3",
+            "Gespeichert wird nur, solange du die Person unterrichtest; danach werden die Daten gelöscht (PDVLKRdErl Nr. 4.3). Als Ende gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "BY" => (
+            "BaySchO Anlage 1 Abschnitt 2 Nr. 5",
+            "Gelöscht wird spätestens zum 30. September des Schuljahres, das auf das letzte Schuljahr mit deinen Daten zu der Person folgt (BaySchO Anlage 1 Abschnitt 2 Nr. 5). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "NW" => (
+            "§ 9 Abs. 2 VO-DV I",
+            "Gelöscht wird ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        _ => (
+            "§ 9 Abs. 2 VO-DV I (NRW)",
+            "Die Löschfrist deines Landes ist in NoKuS noch nicht geprüft. NoKuS rechnet vorläufig nach der NRW-Regel: ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Prüfe die Frist mit deiner Schulleitung.",
+        ),
     }
 }
 
@@ -351,6 +385,11 @@ mod tests {
         assert_eq!(
             deadline_for_land(date!(2027 - 07 - 31), "NRW"),
             date!(2028 - 12 - 31)
+        );
+        // Bayern: 30.09. des folgenden Schuljahres
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "BY"),
+            date!(2027 - 09 - 30)
         );
         let (_d, mut s) = demo();
         s.conn()

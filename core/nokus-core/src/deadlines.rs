@@ -161,6 +161,7 @@ impl Store {
             return Ok(Vec::new());
         }
         let ni = land == "NI";
+        let by = land == "BY";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -180,8 +181,10 @@ impl Store {
                 Template::DeutschSek1 | Template::GeschichteSek1
             ) {
                 // Niedersachsen: keine Quartalsrückmeldung (VO-GO, EB-VO-GO), und in der
-                // Einführungsphase gilt die EB-WeSchVO nicht (EB-VO-GO Nr. 9.1)
-                if ni {
+                // Einführungsphase gilt die EB-WeSchVO nicht (EB-VO-GO Nr. 9.1).
+                // Bayern: Zwischenzeugnis und Information über das Notenbild nur in Jg. 5–11
+                // (§ 40 GSO), keine Quartalsrückmeldung in der Qualifikationsphase.
+                if ni || by {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -215,7 +218,9 @@ impl Store {
                 continue;
             }
             let stage = crate::laender::stage(&land, &c.label);
-            if ni && stage != crate::laender::Stage::SekI {
+            if (ni && stage != crate::laender::Stage::SekI)
+                || (by && stage == crate::laender::Stage::Qualifikation)
+            {
                 continue;
             }
             let ef = stage == crate::laender::Stage::Einfuehrung;
@@ -269,7 +274,16 @@ impl Store {
                     if was_deficient {
                         continue;
                     }
-                    if ni {
+                    if by {
+                        // Art. 75 Abs. 1 BayEUG: „möglichst frühzeitig“ in Textform – keine feste
+                        // Frist, also sofort fällig, sobald das Absinken auffällt
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            today,
+                            "Art. 75 Abs. 1 BayEUG (möglichst frühzeitig)",
+                        )
+                    } else if ni {
                         // EB-WeSchVO Nr. 2.7: Mitteilung bis zum 30. April; Nr. 2.8: tritt die
                         // Gefährdung erst danach ein, spätestens vier Wochen vor den Sommerferien
                         let april = Date::from_calendar_date(e2.year(), time::Month::April, 30)
@@ -293,6 +307,8 @@ impl Store {
                         };
                         item(DeadlineKind::Mahnung, fh, e2 - Duration::weeks(10), norm)
                     }
+                } else if by {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
                 } else if ni {
                     item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
@@ -494,6 +510,73 @@ mod tests {
             (d3[0].deadline, d3[0].norm.as_str()),
             (date!(2027 - 06 - 10), "EB-WeSchVO Nr. 2.8")
         );
+    }
+
+    #[test]
+    fn bayern_zwischenzeugnis_und_fruehzeitig() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BY",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 15)).unwrap();
+        let c = s.create_course(y.id, "11a Deutsch", "", "", "").unwrap();
+        let q = s.create_course(y.id, "Q12 Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 15))
+            .unwrap();
+        s.add_people(q.id, &[p("Ben")], date!(2026 - 09 - 15))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // Jg. 11 mit Noten: Hinweis im Zwischenzeugnis (§ 40 Abs. 3 GSO); Q12 ohne Frist
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "SA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 1);
+        assert_eq!(
+            (d1[0].kind, d1[0].deadline, d1[0].norm.as_str()),
+            (
+                DeadlineKind::Vermerk,
+                date!(2027 - 02 - 14),
+                "§ 40 Abs. 3 GSO"
+            )
+        );
+        // 2. Halbjahr: Absinken nach ausreichendem Zwischenzeugnis → sofort fällig
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "SA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "6", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline),
+            (DeadlineKind::Mahnung, date!(2027 - 03 - 01))
+        );
+        assert!(d2[0].norm.contains("Art. 75 Abs. 1 BayEUG"));
     }
 }
 

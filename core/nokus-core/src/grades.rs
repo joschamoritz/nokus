@@ -650,9 +650,11 @@ impl Template {
 
     /// Baum der Vorlage je Land: Das Verhältnis Klausuren : Sonstige Mitarbeit 50 : 50 ist nur in
     /// NRW vorgeschrieben (§ 13 Abs. 1 APO-GOSt) und nur dort gesperrt. Niedersachsen fasst die
-    /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO).
+    /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO). In Bayern ist die
+    /// Endpunktzahl der Durchschnitt aus Schulaufgabe und kleinen Leistungsnachweisen
+    /// (§ 29 Abs. 2 Satz 2 GSO), also ebenfalls fest 1 : 1.
     pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
-        let fixed = crate::laender::code(land) == "NW";
+        let fixed = matches!(crate::laender::code(land).as_str(), "NW" | "BY");
         let n = |parent: Option<Uuid>,
                  label: &str,
                  weight: f64,

@@ -682,6 +682,17 @@ fn call_on(
                 None => serde_json::to_value(nokus_ffi::legal_basis()).map_err(err),
             };
         }
+        "retention_rule" => {
+            #[derive(Deserialize)]
+            struct A {
+                land: Option<String>,
+            }
+            let a: A = serde_json::from_value(args).unwrap_or(A { land: None });
+            return serde_json::to_value(nokus_ffi::retention_rule(
+                a.land.unwrap_or_else(|| "NRW".into()),
+            ))
+            .map_err(err);
+        }
         "preview_names" => {
             #[derive(Deserialize)]
             struct A {

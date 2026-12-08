@@ -955,6 +955,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "absz-3-4", summary: "Die Fachlehrkraft setzt die Bewertung in ihrem Fach fest.")
                             }
                         }
+                    } else if land == "BY" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "gso-29-2", summary: "Die Endpunktzahl ergibt sich aus der Schulaufgabe und dem Durchschnitt der kleinen Leistungsnachweise.")
+                            } else {
+                                NormHint(land: land, normId: "bayeug-52-3", summary: "Die Lehrkraft bewertet die gesamten Leistungen in pädagogischer Verantwortung.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {
@@ -1097,7 +1105,11 @@ struct NodeEditor: View {
                 if node.locked {
                     Section {
                         LabeledContent("Gewicht", value: GradeLabels.weight(node.weight))
-                        NormHint(normId: "gost-13-1", summary: "Klausuren und sonstige Mitarbeit sind gleichwertig. Das Verhältnis 50 : 50 ist deshalb fest.")
+                        if LandNames.code(model.app.schoolYear?.land ?? "NW") == "BY" {
+                            NormHint(land: "BY", normId: "gso-29-2", summary: "Schulaufgabe und kleine Leistungsnachweise zählen je zur Hälfte. Das Verhältnis 50 : 50 ist deshalb fest.")
+                        } else {
+                            NormHint(normId: "gost-13-1", summary: "Klausuren und sonstige Mitarbeit sind gleichwertig. Das Verhältnis 50 : 50 ist deshalb fest.")
+                        }
                     }
                 } else {
                     Section {

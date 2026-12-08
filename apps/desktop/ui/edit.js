@@ -859,10 +859,12 @@ async function renderToday() {
         `${state.overview.conflicts} Einträge: bitte entscheiden oder Hinweise ansehen ›`)));
   }
   if (state.overview.retention_due && !state.privacy) {
+    const sy = (await call("school_years").catch(() => [])).find((x) => x.id === yearId());
+    const rule = await call("retention_rule", { land: sy?.land ?? "NRW" }).catch(() => ({ norm: "§ 9 Abs. 2 VO-DV I" }));
     parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Datenschutz"),
       el("button", { class: "linkrow neg", onclick: () => { state.view = "settings"; state.settingsPage = "retention"; render(); } },
         `Löschfrist erreicht: ${state.overview.retention_due} Personen – jetzt löschen ›`),
-      el("p", { class: "muted small" }, "§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")));
+      el("p", { class: "muted small" }, `${rule.norm} – die Daten müssen jetzt gelöscht werden.`)));
   }
   const dl = state.privacy ? null : await deadlinesLine();
   if (dl) parts.push(dl);

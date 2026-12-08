@@ -1,0 +1,108 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Bayern (GSO). Andere Schularten in Bayern (Realschule, Mittelschule, FOS/BOS) haben eigene Schulordnungen, die NoKuS noch nicht geprüft hat. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Bekanntmachungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den amtlichen Texten (BAYERN.RECHT, gesetze-bayern.de, jeweils geltende Fassung) am 08.12.2026. Die technisch-organisatorischen Mindestvorgaben des Staatsministeriums für private Endgeräte sind nicht amtlich veröffentlicht und nicht wörtlich geprüft.",
+  "sources": [
+    "BayEUG · Fassung vom 31.05.2000 · Text gilt ab 02.10.2026",
+    "GSO · Gymnasialschulordnung vom 23.01.2007 (GVBl. S. 68) · Text gilt ab 01.08.2026",
+    "BaySchO · Bayerische Schulordnung vom 01.07.2016 · Text gilt ab 17.11.2026",
+    "VollzBek DS – Schulen · Bek. d. StMUK v. 14.07.2022 (BayMBl. Nr. 435)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "bayeug-52-2",
+          "title": "Art. 52 Abs. 2 BayEUG",
+          "source": "BayEUG · Fassung vom 31.05.2000 · Text gilt ab 02.10.2026",
+          "text": "„sehr gut = 1 (Leistung entspricht den Anforderungen in besonderem Maße) gut = 2 (Leistung entspricht voll den Anforderungen) befriedigend = 3 … ausreichend = 4 (Leistung weist zwar Mängel auf, entspricht aber im Ganzen noch den Anforderungen) …“",
+          "in_app": "Notenskala 1 bis 6 mit Tendenzen bis Jahrgangsstufe 11."
+        },
+        {
+          "id": "bayeug-52-3",
+          "title": "Art. 52 Abs. 3 BayEUG",
+          "source": "BayEUG · Fassung vom 31.05.2000 · Text gilt ab 02.10.2026",
+          "text": "„Unter Berücksichtigung der einzelnen schriftlichen, mündlichen und praktischen Leistungen werden Zeugnisse erteilt. Hierbei werden die gesamten Leistungen einer Schülerin oder eines Schülers unter Wahrung der Gleichbehandlung aller Schülerinnen und Schüler in pädagogischer Verantwortung der Lehrkraft bewertet.“",
+          "in_app": "NoKuS schlägt vor; die Note setzt du."
+        }
+      ]
+    },
+    {
+      "title": "Jahresfortgangsnote (Jahrgangsstufen 5 bis 11)",
+      "norms": [
+        {
+          "id": "gso-28-1",
+          "title": "§ 28 Abs. 1 GSO",
+          "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
+          "text": "„In Fächern mit Schulaufgaben wird die Jahresfortgangsnote aus einer Gesamtnote für die großen Leistungsnachweise und aus einer Gesamtnote für die kleinen Leistungsnachweise gebildet. Bei der Bildung der Gesamtnote für die kleinen Leistungsnachweise sind die schriftlichen, mündlichen und ggf. praktischen Leistungen angemessen zu gewichten. In Fächern mit zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 1:1. In Fächern mit mehr als zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 2:1.“",
+          "in_app": "Jahresnote: Vorschlag aus allen Leistungen beider Halbjahre im Notenbaum des 2. Halbjahres, ohne Regler „Anteil 2. Halbjahr“. Das Verhältnis der Bereiche stellst du im Notenbaum ein (grundsätzlich 1:1 bzw. 2:1)."
+        },
+        {
+          "id": "gso-28-2",
+          "title": "§ 28 Abs. 2 GSO",
+          "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
+          "text": "„In Fächern ohne Schulaufgaben ergibt sich die Jahresfortgangsnote aus den kleinen Leistungsnachweisen.“",
+          "in_app": "Ohne Schulaufgaben zählen nur die kleinen Leistungsnachweise."
+        }
+      ]
+    },
+    {
+      "title": "Oberstufe (Jahrgangsstufen 12 und 13)",
+      "norms": [
+        {
+          "id": "gso-29-1",
+          "title": "§ 29 Abs. 1 GSO",
+          "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
+          "text": "„In den Jahrgangsstufen 12 und 13 werden die Leistungen mittels eines Punktesystems bewertet.“",
+          "in_app": "Punkte 0–15 erst ab Jahrgangsstufe 12; Jahrgangsstufe 11 hat noch Noten."
+        },
+        {
+          "id": "gso-29-2",
+          "title": "§ 29 Abs. 2 GSO",
+          "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
+          "text": "„Die Leistungen in den Fächern werden am Ende eines jeden Ausbildungsabschnitts zu einer Halbjahresleistung zusammengefasst … Die Endpunktzahl ergibt sich als Durchschnittswert aus der Punktzahl der Schulaufgabe sowie aus dem Durchschnitt der Punktzahlen der kleinen Leistungsnachweise.“",
+          "in_app": "Schulaufgabe und kleine Leistungsnachweise je zur Hälfte, fest eingestellt. In 13/2 (Fächer mit grundlegendem Anforderungsniveau) und im W-Seminar zählen nur kleine Leistungsnachweise, und eine Aufrundung zur Endpunktzahl 1 ist nicht zulässig – das prüfst du selbst."
+        }
+      ]
+    },
+    {
+      "title": "Gefährdung des Vorrückens",
+      "norms": [
+        {
+          "id": "gso-40-3",
+          "title": "§ 40 Abs. 3 GSO",
+          "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
+          "text": "„Erscheint die Erlaubnis zum Vorrücken gefährdet, so weist die Schule in den Fällen der Abs. 1 und 2 darauf hin. Besteht zusätzlich die Gefahr, dass die Jahrgangsstufe gemäß Art. 53 Abs. 3 BayEUG oder wegen Überschreitens der Höchstausbildungsdauer (Art. 55 Abs. 1 Nr. 6 BayEUG, § 14) nicht mehr wiederholt werden darf, wird auch darauf hingewiesen.“",
+          "in_app": "Fristen-Radar: im 1. Halbjahr Hinweis im Zwischenzeugnis bzw. in der Information über das Notenbild prüfen (Jahrgangsstufen 5 bis 11)."
+        },
+        {
+          "id": "bayeug-75-1",
+          "title": "Art. 75 Abs. 1 BayEUG",
+          "source": "BayEUG · Fassung vom 31.05.2000 · Text gilt ab 02.10.2026",
+          "text": "„Die Schule ist verpflichtet, die Erziehungsberechtigten, bei volljährigen Schülerinnen und Schülern vor Vollendung des 21. Lebensjahres auch die früheren Erziehungsberechtigten, möglichst frühzeitig über wesentliche, die Schülerin oder den Schüler betreffende Vorgänge, insbesondere ein auffallendes Absinken des Leistungsstands, in Textform zu unterrichten. Ist eine Benachrichtigung unterblieben, so kann daraus ein Recht auf Vorrücken nicht hergeleitet werden.“",
+          "in_app": "Fristen-Radar im 2. Halbjahr: keine feste Frist, die Unterrichtung ist fällig, sobald der Abfall auffällt."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "bayscho-anl1-2-5",
+          "title": "BaySchO Anlage 1 Abschnitt 2 Nr. 5",
+          "source": "BaySchO · Bayerische Schulordnung vom 01.07.2016 · Text gilt ab 17.11.2026",
+          "text": "„Im Übrigen werden die gespeicherten Daten spätestens zum 30. September des Schuljahres gelöscht, das dem Schuljahr nachfolgt, in dem die Daten zuletzt verarbeitet wurden, oder in dem die Schülerinnen oder die Schüler, oder das pädagogische Personal oder das Verwaltungspersonal die Schule verlassen.“",
+          "in_app": "Löschfrist: 30. September nach dem Ende des letzten Schuljahres, in dem du die Daten verarbeitet hast. NoKuS erinnert daran."
+        },
+        {
+          "id": "vollzbek-3-2-4",
+          "title": "VollzBek DS – Schulen Nr. 3.2.4",
+          "source": "VollzBek DS – Schulen · Bek. d. StMUK v. 14.07.2022 (BayMBl. Nr. 435)",
+          "text": "„Die Verarbeitung personenbezogener Daten für schulische Zwecke ist grundsätzlich nur auf schulischen Endgeräten zulässig. Soweit kein geeignetes schulisches Endgerät zur Verfügung steht, dürfen personenbezogene Daten ausnahmsweise auf privaten Endgeräten verarbeitet werden. … Private Endgeräte, die dienstlich genutzt werden, sind der Schule anzuzeigen … Die Schule hat Lehrkräfte und sonstiges an der Schule tätiges Personal über die Verpflichtungen nach Satz 3 und Satz 4 zu belehren und diese Belehrung zu dokumentieren.“",
+          "in_app": "Ein privates Gerät nur ausnahmsweise und mit Anzeige an die Schule (keine Genehmigung). Die Selbstdokumentation beschreibt Gerät, Software und Schutzmaßnahmen für die Anzeige."
+        }
+      ]
+    }
+  ]
+}

@@ -29,9 +29,10 @@ pub fn next_label(label: &str) -> String {
 }
 
 /// Wie [`next_label`], aber nach dem Land des alten Schuljahres. In Niedersachsen heißen die
-/// Jahrgänge der Oberstufe 11, 12, 13 (§ 1 VO-GO): „10b“ → „11b“ → „12b“ → „13b“.
+/// Jahrgänge der Oberstufe 11, 12, 13 (§ 1 VO-GO): „10b“ → „11b“ → „12b“ → „13b“; in Bayern
+/// ebenso (Gymnasium G9), dort auch „Q12“ → „Q13“.
 pub fn next_label_for(label: &str, land: &str) -> String {
-    let ni = crate::laender::code(land) == "NI";
+    let ni = matches!(crate::laender::code(land).as_str(), "NI" | "BY");
     let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
     let Some(first) = words.first_mut() else {
         return label.to_string();
@@ -40,6 +41,7 @@ pub fn next_label_for(label: &str, land: &str) -> String {
     let next = match up.as_str() {
         "EF" => Some("Q1".to_string()),
         "Q1" => Some("Q2".to_string()),
+        "Q12" if ni => Some("Q13".to_string()),
         _ => {
             let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
             let rest = &first[digits.len()..];
@@ -264,6 +266,10 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch eA", "NI"), "13 Deutsch eA");
         assert_eq!(next_label_for("13 Deutsch eA", "NI"), "13 Deutsch eA");
         assert_eq!(next_label_for("10b Deutsch", "NRW"), "EF Deutsch");
+        // Bayern (G9): 10 → 11 → 12 → 13, Q12 → Q13
+        assert_eq!(next_label_for("10a Deutsch", "BY"), "11a Deutsch");
+        assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
+        assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }
 
     fn p(l: &str, f: &str) -> ImportPerson {

@@ -38,7 +38,8 @@ pub const LAENDER: [(&str, &str); 16] = [
 
 /// Länder, deren Rechtsregeln (Fristen, Rechtstexte) wörtlich geprüft in NoKuS stehen.
 /// NI: geprüft am 08.12.2026 an NI-VORIS (`10 Recherche/Rechtsregeln Niedersachsen.md`).
-pub const LEGAL_CHECKED: [&str; 2] = ["NW", "NI"];
+/// BY: geprüft am 08.12.2026 an BAYERN.RECHT, Gymnasium (`10 Recherche/Rechtsregeln Bayern.md`).
+pub const LEGAL_CHECKED: [&str; 3] = ["NW", "NI", "BY"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -378,6 +379,8 @@ pub enum Stage {
 
 /// Stufe aus dem Namen: NRW „EF“, „Q1“, „Q2“; Niedersachsen zusätzlich „11“ (Einführungsphase,
 /// § 9 VO-GO) sowie „12“ und „13“ (Qualifikationsphase), auch mit Klassenbuchstaben („11b“).
+/// Bayern (Gymnasium): „12“, „13“, „Q12“, „Q13“ sind Qualifikationsphase (§ 29 GSO); die
+/// Jahrgangsstufe 11 wird wie die Sek I mit Noten bewertet (§§ 28, 39, 40 GSO).
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
     if up.starts_with("EF") {
@@ -387,15 +390,13 @@ pub fn stage(land: &str, label: &str) -> Stage {
         return Stage::Qualifikation;
     }
     let first = up.split_whitespace().next().unwrap_or_default();
-    if code(land) == "NI" {
-        let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
-        let rest = &first[digits.len()..];
-        if rest.chars().all(|c| c.is_ascii_alphabetic()) {
-            match digits.as_str() {
-                "11" => return Stage::Einfuehrung,
-                "12" | "13" => return Stage::Qualifikation,
-                _ => {}
-            }
+    let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let rest = &first[digits.len()..];
+    if rest.chars().all(|c| c.is_ascii_alphabetic()) {
+        match (code(land).as_str(), digits.as_str()) {
+            ("NI", "11") => return Stage::Einfuehrung,
+            ("NI" | "BY", "12" | "13") => return Stage::Qualifikation,
+            _ => {}
         }
     }
     Stage::SekI
@@ -576,7 +577,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("BY"));
+        assert!(!legal_checked("HE"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -591,6 +592,11 @@ mod tests {
         assert_eq!(stage("NI", "10c Deutsch"), Stage::SekI);
         assert_eq!(stage("NI", "Q1 Deutsch"), Stage::Qualifikation);
         assert!(legal_checked("NI") && !legal_checked("HB"));
+        // Bayern: 11 mit Noten wie Sek I, Punkte ab 12 (§§ 28, 29 GSO)
+        assert_eq!(stage("BY", "11a Deutsch"), Stage::SekI);
+        assert_eq!(stage("BY", "12 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("BY", "Q13 Geschichte"), Stage::Qualifikation);
+        assert!(legal_checked("BY"));
     }
 
     #[test]

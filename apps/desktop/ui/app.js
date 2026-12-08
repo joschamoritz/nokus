@@ -905,7 +905,10 @@ async function renderYear() {
   const share = o.share ? `Anteil 2. Halbjahr: ${Math.round(o.share[0] * 100)} % (festgelegt am ${dateDe(o.share[1])})` : "Anteil 2. Halbjahr noch nicht festgelegt.";
   $("#view").replaceChildren(
     el("div", { class: "list" }, el("p", { class: "note" }, el("strong", {}, o.norm_title), el("br"), o.norm_text),
-      el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0]) }, o.share ? "Ändern …" : "Festlegen …")), el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
+      o.uses_share
+        ? el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0]) }, o.share ? "Ändern …" : "Festlegen …"))
+        : el("p", {}, "Vorschlag aus allen Leistungen beider Halbjahre (Zeile anklicken für die Rechnung)."),
+      el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
     el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. Halbjahr"),
       el("th", {}, "2. Halbjahr"), el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)));
 }

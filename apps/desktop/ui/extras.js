@@ -342,6 +342,9 @@ async function selfDocFields(doc) {
 
 async function renderRetention() {
   const [groups, log, pseudonyms] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log"), call("pseudonyms_on", {})]);
+  // Regel nach dem Land des aktuellen Schuljahres (jede Frist rechnet der Kern nach ihrem eigenen Schuljahr)
+  const sy = (await call("school_years").catch(() => [])).find((x) => x.id === yearId());
+  const rule = await call("retention_rule", { land: sy?.land ?? "NRW" });
   const due = groups.filter((g) => g.due).reduce((n, g) => n + g.persons, 0);
   const result = el("p", { class: "toastline" });
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
@@ -352,7 +355,7 @@ async function renderRetention() {
           g.courses.length ? el("div", { class: "muted small" }, g.courses.join(", ")) : null),
         el("span", { class: `badge${g.due ? " over" : g.soon ? " soonb" : ""}` }, g.due ? "fällig" : g.soon ? "bald fällig" : `Frist ${dateDe(g.deadline)}`)))
         : el("p", { class: "muted" }, "Keine Personen gespeichert."),
-      el("p", { class: "muted small" }, "Gelöscht wird ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.")),
+      el("p", { class: "muted small" }, rule.text)),
     due ? section("Löschen",
       el("button", { class: "danger", onclick: async () => {
         if (!confirm(`${due} Personen endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;

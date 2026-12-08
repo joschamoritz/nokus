@@ -133,6 +133,8 @@ struct DeadlinesSection: View {
                 } footer: {
                     Text(LandNames.code(land) == "NI"
                          ? "NoKuS erinnert nur. Ob die Versetzung gefährdet ist, entscheidet die Konferenz (EB-WeSchVO Nr. 2.7)."
+                         : LandNames.code(land) == "BY"
+                         ? "NoKuS erinnert nur. In Bayern gibt es im 2. Halbjahr keine feste Frist: Die Schule unterrichtet „möglichst frühzeitig“ (Art. 75 Abs. 1 BayEUG)."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             }
@@ -147,6 +149,9 @@ struct DeadlinesSection: View {
     private func normId(_ i: DeadlineInfo) -> String {
         if LandNames.code(land) == "NI" {
             return i.norm.contains("2.8") ? "eb-weschvo-2-8" : "eb-weschvo-2-7"
+        }
+        if LandNames.code(land) == "BY" {
+            return i.kind == "mahnung" ? "bayeug-75-1" : "gso-40-3"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

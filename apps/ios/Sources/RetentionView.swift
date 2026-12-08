@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Löschfristen nach § 9 Abs. 2 VO-DV I: Überblick, Löschen auf Knopfdruck, Protokoll.
+/// Löschfristen nach dem Recht des Landes (NRW: § 9 Abs. 2 VO-DV I): Überblick, Löschen auf
+/// Knopfdruck, Protokoll.
 /// Als „zuletzt unterrichtet“ gilt das Ende des Schuljahres (einheitlich für alle).
 struct RetentionView: View {
     let model: AppModel
@@ -39,7 +40,8 @@ struct RetentionView: View {
             } header: {
                 Text("Fristen")
             } footer: {
-                Text("Gelöscht wird ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.")
+                // Regel nach dem Land des Schuljahres (Text aus dem Kern, wie am PC)
+                Text(retentionRule(land: model.schoolYear?.land ?? "NRW").text)
             }
             if dueCount > 0 {
                 Section {

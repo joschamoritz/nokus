@@ -288,7 +288,7 @@ private struct TodayView: View {
                 } header: {
                     Text("Datenschutz")
                 } footer: {
-                    Text("§ 9 Abs. 2 VO-DV I – die Daten müssen jetzt gelöscht werden.")
+                    Text("\(retentionRule(land: model.schoolYear?.land ?? "NRW").norm) – die Daten müssen jetzt gelöscht werden.")
                 }
             }
             // Fristen stehen unter „Offen“ (20 Konzept/Offen.md); hier nur der Hinweis

@@ -419,19 +419,22 @@ impl Store {
 
     /// Gewicht eines Bereichs (nicht bei durch Vorschrift gesperrten Gewichten).
     pub fn set_node_weight(&mut self, node: Uuid, weight: f64) -> Result<(), CoreError> {
-        let locked: i64 = self
+        let (locked, course): (i64, String) = self
             .conn()
             .query_row(
-                "SELECT locked FROM grade_node WHERE id = ?1",
+                "SELECT locked, course FROM grade_node WHERE id = ?1",
                 [node.to_string()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
             .ok_or_else(|| data("Bereich nicht gefunden."))?;
         if locked != 0 {
-            return Err(data(
-                "Dieses Gewicht ist vorgeschrieben (NRW · § 13 Abs. 1 APO-GOSt: Klausuren und sonstige Mitarbeit gleichwertig).",
-            ));
+            let by = self.course_land(pu(&course)?)? == "BY";
+            return Err(data(if by {
+                "Dieses Gewicht ist vorgeschrieben (Bayern · § 29 Abs. 2 GSO: Endpunktzahl aus Schulaufgabe und kleinen Leistungsnachweisen je zur Hälfte)."
+            } else {
+                "Dieses Gewicht ist vorgeschrieben (NRW · § 13 Abs. 1 APO-GOSt: Klausuren und sonstige Mitarbeit gleichwertig)."
+            }));
         }
         if !(0.0..=100.0).contains(&weight) {
             return Err(data("Gewicht zwischen 0 und 100 %."));
@@ -670,6 +673,113 @@ impl Store {
             rows,
             colors,
         })
+    }
+
+    /// Rechnung über das ganze Schuljahr (Bayern, Jahresfortgangsnote nach § 28 GSO): alle
+    /// Leistungen beider Halbjahre und alle Eindrücke des Jahres im Notenbaum des 2. Halbjahres.
+    /// Leistungen des 1. Halbjahres zählen in dem Bereich mit gleichem Namen (und gleichem
+    /// übergeordnetem Bereich); gibt es ihn im 2. Halbjahr nicht, zählen sie nicht. Liefert je
+    /// Person die Rechnung und die Zahl nicht zuordenbarer Leistungen.
+    pub fn year_evaluations(
+        &mut self,
+        course: Uuid,
+        today: Date,
+    ) -> Result<(Vec<(Uuid, Evaluation)>, usize), CoreError> {
+        self.ensure_gradebook(course, 1)?;
+        self.ensure_gradebook(course, 2)?;
+        let periods = self.periods_for(course)?;
+        let (Some((start, _)), Some((_, end))) = (periods.range(1, 0), periods.range(2, 0)) else {
+            return Ok((Vec::new(), 0));
+        };
+        let curve: String = self.conn().query_row(
+            "SELECT curve FROM grade_book WHERE course = ?1 AND half = 2",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        let curve: Curve = serde_json::from_str(&curve).map_err(data)?;
+        let nodes2 = self.nodes(course, 2)?;
+        let nodes1 = self.nodes(course, 1)?;
+        let path = |nodes: &[Node], n: &Node| -> String {
+            let parent = n
+                .parent
+                .and_then(|p| nodes.iter().find(|x| x.id == p))
+                .map(|p| p.label.clone())
+                .unwrap_or_default();
+            format!("{parent}/{}", n.label)
+        };
+        let mut to2: HashMap<Uuid, Uuid> = HashMap::new();
+        for n in &nodes1 {
+            let p = path(&nodes1, n);
+            if let Some(m) = nodes2.iter().find(|m| path(&nodes2, m) == p) {
+                to2.insert(n.id, m.id);
+            }
+        }
+        let mut plain: Vec<Assessment> = Vec::new();
+        let mut unmapped = 0;
+        for (mut a, _) in self.assessments_of(course, 1)? {
+            match to2.get(&a.node) {
+                Some(n) => {
+                    a.node = *n;
+                    plain.push(a);
+                }
+                None => unmapped += 1,
+            }
+        }
+        plain.extend(self.assessments_of(course, 2)?.into_iter().map(|(a, _)| a));
+        let key = GradingKey::deutsch_sek1();
+        let mut impressions: HashMap<Uuid, Vec<String>> = HashMap::new();
+        {
+            let mut st = self.conn().prepare(
+                "SELECT i.person, i.value FROM impression i JOIN lesson l ON l.id = i.lesson
+                 WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 ORDER BY l.date, l.start",
+            )?;
+            let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (p, v) = row?;
+                impressions.entry(pu(&p)?).or_default().push(v);
+            }
+        }
+        let mut scores: HashMap<Uuid, HashMap<Uuid, (String, ScoreStatus)>> = HashMap::new();
+        {
+            let mut st = self.conn().prepare(
+                "SELECT s.assessment, s.person, s.raw, s.status FROM score s
+                 JOIN assessment a ON a.id = s.assessment JOIN grade_node g ON g.id = a.node
+                 WHERE g.course = ?1",
+            )?;
+            let rows = st.query_map([course.to_string()], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (a, p, raw, status) = row?;
+                scores
+                    .entry(pu(&p)?)
+                    .or_default()
+                    .insert(pu(&a)?, (raw, status_from(&status)));
+            }
+        }
+        let mut out = Vec::new();
+        for m in self.members(course, today.clamp(start, end))? {
+            let imps = impressions.remove(&m.person_id).unwrap_or_default();
+            let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
+            let imp = evaluate_impressions(&symbols, &curve);
+            let own = scores.remove(&m.person_id).unwrap_or_default();
+            let ev = evaluate(
+                &nodes2,
+                &plain,
+                &|a| own.get(&a).cloned(),
+                imp.as_ref(),
+                &key,
+            );
+            out.push((m.person_id, ev));
+        }
+        Ok((out, unmapped))
     }
 
     /// Notenspiegel einer Leistung: Verteilung auf die Notenstufen 1–6, Durchschnitt,

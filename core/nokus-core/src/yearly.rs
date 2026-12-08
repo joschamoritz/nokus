@@ -38,6 +38,9 @@ pub struct YearRow {
 pub struct YearOverview {
     /// Nur Sek I und EF; in der Q-Phase gilt das Halbjahresprinzip
     pub applicable: bool,
+    /// Ob der Regler „Anteil 2. Halbjahr“ gilt (nicht in Bayern: Jahresfortgangsnote aus allen
+    /// Leistungsnachweisen des Schuljahres, § 28 GSO)
+    pub uses_share: bool,
     /// Anteil des 2. Halbjahres und Datum der Festlegung
     pub share: Option<(f64, Date)>,
     pub norm_title: String,
@@ -133,7 +136,15 @@ impl Store {
         )?;
         let land = self.course_land(course)?;
         let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
-        let (norm_title, norm_text) = if land == "NI" {
+        let by = land == "BY";
+        let (norm_title, norm_text) = if by {
+            // Bayern: Jahresfortgangsnote aus allen Leistungsnachweisen des Schuljahres, kein
+            // Halbjahresanteil. Gerechnet wird im Notenbaum des 2. Halbjahres.
+            (
+                "Bayern · § 28 Abs. 1 GSO, Art. 52 Abs. 3 BayEUG".to_string(),
+                "„In Fächern mit Schulaufgaben wird die Jahresfortgangsnote aus einer Gesamtnote für die großen Leistungsnachweise und aus einer Gesamtnote für die kleinen Leistungsnachweise gebildet. … In Fächern mit zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 1:1. In Fächern mit mehr als zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 2:1.“ Die Jahresnote entsteht aus allen Leistungsnachweisen des Schuljahres; gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. Die Gesamtleistung bewertet die Lehrkraft „in pädagogischer Verantwortung“ (Art. 52 Abs. 3 BayEUG).".to_string(),
+            )
+        } else if land == "NI" {
             // Niedersachsen: Berichtszeitraum ist das ganze Schuljahr, nicht vorrangig das
             // 2. Halbjahr; ein Anteil von 1/2 entspricht dem Wortlaut am ehesten.
             (
@@ -181,6 +192,15 @@ impl Store {
             }
         }
         let key = GradingKey::deutsch_sek1();
+        let (mut whole, unmapped) = if by && applicable {
+            let (evs, unmapped) = self.year_evaluations(course, today)?;
+            (
+                evs.into_iter().collect::<std::collections::HashMap<_, _>>(),
+                unmapped,
+            )
+        } else {
+            (std::collections::HashMap::new(), 0)
+        };
         let mut rows = Vec::new();
         for r in &b2.rows {
             let half1 = b1
@@ -195,41 +215,66 @@ impl Store {
             let h2 = h2_set.or(r.evaluation.value);
             let h1 = half1.as_deref().and_then(grades::parse_tendency);
             let mut explanation = Vec::new();
-            let proposal = match (share, h1, h2) {
-                (Some((s, on)), Some(a), Some(b)) => {
-                    let v = s * b + (1.0 - s) * a;
-                    explanation.push(format!(
-                        "2. Halbjahr {} ({}) × {} + Halbjahreszeugnis {} × {} = {}",
-                        fmt2(b),
-                        if h2_set.is_some() {
-                            "gesetzt"
-                        } else {
-                            "Vorschlag"
-                        },
-                        pct(s),
-                        fmt2(a),
-                        pct(1.0 - s),
-                        fmt2(v)
-                    ));
-                    explanation.push(format!(
-                        "Anteil von dir festgelegt am {}.{}.{}",
-                        on.day(),
-                        on.month() as u8,
-                        on.year()
-                    ));
-                    Some(grades::propose_tendency(v))
+            let proposal = if by {
+                match whole
+                    .remove(&r.person_id)
+                    .and_then(|ev| ev.value.map(|v| (v, ev.explanation)))
+                {
+                    Some((v, lines)) => {
+                        explanation.push(format!(
+                            "Alle Leistungsnachweise des Schuljahres (beide Halbjahre): {}",
+                            fmt2(v)
+                        ));
+                        explanation.extend(lines);
+                        if unmapped > 0 {
+                            explanation.push(format!(
+                                "{unmapped} Leistung(en) des 1. Halbjahres ohne gleichnamigen Bereich im 2. Halbjahr – nicht eingerechnet"
+                            ));
+                        }
+                        Some(grades::propose_tendency(v))
+                    }
+                    None => {
+                        explanation.push("Noch keine Leistungsnachweise im Schuljahr".into());
+                        None
+                    }
                 }
-                (None, _, _) => {
-                    explanation.push("Anteil des 2. Halbjahres noch nicht festgelegt".into());
-                    None
-                }
-                (_, None, _) => {
-                    explanation.push("Halbjahresnote (1. Halbjahr) nicht gesetzt".into());
-                    None
-                }
-                (_, _, None) => {
-                    explanation.push("2. Halbjahr noch ohne Wert".into());
-                    None
+            } else {
+                match (share, h1, h2) {
+                    (Some((s, on)), Some(a), Some(b)) => {
+                        let v = s * b + (1.0 - s) * a;
+                        explanation.push(format!(
+                            "2. Halbjahr {} ({}) × {} + Halbjahreszeugnis {} × {} = {}",
+                            fmt2(b),
+                            if h2_set.is_some() {
+                                "gesetzt"
+                            } else {
+                                "Vorschlag"
+                            },
+                            pct(s),
+                            fmt2(a),
+                            pct(1.0 - s),
+                            fmt2(v)
+                        ));
+                        explanation.push(format!(
+                            "Anteil von dir festgelegt am {}.{}.{}",
+                            on.day(),
+                            on.month() as u8,
+                            on.year()
+                        ));
+                        Some(grades::propose_tendency(v))
+                    }
+                    (None, _, _) => {
+                        explanation.push("Anteil des 2. Halbjahres noch nicht festgelegt".into());
+                        None
+                    }
+                    (_, None, _) => {
+                        explanation.push("Halbjahresnote (1. Halbjahr) nicht gesetzt".into());
+                        None
+                    }
+                    (_, _, None) => {
+                        explanation.push("2. Halbjahr noch ohne Wert".into());
+                        None
+                    }
                 }
             };
             rows.push(YearRow {
@@ -250,6 +295,7 @@ impl Store {
         }
         Ok(YearOverview {
             applicable,
+            uses_share: !by,
             share,
             norm_title,
             norm_text,
@@ -343,6 +389,68 @@ mod tests {
         assert!(o.norm_title.contains("AbSZRdErl Nr. 3.1"));
         // Einführungsphase in Punkten: Halbjahresprinzip wie in der Oberstufe
         assert!(!s.year_overview(e.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn bayern_jahresfortgangsnote_aus_beiden_halbjahren() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[6; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BY",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 15)).unwrap();
+        let c = s.create_course(y.id, "7a Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[ImportPerson {
+                last_name: "Muster".into(),
+                first_name: "Anna".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 06 - 20);
+        let node = |s: &mut Store, half: u8| {
+            s.gradebook(c.id, half, 0, today)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let n1 = node(&mut s, 1);
+        let n2 = node(&mut s, 2);
+        let sa1 = s
+            .add_assessment(n1, "SA 1", date!(2026 - 11 - 10), Scale::GradesTendency)
+            .unwrap();
+        let sa2 = s
+            .add_assessment(n2, "SA 2", date!(2027 - 05 - 10), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(sa1, anna, "2", ScoreStatus::Value).unwrap();
+        s.set_score(sa2, anna, "4", ScoreStatus::Value).unwrap();
+
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 28 Abs. 1 GSO"));
+        let r = &o.rows[0];
+        // beide Schulaufgaben zählen gleich: (2 + 4) / 2 = 3,0
+        assert_eq!(r.proposal.as_ref().unwrap().label, "3");
+        assert!(r.explanation[0].contains("beide Halbjahre"));
+        // ohne gesetzte Halbjahresnote und ohne Regler trotzdem ein Vorschlag
+        assert!(r.half1.is_none() && o.share.is_none());
+
+        // Oberstufe 12/13: Halbjahresleistungen, keine Jahresnote
+        let q = s.create_course(y.id, "Q12 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 
     #[test]

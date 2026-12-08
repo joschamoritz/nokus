@@ -34,6 +34,10 @@ pub struct LegalBasis {
 /// Niedersachsen, wörtlich geprüft am 08.12.2026 (`10 Recherche/Rechtsregeln Niedersachsen.md`).
 const DATA_NI: &str = include_str!("../data/legal_ni.json");
 
+/// Bayern (Gymnasium: BayEUG, GSO, BaySchO, VollzBek DS – Schulen), wörtlich geprüft am
+/// 08.12.2026 (`10 Recherche/Rechtsregeln Bayern.md`).
+const DATA_BY: &str = include_str!("../data/legal_by.json");
+
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
     serde_json::from_str(DATA).expect("legal_nrw.json ist gültig (Test)")
@@ -44,6 +48,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
     match crate::laender::code(land).as_str() {
         "NW" => Some(legal_basis()),
         "NI" => Some(serde_json::from_str(DATA_NI).expect("legal_ni.json ist gültig (Test)")),
+        "BY" => Some(serde_json::from_str(DATA_BY).expect("legal_by.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -71,6 +76,32 @@ mod tests {
             .iter()
             .all(|n| !n.text.is_empty() && !n.source.is_empty()));
         assert!(!norms.iter().any(|n| n.in_app.contains("Geplant")));
+    }
+
+    #[test]
+    fn bayern_gymnasium() {
+        let b = legal_basis_for("BY").unwrap();
+        assert!(b.note.contains("Gymnasien in Bayern"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "gso-40-3",
+            "bayeug-75-1",
+            "gso-28-1",
+            "gso-29-2",
+            "bayeug-52-3",
+            "bayscho-anl1-2-5",
+            "vollzbek-3-2-4",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
     }
 
     #[test]

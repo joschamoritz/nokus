@@ -2536,6 +2536,8 @@ pub struct YearRowInfo {
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct YearOverviewInfo {
     pub applicable: bool,
+    /// false in Bayern: kein Regler, Vorschlag aus allen Leistungen des Schuljahres
+    pub uses_share: bool,
     /// Anteil 2. Halbjahr (0,5 … 0,667), leer = noch nicht festgelegt
     pub share: Option<f64>,
     pub share_set_on: Option<String>,
@@ -2716,6 +2718,7 @@ impl NokusStore {
         let o = self.lock()?.year_overview(id(&course_id)?, date(&today)?)?;
         Ok(YearOverviewInfo {
             applicable: o.applicable,
+            uses_share: o.uses_share,
             share: o.share.map(|s| s.0),
             share_set_on: o.share.map(|s| s.1.to_string()),
             norm_title: o.norm_title,
@@ -3885,6 +3888,25 @@ pub fn legal_basis() -> LegalBasisInfo {
 #[uniffi::export]
 pub fn legal_basis_for(land: String) -> Option<LegalBasisInfo> {
     nokus_core::legal::legal_basis_for(&land).map(legal_info)
+}
+
+/// Regel zur Löschfrist des Landes für die Oberfläche.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct RetentionRuleInfo {
+    /// Kurze Normangabe, z. B. „§ 9 Abs. 2 VO-DV I“
+    pub norm: String,
+    /// Erklärung in einem Absatz
+    pub text: String,
+}
+
+/// Löschfrist-Regel des Landes (Kürzel wie im Schuljahr); ungeprüfte Länder: NRW-Regel mit Hinweis.
+#[uniffi::export]
+pub fn retention_rule(land: String) -> RetentionRuleInfo {
+    let (norm, text) = nokus_core::retention::rule_for_land(&land);
+    RetentionRuleInfo {
+        norm: norm.into(),
+        text: text.into(),
+    }
 }
 
 fn legal_info(b: nokus_core::legal::LegalBasis) -> LegalBasisInfo {

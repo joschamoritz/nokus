@@ -22,9 +22,15 @@ struct YearGradeSheet: View {
                         Section {
                             Text(o.normTitle).font(.footnote.weight(.semibold))
                             Text(o.normText).font(.footnote)
-                            Text("Die Gewichtung ist deine pädagogische Entscheidung. Die Vorschrift nennt kein Verhältnis.")
-                                .font(.footnote.weight(.medium))
+                            if o.usesShare {
+                                Text("Die Gewichtung ist deine pädagogische Entscheidung. Die Vorschrift nennt kein Verhältnis.")
+                                    .font(.footnote.weight(.medium))
+                            } else {
+                                Text("Vorschlag aus allen Leistungen beider Halbjahre. Tippe eine Zeile an, um die Rechnung zu sehen.")
+                                    .font(.footnote.weight(.medium))
+                            }
                         }
+                        if o.usesShare {
                         Section {
                             HStack {
                                 Text("Anteil 2. Halbjahr")
@@ -43,6 +49,7 @@ struct YearGradeSheet: View {
                             }
                         } footer: {
                             Text("Unter 1/2 wäre das 2. Halbjahr nicht mehr Grundlage, über 2/3 würde das 1. Halbjahr kaum noch berücksichtigt (eigene Auslegung als Leitplanke).")
+                        }
                         }
                         Section("Jahresnoten") {
                             ForEach(o.rows, id: \.personId) { r in

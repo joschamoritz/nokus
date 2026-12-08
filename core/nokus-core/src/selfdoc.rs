@@ -169,12 +169,22 @@ impl Store {
         let ni = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "NI");
+        // Bayern: Anzeige nach VollzBek DS – Schulen Nr. 3.2.4 statt Genehmigung
+        let by = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == "BY");
         let ipad = input.lock_minutes.is_some();
 
         let mut sections = Vec::new();
 
-        let mut s = section("1. Angaben zur Genehmigung");
-        if ni {
+        let mut s = section(if by {
+            "1. Angaben zur Anzeige"
+        } else {
+            "1. Angaben zur Genehmigung"
+        });
+        if by {
+            s.paragraphs.push("Anlage zur Anzeige eines dienstlich genutzten privaten Endgeräts an die Schule (VollzBek DS – Schulen Nr. 3.2.4). Private Endgeräte sind nur ausnahmsweise zulässig, „soweit kein geeignetes schulisches Endgerät zur Verfügung steht“. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        } else if ni {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             if ipad {
                 s.paragraphs.push("Achtung: Nach PDVLKRdErl Nr. 1.1 ist „die Speicherung personenbezogener Daten auf dem Festspeicher privater mobiler Endgeräte (Smartphones und Tablets) … nicht zulässig“. NoKuS speichert am iPad lokal. Auf einem privaten iPad ist die Nutzung in Niedersachsen daher nicht genehmigungsfähig; diese Anlage passt nur für ein dienstliches iPad nach den Regeln der Schule oder für den PC.".into());
@@ -195,7 +205,7 @@ impl Store {
             ),
             (
                 "Verantwortlich".into(),
-                if ni {
+                if ni || by {
                     "die Schule, vertreten durch die Schulleitung".into()
                 } else {
                     "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
@@ -212,7 +222,9 @@ impl Store {
         sections.push(s);
 
         let mut s = section("2. Zweck der Verarbeitung");
-        if ni {
+        if by {
+            s.paragraphs.push("Vorbereitung, Durchführung und Korrektur von Leistungsnachweisen (BaySchO Anlage 1 Abschnitt 2 Nr. 1 Satz 2 Buchst. c), Dokumentation von Absenzen und Vermerke über Hinweise bei Gefährdung des Vorrückens (§ 40 Abs. 3 GSO, Art. 75 Abs. 1 BayEUG) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+        } else if ni {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen nach § 50 Abs. 4 SchulG in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist zur Aufgabenerfüllung der Lehrkraft erforderlich (§ 2 Abs. 2 Satz 2 VO-DV I).".into());
@@ -295,6 +307,23 @@ impl Store {
                 };
             }
         }
+        if by {
+            // Geprüft sind die Kategorien 3.3.2.3 (Leistungsdaten, u. a. „Gefährdung des
+            // Vorrückens“) und 3.3.2.5 (Absenzen); übrige Zuordnungen sind zur Prüfung markiert.
+            s.heading = "4. Datenarten (BaySchO Anlage 1 Abschnitt 2)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen im Rahmen der Datenkategorien von Anlage 1 Abschnitt 2 („Pädagogische Tätigkeit“):".into()];
+            for row in &mut s.rows {
+                row.1 = if row.0.starts_with("Leistungsbewertungen") {
+                    "Nr. 3.3.2.3 (Leistungsdaten)".into()
+                } else if row.0.starts_with("Fehlzeiten") {
+                    "Nr. 3.3.2.5 (Absenzen)".into()
+                } else if row.0.starts_with("Vermerke") {
+                    "Nr. 3.3.2.3 („Gefährdung des Vorrückens“)".into()
+                } else {
+                    "Anlage 1 Abschnitt 2 – Nummer mit der Schulleitung prüfen".into()
+                };
+            }
+        }
         sections.push(s);
 
         let mut s = section("5. Empfänger und Weitergabe");
@@ -306,7 +335,11 @@ impl Store {
             s.rows
                 .push((dv.label.clone(), owner_line(&dv.owner, &dv.name)));
         }
-        s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        if by {
+            s.after.push("Bayern: Ein privates Gerät ist der Schule anzuzeigen und nur zulässig, wenn kein geeignetes schulisches Endgerät zur Verfügung steht, die Datenschutz-Geschäftsordnung der Schule die Abläufe regelt und die technisch-organisatorischen Mindestvorgaben des Staatsministeriums eingehalten werden; die Schule belehrt darüber und dokumentiert die Belehrung (VollzBek DS – Schulen Nr. 3.2.4). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        } else {
+            s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        }
         if ni {
             s.after.push("Niedersachsen: Auf privaten Smartphones und Tablets dürfen keine personenbezogenen Daten gespeichert werden (PDVLKRdErl Nr. 1.1). Ein privates iPad mit NoKuS ist deshalb nicht genehmigungsfähig, ein privater PC mit Genehmigung schon.".into());
         }
@@ -323,7 +356,9 @@ impl Store {
                     input.cloud_service.clone()
                 };
                 s.paragraphs.push(format!("Abgleich über einen Cloud-Ordner ({service}). Dort liegen nur Ende-zu-Ende verschlüsselte Pakete (X25519, XChaCha20-Poly1305); der Anbieter kann sie nicht lesen. Dateinamen enthalten nur zufällige Gerätekennungen."));
-                if ni {
+                if by {
+                    s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung im Rahmen der Datenschutz-Geschäftsordnung der Schule (VollzBek DS – Schulen Nr. 2, 3.2.4); der Dienst ist in dieser Anzeige genannt.".into());
+                } else if ni {
                     s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else {
                     s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
@@ -332,7 +367,9 @@ impl Store {
         }
         sections.push(s);
 
-        let mut s = section(if ni {
+        let mut s = section(if by {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, VollzBek DS – Schulen Nr. 3.2.4)"
+        } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
         } else {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 5 VO-DV I)"
@@ -384,9 +421,22 @@ impl Store {
             "Eigenes Benutzerkonto; andere Personen haben keinen Zugang".into(),
             "Verlust oder Vorfall wird der Schulleitung unverzüglich gemeldet; die Kopplung wird am anderen Gerät aufgehoben".into(),
         ];
+        if by {
+            s.paragraphs.push("Maßgeblich sind die technisch-organisatorischen Mindestvorgaben des Staatsministeriums für private Endgeräte (km.bayern.de); die Liste unten ersetzt sie nicht.".into());
+        }
         sections.push(s);
 
-        let mut s = if ni {
+        let mut s = if by {
+            let mut s = section("9. Löschfristen (BaySchO Anlage 1 Abschnitt 2 Nr. 5)");
+            s.paragraphs.push("Die Daten werden spätestens zum 30. September des Schuljahres gelöscht, das dem Schuljahr nachfolgt, in dem sie zuletzt verarbeitet wurden; Sicherungsdateien und Exporte eingeschlossen. Als Zeitpunkt gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    de(crate::retention::deadline_for_land(y.end, "BY"))
+                ));
+            }
+            s
+        } else if ni {
             let mut s = section("9. Löschfristen (PDVLKRdErl Nr. 4.3)");
             s.paragraphs.push("Die Daten werden nur so lange gespeichert, wie die Lehrkraft die Schülerin oder den Schüler unterrichtet, und danach gelöscht; Sicherungsdateien und Exporte eingeschlossen. Als Ende gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
             if let Some(y) = &year {
@@ -411,7 +461,9 @@ impl Store {
         sections.push(s);
 
         let mut s = section("10. Rechte der Betroffenen");
-        s.paragraphs.push(if ni {
+        s.paragraphs.push(if by {
+            "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+        } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else {
             "Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -433,13 +485,22 @@ impl Store {
                 },
                 sign.clone(),
             ),
-            ("Genehmigt (Schulleitung)".into(), sign),
+            (
+                if by {
+                    "Anzeige zur Kenntnis genommen (Schulleitung)".into()
+                } else {
+                    "Genehmigt (Schulleitung)".into()
+                },
+                sign,
+            ),
         ];
         sections.push(s);
 
         Ok(SelfDoc {
             title: "Selbstdokumentation NoKuS".into(),
-            subtitle: if ni {
+            subtitle: if by {
+                "Anlage zur Anzeige nach VollzBek DS – Schulen Nr. 3.2.4 (Bayern)".into()
+            } else if ni {
                 "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
             } else {
                 "Anlage zur Genehmigung nach § 2 Abs. 2 VO-DV I (Nordrhein-Westfalen)".into()
@@ -555,6 +616,27 @@ mod tests {
         let d = s.self_documentation(&pc).unwrap();
         assert_eq!(d.sections[0].paragraphs.len(), 1);
         assert!(d.sections[5].after.iter().any(|p| p.contains("Nr. 1.1")));
+    }
+
+    #[test]
+    fn bayern_anzeige_statt_genehmigung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'BY'", [])
+            .unwrap();
+        let end = s.school_years().unwrap()[0].end;
+        let d = s.self_documentation(&input("off")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("Bayern") && d.subtitle.contains("Anzeige"));
+        assert!(!text.contains("VO-DV"), "NRW-Norm in der BY-Fassung");
+        assert!(!text.contains("PDVLKRdErl"), "NI-Norm in der BY-Fassung");
+        assert!(!text.contains("Genehmigt"));
+        assert!(text.contains("Nr. 3.3.2.3") && text.contains("Nr. 3.3.2.5"));
+        assert!(text.contains(&de(crate::retention::deadline_for_land(end, "BY"))));
+        // kein Tablet-Verbot wie in Niedersachsen: nur ein Absatz in Abschnitt 1
+        assert_eq!(d.sections[0].paragraphs.len(), 1);
     }
 
     #[test]
