@@ -21,6 +21,11 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+        excludes:
+          - PrivacyInfo.xcprivacy
+      # Privacy Manifest (App Store, Required Reason APIs) ausdrücklich als Ressource
+      - path: Sources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Generated/Swift
     dependencies:
       - framework: Generated/NokusCore.xcframework

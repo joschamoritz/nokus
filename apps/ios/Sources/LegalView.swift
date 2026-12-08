@@ -22,6 +22,75 @@ enum LegalNorms {
     }
 }
 
+/// Öffentliche Seiten zu NoKuS (in App Store Connect dieselben Adressen eintragen).
+/// Vor der Einreichung müssen beide Seiten erreichbar sein (Guideline 2.1(a)).
+enum AppLinks {
+    static let privacy = URL(string: "https://signifikation.de/nokus/datenschutz")!
+    static let support = URL(string: "https://signifikation.de/nokus/")!
+}
+
+/// Einstellungen → Datenschutzerklärung, ohne Internet lesbar.
+/// Gleicher Inhalt wie die Online-Fassung (AppLinks.privacy); bei Änderungen beide angleichen
+/// (Entwurf: 40 Planung/App Store/Datenschutzerklärung.md).
+struct PrivacyPolicyView: View {
+    private static let sections: [(String, [String])] = [
+        ("Kurz gesagt", [
+            "NoKuS sammelt keine Daten. Es gibt kein Konto, keinen Server des Anbieters, keine Werbung, kein Tracking und keine Analyse. Alles, was du in NoKuS einträgst, bleibt verschlüsselt auf deinen eigenen Geräten. Der Anbieter der App kann deine Daten weder sehen noch abrufen.",
+        ]),
+        ("Wer ist für die Daten verantwortlich?", [
+            "NoKuS ist ein Werkzeug für Lehrkräfte. Die Daten von Schülerinnen und Schülern (Namen, Anwesenheit, Eindrücke, Leistungen, Noten, Notizen), die du einträgst, verarbeitest du im Rahmen deiner dienstlichen Aufgaben. Verantwortlich im Sinne der DSGVO ist dafür deine Schule bzw. die Schulleitung, nicht der Anbieter der App.",
+            "Ob und wie du NoKuS dienstlich nutzen darfst, richtet sich nach dem Schulrecht deines Landes. In Nordrhein-Westfalen brauchst du für private Geräte eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt dafür eine Selbstdokumentation.",
+        ]),
+        ("Wo die Daten liegen", [
+            "iPad: in einer verschlüsselten Datenbank (SQLCipher, AES-256) im Datenordner der App. Der Schlüssel liegt im Schlüsselbund des Geräts und verlässt es nicht. Die Datenbank ist vom iCloud-Backup ausgenommen. Die App ist mit Face ID oder dem Gerätecode gesperrt.",
+            "PC (Windows): in einer verschlüsselten Datenbank im Benutzerordner. Der Schlüssel ist an deine Windows-Anmeldung gebunden.",
+            "Die Daten werden nicht an den Anbieter oder an Dritte übertragen.",
+        ]),
+        ("Wann Daten das Gerät verlassen – nur auf deinen Wunsch", [
+            "Abgleich zwischen iPad und PC: Die Geräte werden per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
+            "Sicherung und Export: verschlüsselt mit einem Passwort, das du festlegst. Wohin du die Datei speicherst, entscheidest du.",
+            "Stundenplan aus WebUntis: Trägst du einen Kalender-Link (iCal) ein, lädt NoKuS diesen Kalender. Der Server deiner Schule bzw. von WebUntis erhält dabei die üblichen Verbindungsdaten (z. B. IP-Adresse). Der Anbieter von NoKuS erhält nichts.",
+            "Sonst stellt NoKuS keine Verbindung ins Internet her.",
+        ]),
+        ("Berechtigungen", [
+            "Face ID: zum Entsperren. Die Gesichtsdaten verarbeitet allein iOS; NoKuS erfährt nur „entsperrt“ oder „nicht entsperrt“.",
+            "Kamera: nur zum Scannen des QR-Codes beim Koppeln mit dem PC. Es werden keine Bilder gespeichert.",
+            "Lokales Netzwerk: nur, um den gekoppelten PC im WLAN zu finden.",
+            "Dateien und Ordner: nur, was du selbst auswählst. Notizen-Ordner werden nur gelesen, nie verändert.",
+            "Texterkennung bei Bildschirmfotos von Namenslisten: läuft vollständig auf dem Gerät.",
+        ]),
+        ("Löschen", [
+            "Daten aus abgeschlossenen Schuljahren schlägt NoKuS nach den Löschfristen der VO-DV I zum Löschen vor. Über „Alles löschen“ in den Einstellungen entfernst du alle Daten auf dem Gerät. Beim Löschen der App werden auch ihre Daten gelöscht.",
+        ]),
+        ("Deine Rechte", [
+            "Da der Anbieter keine personenbezogenen Daten verarbeitet, kann er keine Auskunft über Daten in der App geben. Auskunft gegenüber Schülerinnen, Schülern und Eltern gibst du als Lehrkraft; NoKuS erstellt dafür eine Auskunft je Person.",
+        ]),
+    ]
+
+    var body: some View {
+        List {
+            ForEach(Self.sections, id: \.0) { section in
+                Section(section.0) {
+                    ForEach(section.1, id: \.self) { Text($0).font(.callout) }
+                }
+            }
+            Section {
+                Link(destination: AppLinks.support) {
+                    Label("Anbieter und Kontakt", systemImage: "envelope")
+                }
+                Link(destination: AppLinks.privacy) {
+                    Label("Online-Fassung", systemImage: "safari")
+                }
+            } header: {
+                Text("Anbieter und Kontakt")
+            } footer: {
+                Text("Stand: 08.12.2026")
+            }
+        }
+        .navigationTitle("Datenschutzerklärung")
+    }
+}
+
 /// Einstellungen → Rechtsgrundlagen.
 struct LegalView: View {
     /// Norm, die hervorgehoben und angesprungen wird (z. B. aus dem Rechenweg)

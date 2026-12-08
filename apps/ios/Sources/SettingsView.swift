@@ -98,6 +98,16 @@ struct SettingsView: View {
                 NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
                 NavigationLink("Rechtsgrundlagen") { LegalView() }
                 PseudonymToggle(model: model)
+                // Pflicht für den App Store (Guideline 5.1.1(i) und 1.5): Datenschutzerklärung und Kontakt in der App
+                NavigationLink { PrivacyPolicyView() } label: {
+                    Label("Datenschutzerklärung", systemImage: "hand.raised")
+                }
+                Link(destination: AppLinks.privacy) {
+                    Label("Datenschutzerklärung online", systemImage: "safari")
+                }
+                Link(destination: AppLinks.support) {
+                    Label("Hilfe und Kontakt", systemImage: "questionmark.circle")
+                }
             } header: {
                 Text("Datenschutz und Recht")
             } footer: {

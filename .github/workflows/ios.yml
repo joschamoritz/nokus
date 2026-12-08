@@ -44,6 +44,18 @@ jobs:
             -destination "id=$SIM" \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Privacy Manifest und Kern-Symbole prüfen
+        run: |
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -maxdepth 6 -type d -path "*Debug-iphonesimulator/NoKuS.app" | head -1)
+          echo "App: $APP"
+          test -f "$APP/PrivacyInfo.xcprivacy" || { echo "PrivacyInfo.xcprivacy fehlt im App-Bundle"; exit 1; }
+          plutil -lint "$APP/PrivacyInfo.xcprivacy"
+          # Required Reason APIs im Rust-Kern (Dateizeitstempel, Speicherplatz, Systemstart):
+          # Treffer außer stat/fstat/lstat/fstatat → Kategorie im Manifest ergänzen
+          LIB=$(find apps/ios/Generated/NokusCore.xcframework -name "*.a" -path "*ios-arm64/*" | head -1)
+          echo "Bibliothek: $LIB"
+          nm -u "$LIB" 2>/dev/null | grep -E "^_(stat|fstat|lstat|fstatat|stat64|fstat64|lstat64|statfs|fstatfs|statvfs|fstatvfs|getattrlist|fgetattrlist|getattrlistbulk|mach_absolute_time)(\\\$INODE64)?$" | sort -u || true
+
       - name: Signatur einrichten
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
         env:

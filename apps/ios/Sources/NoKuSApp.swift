@@ -10,8 +10,11 @@ struct NoKuSApp: App {
         WindowGroup {
             RootView(model: model)
                 .overlay {
-                    if lock.locked || scenePhase != .active {
-                        LockCover(lock: lock, showUnlock: lock.locked && scenePhase == .active)
+                    // Ohne Gerätecode bleibt nur das erfundene Beispiel offen; eigene Daten bleiben gesperrt
+                    let demoWithoutCode = model.isDemo && lock.passcodeMissing
+                    if (lock.locked && !demoWithoutCode) || scenePhase != .active {
+                        LockCover(lock: lock, showUnlock: lock.locked && scenePhase == .active,
+                                  onDemo: { Task { await model.startDemo() } })
                     }
                 }
                 .task {

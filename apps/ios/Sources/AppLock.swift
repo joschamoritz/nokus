@@ -13,6 +13,9 @@ final class AppLock {
     private(set) var locked = true
     private(set) var authenticating = false
     private(set) var error: String?
+    /// Auf dem Gerät ist kein Code eingerichtet: eigene Daten bleiben gesperrt,
+    /// nur das erfundene Beispiel ist erreichbar (App-Store-Prüfung, Guideline 2.1).
+    private(set) var passcodeMissing = false
     @ObservationIgnored private var backgroundAt: Date?
 
     /// Minuten im Hintergrund bis zur Sperre (0 = sofort), Standard 5
@@ -47,11 +50,13 @@ final class AppLock {
         let context = LAContext()
         var nsError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &nsError) else {
-            error = (nsError as? LAError)?.code == .passcodeNotSet
-                ? "Auf diesem iPad ist kein Code eingerichtet. NoKuS braucht einen Gerätecode, damit die Daten geschützt sind (Einstellungen → Face ID & Code)."
+            passcodeMissing = (nsError as? LAError)?.code == .passcodeNotSet
+            error = passcodeMissing
+                ? "Auf diesem iPad ist kein Code eingerichtet. Für eigene Daten braucht NoKuS einen Gerätecode, damit sie geschützt sind (Einstellungen → Face ID & Code)."
                 : (nsError?.localizedDescription ?? "Entsperren ist nicht möglich.")
             return
         }
+        passcodeMissing = false
         do {
             if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "NoKuS entsperren") {
                 locked = false
@@ -83,6 +88,8 @@ enum ScreenshotMode {
 struct LockCover: View {
     let lock: AppLock
     let showUnlock: Bool
+    /// Ohne Gerätecode: Beispiel öffnen (nur erfundene Daten, eigene Datenbank)
+    var onDemo: (() -> Void)?
 
     var body: some View {
         ZStack {
@@ -104,6 +111,18 @@ struct LockCover: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(lock.authenticating)
+                    if lock.passcodeMissing, let onDemo {
+                        Text("Ohne Gerätecode kannst du NoKuS mit erfundenen Daten ausprobieren.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center).frame(maxWidth: 420)
+                            .padding(.top, 8)
+                        Button {
+                            onDemo()
+                        } label: {
+                            Label("Beispiel ansehen", systemImage: "sparkles")
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
             }
             .padding()
