@@ -132,7 +132,11 @@ impl Store {
             |r| r.get(0),
         )?;
         let land = self.course_land(course)?;
-        self.apply_template(course, half, Template::suggest_for(&label, &land))
+        self.apply_template(
+            course,
+            half,
+            Template::suggest_for_half(&label, &land, half),
+        )
     }
 
     /// Setzt den Baum auf eine Vorlage zurück – nur, solange es keine Leistungen gibt.
@@ -555,6 +559,8 @@ impl Store {
         )?;
         let template = Template::parse(&template).unwrap_or(Template::DeutschSek1);
         let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
+        // Bayern: keine Aufrundung zur Endpunktzahl 1 (§ 29 Abs. 2 Satz 5 GSO)
+        let by = self.course_land(course)? == "BY";
         let curve: Curve = serde_json::from_str(&curve).map_err(data)?;
         let nodes = self.nodes(course, half)?;
         let assessments: Vec<(Assessment, Date)> = self
@@ -643,6 +649,7 @@ impl Store {
                 &key,
             );
             let proposal = evaluation.value.map(|v| match scale {
+                Scale::Points if by => grades::propose_points_by(v),
                 Scale::Points => grades::propose_points(v),
                 _ => grades::propose_tendency(v),
             });

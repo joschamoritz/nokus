@@ -61,8 +61,8 @@
           "id": "gso-29-2",
           "title": "§ 29 Abs. 2 GSO",
           "source": "GSO · Gymnasialschulordnung vom 23.01.2007 · Text gilt ab 01.08.2026",
-          "text": "„Die Leistungen in den Fächern werden am Ende eines jeden Ausbildungsabschnitts zu einer Halbjahresleistung zusammengefasst … Die Endpunktzahl ergibt sich als Durchschnittswert aus der Punktzahl der Schulaufgabe sowie aus dem Durchschnitt der Punktzahlen der kleinen Leistungsnachweise.“",
-          "in_app": "Schulaufgabe und kleine Leistungsnachweise je zur Hälfte, fest eingestellt. In 13/2 (Fächer mit grundlegendem Anforderungsniveau) und im W-Seminar zählen nur kleine Leistungsnachweise, und eine Aufrundung zur Endpunktzahl 1 ist nicht zulässig – das prüfst du selbst."
+          "text": "„Die Leistungen in den Fächern werden am Ende eines jeden Ausbildungsabschnitts zu einer Halbjahresleistung zusammengefasst … Die Endpunktzahl ergibt sich als Durchschnittswert aus der Punktzahl der Schulaufgabe sowie aus dem Durchschnitt der Punktzahlen der kleinen Leistungsnachweise. In den Fächern auf grundlegendem Anforderungsniveau ergibt sich die Halbjahresleistung im Ausbildungsabschnitt 13/2 aus dem Durchschnitt der kleinen Leistungsnachweise. In den Ausbildungsabschnitten 12/1 und 12/2 des Wissenschaftspropädeutischen Seminars ergibt sich die Halbjahresleistung jeweils aus dem Durchschnittswert der kleinen Leistungsnachweise. Das Ergebnis wird gerundet; eine Aufrundung zur Endpunktzahl 1 ist nicht zulässig.“",
+          "in_app": "Schulaufgabe und kleine Leistungsnachweise je zur Hälfte, fest eingestellt. Heißt die Lerngruppe „W-Seminar“ oder steht in einer 13 „gA“ im Namen, schlägt NoKuS für das W-Seminar bzw. für 13/2 die Vorlage ohne Schulaufgabe vor (sonst Vorlage von Hand wechseln, solange es keine Leistungen gibt). Unter 1 Punkt schlägt NoKuS 0 Punkte vor, nicht 1."
         }
       ]
     },

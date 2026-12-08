@@ -18,7 +18,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20281122
 DTEND;VALUE=DATE:20281123
 SUMMARY:Unterrichtsfreier Tag (Buß- und Bettag)
-DESCRIPTION:Quelle: Bayerisches Staatsministerium für Unterricht und Kultus\, Ferienordnung BayMBl. 2022 Nr. 747 und Ferienkalender (km.bayern.de)
+DESCRIPTION:Quelle: Art. 4 Nr. 3 BayFTG „An den Schulen aller Gattungen entfällt der Unterricht.“ (gesetze-bayern.de\, abgerufen 08.12.2026); Datum aus dem Ferienkalender des Staatsministeriums (km.bayern.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-by-2028-29-3@nokus

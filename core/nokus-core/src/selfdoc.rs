@@ -318,12 +318,22 @@ impl Store {
             }
         }
         if by {
-            // Geprüft sind die Kategorien 3.3.2.3 (Leistungsdaten, u. a. „Gefährdung des
-            // Vorrückens“) und 3.3.2.5 (Absenzen); übrige Zuordnungen sind zur Prüfung markiert.
+            // Geprüft am Wortlaut (08.12.2026): 3.3.1 Stammdaten (a Namensangaben, c Geschlecht,
+            // h Zugehörigkeit zu Klassen, Fächern und Kursen), 3.3.2.3 Leistungsdaten (u. a.
+            // „Gefährdung des Vorrückens“), 3.3.2.5 Absenzen. Noten42-Kennung, Sitzplatz,
+            // Gesprächsnotizen und Dauerkürzel stehen dort nicht ausdrücklich: zur Prüfung markiert.
             s.heading = "4. Datenarten (BaySchO Anlage 1 Abschnitt 2)".into();
             s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen im Rahmen der Datenkategorien von Anlage 1 Abschnitt 2 („Pädagogische Tätigkeit“):".into()];
             for row in &mut s.rows {
-                row.1 = if row.0.starts_with("Leistungsbewertungen") {
+                row.1 = if row.0.starts_with("Name") {
+                    "Nr. 3.3.1 Buchst. a (Namensangaben)".into()
+                } else if row.0.starts_with("Geschlecht") {
+                    "Nr. 3.3.1 Buchst. c (Geschlecht)".into()
+                } else if row.0.starts_with("Lerngruppe") {
+                    "Nr. 3.3.1 Buchst. h (Zugehörigkeit zu Klassen, Fächern und Kursen); Sitzplatz mit der Schulleitung prüfen".into()
+                } else if row.0.starts_with("Fach") {
+                    "Nr. 3.3.1 Buchst. h (Fächer)".into()
+                } else if row.0.starts_with("Leistungsbewertungen") {
                     "Nr. 3.3.2.3 (Leistungsdaten)".into()
                 } else if row.0.starts_with("Fehlzeiten") {
                     "Nr. 3.3.2.5 (Absenzen)".into()
@@ -691,6 +701,7 @@ mod tests {
         assert!(!text.contains("PDVLKRdErl"), "NI-Norm in der BY-Fassung");
         assert!(!text.contains("Genehmigt"));
         assert!(text.contains("Nr. 3.3.2.3") && text.contains("Nr. 3.3.2.5"));
+        assert!(text.contains("Nr. 3.3.1 Buchst. a") && text.contains("Nr. 3.3.1 Buchst. h"));
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "BY"))));
         // kein Tablet-Verbot wie in Niedersachsen: nur ein Absatz in Abschnitt 1
         assert_eq!(d.sections[0].paragraphs.len(), 1);

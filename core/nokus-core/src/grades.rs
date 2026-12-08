@@ -555,6 +555,19 @@ pub fn propose_points(v: f64) -> Proposal {
     }
 }
 
+/// Bayern, Jahrgangsstufen 12/13: „Das Ergebnis wird gerundet; eine Aufrundung zur Endpunktzahl 1
+/// ist nicht zulässig“ (§ 29 Abs. 2 Satz 5 GSO). Unter 1 Punkt bleibt es bei 0 Punkten.
+pub fn propose_points_by(v: f64) -> Proposal {
+    let p = (17.0 - 3.0 * v).clamp(0.0, 15.0);
+    if p < 1.0 - 1e-9 {
+        return Proposal {
+            label: "0".into(),
+            alternative: None,
+        };
+    }
+    propose_points(v)
+}
+
 // ---------------------------------------------------------------- Notenspiegel
 
 /// Ganze Notenstufe 1–6 zu einem Notenwert (1+ / 1 / 1− → 1). Punkte: 15–13 → 1, 12–10 → 2,
@@ -618,6 +631,29 @@ impl Template {
     /// sonst Deutsch oder Geschichte (Sek I und EF).
     pub fn suggest(label: &str) -> Self {
         Self::suggest_for(label, "NW")
+    }
+
+    /// Vorschlag je Land und Halbjahr. Bayern: Im Wissenschaftspropädeutischen Seminar (12/1,
+    /// 12/2) und in Fächern auf grundlegendem Anforderungsniveau im Ausbildungsabschnitt 13/2 ergibt
+    /// sich die Halbjahresleistung nur aus den kleinen Leistungsnachweisen (§ 29 Abs. 2 Satz 3 und 4
+    /// GSO) – Vorlage ohne Schulaufgabe. Erkannt am Namen: „W-Seminar“/„Seminar“ bzw. „gA“.
+    pub fn suggest_for_half(label: &str, land: &str, half: u8) -> Self {
+        let t = Self::suggest_for(label, land);
+        if t != Template::OberstufeSchriftlich || crate::laender::code(land) != "BY" {
+            return t;
+        }
+        let up = label.to_uppercase();
+        let words: Vec<&str> = up.split_whitespace().collect();
+        let seminar = up.contains("SEMINAR") || words.contains(&"W-SEM");
+        let thirteen = words
+            .first()
+            .is_some_and(|w| w.trim_start_matches('Q').starts_with("13"));
+        let ga = words.contains(&"GA");
+        if seminar || (thirteen && half == 2 && ga) {
+            Template::OberstufeMuendlich
+        } else {
+            t
+        }
     }
 
     /// Vorschlag je Land: In Niedersachsen wird die ganze Oberstufe, also schon die
@@ -1003,6 +1039,36 @@ mod tests {
         assert_eq!(
             Template::suggest_for("J1 Deutsch", "BW"),
             Template::OberstufeSchriftlich
+        );
+        // Bayern: W-Seminar und 13/2 auf grundlegendem Niveau nur kleine Leistungsnachweise
+        assert_eq!(
+            Template::suggest_for_half("Q12 W-Seminar Kleist", "BY", 1),
+            Template::OberstufeMuendlich
+        );
+        assert_eq!(
+            Template::suggest_for_half("13 Geschichte gA", "BY", 2),
+            Template::OberstufeMuendlich
+        );
+        assert_eq!(
+            Template::suggest_for_half("13 Geschichte gA", "BY", 1),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for_half("13 Deutsch", "BY", 2),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for_half("Q12 W-Seminar", "NW", 1),
+            Template::suggest_for("Q12 W-Seminar", "NW")
+        );
+        // keine Aufrundung zur Endpunktzahl 1 (§ 29 Abs. 2 Satz 5 GSO)
+        let v = |p: f64| (17.0 - p) / 3.0;
+        assert_eq!(propose_points_by(v(0.6)).label, "0");
+        assert_eq!(propose_points(v(0.6)).label, "1");
+        assert_eq!(propose_points_by(v(1.4)).label, "1");
+        assert_eq!(
+            propose_points_by(v(7.5)).label,
+            propose_points(v(7.5)).label
         );
         // Einführungsphase (G9: Klasse 11) mit Noten nach den allgemeinen Regeln
         assert_eq!(
