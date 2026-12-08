@@ -82,7 +82,12 @@ final class ScreenshotTests: XCTestCase {
             XCTFail("nicht gefunden: \(what)")
             return false
         }
-        e.tap()
+        // In der Seitenleiste hängt das Kennzeichen teils am Symbol der Zeile, das nicht „hittable“ ist
+        if e.isHittable {
+            e.tap()
+        } else {
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         return true
     }
 

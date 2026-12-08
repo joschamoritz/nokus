@@ -37,6 +37,12 @@ jobs:
           echo "SIM=$SIM" >> $GITHUB_ENV
           xcrun simctl boot "$SIM" || true
           xcrun simctl bootstatus "$SIM" -b
+          # Ganzes Gerät auf Deutsch (Statusleiste, Datumsauswahl), dann neu starten
+          xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLanguages -array de-DE
+          xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLocale -string de_DE
+          xcrun simctl shutdown "$SIM"
+          xcrun simctl boot "$SIM"
+          xcrun simctl bootstatus "$SIM" -b
           xcrun simctl status_bar "$SIM" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
 
       - name: Bildschirmfotos aufnehmen
@@ -71,6 +77,12 @@ jobs:
                   shutil.copy(os.path.join(raw, a["exportedFileName"]), os.path.join(out, target))
                   print(target)
           PY
+          # XCUIScreen liefert Hochformat-Pixel mit gedrehtem Inhalt → für den Store ins Querformat drehen (2752 × 2064)
+          for f in $RUNNER_TEMP/shots/*.png; do
+            W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+            H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
+            [ "$W" -lt "$H" ] && sips -r 270 "$f" > /dev/null
+          done
           sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/shots/*.png | grep -v "^$" || true
 
       - uses: actions/upload-artifact@v4
