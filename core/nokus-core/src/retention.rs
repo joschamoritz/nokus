@@ -68,6 +68,10 @@ pub fn deadline_for(end: Date) -> Date {
 ///   öffentlichen Schulen, Anlage 1) – also das Ende des letzten Schuljahres plus ein Jahr.
 /// - Hessen: „spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem sie
 ///   angefallen sind“ (§ 17 Abs. 3 Satz 2 SchDSV) – ebenfalls Ende plus ein Jahr.
+/// - Rheinland-Pfalz: löschen, „sobald ihre Kenntnis … nicht mehr erforderlich ist, spätestens
+///   jedoch ein Jahr nach dem Ende des Schuljahres, in dem die Schülerin oder der Schüler die
+///   Schule verlassen hat“ (§ 90 Abs. 2 ÜSchO). Den Schulabgang kennt NoKuS nicht; es rechnet mit
+///   dem Ende des letzten eigenen Schuljahres plus ein Jahr, das liegt nie später.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -80,7 +84,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
+        "BW" | "HE" | "RP" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
             .unwrap_or_else(|_| end + Duration::days(365)),
         _ => deadline_for(end),
     }
@@ -105,6 +109,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "HE" => (
             "§ 17 Abs. 3 SchDSV",
             "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind (§ 17 Abs. 3 SchDSV). Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "RP" => (
+            "§ 90 Abs. 2 ÜSchO",
+            "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem die Person die Schule verlassen hat (§ 90 Abs. 2 ÜSchO). Den Schulabgang kennt NoKuS nicht; es rechnet mit dem Ende des letzten Schuljahres, in dem du die Person unterrichtet hast, plus ein Jahr. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -418,6 +426,11 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("HE").0, "§ 17 Abs. 3 SchDSV");
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "RP"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("RP").0, "§ 90 Abs. 2 ÜSchO");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

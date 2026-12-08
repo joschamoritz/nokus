@@ -1,0 +1,135 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Rheinland-Pfalz im neunjährigen Bildungsgang (Sekundarstufe I und gymnasiale Oberstufe nach der Übergreifenden Schulordnung). Den achtjährigen Bildungsgang, die Mainzer Studienstufe im Einzelnen und andere Schulformen in Rheinland-Pfalz hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft am amtlichen Text (Landesrecht Rheinland-Pfalz, landesrecht.rlp.de, Gesamtausgabe gültig vom 01.08.2025 bis 31.07.2028) am 08.12.2026.",
+  "sources": [
+    "ÜSchO · Schulordnung für die öffentlichen Realschulen plus, Integrierten Gesamtschulen, Gymnasien, Kollegs und Abendgymnasien (Übergreifende Schulordnung) vom 12. Juni 2009 · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025 (GVBl. S. 411) · Fassung gültig bis 31.07.2028"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "uescho-60",
+          "title": "§ 60 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Für die Zeugnisnoten gilt § 53 Abs. 2 und 3 entsprechend. Zwischennoten sind unzulässig.“",
+          "in_app": "Notenskala 1 bis 6 mit Tendenzen bei einzelnen Leistungen; die Zeugnisnote setzt du als ganze Note. Eine 5 oder 6 zählt als nicht ausreichend."
+        },
+        {
+          "id": "uescho-61-2",
+          "title": "§ 61 Abs. 2 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Zur Festsetzung der Zeugnisnote eines Faches, in dem mehrere Klassenarbeiten geschrieben worden sind, wird eine Gesamtnote für Klassenarbeiten und eine Gesamtnote für andere Leistungsnachweise gebildet. Die Gesamtnote soll durch eine hinreichende Zahl von Einzelnoten begründet sein. Die Gesamtnote muss nicht der rechnerische Durchschnitt der Einzelnoten sein. Einzelnoten können unterschiedlich gewichtet werden, wenn dies durch den Schwierigkeitsgrad oder den Umfang der überprüften Leistung begründet ist. Die Zeugnisnote ist der rechnerische Durchschnitt der Gesamtnote für Klassenarbeiten und der Gesamtnote für andere Leistungsnachweise; ergibt der Durchschnitt einen Bruchwert, ist er unter Berücksichtigung der Tendenz jeder der beiden Gesamtnoten und des Gesamteindrucks auf- oder abzurunden. Beide Gesamtnoten und die Zeugnisnote werden in die Zeugnisliste aufgenommen.“",
+          "in_app": "Vorlage Deutsch: Schriftlich 50 : Sonstige Mitarbeit 50, die beiden Gesamtnoten im Durchschnitt. Die Gewichte bleiben änderbar, weil eine einzelne Klassenarbeit geringer zählt (Abs. 3)."
+        },
+        {
+          "id": "uescho-61-3",
+          "title": "§ 61 Abs. 3 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Ist in einem Fach nur eine Klassenarbeit geschrieben worden, wird die Zeugnisnote aus der Note der Klassenarbeit und der Gesamtnote für andere Leistungsnachweise gebildet. Dabei ist die Note der Klassenarbeit jedoch geringer zu gewichten; im Übrigen gilt Absatz 2 Satz 2, 3 und 4 entsprechend. Die Zeugnisnote in Fächern, in denen keine Klassenarbeiten geschrieben worden sind, ist die Gesamtnote der anderen Leistungsnachweise.“",
+          "in_app": "Bei nur einer Klassenarbeit senkst du das Gewicht von Schriftlich unter 50. Vorlage Geschichte: nur Sonstige Mitarbeit, ohne Klassenarbeiten."
+        },
+        {
+          "id": "uescho-61-6",
+          "title": "§ 61 Abs. 6 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Die Zeugnisnoten des Jahreszeugnisses werden aufgrund der Leistungen im gesamten Schuljahr unter stärkerer Berücksichtigung der Leistungen im zweiten Schulhalbjahr festgelegt. Bei Schulwechsel sind die Zeugnisnoten des Abgangszeugnisses zu berücksichtigen.“",
+          "in_app": "Jahresnote: Regler für den Anteil des 2. Halbjahres; ein Anteil über 1/2 entspricht der stärkeren Berücksichtigung."
+        }
+      ]
+    },
+    {
+      "title": "Gefährdung der Versetzung",
+      "norms": [
+        {
+          "id": "uescho-77-1",
+          "title": "§ 77 Abs. 1 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Ist die Versetzung einer Schülerin oder eines Schülers nach den Leistungen im ersten Schulhalbjahr gefährdet, ist ein entsprechender Vermerk in das Halbjahreszeugnis aufzunehmen. Dies gilt nicht für Halbjahreszeugnisse der Klassenstufen 8 und 9 der Realschule plus und der Klassenstufen 9 und 10 des Gymnasiums; in diesen Fällen erhalten die Eltern eine gesonderte schriftliche Mitteilung.“",
+          "in_app": "Fristen: Eine nicht ausreichende Halbjahresnote erscheint als Hinweis zum Vermerk im Halbjahreszeugnis (Klassen 9 und 10: gesonderte schriftliche Mitteilung)."
+        },
+        {
+          "id": "uescho-77-3",
+          "title": "§ 77 Abs. 3 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Wird eine Gefährdung der Versetzung oder des erfolgreichen Besuchs erst während des zweiten Schulhalbjahres festgestellt oder ist die Umstufung in den Bildungsgang zur Erlangung der Berufsreife oder in einen Kurs auf niedrigerer Leistungsebene wahrscheinlich, erhalten die Eltern bis spätestens zwei Monate vor dem letzten Unterrichtstag des Schuljahres eine schriftliche Mitteilung. Die Schule bietet den Eltern und den Schülerinnen und Schülern ein Gespräch an, in dem Fördermöglichkeiten aufgezeigt werden.“",
+          "in_app": "Fristen: Mitteilung bis zwei Monate vor dem letzten Unterrichtstag vor den Sommerferien, nur wenn die Halbjahresnote noch ausreichend war."
+        },
+        {
+          "id": "uescho-77-7",
+          "title": "§ 77 Abs. 7 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Sind nach den Absätzen 1 bis 6 erforderliche Mitteilungen, Vermerke oder Hinweise unterlassen worden, können hieraus Ansprüche nicht hergeleitet werden; § 71 Abs. 1 bleibt unberührt.“",
+          "in_app": "Die Fristen sind eine Erinnerung; die Mitteilung schreibt die Schule."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "uescho-53-3",
+          "title": "§ 53 Abs. 3 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Die in der gymnasialen Oberstufe erzielten Noten werden in Punkte umgerechnet. Für die Umrechnung der Noten in das Punktesystem gilt folgender Schlüssel: Note 1 = 15/14/13 Punkte je nach Notentendenz, Note 2 = 12/11/10 Punkte je nach Notentendenz, Note 3 = 9/8/7 Punkte je nach Notentendenz, Note 4 = 6/5/4 Punkte je nach Notentendenz, Note 5 = 3/2/1 Punkte je nach Notentendenz, Note 6 = 0 Punkte.“",
+          "in_app": "Kurse ab Jahrgangsstufe 11 bekommen die Oberstufen-Vorlage mit Punkten 0 bis 15."
+        },
+        {
+          "id": "uescho-80-4",
+          "title": "§ 80 Abs. 4 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Die gymnasiale Oberstufe umfasst im neunjährigen Bildungsgang die Jahrgangsstufen 11, 12 und 13, im achtjährigen Bildungsgang die Jahrgangsstufen 10, 11 und 12. Sie gliedert sich in eine einjährige Einführungsphase und eine zweijährige Qualifikationsphase. Im neunjährigen Bildungsgang bilden die Halbjahre 11/1 und 11/2, im achtjährigen Bildungsgang die Halbjahre 10/1 und 10/2 die Einführungsphase. Im neunjährigen Bildungsgang gilt das Halbjahr 11/2 gleichzeitig als erstes Halbjahr der Qualifikationsphase. Die Qualifikationsphase umfasst im neunjährigen Bildungsgang die Halbjahre 11/2, 12/1, 12/2 und die Jahrgangsstufe 13 einschließlich der Abiturprüfung, im achtjährigen Bildungsgang die Halbjahre 11/1, 11/2, 12/1, 12/2 einschließlich der Abiturprüfung.“",
+          "in_app": "Stufen: 11 ist Einführungsphase, 12 und 13 sind Qualifikationsphase. Kursfortführung 10 → 11 → 12 → 13."
+        },
+        {
+          "id": "uescho-80-5",
+          "title": "§ 80 Abs. 5 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Am Ende der Halbjahre 11/1, 12/1 und 12/2 im neunjährigen Bildungsgang und am Ende der Halbjahre 10/1, 11/1, 11/2, 12/1, 12/2 im achtjährigen Bildungsgang werden Halbjahreszeugnisse ausgestellt. Am Ende der Jahrgangsstufe 13 wird ein Jahreszeugnis ausgestellt. Im neunjährigen Bildungsgang wird am Ende der Jahrgangsstufe 11 über die Zulassung zum Eintritt in die Jahrgangsstufe 12, im achtjährigen Bildungsgang am Ende der Jahrgangsstufe 10 über die Zulassung zum Eintritt in die Jahrgangsstufe 11 entschieden. Ist die Zulassung nach den Leistungen im neunjährigen Bildungsgang im Halbjahr 11/1 oder im achtjährigen Bildungsgang im Halbjahr 10/1 gefährdet, ist ein entsprechender Vermerk in das Halbjahreszeugnis 11/1 oder 10/1 aufzunehmen. Alle Schülerinnen und Schüler der Jahrgangsstufe 11 im neunjährigen Bildungsgang und der Jahrgangsstufe 10 im achtjährigen Bildungsgang erhalten ein Jahreszeugnis mit einem Vermerk über die Zulassung oder Nichtzulassung. Für zugelassene Schülerinnen und Schüler im neunjährigen Bildungsgang werden die Noten des Halbjahres 11/2 gesondert ausgewiesen.“",
+          "in_app": "Fristen: In 11/1 erscheint eine nicht ausreichende Note als Hinweis zum Vermerk im Halbjahreszeugnis."
+        },
+        {
+          "id": "uescho-80-8",
+          "title": "§ 80 Abs. 8 Nr. 1 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Grundlage für die Entscheidung sind im neunjährigen Bildungsgang die in der Jahrgangsstufe 11 erreichten Jahresnoten oder im achtjährigen Bildungsgang die in der Jahrgangsstufe 10 erreichten Jahresnoten der Fächer, die innerhalb der Pflichtstundenzahl belegt wurden. Die Jahresnote im neunjährigen Bildungsgang setzt sich aus den Zeugnisnoten der Halbjahre 11/1 und 11/2, im achtjährigen Bildungsgang aus den Zeugnisnoten der Halbjahre 10/1 und 10/2 im Verhältnis 1:2 unter Berücksichtigung der Tendenz zusammen. Die Jahresnote eines außerhalb der Pflichtstundenzahl belegten Grundfaches wird auf Antrag der Schülerin oder des Schülers anstelle der schlechteren Note eines innerhalb der Pflichtstundenzahl belegten Grundfaches der Zulassungsentscheidung zugrunde gelegt, sofern die geänderte Fächerkombination zulässig ist.“",
+          "in_app": "Die Jahresnote der Jahrgangsstufe 11 bildest du selbst im Verhältnis 1:2; NoKuS rechnet sie nicht automatisch."
+        },
+        {
+          "id": "uescho-80-9",
+          "title": "§ 80 Abs. 9 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Zeigt sich in der Qualifikationsphase die Gefahr, dass die bisher erzielten Leistungen nicht die Voraussetzungen für die Abiturprüfung erfüllen, werden die Eltern oder im Falle der Volljährigkeit die volljährigen Schülerinnen und Schüler benachrichtigt. Bei Volljährigkeit der Schülerinnen und Schüler sollen auch die Eltern unterrichtet werden (§ 4 Abs. 3 Nr. 2 SchulG).“",
+          "in_app": "Die Vorschrift nennt keine Frist; NoKuS zeigt für die Qualifikationsphase keine an."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "uescho-89-2",
+          "title": "§ 89 Abs. 2 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Die bei der Aufnahme erhobenen Daten sowie die sich im Rahmen des Schulverhältnisses ergebenden personenbezogenen Daten dürfen für die Verwaltungsaufgaben der Schule, insbesondere für die Erstellung von Zeugnissen und für die schulische Korrespondenz, verarbeitet werden. Personenbezogene Daten über schulärztliche, schulzahnärztliche und schulpsychologische Maßnahmen dürfen nur automatisiert verarbeitet werden, sofern die Daten nicht gespeichert, sondern unverzüglich nach Fertigstellung des jeweiligen Textes gelöscht werden.“",
+          "in_app": "NoKuS speichert Noten, Leistungen und Fehlzeiten für die Zeugnisse; keine Gesundheitsdaten."
+        },
+        {
+          "id": "uescho-89-4",
+          "title": "§ 89 Abs. 4 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Personenbezogene Daten dürfen auf privateigenen Datenverarbeitungsgeräten von Lehrkräften zu dienstlichen Zwecken verwendet werden, wenn die Schulleiterin oder der Schulleiter dies im Einzelfall genehmigt hat, das Einverständnis dafür vorliegt, dass das Datenverarbeitungsgerät unter den gleichen Bedingungen wie dienstliche Geräte kontrolliert werden kann, und den Belangen des Datenschutzes Rechnung getragen ist.“",
+          "in_app": "Die Selbstauskunft ist die Anlage zur Genehmigung durch die Schulleitung und nennt das Einverständnis zur Kontrolle."
+        },
+        {
+          "id": "uescho-90-2",
+          "title": "§ 90 Abs. 2 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Personenbezogene Daten in automatisierten Dateisystemen sind zu löschen, sobald ihre Kenntnis für die speichernde Stelle zur Erfüllung ihrer Aufgaben nicht mehr erforderlich ist, spätestens jedoch ein Jahr nach dem Ende des Schuljahres, in dem die Schülerin oder der Schüler die Schule verlassen hat. Hiervon ausgenommen sind die Namen und Aktennachweise, die bis zur Vernichtung der Akte automatisiert gespeichert werden können.“",
+          "in_app": "Löschfrist: Ende des letzten Schuljahres, in dem du die Person unterrichtest, plus ein Jahr. Das liegt nie später als die Frist der Vorschrift."
+        }
+      ]
+    }
+  ]
+}

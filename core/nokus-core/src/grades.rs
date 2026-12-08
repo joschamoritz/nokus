@@ -658,13 +658,16 @@ impl Template {
 
     /// Vorschlag je Land: In Niedersachsen wird die ganze Oberstufe, also schon die
     /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO); in Hessen ebenso
-    /// (§ 9 Abs. 1 OAVO: Punktsystem „in der gymnasialen Oberstufe“).
+    /// (§ 9 Abs. 1 OAVO: Punktsystem „in der gymnasialen Oberstufe“) und in Rheinland-Pfalz
+    /// (§ 53 Abs. 3 ÜSchO: Noten der gymnasialen Oberstufe „werden in Punkte umgerechnet“).
     pub fn suggest_for(label: &str, land: &str) -> Self {
         use crate::laender::{stage, Stage};
         let l = label.to_uppercase();
         let q = match stage(land, label) {
             Stage::Qualifikation => true,
-            Stage::Einfuehrung => matches!(crate::laender::code(land).as_str(), "NI" | "HE"),
+            Stage::Einfuehrung => {
+                matches!(crate::laender::code(land).as_str(), "NI" | "HE" | "RP")
+            }
             Stage::SekI => false,
         };
         if q && (l.contains(" Z") || l.contains("ZK")) {
@@ -1108,5 +1111,14 @@ mod tests {
             .any(|n| n.parent.is_none() && n.label == "Schriftlich" && n.weight == 33.0));
         let ge_nw = Template::GeschichteSek1.nodes_for("x", "NW");
         assert!(!ge_nw.iter().any(|n| n.label == "Schriftlich"));
+        // Rheinland-Pfalz: Punkte ab Jahrgangsstufe 11 (§ 53 Abs. 3, § 80 Abs. 4 ÜSchO)
+        assert_eq!(
+            Template::suggest_for("11 Deutsch GK", "RP"),
+            Template::OberstufeSchriftlich
+        );
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "RP")
+            .iter()
+            .any(|n| n.label == "Schriftlich" && n.weight == 50.0 && !n.locked));
     }
 }

@@ -139,6 +139,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Baden-Württemberg gibt es für das Gymnasium keine Benachrichtigungspflicht bei Gefährdung der Versetzung; im 1. Halbjahr gehört ein Gesprächshinweis in die Halbjahresinformation (§ 4 Abs. 2 NVO)."
                          : LandNames.code(land) == "HE"
                          ? "NoKuS erinnert nur. In Hessen ist die Benachrichtigung schriftlich, mit Beratungsangebot und Durchschrift zur Schülerakte (§ 23 Abs. 2 VOGSV); in der Oberstufe gibt es keine Frist."
+                         : LandNames.code(land) == "RP"
+                         ? "NoKuS erinnert nur. In Rheinland-Pfalz erhalten die Eltern eine schriftliche Mitteilung mit Gesprächsangebot; in den Klassen 9 und 10 statt des Zeugnisvermerks gesondert (§ 77 ÜSchO). In der Qualifikationsphase gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             }
@@ -162,6 +164,10 @@ struct DeadlinesSection: View {
         }
         if LandNames.code(land) == "HE" {
             return "vogsv-23-2"
+        }
+        if LandNames.code(land) == "RP" {
+            if i.kind == "mahnung" { return "uescho-77-3" }
+            return i.norm.contains("§ 80") ? "uescho-80-5" : "uescho-77-1"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

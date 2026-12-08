@@ -45,6 +45,7 @@ const DATA_BW: &str = include_str!("../data/legal_bw.json");
 /// Hessen (Gymnasium: VOGSV, OAVO, SchDSV), wörtlich geprüft am 08.12.2026
 /// (`10 Recherche/Rechtsregeln Hessen.md`).
 const DATA_HE: &str = include_str!("../data/legal_he.json");
+const DATA_RP: &str = include_str!("../data/legal_rp.json");
 
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
@@ -59,6 +60,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
         "BY" => Some(serde_json::from_str(DATA_BY).expect("legal_by.json ist gültig (Test)")),
         "BW" => Some(serde_json::from_str(DATA_BW).expect("legal_bw.json ist gültig (Test)")),
         "HE" => Some(serde_json::from_str(DATA_HE).expect("legal_he.json ist gültig (Test)")),
+        "RP" => Some(serde_json::from_str(DATA_RP).expect("legal_rp.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -152,6 +154,32 @@ mod tests {
             "oavo-9-2",
             "schdsv-20-2",
             "schdsv-17-3",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
+    }
+
+    #[test]
+    fn rheinland_pfalz_gymnasium() {
+        let b = legal_basis_for("RP").unwrap();
+        assert!(b.note.contains("Gymnasien in Rheinland-Pfalz"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "uescho-77-1",
+            "uescho-77-3",
+            "uescho-80-5",
+            "uescho-61-2",
+            "uescho-53-3",
+            "uescho-89-4",
+            "uescho-90-2",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
         }

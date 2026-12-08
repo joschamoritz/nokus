@@ -78,6 +78,21 @@ fn summer_start(land: &str, s2: Date, e2: Date) -> Date {
         .unwrap_or(e2 + Duration::days(1))
 }
 
+/// Datum `n` Kalendermonate früher; gibt es den Tag im Zielmonat nicht, der letzte Tag des
+/// Zielmonats.
+fn minus_months(d: Date, n: u8) -> Date {
+    let mut month = d.month();
+    let mut year = d.year();
+    for _ in 0..n {
+        month = month.previous();
+        if month == time::Month::December {
+            year -= 1;
+        }
+    }
+    let last = month.length(year);
+    Date::from_calendar_date(year, month, d.day().min(last)).expect("gültiges Datum")
+}
+
 /// Tag der Zeugnisausgabe am Ende des Schuljahres: der letzte Werktag (Mo–Fr) vor den
 /// Sommerferien.
 fn report_day(land: &str, s2: Date, e2: Date) -> Date {
@@ -174,6 +189,7 @@ impl Store {
         let by = land == "BY";
         let bw = land == "BW";
         let he = land == "HE";
+        let rp = land == "RP";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -188,10 +204,16 @@ impl Store {
                 continue;
             };
             let book = self.gradebook(c.id, half, 0, today)?;
-            if !matches!(
-                book.template,
-                Template::DeutschSek1 | Template::GeschichteSek1
-            ) {
+            let stage = crate::laender::stage(&land, &c.label);
+            // Rheinland-Pfalz: in der Einführungsphase (Halbjahr 11/1, Punkte) Vermerk, wenn die
+            // Zulassung zur Jahrgangsstufe 12 gefährdet ist (§ 80 Abs. 5 ÜSchO)
+            let rp_entry = rp && stage == crate::laender::Stage::Einfuehrung && half == 1;
+            if !rp_entry
+                && !matches!(
+                    book.template,
+                    Template::DeutschSek1 | Template::GeschichteSek1
+                )
+            {
                 // Niedersachsen: keine Quartalsrückmeldung (VO-GO, EB-VO-GO), und in der
                 // Einführungsphase gilt die EB-WeSchVO nicht (EB-VO-GO Nr. 9.1).
                 // Bayern: Zwischenzeugnis und Information über das Notenbild nur in Jg. 5–11
@@ -200,7 +222,9 @@ impl Store {
                 // keine Rückmeldung zur Quartalsmitte, keine Benachrichtigungspflicht.
                 // Hessen: § 23 VOGSV gilt in der gymnasialen Oberstufe nicht (§ 12 Abs. 6 OAVO
                 // nennt ihn nicht), keine Quartalsrückmeldung in der OAVO.
-                if ni || by || bw || he {
+                // Rheinland-Pfalz: in der Qualifikationsphase nur die Benachrichtigung über die
+                // Gefahr für die Abiturzulassung (§ 80 Abs. 9 ÜSchO), ohne Frist und je Person.
+                if ni || by || bw || he || rp {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -233,9 +257,9 @@ impl Store {
                 }
                 continue;
             }
-            let stage = crate::laender::stage(&land, &c.label);
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw) && stage == crate::laender::Stage::Qualifikation)
+                || ((by || bw || rp) && stage == crate::laender::Stage::Qualifikation)
+                || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
                 continue;
             }
@@ -297,7 +321,17 @@ impl Store {
                     if was_deficient && !he {
                         continue;
                     }
-                    if he {
+                    if rp {
+                        // Gefährdung „erst während des zweiten Schulhalbjahres festgestellt“:
+                        // Mitteilung bis spätestens zwei Monate vor dem letzten Unterrichtstag
+                        // (§ 77 Abs. 3 ÜSchO); Jahreszeugnis am letzten Unterrichtstag (§ 58 Abs. 5)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            minus_months(report_day(&land, s2, e2), 2),
+                            "§ 77 Abs. 3 ÜSchO",
+                        )
+                    } else if he {
                         // spätestens acht Wochen vor dem Termin der Zeugnisausgabe, schriftlich,
                         // mit Beratungsangebot (§ 23 Abs. 2 Satz 3, 4 VOGSV)
                         item(
@@ -345,6 +379,12 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
                 } else if he {
                     item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
+                } else if rp && ef {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 80 Abs. 5 ÜSchO")
+                } else if rp {
+                    // Gymnasium Klassenstufen 9 und 10: gesonderte schriftliche Mitteilung statt
+                    // Vermerk im Halbjahreszeugnis (§ 77 Abs. 1 Satz 2 ÜSchO)
+                    item(DeadlineKind::Vermerk, None, e1, "§ 77 Abs. 1 ÜSchO")
                 } else if ni {
                     item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
@@ -760,6 +800,120 @@ mod tests {
                 "§ 23 Abs. 2 VOGSV"
             )
         );
+    }
+
+    #[test]
+    fn rheinland_pfalz_zwei_monate_vor_dem_letzten_unterrichtstag() {
+        assert_eq!(
+            minus_months(date!(2027 - 06 - 25), 2),
+            date!(2027 - 04 - 25)
+        );
+        assert_eq!(
+            minus_months(date!(2027 - 04 - 30), 2),
+            date!(2027 - 02 - 28)
+        );
+        assert_eq!(
+            minus_months(date!(2027 - 01 - 15), 2),
+            date!(2026 - 11 - 15)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[12; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "RP",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9a Deutsch", "", "", "").unwrap();
+        let e = s.create_course(y.id, "11 Deutsch GK", "", "", "").unwrap();
+        let q = s.create_course(y.id, "12 Deutsch LK", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(e.id, &[p("Eva")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(q.id, &[p("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let eva = s.members(e.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let ben = s.members(q.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // 1. Halbjahr: Klasse 9 gesonderte Mitteilung (§ 77 Abs. 1), 11/1 Vermerk über die
+        // gefährdete Zulassung (§ 80 Abs. 5, Punkte), Qualifikationsphase ohne Frist
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        assert_eq!(
+            s.gradebook(e.id, 1, 0, date!(2026 - 12 - 01))
+                .unwrap()
+                .scale,
+            Scale::Points
+        );
+        let ne = node(&mut s, e.id, 1, date!(2026 - 12 - 01));
+        let ke = s
+            .add_assessment(ne, "Kursarbeit 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(ke, eva, "2", ScoreStatus::Value).unwrap();
+        let nq = node(&mut s, q.id, 1, date!(2026 - 12 - 01));
+        let kq = s
+            .add_assessment(nq, "Kursarbeit 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(kq, ben, "2", ScoreStatus::Value).unwrap();
+        let mut d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d1.sort_by_key(|d| d.norm.clone());
+        assert_eq!(d1.len(), 2);
+        assert_eq!(
+            (d1[0].person, d1[0].kind, d1[0].norm.as_str()),
+            (anna, DeadlineKind::Vermerk, "§ 77 Abs. 1 ÜSchO")
+        );
+        assert_eq!(
+            (d1[1].person, d1[1].norm.as_str()),
+            (eva, "§ 80 Abs. 5 ÜSchO")
+        );
+        // 2. Halbjahr: erst jetzt gefährdet → zwei Monate vor dem letzten Unterrichtstag
+        // (Fr 25.06.2027, Ferien ab 28.06.); 11/2 und 12 ohne Frist
+        s.set_grade(c.id, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let ne2 = node(&mut s, e.id, 2, date!(2027 - 03 - 01));
+        let ke2 = s
+            .add_assessment(ne2, "Kursarbeit 2", date!(2027 - 02 - 26), Scale::Points)
+            .unwrap();
+        s.set_score(ke2, eva, "1", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline, d2[0].norm.as_str()),
+            (
+                DeadlineKind::Mahnung,
+                date!(2027 - 04 - 25),
+                "§ 77 Abs. 3 ÜSchO"
+            )
+        );
+        // schon im Halbjahreszeugnis mangelhaft: keine zweite Mitteilung
+        s.set_grade(c.id, 1, anna, Some("5")).unwrap();
+        assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
     }
 }
 

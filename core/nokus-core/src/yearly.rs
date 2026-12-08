@@ -160,6 +160,13 @@ impl Store {
                 "Hessen · § 19 Abs. 1 VOGSV, § 74 Abs. 2 HSchG".to_string(),
                 "„Fachnoten, die zum Ende eines Schuljahres erteilt werden, sind die Leistungen der Schülerin oder des Schülers des gesamten Schuljahres unter Berücksichtigung der individuellen Lernentwicklung zugrunde zu legen, wobei der erreichte Leistungsstand am Ende des Schuljahres den Schwerpunkt bildet (§ 74 Abs. 2 Hessisches Schulgesetz).“ (§ 19 Abs. 1 VOGSV) Ein Anteil des 2. Halbjahres über 1/2 entspricht dem Schwerpunkt am Ende.".to_string(),
             )
+        } else if land == "RP" {
+            // Rheinland-Pfalz: ganzes Schuljahr, stärkere Berücksichtigung des 2. Halbjahres –
+            // also ein Anteil über 1/2 (Regler wie in NRW).
+            (
+                "Rheinland-Pfalz · § 61 Abs. 6 ÜSchO".to_string(),
+                "„Die Zeugnisnoten des Jahreszeugnisses werden aufgrund der Leistungen im gesamten Schuljahr unter stärkerer Berücksichtigung der Leistungen im zweiten Schulhalbjahr festgelegt.“ Ein Anteil des 2. Halbjahres über 1/2 entspricht dem Wortlaut.".to_string(),
+            )
         } else if land == "NI" {
             // Niedersachsen: Berichtszeitraum ist das ganze Schuljahr, nicht vorrangig das
             // 2. Halbjahr; ein Anteil von 1/2 entspricht dem Wortlaut am ehesten.
@@ -547,6 +554,13 @@ mod tests {
         // Einführungsphase mit Punkten: keine Jahresnote
         let e = s.create_course(y.id, "E1 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(e.id, today).unwrap().applicable);
+        // Rheinland-Pfalz: stärkere Berücksichtigung des 2. Halbjahres (§ 61 Abs. 6 ÜSchO)
+        s.conn()
+            .execute("UPDATE school_year SET land = 'RP'", [])
+            .unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && o.uses_share);
+        assert!(o.norm_title.contains("§ 61 Abs. 6 ÜSchO"));
     }
 
     #[test]

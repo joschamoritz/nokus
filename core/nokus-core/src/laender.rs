@@ -45,7 +45,9 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// (`10 Recherche/Rechtsregeln Baden-Württemberg.md`).
 /// HE: geprüft am 08.12.2026 an rv.hessenrecht.hessen.de, Gymnasium (G9)
 /// (`10 Recherche/Rechtsregeln Hessen.md`).
-pub const LEGAL_CHECKED: [&str; 5] = ["NW", "NI", "BY", "BW", "HE"];
+/// RP: geprüft am 08.12.2026 an landesrecht.rlp.de, Gymnasium G9 (Übergreifende Schulordnung)
+/// (`10 Recherche/Rechtsregeln Rheinland-Pfalz.md`).
+pub const LEGAL_CHECKED: [&str; 6] = ["NW", "NI", "BY", "BW", "HE", "RP"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -393,6 +395,8 @@ pub enum Stage {
 /// in der Kursstufe ohnehin „J1“/„J2“.
 /// Hessen (Gymnasium G9, § 8 Abs. 1 OAVO): einjährige Einführungsphase („11“, „E“, „E1“, „E2“)
 /// und zweijährige Qualifikationsphase („12“, „13“, Halbjahre „Q1“ bis „Q4“).
+/// Rheinland-Pfalz (Gymnasium G9, § 80 Abs. 4 ÜSchO): Jahrgangsstufe 11 ist Einführungsphase
+/// (11/2 zählt zugleich zur Qualifikationsphase), 12 und 13 sind Qualifikationsphase.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
     let first = up.split_whitespace().next().unwrap_or_default();
@@ -417,8 +421,8 @@ pub fn stage(land: &str, label: &str) -> Stage {
     let rest = &first[digits.len()..];
     if rest.chars().all(|c| c.is_ascii_alphabetic()) {
         match (code(land).as_str(), digits.as_str()) {
-            ("NI" | "HE", "11") => return Stage::Einfuehrung,
-            ("NI" | "BY" | "HE", "12" | "13") => return Stage::Qualifikation,
+            ("NI" | "HE" | "RP", "11") => return Stage::Einfuehrung,
+            ("NI" | "BY" | "HE" | "RP", "12" | "13") => return Stage::Qualifikation,
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
             _ => {}
@@ -602,7 +606,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("RP"));
+        assert!(!legal_checked("SN"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -639,6 +643,11 @@ mod tests {
         assert_eq!(stage("HE", "13 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("NW", "E1 Deutsch"), Stage::SekI);
         assert!(legal_checked("HE"));
+        // Rheinland-Pfalz (G9): 11 Einführungsphase, 12/13 Qualifikationsphase
+        assert_eq!(stage("RP", "10b Deutsch"), Stage::SekI);
+        assert_eq!(stage("RP", "11 Deutsch GK"), Stage::Einfuehrung);
+        assert_eq!(stage("RP", "13 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("RP"));
     }
 
     #[test]

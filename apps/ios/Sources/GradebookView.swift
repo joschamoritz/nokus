@@ -979,6 +979,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "vogsv-32-3", summary: "Schriftliche Arbeiten machen in Fächern mit Klassenarbeiten die Hälfte, sonst etwa ein Drittel der Grundlagen aus.")
                             }
                         }
+                    } else if land == "RP" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "uescho-53-3", summary: "Die Noten der gymnasialen Oberstufe werden in Punkte umgerechnet (1 = 15/14/13 bis 6 = 0).")
+                            } else {
+                                NormHint(land: land, normId: "uescho-61-2", summary: "Die Zeugnisnote ist der Durchschnitt der Gesamtnoten für Klassenarbeiten und für andere Leistungsnachweise; eine einzelne Klassenarbeit zählt geringer.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

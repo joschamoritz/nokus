@@ -34,11 +34,15 @@ pub fn next_label(label: &str) -> String {
 /// G9-Fassung (Regelform seit 2025/26, aufwachsend): Klasse 11 ist Einführungsphase, danach
 /// die Jahrgangsstufen 1 und 2 (§ 2 Abs. 1 AGVO): „10b“ → „11b“ → „J1“ → „J2“, „12“ → „13“.
 /// Hessen (G9, § 8 Abs. 1 OAVO): „10b“ → „11b“ → „12b“ → „13b“; nach Halbjahren benannte
-/// Kurse „E1“/„E2“ → „Q1“, „Q1“/„Q2“ → „Q3“.
+/// Kurse „E1“/„E2“ → „Q1“, „Q1“/„Q2“ → „Q3“. Rheinland-Pfalz (G9, § 80 Abs. 4 ÜSchO):
+/// „10b“ → „11b“ → „12b“ → „13b“.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let he = crate::laender::code(land) == "HE";
-    let ni = matches!(crate::laender::code(land).as_str(), "NI" | "BY" | "HE");
+    let ni = matches!(
+        crate::laender::code(land).as_str(),
+        "NI" | "BY" | "HE" | "RP"
+    );
     let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
     let Some(first) = words.first_mut() else {
         return label.to_string();
@@ -291,6 +295,8 @@ mod tests {
         assert_eq!(next_label_for("E2 Deutsch", "HE"), "Q1 Deutsch");
         assert_eq!(next_label_for("Q2 Deutsch LK", "HE"), "Q3 Deutsch LK");
         assert_eq!(next_label_for("Q1 Deutsch", "NW"), "Q2 Deutsch");
+        assert_eq!(next_label_for("10b Deutsch", "RP"), "11b Deutsch");
+        assert_eq!(next_label_for("12 Deutsch LK", "RP"), "13 Deutsch LK");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

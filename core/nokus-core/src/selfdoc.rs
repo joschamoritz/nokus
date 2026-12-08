@@ -183,6 +183,11 @@ impl Store {
         let he = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "HE");
+        // Rheinland-Pfalz: Genehmigung im Einzelfall nach § 89 Abs. 4 ÜSchO, mit Einverständnis
+        // zur Kontrolle des Geräts wie bei dienstlichen Geräten
+        let rp = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == "RP");
         let ipad = input.lock_minutes.is_some();
 
         let mut sections = Vec::new();
@@ -199,6 +204,8 @@ impl Store {
             s.paragraphs.push("Wichtig: Für die Genehmigung stellt das Kultusministerium eine Vorlage bereit (it.kultus-bw.de), „die von den Schulen zu verwenden ist“ (Anlage 1). Diese Selbstdokumentation ersetzt sie nicht, sondern ergänzt sie. Vorher verpflichtest du dich schriftlich zur Beachtung der Hinweise der Anlage 1.".into());
         } else if he {
             s.paragraphs.push("Anlage zum Antrag auf schriftliche Genehmigung der Verarbeitung personenbezogener Daten auf privaten Endgeräten durch die Schulleiterin oder den Schulleiter (§ 20 Abs. 2 SchDSV). Der Antrag muss den Zweck der Datenverarbeitung beschreiben (Abschnitt 2) und geeignete technisch-organisatorische Maßnahmen nach Art. 25 und 32 DSGVO zusichern (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+        } else if rp {
+            s.paragraphs.push("Anlage zur Genehmigung der Verwendung personenbezogener Daten auf einem privateigenen Datenverarbeitungsgerät zu dienstlichen Zwecken durch die Schulleiterin oder den Schulleiter im Einzelfall (§ 89 Abs. 4 ÜSchO). Voraussetzungen sind außerdem das Einverständnis, dass das Gerät unter den gleichen Bedingungen wie dienstliche Geräte kontrolliert werden kann (Abschnitt 6), und dass den Belangen des Datenschutzes Rechnung getragen ist (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
         } else if ni {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem privaten IT-System (PDVLKRdErl Nr. 2.1): Beschreibung von IT-System, Software und Datenschutz- und Datensicherungsmaßnahmen in Stichworten. Sie enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             if ipad {
@@ -222,7 +229,7 @@ impl Store {
                 "Verantwortlich".into(),
                 if he {
                     "die Schule, vertreten durch die Schulleitung (§ 20 Abs. 5 SchDSV)".into()
-                } else if ni || by || bw {
+                } else if ni || by || bw || rp {
                     "die Schule, vertreten durch die Schulleitung".into()
                 } else {
                     "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
@@ -245,6 +252,8 @@ impl Store {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung (Daten, wie sie herkömmlich in einem Notenbuch geführt werden, VwV Datenschutz Anlage 1), Dokumentation von Fehlzeiten und Vermerke über Hinweise in der Halbjahresinformation (§ 4 Abs. 2 NVO) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if he {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung im eigenen Unterricht (§ 20 Abs. 1 SchDSV), Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei Gefährdung der Versetzung (§ 23 Abs. 2 VOGSV) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Zeugnisnoten und Benachrichtigungen werden anschließend zu den Akten der Schule genommen (§ 20 Abs. 1 Satz 3 SchDSV).".into());
+        } else if rp {
+            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung im eigenen Unterricht (§ 89 Abs. 2 ÜSchO: „insbesondere für die Erstellung von Zeugnissen“), Dokumentation von Fehlzeiten und Vermerke über Mitteilungen bei Gefährdung der Versetzung (§ 77 ÜSchO) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if ni {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else {
@@ -405,6 +414,30 @@ impl Store {
                 };
             }
         }
+        if rp {
+            // Geprüft am Wortlaut (08.12.2026): Die ÜSchO hat keinen Datenkatalog für private
+            // Geräte; § 89 Abs. 2 erlaubt Daten aus dem Schulverhältnis „insbesondere für die
+            // Erstellung von Zeugnissen“. Alles, was nicht unmittelbar Zeugnisgrundlage ist, ist
+            // zur Prüfung markiert.
+            s.heading = "4. Datenarten (§ 89 Abs. 2 ÜSchO)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen, die sich im Rahmen des Schulverhältnisses ergeben (§ 89 Abs. 2 ÜSchO). Einen eigenen Datenkatalog für private Geräte hat die Verordnung nicht:".into()];
+            for row in &mut s.rows {
+                let report = [
+                    "Name",
+                    "Lerngruppe",
+                    "Fach",
+                    "Leistungsbewertungen",
+                    "Fehlzeiten",
+                ]
+                .iter()
+                .any(|w| row.0.starts_with(w));
+                row.1 = if report {
+                    "§ 89 Abs. 2 (Zeugniserstellung)".into()
+                } else {
+                    "§ 89 Abs. 2 – Umfang mit der Schulleitung prüfen".into()
+                };
+            }
+        }
         sections.push(s);
 
         let mut s = section("5. Empfänger und Weitergabe");
@@ -426,6 +459,9 @@ impl Store {
         }
         if he {
             s.after.push("Hessen: Die Genehmigung erteilt die Schulleiterin oder der Schulleiter schriftlich auf Antrag (§ 20 Abs. 2 SchDSV). Sie ist zu widerrufen, wenn die Verarbeitung gegen die Verordnung oder andere Rechtsvorschriften verstößt (§ 20 Abs. 6 SchDSV).".into());
+        }
+        if rp {
+            s.after.push("Rheinland-Pfalz: Die Schulleiterin oder der Schulleiter genehmigt die dienstliche Verwendung im Einzelfall. Mit der Unterschrift unten erklärst du dein Einverständnis, dass jedes oben genannte private Gerät unter den gleichen Bedingungen wie dienstliche Geräte kontrolliert werden kann (§ 89 Abs. 4 ÜSchO).".into());
         }
         if ni {
             s.after.push("Niedersachsen: Auf privaten Smartphones und Tablets dürfen keine personenbezogenen Daten gespeichert werden (PDVLKRdErl Nr. 1.1). Ein privates iPad mit NoKuS ist deshalb nicht genehmigungsfähig, ein privater PC mit Genehmigung schon.".into());
@@ -449,6 +485,8 @@ impl Store {
                     s.paragraphs.push("Hinweis: Nach VwV Datenschutz Nr. 1.14.2 ist die Speicherung in einer Cloud unzulässig, „wenn die Voraussetzungen nach Artikel 28 EU-DSGVO nicht vorliegen oder wenn der Dienstleister oder die genutzten Server sich außerhalb des räumlichen Anwendungsbereichs der EU-DSGVO befinden“. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else if he {
                     s.paragraphs.push("Hinweis: Die SchDSV regelt Cloud-Dienste für private Endgeräte nicht eigens; die Schule bleibt die datenverarbeitende Stelle und für die Datensicherheit verantwortlich (§ 20 Abs. 5 SchDSV). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in diesem Antrag genannt.".into());
+                } else if rp {
+                    s.paragraphs.push("Hinweis: Die ÜSchO regelt Cloud-Dienste für private Geräte nicht eigens; die Schule trifft die erforderlichen technischen und organisatorischen Maßnahmen gegen den Zugriff Unbefugter (§ 90 Abs. 1 ÜSchO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else if ni {
                     s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
                 } else {
@@ -464,6 +502,8 @@ impl Store {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 3 LDSG, VwV Datenschutz Nr. 1.13.2)"
         } else if he {
             "8. Technische und organisatorische Maßnahmen (Art. 25 und 32 DSGVO, § 20 Abs. 2 Nr. 2 SchDSV)"
+        } else if rp {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 89 Abs. 4, § 90 Abs. 1 ÜSchO)"
         } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
         } else {
@@ -522,6 +562,9 @@ impl Store {
         if he {
             s.paragraphs.push("Mit dem Antrag sicherst du diese Maßnahmen zu (§ 20 Abs. 2 Nr. 2 SchDSV). Datenschutz durch Technikgestaltung (Art. 25 DSGVO): NoKuS hat keine Felder für Geburtsdatum, Anschrift, Gesundheits- oder Förderdaten und speichert nur die eigenen Lerngruppen.".into());
         }
+        if rp {
+            s.paragraphs.push("Diese Maßnahmen zeigen, dass „den Belangen des Datenschutzes Rechnung getragen“ ist (§ 89 Abs. 4 ÜSchO). Gesundheitsdaten aus schulärztlichen, schulzahnärztlichen oder schulpsychologischen Maßnahmen speichert NoKuS nicht (§ 89 Abs. 2 Satz 2 ÜSchO).".into());
+        }
         if bw {
             s.paragraphs.push("Nach Nr. 1.13.2 sind alle personenbezogenen Daten verschlüsselt zu speichern. Die Bestätigung der Maßnahmen gibst du auf der Vorlage des Kultusministeriums (it.kultus-bw.de) ab; die Liste unten ersetzt sie nicht.".into());
         }
@@ -558,6 +601,16 @@ impl Store {
                 ));
             }
             s
+        } else if rp {
+            let mut s = section("9. Löschfristen (§ 90 Abs. 2 ÜSchO)");
+            s.paragraphs.push("Die Daten werden gelöscht, sobald ihre Kenntnis zur Aufgabenerfüllung nicht mehr erforderlich ist, spätestens ein Jahr nach dem Ende des Schuljahres, in dem die Person die Schule verlassen hat; Sicherungsdateien und Exporte eingeschlossen. Den Schulabgang kennt die App nicht; als Bezugspunkt gilt deshalb einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte. Das liegt nie später als die Frist der Verordnung.".into());
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    de(crate::retention::deadline_for_land(y.end, "RP"))
+                ));
+            }
+            s
         } else if ni {
             let mut s = section("9. Löschfristen (PDVLKRdErl Nr. 4.3)");
             s.paragraphs.push("Die Daten werden nur so lange gespeichert, wie die Lehrkraft die Schülerin oder den Schüler unterrichtet, und danach gelöscht; Sicherungsdateien und Exporte eingeschlossen. Als Ende gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte.".into());
@@ -583,7 +636,7 @@ impl Store {
         sections.push(s);
 
         let mut s = section("10. Rechte der Betroffenen");
-        s.paragraphs.push(if by || bw || he {
+        s.paragraphs.push(if by || bw || he || rp {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -610,6 +663,8 @@ impl Store {
             (
                 if by {
                     "Anzeige zur Kenntnis genommen (Schulleitung)".into()
+                } else if rp {
+                    "Im Einzelfall genehmigt (Schulleitung, § 89 Abs. 4 ÜSchO)".into()
                 } else {
                     "Genehmigt (Schulleitung)".into()
                 },
@@ -626,6 +681,8 @@ impl Store {
                 "Anlage zur Genehmigung nach VwV Datenschutz an öffentlichen Schulen Nr. 1.13 (Baden-Württemberg)".into()
             } else if he {
                 "Anlage zum Antrag auf Genehmigung nach § 20 Abs. 2 SchDSV (Hessen)".into()
+            } else if rp {
+                "Anlage zur Genehmigung nach § 89 Abs. 4 ÜSchO (Rheinland-Pfalz)".into()
             } else if ni {
                 "Anlage zur Genehmigung nach PDVLKRdErl Nr. 2.1 (Niedersachsen)".into()
             } else {
@@ -811,6 +868,36 @@ mod tests {
         assert!(text.contains("§ 17 Abs. 3"));
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "HE"))));
         assert_eq!(d.sections[0].paragraphs.len(), 1);
+    }
+
+    #[test]
+    fn rheinland_pfalz_genehmigung_nach_uescho() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'RP'", [])
+            .unwrap();
+        let end = s.school_years().unwrap()[0].end;
+        let d = s.self_documentation(&input("icloud")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("Rheinland-Pfalz") && d.subtitle.contains("§ 89 Abs. 4 ÜSchO"));
+        for other in [
+            "VO-DV",
+            "SchulG",
+            "PDVLKRdErl",
+            "BaySchO",
+            "VwV Datenschutz",
+            "SchDSV",
+        ] {
+            assert!(!text.contains(other), "{other} in der RP-Fassung");
+        }
+        // Einverständnis zur Kontrolle des Geräts, Löschfrist nach § 90 Abs. 2
+        assert!(text.contains("kontrolliert werden kann"));
+        assert!(text.contains("§ 90 Abs. 2"));
+        assert!(text.contains("§ 90 Abs. 1 ÜSchO"));
+        assert!(text.contains(&de(crate::retention::deadline_for_land(end, "RP"))));
+        assert!(d.sections[3].heading.contains("§ 89 Abs. 2 ÜSchO"));
     }
 
     #[test]
