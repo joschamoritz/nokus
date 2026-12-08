@@ -1,4 +1,4 @@
-// NoKuS Desktop – eigene Datenbank, Abgleich mit dem iPad, Bearbeiten am Schreibtisch.
+// NoKuS Desktop – eigene Datenbank, Abgleich mit iPad und iPhone, Bearbeiten am Schreibtisch.
 "use strict";
 
 const { invoke } = window.__TAURI__.core;
@@ -194,7 +194,7 @@ $("#pwform").addEventListener("submit", async (ev) => {
     showMain();
     state.view = "today";
     render();
-    toast("Sicherung übernommen. Zum Abgleich den PC jetzt mit dem iPad koppeln.");
+    toast("Sicherung übernommen. Zum Abgleich den PC jetzt mit iPad oder iPhone koppeln.");
   } catch (e) {
     showError("#startError", e);
   }
@@ -207,7 +207,8 @@ events.listen("nokus-synced", async (ev) => {
   render();
 });
 
-// Cloud-Ordner: beim Start und alle zwei Minuten
+// Cloud-Ordner: beim Start und alle 20 Sekunden (liest nur Pakete, die sich geändert haben)
+const AUTO_SYNC_MS = 20000;
 let autoTimer = null;
 function autoSync() {
   clearInterval(autoTimer);
@@ -227,7 +228,7 @@ function autoSync() {
     }
   };
   run();
-  autoTimer = setInterval(run, 120000);
+  autoTimer = setInterval(run, AUTO_SYNC_MS);
 }
 
 // ------------------------------------------------------------ Navigation
@@ -364,7 +365,7 @@ async function render() {
     if (state.view === "settings") return await renderSettings();
     if (!state.course) {
       $("#title").textContent = "";
-      $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad."));
+      $("#view").replaceChildren(el("p", { class: "empty" }, "Noch keine Lerngruppen. Koppeln und abgleichen holt sie vom iPad oder iPhone."));
       return;
     }
     if (state.privacy) {
@@ -902,7 +903,7 @@ async function renderYear() {
       el("th", {}, "2. Halbjahr"), el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)));
 }
 
-// ------------------------------------------------------------ Abgleich mit dem iPad
+// ------------------------------------------------------------ Abgleich mit iPad und iPhone
 
 const CLOUD_HINT = "Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten wie iCloud oder OneDrive. NoKuS legt dort nur Ende-zu-Ende-verschlüsselte Pakete ab; der Anbieter kann sie nicht lesen. Ob das an deiner Schule zulässig ist, entscheidet die Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten. Hole die Zustimmung vorher ein und nenne den Dienst in deiner Genehmigung nach § 2 Abs. 2 VO-DV I. Ohne Zustimmung nutze den Abgleich im WLAN.";
 
@@ -920,19 +921,21 @@ async function saveSettings(patch) {
 async function startPairing() {
   try {
     const o = state.overview;
-    // Im WLAN muss der PC warten, damit das iPad seine Hallo-Nachricht loswird
+    // Im WLAN muss der PC warten, damit das Gerät seine Hallo-Nachricht loswird
     if (o.settings.mode === "wlan" && !o.wlan_port) apply(await invoke("wlan", { on: true }));
     state.pairing = await invoke("start_pairing");
-    const before = state.overview.pairings.length;
+    const before = new Set(o.pairings.map((p) => `${p.peer}|${p.check_code}`));
     stopPairPoll();
     state.pairPoll = setInterval(async () => {
       try {
         if (state.overview.settings.mode === "folder" && state.overview.settings.folder) await invoke("sync_folder");
         apply(await invoke("init"));
-        if (state.overview.pairings.length > before || (before && state.overview.pairings[0]?.check_code !== o.pairings[0]?.check_code)) {
+        // neu gekoppelt: neues Gerät oder neuer Schlüssel für ein bekanntes
+        const fresh = state.overview.pairings.find((p) => !before.has(`${p.peer}|${p.check_code}`));
+        if (fresh) {
           stopPairPoll();
           state.pairing = null;
-          toast(`Gekoppelt. Prüfcode ${state.overview.pairings[0].check_code} – steht am iPad derselbe?`);
+          toast(`Gekoppelt mit ${fresh.label}. Prüfcode ${fresh.check_code} – steht dort derselbe?`);
           renderSync();
         }
       } catch (e) {
@@ -979,9 +982,21 @@ async function chooseFolder() {
   renderSync();
 }
 
+/// „vor 5 Min. abgeglichen“ bzw. Datum; Hinweis, wenn noch kein Abgleich war.
+function lastSyncText(iso, now = new Date()) {
+  if (!iso) return "noch nicht abgeglichen";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const min = Math.round((now - t) / 60000);
+  if (min < 1) return "gerade abgeglichen";
+  if (min < 60) return `vor ${min} Min. abgeglichen`;
+  if (min < 24 * 60) return `vor ${Math.round(min / 60)} Std. abgeglichen`;
+  return `zuletzt am ${t.toLocaleDateString("de-DE")} abgeglichen`;
+}
+
 async function renderSync() {
   const o = state.overview;
-  const pair = o.pairings[0];
+  const pair = o.pairings.length > 0;
   const blocks = [];
 
   // Kopplung
@@ -989,32 +1004,35 @@ async function renderSync() {
     const qr = el("div", { class: "qr" });
     qr.innerHTML = state.pairing.svg; // SVG aus dem Kern (nur Pfade, kein Skript)
     blocks.push(el("div", { class: "item" },
-      el("div", { class: "h" }, "QR-Code am iPad scannen"),
-      el("p", { class: "small" }, "iPad: Einstellungen → Abgleich mit dem PC → Mit PC koppeln. Der Code gilt 15 Minuten."),
+      el("div", { class: "h" }, "QR-Code am iPad oder iPhone scannen"),
+      el("p", { class: "small" }, "iPad oder iPhone: Einstellungen → Abgleich → Gerät koppeln → QR-Code scannen. Der Code gilt 15 Minuten."),
       qr,
-      el("details", {}, el("summary", { class: "small" }, "Code als Text (zum Einfügen am iPad)"),
+      el("details", {}, el("summary", { class: "small" }, "Code als Text (zum Einfügen am iPad oder iPhone)"),
         el("code", { class: "small mono", style: "word-break: break-all" }, state.pairing.code)),
       el("p", { class: "muted small" }, o.settings.mode === "folder"
-        ? "Nach dem Scannen: am iPad „Jetzt abgleichen“ – der PC sieht die Kopplung im Ordner."
+        ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC sieht die Kopplung im Ordner."
         : o.settings.mode === "wlan"
-          ? "Nach dem Scannen: am iPad „Jetzt abgleichen“ – der PC wartet im WLAN."
+          ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC wartet im WLAN."
           : "Wähle unten zuerst einen Weg (WLAN oder Cloud-Ordner), damit die Kopplung beim PC ankommt."),
       el("button", { onclick: cancelPairing }, "Abbrechen")));
   } else if (pair) {
     blocks.push(el("div", { class: "item" },
-      el("div", { class: "h" }, `Gekoppelt mit ${pair.label}`, el("span", { class: "badge done" }, `Prüfcode ${pair.check_code}`)),
-      el("div", { class: "row" },
-        el("button", { onclick: startPairing }, "Neu koppeln …"),
+      el("div", { class: "h" }, "Gekoppelte Geräte"),
+      o.pairings.map((p) => el("div", { class: "row pairing" },
+        el("span", {}, el("strong", {}, p.label), " ", el("span", { class: "badge done" }, `Prüfcode ${p.check_code}`),
+          el("span", { class: "muted small" }, ` · ${lastSyncText(p.last_sync)}`)),
         el("button", { class: "danger", onclick: async () => {
-          if (!confirm("Kopplung aufheben? Danach gleicht dieser PC nicht mehr mit dem iPad ab. Die Daten auf beiden Geräten bleiben.")) return;
-          apply(await invoke("unpair", { peer: pair.peer }));
+          if (!confirm(`Kopplung mit ${p.label} aufheben? Danach gleicht dieser PC nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.`)) return;
+          apply(await invoke("unpair", { peer: p.peer }));
           renderSync();
-        } }, "Kopplung aufheben"))));
+        } }, "Aufheben"))),
+      el("p", { class: "muted small" }, "Änderungen wandern auch über ein drittes Gerät weiter: Ist das iPhone nur mit dem iPad gekoppelt, kommen seine Einträge über das iPad hier an."),
+      el("button", { onclick: startPairing }, "Weiteres Gerät koppeln …")));
   } else {
     blocks.push(el("div", { class: "item" },
       el("div", { class: "h" }, "Noch nicht gekoppelt"),
-      el("p", { class: "small" }, "Der PC zeigt einen QR-Code, das iPad scannt ihn. Danach ist alles, was zwischen iPad und PC wandert, Ende-zu-Ende verschlüsselt."),
-      el("button", { class: "primary", onclick: startPairing }, "Mit iPad koppeln …")));
+      el("p", { class: "small" }, "Der PC zeigt einen QR-Code, iPad oder iPhone scannen ihn. Danach ist alles, was zwischen den Geräten wandert, Ende-zu-Ende verschlüsselt."),
+      el("button", { class: "primary", onclick: startPairing }, "Mit iPad oder iPhone koppeln …")));
   }
 
   // Weg
@@ -1027,10 +1045,10 @@ async function renderSync() {
   const way = [el("div", { class: "h" }, "Weg"), radio("off", "Aus"), radio("wlan", "WLAN (ohne Cloud)"), radio("folder", "Cloud-Ordner (verschlüsselt)")];
   if (o.settings.mode === "wlan") {
     way.push(el("p", { class: "small" }, o.wlan_port
-      ? `Der PC wartet auf das iPad (Port ${o.wlan_port}${o.wlan_visible ? ", im Netz sichtbar" : ", Bonjour nicht verfügbar"}). Am iPad „Jetzt abgleichen“.`
-      : "Zum Abgleichen den PC warten lassen und am iPad „Jetzt abgleichen“ tippen."),
+      ? `Der PC wartet auf iPad und iPhone (Port ${o.wlan_port}${o.wlan_visible ? ", im Netz sichtbar" : ", Bonjour nicht verfügbar"}). Dort „Jetzt abgleichen“.`
+      : "Zum Abgleichen den PC warten lassen und am iPad oder iPhone „Jetzt abgleichen“ tippen."),
       el("button", { class: o.wlan_port ? "" : "primary", onclick: async () => { apply(await invoke("wlan", { on: !o.wlan_port })); renderSync(); } },
-        o.wlan_port ? "Warten beenden" : "Mit iPad abgleichen (warten)"),
+        o.wlan_port ? "Warten beenden" : "Mit iPad/iPhone abgleichen (warten)"),
       el("p", { class: "muted small" }, "Beide Geräte im selben Netz, kein öffentliches WLAN. Windows fragt beim ersten Mal nach der Firewall: nur „Private Netzwerke“ erlauben. Schul-WLANs trennen Geräte oft voneinander – dann den Cloud-Ordner nehmen."));
   }
   if (o.settings.mode === "folder") {
@@ -1040,7 +1058,7 @@ async function renderSync() {
         o.settings.folder && pair && el("button", { class: "primary", onclick: async () => {
           try { toast(await invoke("sync_folder")); await refresh(); renderSync(); } catch (e) { showError("#error", e); }
         } }, "Jetzt abgleichen")),
-      el("p", { class: "muted small" }, "Am iPad denselben Ordner wählen (z. B. iCloud Drive/NoKuS). Dort liegen nur verschlüsselte Dateien. Der PC gleicht beim Start und alle zwei Minuten ab."));
+      el("p", { class: "muted small" }, "Am iPad und iPhone denselben Ordner wählen (z. B. iCloud Drive/NoKuS). Dort liegen nur verschlüsselte Dateien. Der PC gleicht beim Start und alle 20 Sekunden ab."));
   }
   blocks.push(el("div", { class: "item" }, way));
 
@@ -1055,7 +1073,7 @@ async function renderSync() {
       el("strong", {}, c.subject), el("div", { class: "muted small" }, c.text),
       el("div", { class: "row" },
         el("button", { onclick: async () => { await invoke("resolve_conflict", { id: c.id, keepLocal: true }); after(); } }, `Hier: ${minus(c.local_value)}`),
-        el("button", { onclick: async () => { await invoke("resolve_conflict", { id: c.id, keepLocal: false }); after(); } }, `Vom iPad: ${minus(c.remote_value)}`)))),
+        el("button", { onclick: async () => { await invoke("resolve_conflict", { id: c.id, keepLocal: false }); after(); } }, `Vom anderen Gerät: ${minus(c.remote_value)}`)))),
     notes.length ? el("div", { class: "h", style: "margin-top: 12px" }, "Hinweise") : null,
     notes.map((c) => el("div", { class: "conflict" },
       el("strong", {}, c.subject), el("div", { class: "muted small" }, c.text),
@@ -1072,7 +1090,7 @@ async function renderSync() {
       el("button", { onclick: () => {
         if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
         pickBackup();
-      } }, "Sicherung vom iPad übernehmen …"))));
+      } }, "Sicherung von iPad oder iPhone übernehmen …"))));
 
   $("#view").replaceChildren(backBar(), el("div", { class: "list" }, blocks));
 }

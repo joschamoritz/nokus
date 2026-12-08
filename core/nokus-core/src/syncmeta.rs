@@ -136,8 +136,8 @@ pub fn migration_sql() -> String {
     migration_sql_for(&SYNC_TABLES[..V11_TABLES])
 }
 
-/// Trigger für Zeilenversion und Löschmarken einer Tabelle (Spalten hlc/origin vorhanden).
-fn triggers_sql(t: &str, cols: &[&str]) -> String {
+/// Trigger bis Migration 21 (ohne Änderungsnummer); Migration 23 ersetzt sie durch `triggers_sql`.
+fn triggers_v11_sql(t: &str, cols: &[&str]) -> String {
     let new_pk = pk_expr("NEW", cols);
     let old_pk = pk_expr("OLD", cols);
     format!(
@@ -170,7 +170,7 @@ pub fn migration_15_sql() -> String {
          );\n",
     );
     for (t, cols) in &SYNC_TABLES[V11_TABLES..V15_TABLES] {
-        sql.push_str(&triggers_sql(t, cols));
+        sql.push_str(&triggers_v11_sql(t, cols));
     }
     sql
 }
@@ -187,7 +187,7 @@ pub fn migration_17_sql() -> String {
          );\n",
     );
     for (t, cols) in &SYNC_TABLES[V15_TABLES..V17_TABLES] {
-        sql.push_str(&triggers_sql(t, cols));
+        sql.push_str(&triggers_v11_sql(t, cols));
     }
     sql
 }
@@ -203,7 +203,7 @@ pub fn migration_18_sql() -> String {
          );\n",
     );
     for (t, cols) in &SYNC_TABLES[V17_TABLES..V18_TABLES] {
-        sql.push_str(&triggers_sql(t, cols));
+        sql.push_str(&triggers_v11_sql(t, cols));
     }
     sql
 }
@@ -221,7 +221,7 @@ pub fn migration_19_sql() -> String {
 ",
     );
     for (t, cols) in &SYNC_TABLES[V18_TABLES..V19_TABLES] {
-        sql.push_str(&triggers_sql(t, cols));
+        sql.push_str(&triggers_v11_sql(t, cols));
     }
     sql
 }
@@ -244,9 +244,96 @@ pub fn migration_21_sql() -> String {
 ",
     );
     for (t, cols) in &SYNC_TABLES[V19_TABLES..] {
+        sql.push_str(&triggers_v11_sql(t, cols));
+    }
+    sql
+}
+
+/// Trigger ab Migration 23: wie bisher Zeilenversion und Löschmarken, dazu die lokale
+/// **Änderungsnummer** `lseq`. Sie steigt bei jeder Änderung einer Zeile auf diesem Gerät, auch
+/// wenn die Änderung von einem anderen Gerät übernommen wurde. Partner bestätigen diese Nummer;
+/// so reicht ein Gerät auch Änderungen dritter Geräte weiter (mehr als zwei Geräte).
+///
+/// - `_ins`: neue Zeile – eigene (hlc leer) bekommt Version und Gerät, jede eine Nummer
+/// - `_upd`: eigene Änderung (hlc unverändert) – neue Version und Nummer
+/// - `_got`: übernommene Änderung (hlc vom anderen Gerät gesetzt) – nur neue Nummer
+///
+/// Die Trigger ändern `lseq` selbst; die Bedingung `NEW.lseq IS OLD.lseq` verhindert, dass sie
+/// sich gegenseitig erneut auslösen.
+fn triggers_sql(t: &str, cols: &[&str]) -> String {
+    let new_pk = pk_expr("NEW", cols);
+    let old_pk = pk_expr("OLD", cols);
+    format!(
+        "CREATE INDEX {t}_by_lseq ON {t}(lseq);
+         CREATE TRIGGER sync_{t}_ins AFTER INSERT ON {t} FOR EACH ROW BEGIN
+            DELETE FROM tombstone WHERE tbl = '{t}' AND pk = {new_pk};
+            UPDATE sync_counter SET n = n + 1;
+            UPDATE {t} SET
+                hlc = CASE WHEN NEW.hlc = '' THEN nokus_hlc() ELSE NEW.hlc END,
+                origin = CASE WHEN NEW.hlc = '' THEN nokus_origin() ELSE NEW.origin END,
+                lseq = (SELECT n FROM sync_counter)
+             WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER sync_{t}_upd AFTER UPDATE ON {t} FOR EACH ROW
+          WHEN NEW.hlc IS OLD.hlc AND NEW.lseq IS OLD.lseq BEGIN
+            UPDATE sync_counter SET n = n + 1;
+            UPDATE {t} SET hlc = nokus_hlc(), origin = nokus_origin(),
+                lseq = (SELECT n FROM sync_counter) WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER sync_{t}_got AFTER UPDATE ON {t} FOR EACH ROW
+          WHEN NEW.hlc IS NOT OLD.hlc AND NEW.lseq IS OLD.lseq BEGIN
+            UPDATE sync_counter SET n = n + 1;
+            UPDATE {t} SET lseq = (SELECT n FROM sync_counter) WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER sync_{t}_del AFTER DELETE ON {t} FOR EACH ROW BEGIN
+            INSERT INTO tombstone(tbl, pk, hlc, origin) VALUES ('{t}', {old_pk}, nokus_hlc(), nokus_origin())
+            ON CONFLICT(tbl, pk) DO UPDATE SET hlc = excluded.hlc, origin = excluded.origin;
+         END;\n"
+    )
+}
+
+/// Migration 23: lokale Änderungsnummer (`lseq`) in allen abgeglichenen Tabellen und in den
+/// Löschmarken, Zähler `sync_counter`, Bestätigung je Partner über die Nummer statt über die
+/// Zeitstempel. Bestehende Zeilen bekommen Nummer 1, Partner stehen auf 0: Beim ersten Abgleich
+/// nach dem Update geht alles einmal erneut hinüber (ändert nichts, was schon gleich ist).
+///
+/// Neue abgeglichene Tabellen späterer Migrationen brauchen die Spalten
+/// `hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '', lseq INTEGER NOT NULL DEFAULT 0`
+/// und `triggers_sql`.
+pub fn migration_23_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE sync_counter (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL);
+         INSERT INTO sync_counter(id, n) VALUES (1, 1);
+         ALTER TABLE sync_peer ADD COLUMN sent_seq INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE sync_peer ADD COLUMN recv_seq INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE tombstone ADD COLUMN lseq INTEGER NOT NULL DEFAULT 0;
+         UPDATE tombstone SET lseq = 1;
+         CREATE INDEX tombstone_by_lseq ON tombstone(lseq);
+         CREATE TRIGGER sync_tombstone_ins AFTER INSERT ON tombstone FOR EACH ROW BEGIN
+            UPDATE sync_counter SET n = n + 1;
+            UPDATE tombstone SET lseq = (SELECT n FROM sync_counter) WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER sync_tombstone_upd AFTER UPDATE ON tombstone FOR EACH ROW
+          WHEN NEW.lseq IS OLD.lseq BEGIN
+            UPDATE sync_counter SET n = n + 1;
+            UPDATE tombstone SET lseq = (SELECT n FROM sync_counter) WHERE rowid = NEW.rowid;
+         END;\n",
+    );
+    for (t, cols) in SYNC_TABLES {
+        // alte Trigger zuerst weg, sonst schreibt das Setzen der Nummer neue Versionen
+        sql.push_str(&format!(
+            "DROP TRIGGER sync_{t}_ins; DROP TRIGGER sync_{t}_upd; DROP TRIGGER sync_{t}_del;
+             ALTER TABLE {t} ADD COLUMN lseq INTEGER NOT NULL DEFAULT 0;
+             UPDATE {t} SET lseq = 1;\n"
+        ));
         sql.push_str(&triggers_sql(t, cols));
     }
     sql
+}
+
+/// Aktueller Stand des Zählers (höchste vergebene Änderungsnummer).
+pub fn current_seq(conn: &Connection) -> Result<i64, CoreError> {
+    Ok(conn.query_row("SELECT n FROM sync_counter", [], |r| r.get(0))?)
 }
 
 fn migration_sql_for(tables: &[(&str, &[&str])]) -> String {

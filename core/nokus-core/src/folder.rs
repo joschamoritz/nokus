@@ -193,16 +193,16 @@ impl Store {
         // 3. Eigene Pakete (nur wenn sich etwas geändert hat oder die Datei fehlt)
         for p in &pairings {
             let pkg = self.export_changes(&p.peer)?;
-            let (sent, last): (String, String) = self
+            let (sent, last): (i64, String) = self
                 .conn()
                 .query_row(
-                    "SELECT sent_upto, last_written FROM sync_peer WHERE device = ?1",
+                    "SELECT sent_seq, last_written FROM sync_peer WHERE device = ?1",
                     [&p.peer],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
                 .unwrap_or_default();
-            let sig = format!("{}|{}|{}", pkg.upto, pkg.ack, sent);
+            let sig = format!("{}|{}|{}", pkg.upto_seq, pkg.ack_seq, sent);
             let path = dir.join(file_name(&me, &p.peer, EXT_PACKAGE));
             if sig == last && path.exists() {
                 continue;
@@ -284,17 +284,15 @@ impl Store {
             .conn()
             .query_row("SELECT count(*) FROM sync_pairing", [], |r| r.get(0))?;
         let n = if peers > 0 {
-            let min: Option<String> = self.conn().query_row(
-                "SELECT min(p.sent_upto) FROM sync_pairing k LEFT JOIN sync_peer p ON p.device = k.peer",
+            // Ein Partner ohne Abgleich zählt als 0: dann bleibt jede Löschmarke stehen.
+            let min: i64 = self.conn().query_row(
+                "SELECT min(coalesce(p.sent_seq, 0)) FROM sync_pairing k
+                 LEFT JOIN sync_peer p ON p.device = k.peer",
                 [],
                 |r| r.get(0),
             )?;
-            match min {
-                Some(m) if !m.is_empty() => self
-                    .conn()
-                    .execute("DELETE FROM tombstone WHERE hlc <= ?1", [m])?,
-                _ => 0,
-            }
+            self.conn()
+                .execute("DELETE FROM tombstone WHERE lseq <= ?1", [min])?
         } else {
             let cutoff_ms =
                 (OffsetDateTime::now_utc().unix_timestamp() - TOMBSTONE_KEEP_DAYS * 86_400) * 1000;
@@ -546,5 +544,56 @@ mod tests {
         assert!(pc.school_years().unwrap().is_empty());
         assert_eq!(pc.pairings().unwrap().len(), 1);
         drop((tmp, ipad));
+    }
+
+    #[test]
+    fn drei_geraete_ueber_den_ordner() {
+        // PC zeigt QR für iPad und iPhone; iPad zeigt QR für das iPhone (ohne PC erreichbar)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let mut phone = Store::open(&s.tmp.path().join("iphone.db"), &[9u8; 32]).unwrap();
+        for (shower, name) in [(&mut s.pc, "PC"), (&mut s.ipad, "iPad")] {
+            shower.set_device_name(name).unwrap();
+            let qr = shower.start_pairing("Gerät").unwrap();
+            phone.set_device_name("iPhone").unwrap();
+            let (info, hello) = phone.accept_pairing(&qr, "Gerät").unwrap();
+            assert_eq!(info.label, name);
+            write_hello(&cloud, &hello).unwrap();
+            let rep = shower.sync_folder(&cloud, None).unwrap();
+            assert_eq!(rep.paired.unwrap().label, "iPhone");
+        }
+        assert_eq!(phone.pairings().unwrap().len(), 2);
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        let topic = "SELECT coalesce(topic, '') FROM lesson ORDER BY id LIMIT 1";
+        let set = "UPDATE lesson SET topic = 'vom iPhone' WHERE id = (SELECT min(id) FROM lesson)";
+        // Schule: PC aus, nur iPad und iPhone gleichen ab
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            phone.sync_folder(&cloud, None).unwrap();
+        }
+        phone.conn().execute(set, []).unwrap();
+        phone.sync_folder(&cloud, None).unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let t: String = s.ipad.conn().query_row(topic, [], |r| r.get(0)).unwrap();
+        assert_eq!(t, "vom iPhone");
+        // Abends: PC holt alles (direkt von beiden)
+        for _ in 0..2 {
+            for st in [&mut s.pc, &mut s.ipad, &mut phone] {
+                let r = st.sync_folder(&cloud, None).unwrap();
+                assert!(r.errors.is_empty(), "{:?}", r.errors);
+            }
+        }
+        let t: String = s.pc.conn().query_row(topic, [], |r| r.get(0)).unwrap();
+        assert_eq!(t, "vom iPhone");
+        // je Richtung und Gerätepaar eine Datei: 3 Paare × 2
+        assert_eq!(
+            files(&cloud)
+                .iter()
+                .filter(|f| f.ends_with(EXT_PACKAGE))
+                .count(),
+            6,
+            "{:?}",
+            files(&cloud)
+        );
     }
 }

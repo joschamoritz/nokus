@@ -52,7 +52,7 @@ final class AppLock {
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &nsError) else {
             passcodeMissing = (nsError as? LAError)?.code == .passcodeNotSet
             error = passcodeMissing
-                ? "Auf diesem iPad ist kein Code eingerichtet. Für eigene Daten braucht NoKuS einen Gerätecode, damit sie geschützt sind (Einstellungen → Face ID & Code)."
+                ? "Auf diesem \(Device.name) ist kein Code eingerichtet. Für eigene Daten braucht NoKuS einen Gerätecode, damit sie geschützt sind (Einstellungen → Face ID & Code)."
                 : (nsError?.localizedDescription ?? "Entsperren ist nicht möglich.")
             return
         }

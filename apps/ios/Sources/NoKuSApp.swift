@@ -27,15 +27,20 @@ struct NoKuSApp: App {
                     await lock.unlock()
                     model.syncObsidian()
                     await model.syncWithPc()
+                    model.startAutoSync()
                     await model.syncWebUntis()
                 }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background:
                         lock.didEnterBackground()
+                        // Eigene Einträge noch an die anderen Geräte geben, dann Takt anhalten
+                        model.stopAutoSync()
+                        model.syncBeforeBackground()
                     case .active:
                         lock.becameActive()
                         model.syncObsidian()
+                        model.startAutoSync()
                         Task {
                             await model.syncWithPc()
                             await model.syncWebUntis()

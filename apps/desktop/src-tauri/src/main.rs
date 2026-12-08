@@ -93,6 +93,8 @@ struct PairOut {
     peer: String,
     label: String,
     check_code: String,
+    /// Letzter Abgleich mit diesem Gerät (UTC), falls schon einer war
+    last_sync: Option<String>,
 }
 
 /// Abgleich-Einstellungen des PCs (Datei neben der Datenbank).
@@ -197,6 +199,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                     peer: p.peer,
                     label: p.label,
                     check_code: p.check_code,
+                    last_sync: p.last_sync,
                 })
                 .collect(),
             settings,
@@ -333,7 +336,11 @@ struct PairingStart {
 /// Kopplung beginnen: QR-Code (SVG) und Code als Text.
 #[tauri::command]
 fn start_pairing(app: State<App>) -> Result<PairingStart, String> {
-    let code = with(&app, |s| s.store.start_pairing("iPad").map_err(err))?;
+    // Der PC nennt sich im QR-Code „PC“; iPad und iPhone schicken ihren Namen mit dem Hallo.
+    let code = with(&app, |s| {
+        s.store.set_device_name("PC").map_err(err)?;
+        s.store.start_pairing("iPad/iPhone").map_err(err)
+    })?;
     let svg = qrcode::QrCode::new(code.as_bytes())
         .map_err(err)?
         .render::<qrcode::render::svg::Color>()

@@ -219,6 +219,8 @@ const MIGRATIONS: &[&str] = &[
     // 22: Farben im Notenbuch – je Bereich (Vorgabe) und je Leistung (Index der Palette, -1 = keine)
     "ALTER TABLE grade_node ADD COLUMN color INTEGER NOT NULL DEFAULT -1;
      ALTER TABLE assessment ADD COLUMN color INTEGER NOT NULL DEFAULT -1;",
+    // 23: Abgleich mit mehr als zwei Geräten – lokale Änderungsnummer (SQL aus syncmeta.rs)
+    "-- sync23",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -318,6 +320,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_19_sql())?;
             } else if *sql == "-- sync21" {
                 tx.execute_batch(&syncmeta::migration_21_sql())?;
+            } else if *sql == "-- sync23" {
+                tx.execute_batch(&syncmeta::migration_23_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

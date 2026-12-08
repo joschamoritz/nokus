@@ -520,7 +520,7 @@ const SETTINGS_PAGES = {
   retention: "Löschfristen",
   notes: "Thema und Kursbuch",
   legal: "Rechtsgrundlagen",
-  sync: "Abgleich mit dem iPad",
+  sync: "Abgleich mit iPad und iPhone",
   trash: "Papierkorb",
   snippets: "Textbausteine",
 };
@@ -580,7 +580,7 @@ async function renderSettings() {
   const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";
   if (!o.demo) {
     groups.push(el("div", { class: "setgroup" },
-      settingsRow("Abgleich mit dem iPad", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync")));
+      settingsRow("Abgleich mit iPad und iPhone", o.pairings.length ? `${mode}${o.conflicts ? ` · ${o.conflicts} offen` : ""}` : "nicht gekoppelt", "sync")));
   }
 
   // 2. Gelegentlich im Schuljahr
@@ -629,7 +629,7 @@ async function renderSettings() {
   // Im Beispiel entfällt die Gruppe; der Hinweis steht oben unter „Beispiel“.
   if (!o.demo) groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Gerät"),
     actionRow("Beispiel ansehen", startDemo),
-    actionRow("Sicherung vom iPad übernehmen …", () => {
+    actionRow("Sicherung von iPad oder iPhone übernehmen …", () => {
       if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
       pickBackup();
     }),
@@ -854,7 +854,7 @@ async function renderToday() {
   const wu = state.privacy ? null : webuntisSection();
   if (wu) parts.push(wu);
   if (state.overview.conflicts && !state.privacy) {
-    parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich mit dem iPad"),
+    parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Abgleich"),
       el("button", { class: "linkrow", onclick: () => { state.view = "settings"; state.settingsPage = "sync"; render(); } },
         `${state.overview.conflicts} Einträge: bitte entscheiden oder Hinweise ansehen ›`)));
   }

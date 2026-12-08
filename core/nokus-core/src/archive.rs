@@ -31,6 +31,7 @@ const SKIP_TABLES: &[&str] = &[
     "meta",
     "sync_dismissed",
     "sync_peer",
+    "sync_counter",
     "sync_conflict",
     "sync_pairing",
     "sync_pairing_pending",
@@ -38,7 +39,7 @@ const SKIP_TABLES: &[&str] = &[
 ];
 
 /// Spalten nur für den Abgleich, ohne Bedeutung für den Inhalt.
-const SKIP_COLUMNS: &[&str] = &["hlc", "origin"];
+const SKIP_COLUMNS: &[&str] = &["hlc", "origin", "lseq"];
 
 /// Was im Paket steckt (für die Meldung nach dem Export).
 #[derive(Debug, Clone, PartialEq, Eq)]

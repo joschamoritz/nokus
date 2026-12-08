@@ -25,7 +25,7 @@ Inhalt der ZIP-Datei:
   - `Kursbuch.md` – alle Stunden mit Datum, Stunde, Zeit, Status und Thema, **ohne Namen**
   - `Notenbuch 1. Halbjahr.csv`, `Notenbuch 2. Halbjahr.csv` – je Person die Eindrücke, alle Leistungen, Vorschlag und gesetzte Note
   - `Fehlzeiten.csv`, `Eindrücke.csv` – je Eintrag eine Zeile
-- `Rohdaten/` – jede Tabelle mit Unterrichtsdaten als CSV, Spalten wie unten beschrieben (ohne `hlc`/`origin`). Nicht enthalten sind die Tabellen für den Abgleich (`ops`, `tombstone`, `meta`, `sync_*`).
+- `Rohdaten/` – jede Tabelle mit Unterrichtsdaten als CSV, Spalten wie unten beschrieben (ohne `hlc`/`origin`/`lseq`). Nicht enthalten sind die Tabellen für den Abgleich (`ops`, `tombstone`, `meta`, `sync_*`).
 
 CSV: Trennzeichen Semikolon, UTF-8 mit BOM, Zeilenende CRLF – öffnet sich in Excel, Numbers und LibreOffice mit Umlauten. Die Dateinamen im ZIP sind nicht verschlüsselt; sie nennen Schuljahr und Lerngruppe, aber keine Personen.
 
@@ -60,6 +60,7 @@ Eine unverschlüsselte Kopie enthält Schülerdaten im Klartext: nur auf einem v
 - **Halbjahr** (`half`): `1` oder `2`.
 - Gespeichert wird nur, was abweicht: Wer anwesend ist und keinen Eindruck hat, hat keine Zeile in `attendance` oder `impression`.
 - Spalten **`hlc`** und **`origin`** (fast alle Tabellen): Version der Zeile für den Abgleich, Format `<Millisekunden>-<Zähler>-<Gerät>`, und das Gerät, das zuletzt geändert hat. Für die Inhalte ohne Bedeutung.
+- Spalte **`lseq`** (dieselben Tabellen und `tombstone`, seit Format 23): fortlaufende Änderungsnummer auf diesem Gerät, damit der Abgleich mit mehreren Geräten weiß, was ein Partner schon hat. Für die Inhalte ohne Bedeutung.
 
 ## Tabellen
 
@@ -186,13 +187,16 @@ Löschmarken: gelöschte Zeilen (`tbl`, `pk`), damit die Löschung auch auf dem 
 WebUntis-Abweichungen, die ausgeblendet wurden.
 
 #### `sync_peer`
-Stand des Abgleichs je Partnergerät.
+Stand des Abgleichs je Partnergerät. Seit Format 23 über die Änderungsnummer: `sent_seq` (bis hier hat der Partner die Änderungen dieses Geräts), `recv_seq` (bis hier sind die Änderungen des Partners angekommen).
+
+#### `sync_counter`
+Zähler der Änderungsnummer `lseq` (eine Zeile).
 
 #### `sync_conflict`
 Liste „Bitte entscheiden“ nach einem Abgleich.
 
 #### `sync_pairing`
-Kopplung mit dem anderen Gerät (gemeinsamer Schlüssel).
+Kopplung mit einem anderen Gerät (gemeinsamer Schlüssel je Gerät).
 
 #### `sync_pairing_pending`
 Angefangene Kopplung (QR-Code).

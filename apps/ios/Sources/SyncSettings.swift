@@ -2,10 +2,36 @@ import SwiftUI
 import Network
 import VisionKit
 import UniformTypeIdentifiers
+import CoreImage.CIFilterBuiltins
 
-// Abgleich iPad ↔ PC (Sync.md): Kopplung per QR-Code, Weg Cloud-Ordner oder WLAN,
+// Abgleich zwischen iPad, iPhone und PC (Sync.md): Kopplung per QR-Code (jedes Gerät mit
+// jedem, Änderungen wandern auch über ein drittes Gerät weiter), Weg Cloud-Ordner oder WLAN,
 // Liste „Bitte entscheiden“. Die Logik liegt im Kern; hier nur Oberfläche, Ordnerfreigabe,
-// Bonjour-Suche und Kamera.
+// Bonjour-Suche, QR-Code und Kamera.
+
+/// Art dieses Geräts; geht beim Koppeln als Name an das andere Gerät.
+enum Device {
+    /// „iPhone“ oder „iPad“ aus der Modellkennung (z. B. iPhone17,1); im Simulator aus der
+    /// Umgebung. Ohne UIDevice, damit es auch außerhalb des Main-Actors geht.
+    static let name: String = {
+        var id = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        if id.isEmpty {
+            var u = utsname()
+            uname(&u)
+            id = withUnsafeBytes(of: &u.machine) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+        }
+        return id.hasPrefix("iPhone") ? "iPhone" : "iPad"
+    }()
+    static var isPhone: Bool { name == "iPhone" }
+
+    /// iPad oder iPhone (sonst PC). Ältere Kopplungen tragen den Namen, den man beim Scannen
+    /// eingegeben hat – das waren immer PCs.
+    static func isApple(_ p: PairingRecord) -> Bool {
+        p.label.hasPrefix("iPad") || p.label.hasPrefix("iPhone")
+    }
+}
 
 enum SyncMode: String, CaseIterable, Identifiable {
     case off, folder, wlan
@@ -53,45 +79,77 @@ enum SyncFolder {
     }
 }
 
-/// Hallo-Nachricht nach dem Koppeln, bis sie beim PC angekommen ist.
+/// Hallo-Nachrichten nach dem Koppeln (je Partnergerät), bis sie angekommen sind.
 enum PendingHello {
-    private static let key = "syncPendingHello"
-    static var data: Data? {
-        get { UserDefaults.standard.data(forKey: key) }
+    private static let key = "syncPendingHellos"
+    private static let oldKey = "syncPendingHello"
+
+    static var all: [String: Data] {
+        get { (UserDefaults.standard.dictionary(forKey: key) as? [String: Data]) ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    static func set(_ hello: Data, for peer: String) {
+        var a = all
+        a[peer] = hello
+        all = a
+    }
+
+    static func take(for peer: String) -> Data? {
+        var a = all
+        defer { all = a }
+        return a.removeValue(forKey: peer)
+    }
+
+    /// Hallo aus älteren Versionen (nur eine Kopplung) dem einzigen PC zuordnen.
+    static func migrate(pairings: [PairingRecord]) {
+        guard let old = UserDefaults.standard.data(forKey: oldKey) else { return }
+        UserDefaults.standard.removeObject(forKey: oldKey)
+        if let pc = pairings.first(where: { !Device.isApple($0) }) { set(old, for: pc.peer) }
     }
 }
 
 // MARK: - Abläufe
 
 extension AppModel {
-    var pcPairing: PairingRecord? {
-        perform { try $0.pairings() }?.first
+    /// Gekoppelte Geräte (PC, iPad, iPhone)
+    var syncPairings: [PairingRecord] {
+        perform { try $0.pairings() } ?? []
     }
 
     func refreshPcConflicts() {
         pcConflicts = perform { try $0.syncConflicts() } ?? []
     }
 
-    /// Abgleich auf dem eingestellten Weg. Automatisch (beim Öffnen) nur im Ordner-Modus und
-    /// höchstens jede Minute; von Hand immer.
-    func syncWithPc(manual: Bool = false) async {
+    /// Automatischer Abgleich im Ordner-Modus höchstens so oft (Sekunden).
+    static let autoSyncInterval: TimeInterval = 15
+
+    /// Abgleich mit allen gekoppelten Geräten auf dem eingestellten Weg. Automatisch (beim
+    /// Öffnen, alle 15 Sekunden solange die App offen ist, beim Verlassen) nur im Ordner-Modus;
+    /// von Hand immer. Im WLAN gleicht NoKuS nur mit dem PC ab (er wartet im Netz).
+    func syncWithPc(manual: Bool = false, force: Bool = false) async {
         // Im Beispiel kein Abgleich (der Kern sperrt ihn ohnehin)
         guard case .ready = phase, !isDemo, let store, !pcSyncRunning else { return }
         let mode = SyncMode.current
-        guard mode != .off, let pairing = pcPairing else {
+        let pairings = syncPairings
+        PendingHello.migrate(pairings: pairings)
+        // Ohne Kopplung lohnt nur der Ordner: Dort kann die Hallo-Nachricht eines Geräts liegen,
+        // das gerade den hier gezeigten QR-Code gescannt hat.
+        guard mode != .off, !pairings.isEmpty || mode == .folder else {
             refreshPcConflicts()
             return
         }
         if !manual {
             guard mode == .folder else { return refreshPcConflicts() }
-            if let last = pcSyncLast, Date.now.timeIntervalSince(last) < 60 { return }
+            if !force, let last = pcSyncLast, Date.now.timeIntervalSince(last) < Self.autoSyncInterval { return }
         }
         pcSyncRunning = true
         defer { pcSyncRunning = false }
         do {
             let snap = try SyncPaths.snapshot().path
-            let result: SyncResult
+            var result = SyncResult(receivedRows: 0, receivedDeletes: 0, conflicts: 0, notices: 0,
+                                    written: 0, removed: 0, snapshot: false, paired: nil,
+                                    pendingDownloads: [], errors: [])
             switch mode {
             case .folder:
                 guard let dir = SyncFolder.resolve() else {
@@ -100,9 +158,10 @@ extension AppModel {
                 }
                 let scoped = dir.startAccessingSecurityScopedResource()
                 defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
-                if let hello = PendingHello.data {
-                    try writeSyncHello(dir: dir.path, hello: hello)
-                    PendingHello.data = nil
+                for p in pairings {
+                    if let hello = PendingHello.take(for: p.peer) {
+                        try writeSyncHello(dir: dir.path, hello: hello)
+                    }
                 }
                 result = try await Task.detached {
                     try store.syncFolder(dir: dir.path, snapshot: snap)
@@ -111,33 +170,107 @@ extension AppModel {
                     try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
                 }
             case .wlan:
-                let (host, port) = try await PcFinder.find(peer: pairing.peer)
-                let hello = PendingHello.data
-                result = try await Task.detached {
-                    try store.syncWlan(host: host, port: port, peer: pairing.peer, hello: hello, snapshot: snap)
-                }.value
-                PendingHello.data = nil
+                let pcs = pairings.filter { !Device.isApple($0) }
+                if pcs.isEmpty {
+                    pcSyncInfo = "Im WLAN gleicht NoKuS nur mit dem PC ab. iPad und iPhone untereinander: Cloud-Ordner wählen."
+                    return
+                }
+                for pc in pcs {
+                    let peer = pc.peer
+                    do {
+                        let (host, port) = try await PcFinder.find(peer: peer)
+                        let hello = PendingHello.all[peer]
+                        let r = try await Task.detached {
+                            try store.syncWlan(host: host, port: port, peer: peer, hello: hello, snapshot: snap)
+                        }.value
+                        _ = PendingHello.take(for: peer)
+                        Self.add(r, to: &result)
+                    } catch {
+                        result.errors.append(pcs.count > 1 ? "\(pc.label): \(error.localizedDescription)" : error.localizedDescription)
+                    }
+                }
             case .off:
                 return
             }
             pcSyncLast = .now
             pcSyncInfo = Self.describe(result)
-            reload()
+            // Nur neu laden, wenn etwas angekommen ist – sonst stört der Takt beim Eintragen nicht
+            if result.receivedRows + result.receivedDeletes > 0 || result.paired != nil {
+                reload()
+                syncGeneration += 1
+            }
             refreshPcConflicts()
         } catch {
             pcSyncInfo = error.localizedDescription
         }
     }
 
+    private static func add(_ r: SyncResult, to out: inout SyncResult) {
+        out.receivedRows += r.receivedRows
+        out.receivedDeletes += r.receivedDeletes
+        out.conflicts += r.conflicts
+        out.notices += r.notices
+        out.snapshot = out.snapshot || r.snapshot
+        out.paired = out.paired ?? r.paired
+        out.errors += r.errors
+    }
+
     private static func describe(_ r: SyncResult) -> String {
         var parts: [String] = []
         let n = r.receivedRows + r.receivedDeletes
-        parts.append(n == 0 ? "Nichts Neues vom PC" : "\(n) Änderungen vom PC übernommen")
+        parts.append(n == 0 ? "Nichts Neues" : "\(n) Änderungen übernommen")
+        if let p = r.paired { parts.append("gekoppelt mit \(p.label)") }
         if r.conflicts > 0 { parts.append("\(r.conflicts) bitte entscheiden") }
         if r.notices > 0 { parts.append("\(r.notices) Hinweise") }
         if !r.pendingDownloads.isEmpty { parts.append("iCloud lädt noch") }
         parts.append(contentsOf: r.errors)
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: Takt
+
+    /// Solange die App vorn ist: alle 15 Sekunden abgleichen (nur Ordner-Modus).
+    func startAutoSync() {
+        autoSyncTask?.cancel()
+        autoSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.autoSyncInterval))
+                guard !Task.isCancelled else { return }
+                await self?.syncWithPc()
+            }
+        }
+    }
+
+    func stopAutoSync() {
+        autoSyncTask?.cancel()
+        autoSyncTask = nil
+    }
+
+    /// Beim Verlassen der App: eigene Änderungen noch in den Ordner legen, damit die anderen
+    /// Geräte sie bekommen (iOS gibt dafür einige Sekunden).
+    func syncBeforeBackground() {
+        guard SyncMode.current == .folder, case .ready = phase, !isDemo else { return }
+        let box = BackgroundTaskBox()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: "NoKuS-Abgleich") {
+            // iOS ruft das auf dem Hauptthread auf
+            MainActor.assumeIsolated { box.end() }
+        }
+        Task {
+            await syncWithPc(force: true)
+            box.end()
+        }
+    }
+}
+
+/// Kennung der Hintergrundzeit; genau einmal beenden.
+@MainActor
+private final class BackgroundTaskBox {
+    var id: UIBackgroundTaskIdentifier = .invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -146,7 +279,7 @@ extension AppModel {
 enum PcFinder {
     struct NotFound: LocalizedError {
         var errorDescription: String? {
-            "Der PC ist im WLAN nicht zu finden. Läuft dort „Mit iPad abgleichen“, und sind beide im selben Netz? Schul-WLANs trennen Geräte oft voneinander – dann nimm den Cloud-Ordner."
+            "Der PC ist im WLAN nicht zu finden. Läuft dort „Mit iPad/iPhone abgleichen“, und sind beide im selben Netz? Schul-WLANs trennen Geräte oft voneinander – dann nimm den Cloud-Ordner."
         }
     }
 
@@ -245,12 +378,13 @@ struct SyncSettingsView: View {
     @Bindable var model: AppModel
     @AppStorage(SyncMode.key) private var modeRaw = SyncMode.off.rawValue
     @AppStorage(SyncFolder.cloudAcceptedKey) private var cloudAccepted = false
-    @State private var pairing: PairingRecord?
+    @State private var pairings: [PairingRecord] = []
     @State private var pairingSheet = false
+    @State private var showCodeSheet = false
     @State private var cloudSheet = false
     @State private var pickingFolder = false
     @State private var folderName = SyncFolder.resolve()?.lastPathComponent
-    @State private var confirmUnpair = false
+    @State private var unpairing: PairingRecord?
     @State private var confirmRestore = false
 
     private var mode: SyncMode { SyncMode(rawValue: modeRaw) ?? .off }
@@ -258,16 +392,31 @@ struct SyncSettingsView: View {
     var body: some View {
         Form {
             Section {
-                if let p = pairing {
-                    LabeledContent(p.label, value: "Prüfcode \(p.checkCode)")
-                    Button("Kopplung aufheben …", role: .destructive) { confirmUnpair = true }
-                } else {
-                    Button("Mit PC koppeln …") { pairingSheet = true }.bold()
+                ForEach(pairings, id: \.peer) { p in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Label(p.label, systemImage: Device.isApple(p)
+                                  ? (p.label.hasPrefix("iPhone") ? "iphone" : "ipad") : "desktopcomputer")
+                            Spacer()
+                            Text("Prüfcode \(p.checkCode)").font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(Self.lastSyncText(p.lastSync)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .swipeActions {
+                        Button("Aufheben", role: .destructive) { unpairing = p }
+                    }
+                    .contextMenu {
+                        Button("Kopplung aufheben …", role: .destructive) { unpairing = p }
+                    }
                 }
+                Button(pairings.isEmpty ? "QR-Code scannen …" : "Weiteres Gerät: QR-Code scannen …") { pairingSheet = true }
+                    .bold(pairings.isEmpty)
+                Button("QR-Code für ein anderes Gerät zeigen …") { showCodeSheet = true }
             } header: {
-                Text("Gekoppelter PC")
+                Text("Gekoppelte Geräte")
             } footer: {
-                Text("Am PC in NoKuS „Mit iPad koppeln“ wählen und den QR-Code hier scannen. Beide Geräte zeigen danach denselben Prüfcode. Alles, was zwischen iPad und PC wandert, ist Ende-zu-Ende verschlüsselt.")
+                Text("PC: dort „Mit iPad oder iPhone koppeln“ wählen und den QR-Code hier scannen. \(Device.isPhone ? "iPad" : "iPhone"): hier den QR-Code zeigen und dort scannen (geht über den Cloud-Ordner). Beide Geräte zeigen danach denselben Prüfcode. Änderungen wandern auch über ein drittes Gerät weiter. Alles ist Ende-zu-Ende verschlüsselt.")
             }
 
             Section {
@@ -288,16 +437,16 @@ struct SyncSettingsView: View {
                 Text("Weg")
             } footer: {
                 switch mode {
-                case .off: Text("Ohne Abgleich bleiben iPad und PC getrennt.")
-                case .folder: Text("Wähle denselben Ordner wie am PC, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. NoKuS gleicht beim Öffnen ab.")
-                case .wlan: Text("Am PC „Mit iPad abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN.")
+                case .off: Text("Ohne Abgleich bleiben die Geräte getrennt.")
+                case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. Solange NoKuS offen ist, gleicht es alle 15 Sekunden ab, dazu beim Öffnen und beim Verlassen.")
+                case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN. iPad und iPhone gleichen untereinander nur über den Cloud-Ordner ab.")
                 }
             }
 
-            if pairing != nil, mode != .off {
+            if !pairings.isEmpty, mode != .off {
                 Section {
                     Button {
-                        Task { await model.syncWithPc(manual: true); pairing = model.pcPairing }
+                        Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
                     } label: {
                         if model.pcSyncRunning {
                             HStack { ProgressView(); Text("Gleiche ab …") }
@@ -326,16 +475,20 @@ struct SyncSettingsView: View {
             Section {
                 Button("Stand vor dem letzten Abgleich zurückholen …", role: .destructive) { confirmRestore = true }
             } footer: {
-                Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem iPad durch diese Kopie und schaltet den Abgleich aus.")
+                Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem \(Device.name) durch diese Kopie und schaltet den Abgleich aus.")
             }
         }
         .navigationTitle("Abgleich (WLAN oder Cloud)")
         .onAppear {
-            pairing = model.pcPairing
+            pairings = model.syncPairings
             model.refreshPcConflicts()
         }
-        .sheet(isPresented: $pairingSheet, onDismiss: { pairing = model.pcPairing }) {
+        .onChange(of: model.syncGeneration) { pairings = model.syncPairings }
+        .sheet(isPresented: $pairingSheet, onDismiss: { pairings = model.syncPairings }) {
             PairingSheet(model: model)
+        }
+        .sheet(isPresented: $showCodeSheet, onDismiss: { pairings = model.syncPairings }) {
+            ShowPairingCodeSheet(model: model)
         }
         .sheet(isPresented: $cloudSheet) {
             CloudHintSheet {
@@ -353,20 +506,33 @@ struct SyncSettingsView: View {
                 }
             }
         }
-        .confirmationDialog("Kopplung aufheben?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+        .confirmationDialog("Kopplung mit \(unpairing?.label ?? "") aufheben?",
+                            isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+                            titleVisibility: .visible) {
             Button("Aufheben", role: .destructive) {
-                if let p = pairing { model.perform { try $0.unpair(peer: p.peer) } }
-                PendingHello.data = nil
-                pairing = model.pcPairing
+                if let p = unpairing {
+                    model.perform { try $0.unpair(peer: p.peer) }
+                    _ = PendingHello.take(for: p.peer)
+                }
+                unpairing = nil
+                pairings = model.syncPairings
             }
         } message: {
-            Text("Danach gleicht dieses iPad nicht mehr mit dem PC ab. Die Daten auf beiden Geräten bleiben.")
+            Text("Danach gleicht dieses \(Device.name) nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.")
         }
         .confirmationDialog("Stand vor dem letzten Abgleich zurückholen?", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("Zurückholen", role: .destructive) { _ = model.restorePcSyncSnapshot() }
         } message: {
-            Text("Alles, was seit dem letzten Abgleich auf diesem iPad geändert wurde, geht verloren.")
+            Text("Alles, was seit dem letzten Abgleich auf diesem \(Device.name) geändert wurde, geht verloren.")
         }
+    }
+
+    /// „vor 5 Min. abgeglichen“; RFC-3339-Zeit aus dem Kern.
+    static func lastSyncText(_ iso: String?) -> String {
+        guard let iso else { return "noch nicht abgeglichen" }
+        guard let date = ISO8601DateFormatter().date(from: iso) else { return "abgeglichen" }
+        if Date.now.timeIntervalSince(date) < 60 { return "gerade abgeglichen" }
+        return "\(date.formatted(.relative(presentation: .named))) abgeglichen"
     }
 }
 
@@ -399,7 +565,9 @@ private struct CloudHintSheet: View {
     }
 }
 
-/// Koppeln: QR-Code am PC scannen (oder Code einfügen), danach Prüfcode zeigen.
+/// Koppeln: QR-Code am PC oder an einem anderen iPad/iPhone scannen (oder Code einfügen),
+/// danach Prüfcode zeigen. Neue QR-Codes enthalten den Namen des Geräts; den Namen hier
+/// braucht es nur für ältere Codes.
 private struct PairingSheet: View {
     let model: AppModel
     @State private var label = "PC"
@@ -418,14 +586,11 @@ private struct PairingSheet: View {
                         LabeledContent("Gekoppelt mit", value: done.label)
                         LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
                     } footer: {
-                        Text("Am PC muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln. Der PC ist gekoppelt, sobald zum ersten Mal abgeglichen wurde.")
+                        Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln. Das andere Gerät ist gekoppelt, sobald zum ersten Mal abgeglichen wurde.")
                     }
                 } else {
-                    Section("Name des PCs") {
-                        TextField("z. B. Schreibtisch", text: $label)
-                    }
                     if canScan {
-                        Section("QR-Code am PC scannen") {
+                        Section("QR-Code am PC oder am anderen Gerät scannen") {
                             QRScannerView { code in accept(code) }
                                 .frame(height: 320)
                                 .listRowInsets(EdgeInsets())
@@ -444,7 +609,7 @@ private struct PairingSheet: View {
                     }
                 }
             }
-            .navigationTitle("Mit PC koppeln")
+            .navigationTitle("Gerät koppeln")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(done == nil ? "Abbrechen" : "Fertig") { dismiss() }
@@ -458,12 +623,123 @@ private struct PairingSheet: View {
         do {
             let r = try store.acceptPairing(qr: code.trimmingCharacters(in: .whitespacesAndNewlines),
                                             label: label.isEmpty ? "PC" : label)
-            PendingHello.data = r.hello
+            PendingHello.set(r.hello, for: r.pairing.peer)
             done = r.pairing
             error = nil
+            // Im Ordner-Modus gleich abgleichen: Das Hallo landet im Ordner, das andere Gerät
+            // schließt die Kopplung beim nächsten Abgleich ab.
+            if SyncMode.current == .folder {
+                Task { await model.syncWithPc(manual: true) }
+            }
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// QR-Code dieses Geräts zeigen, damit ein anderes iPad/iPhone (oder ein PC mit älterer
+/// Version) ihn scannt. Die Antwort kommt über den Cloud-Ordner; NoKuS schaut alle 3 Sekunden.
+private struct ShowPairingCodeSheet: View {
+    let model: AppModel
+    @State private var code: String?
+    @State private var image: UIImage?
+    @State private var done: PairingRecord?
+    @State private var error: String?
+    @State private var before: Set<String> = []
+    @State private var poll: Task<Void, Never>?
+    @Environment(\.dismiss) private var dismiss
+
+    private var folderReady: Bool { SyncMode.current == .folder && SyncFolder.resolve() != nil }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let done {
+                    Section {
+                        LabeledContent("Gekoppelt mit", value: done.label)
+                        LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
+                    } footer: {
+                        Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln.")
+                    }
+                } else if !folderReady {
+                    Section {
+                        Text("Zum Koppeln mit einem anderen iPad oder iPhone wähle zuerst den Weg „Cloud-Ordner“ und denselben Ordner auf beiden Geräten. Mit dem PC koppelst du, indem du hier den QR-Code des PCs scannst.")
+                    }
+                } else {
+                    Section {
+                        if let image {
+                            Image(uiImage: image)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: 280)
+                                .frame(maxWidth: .infinity)
+                                .accessibilityLabel("QR-Code zum Koppeln")
+                        } else {
+                            ProgressView()
+                        }
+                        HStack {
+                            ProgressView()
+                            Text("Warte auf das andere Gerät …").foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Am anderen Gerät scannen")
+                    } footer: {
+                        Text("Dort: Einstellungen → Abgleich → QR-Code scannen. Der Code gilt 15 Minuten. Beide Geräte brauchen denselben Cloud-Ordner.")
+                    }
+                    if let code {
+                        Section("Code als Text") {
+                            Text(code).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("QR-Code zeigen")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(done == nil ? "Abbrechen" : "Fertig") { dismiss() }
+                }
+            }
+        }
+        .onAppear(perform: start)
+        .onDisappear {
+            poll?.cancel()
+            if done == nil, code != nil { model.perform { try $0.cancelPairing() } }
+        }
+    }
+
+    private func start() {
+        guard folderReady, code == nil, let store = model.store else { return }
+        do {
+            before = Set(model.syncPairings.map { "\($0.peer)|\($0.checkCode)" })
+            let c = try store.startPairing(label: Device.isPhone ? "iPad" : "iPhone")
+            code = c
+            image = Self.qrImage(c)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        poll = Task {
+            while !Task.isCancelled, done == nil {
+                try? await Task.sleep(for: .seconds(3))
+                await model.syncWithPc(manual: true)
+                if let fresh = model.syncPairings.first(where: { !before.contains("\($0.peer)|\($0.checkCode)") }) {
+                    done = fresh
+                }
+            }
+        }
+    }
+
+    static func qrImage(_ text: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let out = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -527,7 +803,7 @@ struct SyncConflictsView: View {
                             HStack {
                                 Button("Hier: \(c.localValue)") { resolve(c, keepLocal: true) }
                                     .buttonStyle(.bordered)
-                                Button("Vom PC: \(c.remoteValue)") { resolve(c, keepLocal: false) }
+                                Button("Vom anderen Gerät: \(c.remoteValue)") { resolve(c, keepLocal: false) }
                                     .buttonStyle(.bordered)
                             }
                         }
@@ -536,7 +812,7 @@ struct SyncConflictsView: View {
                 } header: {
                     Text("Bitte entscheiden")
                 } footer: {
-                    Text("Diese Werte wurden seit dem letzten Abgleich auf beiden Geräten verschieden eingetragen. Deine Entscheidung geht beim nächsten Abgleich an den PC.")
+                    Text("Diese Werte wurden seit dem letzten Abgleich auf beiden Geräten verschieden eingetragen. Deine Entscheidung geht beim nächsten Abgleich an die anderen Geräte.")
                 }
             }
             if !notes.isEmpty {

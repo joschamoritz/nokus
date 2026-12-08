@@ -57,7 +57,7 @@ struct TimetableImportView: View {
             } header: {
                 Text("Quelle")
             } footer: {
-                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem PC abgeglichen. Ohne WebUntis nimmst du einen Screenshot der Wochenansicht (Tage als Spalten, Stundennummern oder Uhrzeiten links) – er wird nur am iPad gelesen und nicht gespeichert – oder trägst die Stunden von Hand ein.")
+                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem PC abgeglichen. Ohne WebUntis nimmst du einen Screenshot der Wochenansicht (Tage als Spalten, Stundennummern oder Uhrzeiten links) – er wird nur auf diesem Gerät gelesen und nicht gespeichert – oder trägst die Stunden von Hand ein.")
             }
 
             if !rows.isEmpty {

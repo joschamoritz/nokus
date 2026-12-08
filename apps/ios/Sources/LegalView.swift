@@ -42,18 +42,18 @@ struct PrivacyPolicyView: View {
             "Ob und wie du NoKuS dienstlich nutzen darfst, richtet sich nach dem Schulrecht deines Landes. In Nordrhein-Westfalen brauchst du für private Geräte eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt dafür eine Selbstdokumentation.",
         ]),
         ("Wo die Daten liegen", [
-            "iPad: in einer verschlüsselten Datenbank (SQLCipher, AES-256) im Datenordner der App. Der Schlüssel liegt im Schlüsselbund des Geräts und verlässt es nicht. Die Datenbank ist vom iCloud-Backup ausgenommen. Die App ist mit Face ID oder dem Gerätecode gesperrt.",
+            "iPad und iPhone: in einer verschlüsselten Datenbank (SQLCipher, AES-256) im Datenordner der App. Der Schlüssel liegt im Schlüsselbund des Geräts und verlässt es nicht. Die Datenbank ist vom iCloud-Backup ausgenommen. Die App ist mit Face ID, Touch ID oder dem Gerätecode gesperrt.",
             "PC (Windows): in einer verschlüsselten Datenbank im Benutzerordner. Der Schlüssel ist an deine Windows-Anmeldung gebunden.",
             "Die Daten werden nicht an den Anbieter oder an Dritte übertragen.",
         ]),
         ("Wann Daten das Gerät verlassen – nur auf deinen Wunsch", [
-            "Abgleich zwischen iPad und PC: Die Geräte werden per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
+            "Abgleich zwischen deinen Geräten (iPad, iPhone, PC): Die Geräte werden paarweise per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
             "Sicherung und Export: verschlüsselt mit einem Passwort, das du festlegst. Wohin du die Datei speicherst, entscheidest du.",
             "Stundenplan aus WebUntis: Trägst du einen Kalender-Link (iCal) ein, lädt NoKuS diesen Kalender. Der Server deiner Schule bzw. von WebUntis erhält dabei die üblichen Verbindungsdaten (z. B. IP-Adresse). Der Anbieter von NoKuS erhält nichts.",
             "Sonst stellt NoKuS keine Verbindung ins Internet her.",
         ]),
         ("Berechtigungen", [
-            "Face ID: zum Entsperren. Die Gesichtsdaten verarbeitet allein iOS; NoKuS erfährt nur „entsperrt“ oder „nicht entsperrt“.",
+            "Face ID oder Touch ID: zum Entsperren. Gesichts- und Fingerabdruckdaten verarbeitet allein iOS; NoKuS erfährt nur „entsperrt“ oder „nicht entsperrt“.",
             "Kamera: nur zum Scannen des QR-Codes beim Koppeln mit dem PC. Es werden keine Bilder gespeichert.",
             "Lokales Netzwerk: nur, um den gekoppelten PC im WLAN zu finden.",
             "Dateien und Ordner: nur, was du selbst auswählst. Notizen-Ordner werden nur gelesen, nie verändert.",

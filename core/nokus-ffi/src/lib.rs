@@ -3620,6 +3620,8 @@ pub struct PairingRecord {
     pub label: String,
     pub created: String,
     pub check_code: String,
+    /// Letzter Abgleich mit diesem Gerät (UTC, RFC 3339), falls schon einer war
+    pub last_sync: Option<String>,
 }
 
 impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
@@ -3629,6 +3631,7 @@ impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
             label: p.label,
             created: p.created,
             check_code: p.check_code,
+            last_sync: p.last_sync,
         }
     }
 }
@@ -3695,7 +3698,17 @@ impl NokusStore {
         Ok(self.lock()?.device_id()?)
     }
 
-    /// Kopplung beginnen: Inhalt für den QR-Code (15 Minuten gültig).
+    /// Name dieses Geräts für andere Geräte (z. B. „iPhone“); geht beim Koppeln mit.
+    pub fn device_name(&self) -> Result<Option<String>, NokusError> {
+        Ok(self.lock()?.device_name()?)
+    }
+
+    pub fn set_device_name(&self, name: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_device_name(&name)?)
+    }
+
+    /// Kopplung beginnen: Inhalt für den QR-Code (15 Minuten gültig). `label`: Name des anderen
+    /// Geräts, falls es seinen Namen nicht mitschickt.
     pub fn start_pairing(&self, label: String) -> Result<String, NokusError> {
         Ok(self.lock()?.start_pairing(&label)?)
     }

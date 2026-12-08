@@ -43,7 +43,7 @@ struct SettingsView: View {
                 }
                 .disabled(model.isDemo)
             } footer: {
-                Text("Gleicht dieses iPad mit NoKuS auf deinem PC ab – direkt im WLAN oder über einen Cloud-Ordner wie iCloud Drive oder OneDrive.")
+                Text("Gleicht dieses \(Device.name) mit NoKuS auf deinem PC und deinen anderen Geräten ab – direkt im WLAN oder über einen Cloud-Ordner wie iCloud Drive oder OneDrive.")
             }
 
             // 2. Gelegentlich im Schuljahr
@@ -139,7 +139,7 @@ struct SettingsView: View {
             } header: {
                 Text("Gerät")
             } footer: {
-                Text("„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten. „Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem iPad und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
+                Text("„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten. „Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem \(Device.name) und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
             }
         }
         .navigationTitle("Einstellungen")
@@ -153,7 +153,7 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            Text("Alle Daten auf diesem iPad werden entfernt. Tippe zur Bestätigung LÖSCHEN ein.")
+            Text("Alle Daten auf diesem \(Device.name) werden entfernt. Tippe zur Bestätigung LÖSCHEN ein.")
         }
         .sheet(item: $exportSheet) { kind in PasswordExportSheet(model: model, kind: kind) }
         .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data]) { result in
@@ -264,7 +264,7 @@ private struct BackupRestoreSheet: View {
                     LabeledContent("Datei", value: file.lastPathComponent)
                     SecureField("Passwort der Sicherung", text: $password)
                 } footer: {
-                    Text("Die Wiederherstellung ersetzt alle Daten auf diesem iPad durch den Stand der Sicherung.")
+                    Text("Die Wiederherstellung ersetzt alle Daten auf diesem \(Device.name) durch den Stand der Sicherung.")
                 }
                 Section {
                     Button("Wiederherstellen …", role: .destructive) { confirm = true }
@@ -275,7 +275,7 @@ private struct BackupRestoreSheet: View {
             .navigationTitle("Wiederherstellen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .confirmationDialog("Alle Daten auf diesem iPad durch die Sicherung ersetzen?", isPresented: $confirm, titleVisibility: .visible) {
+            .confirmationDialog("Alle Daten auf diesem \(Device.name) durch die Sicherung ersetzen?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Ersetzen", role: .destructive) {
                     if model.restoreBackup(from: file, password: password) { dismiss() }
                 }
@@ -425,7 +425,7 @@ struct SubjectColorsView: View {
                     }
                 }
             } footer: {
-                Text("Die Farbe erscheint in der Kursliste, unter „Heute“ und im Wochenraster – am iPad und am PC gleich. Das Fach ergibt sich aus dem Namen der Lerngruppe („9b Deutsch“ → Deutsch).")
+                Text("Die Farbe erscheint in der Kursliste, unter „Heute“ und im Wochenraster – auf allen Geräten gleich. Das Fach ergibt sich aus dem Namen der Lerngruppe („9b Deutsch“ → Deutsch).")
             }
         }
         .navigationTitle("Fächerfarben")

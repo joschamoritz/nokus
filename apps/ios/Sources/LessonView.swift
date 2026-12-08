@@ -7,6 +7,10 @@ struct LessonView: View {
     @State private var commenting = false
     @State private var commentText = ""
     @State private var editingRoom = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// iPhone im Hochformat: knapper Kopf, Zeilen ohne Verlaufspunkte
+    private var compact: Bool { sizeClass == .compact }
 
     init(app: AppModel, lessonId: String) {
         _model = State(initialValue: LessonModel(app: app, lessonId: lessonId))
@@ -42,7 +46,7 @@ struct LessonView: View {
                     ForEach(LessonModel.Layout.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 240)
+                .frame(width: compact ? 150 : 240)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -83,7 +87,11 @@ struct LessonView: View {
     // MARK: Kopf
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
+        // Auf dem iPhone stehen die Zahlen unter dem Stundenkopf statt daneben
+        let layout = compact
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+        return layout {
             if let l = model.roster?.lesson {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
@@ -101,10 +109,11 @@ struct LessonView: View {
                     }
                 }
             }
-            Spacer()
+            if !compact { Spacer() }
             Text("\(model.presentCount) da · \(model.absentCount) fehlt · \(model.lateCount) verspätet · \(model.impressionCount) Eindrücke")
                 .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Theme.sunk)
     }
@@ -225,11 +234,13 @@ struct PersonRow: View {
     let selected: Bool
     let hidden: Bool
     let onAttendance: () -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        HStack(spacing: 12) {
+        let compact = sizeClass == .compact
+        HStack(spacing: compact ? 8 : 12) {
             if hidden {
-                RoundedRectangle(cornerRadius: 4).fill(Theme.hover).frame(width: 220, height: 14)
+                RoundedRectangle(cornerRadius: 4).fill(Theme.hover).frame(width: compact ? 160 : 220, height: 14)
                 Spacer()
             } else {
                 AttendanceButton(state: entry.attendance, minutes: entry.lateMinutes, action: onAttendance)
@@ -241,11 +252,15 @@ struct PersonRow: View {
                         Text(entry.comment).font(.footnote).foregroundStyle(Theme.text2).lineLimit(1)
                     }
                 }
-                .frame(minWidth: 200, alignment: .leading)
+                .frame(minWidth: compact ? 0 : 200, alignment: .leading)
+                .layoutPriority(1)
                 ForEach(entry.marks, id: \.self) { MarkTag(kind: $0) }
-                Spacer()
-                DotTrack(history: entry.history)
-                    .frame(width: 150, height: 28)
+                Spacer(minLength: 0)
+                // Verlaufspunkte nur, wo Platz ist; auf dem iPhone im Profil
+                if !compact {
+                    DotTrack(history: entry.history)
+                        .frame(width: 150, height: 28)
+                }
                 ValueChip(value: entry.impression, placeholder: selected && entry.attendance != "absent")
             }
         }
