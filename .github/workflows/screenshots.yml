@@ -61,7 +61,13 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
                   m = re.match(r"(\d\d-[^_.]+)", name)
-                  target = (m.group(1) if m else os.path.splitext(name)[0]) + ".png"
+                  if m:
+                      target = m.group(1) + ".png"
+                  else:
+                      # Diagnose (UI-Baum, Aufzeichnung): Zeichen, die upload-artifact ablehnt, ersetzen
+                      os.makedirs(os.path.join(out, "diagnose"), exist_ok=True)
+                      ext = os.path.splitext(a["exportedFileName"])[1]
+                      target = os.path.join("diagnose", re.sub(r'[^A-Za-z0-9._ -]', "_", os.path.splitext(name)[0]) + ext)
                   shutil.copy(os.path.join(raw, a["exportedFileName"]), os.path.join(out, target))
                   print(target)
           PY

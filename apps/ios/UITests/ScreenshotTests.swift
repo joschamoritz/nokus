@@ -27,16 +27,7 @@ final class ScreenshotTests: XCTestCase {
         pause()
         shot("01-Stunden")
 
-        // Stunde öffnen: Liste, dann Sitzplan
-        if tap(app.buttons["lesson.row"].firstMatch, "Stunde") {
-            pause()
-            shot("02-Stunde")
-            if tap(app.buttons["Sitzplan"].firstMatch, "Sitzplan") {
-                pause()
-                shot("03-Sitzplan")
-            }
-        }
-
+        // Erst alles über die Seitenleiste; eine geöffnete Stunde blendet sie aus (detailOnly).
         // Notenbuch 9b mit Bereichen, dann „So wurde gerechnet“
         if tap(course9b, "9b Deutsch") {
             pause()
@@ -60,10 +51,22 @@ final class ScreenshotTests: XCTestCase {
             shot("07-Offen")
         }
 
-        // Woche
+        // Woche, danach zurück zum Tag
         if tap(element("sidebar.today"), "Stunden"), tap(app.buttons["Woche"].firstMatch, "Woche") {
             pause()
             shot("08-Woche")
+            tap(app.buttons["Tag"].firstMatch, "Tag")
+            pause()
+        }
+
+        // Zuletzt: Stunde öffnen (Liste), dann Sitzplan
+        if tap(app.buttons["lesson.row"].firstMatch, "Stunde") {
+            pause()
+            shot("02-Stunde")
+            if tap(app.buttons["Sitzplan"].firstMatch, "Sitzplan") {
+                pause()
+                shot("03-Sitzplan")
+            }
         }
     }
 
