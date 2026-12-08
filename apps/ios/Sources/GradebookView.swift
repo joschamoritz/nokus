@@ -1024,7 +1024,7 @@ private struct ExplanationSheet: View {
                             if oberstufe {
                                 NormHint(land: land, normId: "gostv-11-1", summary: "Klausuren zählen zu einem Drittel; ein Anderer Leistungsnachweis oder eine mündliche Leistungsfeststellung ebenfalls zu je einem Drittel. Trage sie unter „Weitere“ ein.")
                             } else {
-                                NormHint(land: land, normId: "vv-lb-5-6", summary: "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein. In Jahrgangsstufe 10 am Gymnasium gilt das für die „sonstigen Fächer“ laut Anlage; prüfe den Anteil mit deiner Fachkonferenz.")
+                                NormHint(land: land, normId: "vv-lb-5-6", summary: "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein, auch in Jahrgangsstufe 10; der Anteil ist gesperrt. Fächer ohne Klassenarbeiten schreiben am Gymnasium erst in Jahrgangsstufe 10 Arbeiten.")
                             }
                         }
                     } else if land == "NW" {

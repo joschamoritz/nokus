@@ -26,7 +26,7 @@
           "title": "VV-Leistungsbewertung Nr. 5 Abs. 2 und 6",
           "source": "VV-Leistungsbewertung vom 21. Juli 2011",
           "text": "„(2) Werden Noten auf der Grundlage mehrerer einzelner Leistungen ermittelt, bestimmt sich das Gewicht der jeweiligen einzelnen Leistung an deren Umfang und Anforderungen. … (6) In der Sekundarstufe I gehen schriftliche Arbeiten gemäß Nummer 8 mit 25 Prozent in die abschließende Leistungsbewertung ein. In der Jahrgangsstufe 10 an Gymnasien gehen schriftliche Arbeiten gemäß Nummer 8 in den sonstigen Fächern (vgl. Anlage) mit einem Anteil von 25 Prozent in die abschließende Leistungsbewertung ein.“",
-          "in_app": "Die Vorlage setzt „Schriftlich“ auf 25 Prozent. Sie ist nicht gesperrt, weil für die Jahrgangsstufe 10 am Gymnasium die Anlage zur VV festlegt, welche Fächer „sonstige Fächer“ sind; NoKuS hat diese Anlage noch nicht gelesen. Prüfe den Anteil in Jahrgangsstufe 10 mit deiner Fachkonferenz."
+          "in_app": "In Deutsch steht „Schriftlich“ fest auf 25 Prozent, auch in Jahrgangsstufe 10; der Anteil ist gesperrt. Laut Anlage schreibt Deutsch in den Jahrgangsstufen 7 bis 10 zwei Arbeiten im Schuljahr (Jg. 7–9: 45 bis 90 Minuten, Jg. 10: 45 bis 135 Minuten; die Dauer legt die Fachkonferenz fest). Eine der Arbeiten kann durch eine mündliche Leistung ersetzt werden. Fächer wie Geschichte schreiben am Gymnasium erst in Jahrgangsstufe 10 Arbeiten (45 Minuten, Fächer mit mindestens zwei Wochenstunden), dann ebenfalls mit 25 Prozent."
         },
         {
           "id": "seki-13-6",
@@ -45,7 +45,7 @@
           "title": "§ 45 Abs. 3 Sek I-V",
           "source": "Sek I-V vom 6. August 2026",
           "text": "„Versetzt wird, wer 1. in jedem Fach mindestens ausreichende Leistungen erreicht hat oder 2. bei ansonsten mindestens ausreichenden Leistungen höchstens zwei mangelhafte Leistungen aufweist. Dabei müssen in den Fächern Deutsch, Mathematik und einer Fremdsprache mindestens ausreichende Leistungen erreicht werden.“",
-          "in_app": "NoKuS zeigt eine Frist, sobald eine Note unter „ausreichend“ liegt. Ob die Versetzung insgesamt gefährdet ist, entscheidet die Klassenkonferenz."
+          "in_app": "NoKuS zeigt eine Frist, sobald eine Note unter „ausreichend“ liegt. Ob die Versetzung insgesamt gefährdet ist, entscheidet die Klassenkonferenz. Für die Abschlussjahrgänge 9 und 10 gilt in den Schuljahren 2026/27 und 2027/28 noch die Sek I-V von 2007 mit einer anderen Ausgleichsregel (§ 45 Abs. 3 Sek I-V 2007: höchstens eine mangelhafte Leistung, zwei nur in Fächergruppe II mit Ausgleich)."
         },
         {
           "id": "vv-lb-4-3",
@@ -111,7 +111,14 @@
           "title": "§ 12 Abs. 1 DSV",
           "source": "DSV vom 15. August 2012",
           "text": "„… Für die Speicherung in Dateisystemen und die Aufbewahrung von Akten in der Schule gelten als Fristen für … 3. Klassen- oder Kurs- sowie Notenbücher drei Jahre, … Alle in Dateisystemen gespeicherten oder in Akten aufbewahrten sonstigen personenbezogenen Daten von Schülerinnen, Schülern und deren Eltern sind nach Abschluss des Zwecks, für den sie erhoben wurden, zu löschen oder zu vernichten, spätestens zu dem Zeitpunkt, zu dem die Schülerin oder der Schüler die Schule verlässt.“",
-          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Die drei Jahre für Notenbücher betreffen die Bücher der Schule; kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch gilt."
+          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Die drei Jahre gelten für das Notenbuch der Schule: Es gehört zu einer Klasse oder einem Kurs, alle Fachlehrkräfte tragen dort ein (§ 9 Abs. 3 DSV), und es bleibt verschlossen im Schulgebäude (§ 3 DSV). Deine Liste in NoKuS ist deine Notiz (§ 11 Abs. 3 DSV); die Noten trägst du ins Notenbuch der Schule ein. Erklärt deine Schule NoKuS ausdrücklich zum Notenbuch, gelten die drei Jahre."
+        },
+        {
+          "id": "dsv-11-3",
+          "title": "§ 11 Abs. 3 und § 9 Abs. 3 DSV",
+          "source": "DSV vom 15. August 2012",
+          "text": "„Soweit Vorentwürfe und Notizen nicht Bestandteil eines Vorganges werden und personenbezogene Daten enthalten, sind diese ordnungsgemäß zu vernichten, wenn sie nicht mehr erforderlich sind.“ (§ 11 Abs. 3 Satz 2) „Eintragungsberechtigt in das Notenbuch einer Klasse oder eines Kurses sind die in den jeweiligen Fächern unterrichtenden Lehrkräfte. Über den Umfang der Eintragungen gemäß Anlage 1 Nummer 3.2 entscheiden die Fachkonferenzen.“ (§ 9 Abs. 3)",
+          "in_app": "NoKuS behandelt deine Liste als Notiz der Lehrkraft. Das Notenbuch der Schule führt die Schule; welche Noten dort eingetragen werden, entscheidet die Fachkonferenz."
         }
       ]
     }

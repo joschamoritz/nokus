@@ -155,7 +155,7 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         ),
         "BB" => (
             "§ 12 Abs. 1 DSV",
-            "Sonstige personenbezogene Daten sind nach Abschluss des Zwecks zu löschen, spätestens wenn die Person die Schule verlässt (§ 12 Abs. 1 Satz 3 DSV). Die drei Jahre für Notenbücher (§ 12 Abs. 1 Nr. 3 DSV) gelten für die Bücher der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste als Notenbuch der Schule gilt. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+            "Sonstige personenbezogene Daten sind nach Abschluss des Zwecks zu löschen, spätestens wenn die Person die Schule verlässt (§ 12 Abs. 1 Satz 3 DSV). Die drei Jahre für Notenbücher (§ 12 Abs. 1 Nr. 3 DSV) gelten für das Notenbuch der Schule, in das alle Fachlehrkräfte eintragen (§ 9 Abs. 3 DSV); deine Liste ist eine Notiz, die zu vernichten ist, wenn sie nicht mehr erforderlich ist (§ 11 Abs. 3 DSV). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",

@@ -747,11 +747,11 @@ impl Template {
             }
             Template::DeutschSek1 if crate::laender::code(land) == "BB" => {
                 // Brandenburg: schriftliche Arbeiten gehen in der Sek I mit 25 Prozent in die
-                // abschließende Leistungsbewertung ein (VV-Leistungsbewertung Nr. 5 Abs. 6).
-                // Nicht gesperrt: In Jg. 10 am Gymnasium gilt der Satz nur für die „sonstigen
-                // Fächer (vgl. Anlage)“; die Anlage (PDF) ist noch nicht gelesen.
-                let s = n(None, "Schriftlich", 25.0, Assessments, false, 0);
-                let m = n(None, "Sonstige Leistungen", 75.0, Group, false, 1);
+                // abschließende Leistungsbewertung ein (VV-Leistungsbewertung Nr. 5 Abs. 6 Satz 1),
+                // fest, also gesperrt. Deutsch hat laut Anlage auch in Jg. 10 zwei Klassenarbeiten;
+                // Satz 2 erweitert die Regel nur auf die „sonstigen Fächer“ in Jg. 10.
+                let s = n(None, "Schriftlich", 25.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Leistungen", 75.0, Group, true, 1);
                 let mid = Some(m.id);
                 vec![
                     s,
@@ -1266,7 +1266,7 @@ mod tests {
         let bb = Template::DeutschSek1.nodes_for("x", "BB");
         let s = bb.iter().find(|n| n.label == "Schriftlich").unwrap();
         assert_eq!(s.weight, 25.0);
-        assert!(bb.iter().all(|n| !n.locked));
+        assert!(bb.iter().filter(|n| n.parent.is_none()).all(|n| n.locked));
         let bbq = Template::OberstufeSchriftlich.nodes_for("x", "BB");
         let k = bbq.iter().find(|n| n.label == "Klausuren").unwrap();
         assert!(k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
