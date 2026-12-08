@@ -33,9 +33,12 @@ pub fn next_label(label: &str) -> String {
 /// ebenso (Gymnasium G9), dort auch „Q12“ → „Q13“. In Baden-Württemberg gilt schon die
 /// G9-Fassung (Regelform seit 2025/26, aufwachsend): Klasse 11 ist Einführungsphase, danach
 /// die Jahrgangsstufen 1 und 2 (§ 2 Abs. 1 AGVO): „10b“ → „11b“ → „J1“ → „J2“, „12“ → „13“.
+/// Hessen (G9, § 8 Abs. 1 OAVO): „10b“ → „11b“ → „12b“ → „13b“; nach Halbjahren benannte
+/// Kurse „E1“/„E2“ → „Q1“, „Q1“/„Q2“ → „Q3“.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
-    let ni = matches!(crate::laender::code(land).as_str(), "NI" | "BY");
+    let he = crate::laender::code(land) == "HE";
+    let ni = matches!(crate::laender::code(land).as_str(), "NI" | "BY" | "HE");
     let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
     let Some(first) = words.first_mut() else {
         return label.to_string();
@@ -43,6 +46,8 @@ pub fn next_label_for(label: &str, land: &str) -> String {
     let up = first.to_ascii_uppercase();
     let next = match up.as_str() {
         "EF" => Some("Q1".to_string()),
+        "E" | "E1" | "E2" if he => Some("Q1".to_string()),
+        "Q1" | "Q2" if he => Some("Q3".to_string()),
         "Q1" => Some("Q2".to_string()),
         "Q12" if ni => Some("Q13".to_string()),
         "J1" if bw => Some("J2".to_string()),
@@ -281,6 +286,11 @@ mod tests {
         assert_eq!(next_label_for("J1 Deutsch", "BW"), "J2 Deutsch");
         assert_eq!(next_label_for("12 Deutsch", "BW"), "13 Deutsch");
         assert_eq!(next_label_for("9c Deutsch", "BW"), "10c Deutsch");
+        assert_eq!(next_label_for("10b Deutsch", "HE"), "11b Deutsch");
+        assert_eq!(next_label_for("11 Deutsch", "HE"), "12 Deutsch");
+        assert_eq!(next_label_for("E2 Deutsch", "HE"), "Q1 Deutsch");
+        assert_eq!(next_label_for("Q2 Deutsch LK", "HE"), "Q3 Deutsch LK");
+        assert_eq!(next_label_for("Q1 Deutsch", "NW"), "Q2 Deutsch");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

@@ -66,6 +66,8 @@ pub fn deadline_for(end: Date) -> Date {
 ///   der 30.09. nach dem Ende des letzten Schuljahres.
 /// - Baden-Württemberg: „spätestens nach dem Ende des nächsten Schuljahres“ (VwV Datenschutz an
 ///   öffentlichen Schulen, Anlage 1) – also das Ende des letzten Schuljahres plus ein Jahr.
+/// - Hessen: „spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem sie
+///   angefallen sind“ (§ 17 Abs. 3 Satz 2 SchDSV) – ebenfalls Ende plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -78,7 +80,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
+        "BW" | "HE" => Date::from_calendar_date(end.year() + 1, end.month(), end.day())
             .unwrap_or_else(|_| end + Duration::days(365)),
         _ => deadline_for(end),
     }
@@ -99,6 +101,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "BW" => (
             "VwV Datenschutz an öffentlichen Schulen, Anlage 1",
             "Gelöscht wird spätestens nach dem Ende des Schuljahres, das auf das letzte Schuljahr mit der Person folgt (VwV Datenschutz an öffentlichen Schulen, Anlage 1). Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "HE" => (
+            "§ 17 Abs. 3 SchDSV",
+            "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind (§ 17 Abs. 3 SchDSV). Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -406,6 +412,12 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert!(rule_for_land("BW").1.contains("nächsten Schuljahr"));
+        // Hessen: spätestens ein Jahr nach dem Ende des Schuljahres (§ 17 Abs. 3 SchDSV)
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "HE"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("HE").0, "§ 17 Abs. 3 SchDSV");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

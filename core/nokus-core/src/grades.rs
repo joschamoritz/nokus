@@ -657,13 +657,14 @@ impl Template {
     }
 
     /// Vorschlag je Land: In Niedersachsen wird die ganze Oberstufe, also schon die
-    /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO).
+    /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO); in Hessen ebenso
+    /// (§ 9 Abs. 1 OAVO: Punktsystem „in der gymnasialen Oberstufe“).
     pub fn suggest_for(label: &str, land: &str) -> Self {
         use crate::laender::{stage, Stage};
         let l = label.to_uppercase();
         let q = match stage(land, label) {
             Stage::Qualifikation => true,
-            Stage::Einfuehrung => crate::laender::code(land) == "NI",
+            Stage::Einfuehrung => matches!(crate::laender::code(land).as_str(), "NI" | "HE"),
             Stage::SekI => false,
         };
         if q && (l.contains(" Z") || l.contains("ZK")) {
@@ -720,6 +721,19 @@ impl Template {
                     n(mid, "Eindrücke", 60.0, Impressions, false, 0),
                     n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
                     n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::GeschichteSek1 if crate::laender::code(land) == "HE" => {
+                // Hessen: in Fächern ohne Klassenarbeiten machen die schriftlichen Arbeiten
+                // (Lernkontrollen) „etwa ein Drittel“ der Grundlagen aus (§ 32 Abs. 3 VOGSV)
+                let s = n(None, "Schriftlich", 33.0, Assessments, false, 0);
+                let m = n(None, "Sonstige Mitarbeit", 67.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 75.0, Impressions, false, 0),
+                    n(mid, "Mappe", 25.0, Assessments, false, 1),
                     m,
                 ]
             }
@@ -1075,5 +1089,24 @@ mod tests {
             Template::suggest_for("11a Deutsch", "BW"),
             Template::DeutschSek1
         );
+        // Hessen: Punkte schon in der Einführungsphase (§ 9 Abs. 1 OAVO), Gewichte frei
+        // (§ 9 Abs. 2 OAVO: Unterrichtsleistungen „mindestens so bedeutsam“)
+        assert_eq!(
+            Template::suggest_for("E1 Deutsch", "HE"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "HE"),
+            Template::DeutschSek1
+        );
+        let he = Template::OberstufeSchriftlich.nodes_for("x", "HE");
+        assert!(he.iter().all(|n| !n.locked));
+        // Geschichte in Hessen: Lernkontrollen etwa ein Drittel (§ 32 Abs. 3 VOGSV)
+        let ge = Template::GeschichteSek1.nodes_for("x", "HE");
+        assert!(ge
+            .iter()
+            .any(|n| n.parent.is_none() && n.label == "Schriftlich" && n.weight == 33.0));
+        let ge_nw = Template::GeschichteSek1.nodes_for("x", "NW");
+        assert!(!ge_nw.iter().any(|n| n.label == "Schriftlich"));
     }
 }

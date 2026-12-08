@@ -971,6 +971,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "nvo-7-2", summary: "Die Note ist eine pädagogisch-fachliche Gesamtwertung der Leistungen im Beurteilungszeitraum.")
                             }
                         }
+                    } else if land == "HE" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "oavo-9-2", summary: "Die im Unterricht kontinuierlich erbrachten Leistungen sind mindestens so bedeutsam wie die Leistungsnachweise.")
+                            } else {
+                                NormHint(land: land, normId: "vogsv-32-3", summary: "Schriftliche Arbeiten machen in Fächern mit Klassenarbeiten die Hälfte, sonst etwa ein Drittel der Grundlagen aus.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

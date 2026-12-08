@@ -43,7 +43,9 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// BY: geprüft am 08.12.2026 an BAYERN.RECHT, Gymnasium (`10 Recherche/Rechtsregeln Bayern.md`).
 /// BW: geprüft am 08.12.2026 an landesrecht-bw.de, Gymnasium der Normalform
 /// (`10 Recherche/Rechtsregeln Baden-Württemberg.md`).
-pub const LEGAL_CHECKED: [&str; 4] = ["NW", "NI", "BY", "BW"];
+/// HE: geprüft am 08.12.2026 an rv.hessenrecht.hessen.de, Gymnasium (G9)
+/// (`10 Recherche/Rechtsregeln Hessen.md`).
+pub const LEGAL_CHECKED: [&str; 5] = ["NW", "NI", "BY", "BW", "HE"];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
 /// Quellen: `10 Recherche/Ferien der Länder.md` (abgerufen 07.12.2026, MV 2028–2030 08.12.2026).
@@ -389,11 +391,19 @@ pub enum Stage {
 /// aufwachsend): „11“ ist Einführungsphase mit den allgemeinen Regeln (Noten), „J1“, „J2“ sowie
 /// „12“, „13“ sind die Jahrgangsstufen der Qualifikationsphase. Auslaufende G8-Jahrgänge heißen
 /// in der Kursstufe ohnehin „J1“/„J2“.
+/// Hessen (Gymnasium G9, § 8 Abs. 1 OAVO): einjährige Einführungsphase („11“, „E“, „E1“, „E2“)
+/// und zweijährige Qualifikationsphase („12“, „13“, Halbjahre „Q1“ bis „Q4“).
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
-    if code(land) == "BW" {
-        let first = up.split_whitespace().next().unwrap_or_default();
-        if first == "J1" || first == "J2" {
+    let first = up.split_whitespace().next().unwrap_or_default();
+    if code(land) == "BW" && (first == "J1" || first == "J2") {
+        return Stage::Qualifikation;
+    }
+    if code(land) == "HE" {
+        if matches!(first, "E" | "E1" | "E2") {
+            return Stage::Einfuehrung;
+        }
+        if matches!(first, "Q3" | "Q4") {
             return Stage::Qualifikation;
         }
     }
@@ -403,13 +413,12 @@ pub fn stage(land: &str, label: &str) -> Stage {
     if up.starts_with("Q1") || up.starts_with("Q2") {
         return Stage::Qualifikation;
     }
-    let first = up.split_whitespace().next().unwrap_or_default();
     let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
     let rest = &first[digits.len()..];
     if rest.chars().all(|c| c.is_ascii_alphabetic()) {
         match (code(land).as_str(), digits.as_str()) {
-            ("NI", "11") => return Stage::Einfuehrung,
-            ("NI" | "BY", "12" | "13") => return Stage::Qualifikation,
+            ("NI" | "HE", "11") => return Stage::Einfuehrung,
+            ("NI" | "BY" | "HE", "12" | "13") => return Stage::Qualifikation,
             ("BW", "11") => return Stage::Einfuehrung,
             ("BW", "12" | "13") => return Stage::Qualifikation,
             _ => {}
@@ -593,7 +602,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("HE"));
+        assert!(!legal_checked("RP"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -621,6 +630,15 @@ mod tests {
         assert_eq!(stage("BW", "12 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("NW", "J1 Deutsch"), Stage::SekI);
         assert!(legal_checked("BW"));
+        // Hessen (G9): E-Phase in Jg. 11, Q-Phase in 12/13 mit Halbjahren Q1–Q4
+        assert_eq!(stage("HE", "10a Deutsch"), Stage::SekI);
+        assert_eq!(stage("HE", "11 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("HE", "E1 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("HE", "e2 Geschichte"), Stage::Einfuehrung);
+        assert_eq!(stage("HE", "Q3 Deutsch LK"), Stage::Qualifikation);
+        assert_eq!(stage("HE", "13 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("NW", "E1 Deutsch"), Stage::SekI);
+        assert!(legal_checked("HE"));
     }
 
     #[test]

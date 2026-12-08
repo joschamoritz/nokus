@@ -153,6 +153,13 @@ impl Store {
                 "Bayern · § 28 Abs. 1 GSO, Art. 52 Abs. 3 BayEUG".to_string(),
                 "„In Fächern mit Schulaufgaben wird die Jahresfortgangsnote aus einer Gesamtnote für die großen Leistungsnachweise und aus einer Gesamtnote für die kleinen Leistungsnachweise gebildet. … In Fächern mit zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 1:1. In Fächern mit mehr als zwei Schulaufgaben stehen die Gesamtnoten grundsätzlich im Verhältnis 2:1.“ Die Jahresnote entsteht aus allen Leistungsnachweisen des Schuljahres; gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. Die Gesamtleistung bewertet die Lehrkraft „in pädagogischer Verantwortung“ (Art. 52 Abs. 3 BayEUG).".to_string(),
             )
+        } else if land == "HE" {
+            // Hessen: ganzes Schuljahr, Schwerpunkt auf dem Leistungsstand am Ende – also ein
+            // Anteil des 2. Halbjahres über 1/2 (Regler wie in NRW).
+            (
+                "Hessen · § 19 Abs. 1 VOGSV, § 74 Abs. 2 HSchG".to_string(),
+                "„Fachnoten, die zum Ende eines Schuljahres erteilt werden, sind die Leistungen der Schülerin oder des Schülers des gesamten Schuljahres unter Berücksichtigung der individuellen Lernentwicklung zugrunde zu legen, wobei der erreichte Leistungsstand am Ende des Schuljahres den Schwerpunkt bildet (§ 74 Abs. 2 Hessisches Schulgesetz).“ (§ 19 Abs. 1 VOGSV) Ein Anteil des 2. Halbjahres über 1/2 entspricht dem Schwerpunkt am Ende.".to_string(),
+            )
         } else if land == "NI" {
             // Niedersachsen: Berichtszeitraum ist das ganze Schuljahr, nicht vorrangig das
             // 2. Halbjahr; ein Anteil von 1/2 entspricht dem Wortlaut am ehesten.
@@ -517,6 +524,29 @@ mod tests {
         // Jahrgangsstufe J1: Punkte, keine Jahresnote
         let q = s.create_course(y.id, "J1 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn hessen_schwerpunkt_am_ende_mit_regler() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[11; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HE",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8b Deutsch", "", "", "").unwrap();
+        let today = date!(2027 - 06 - 20);
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && o.uses_share);
+        assert!(o.norm_title.contains("§ 19 Abs. 1 VOGSV"));
+        // Einführungsphase mit Punkten: keine Jahresnote
+        let e = s.create_course(y.id, "E1 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(e.id, today).unwrap().applicable);
     }
 
     #[test]

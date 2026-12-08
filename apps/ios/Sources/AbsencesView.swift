@@ -137,6 +137,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Bayern gibt es im 2. Halbjahr keine feste Frist: Die Schule unterrichtet „möglichst frühzeitig“ (Art. 75 Abs. 1 BayEUG)."
                          : LandNames.code(land) == "BW"
                          ? "NoKuS erinnert nur. In Baden-Württemberg gibt es für das Gymnasium keine Benachrichtigungspflicht bei Gefährdung der Versetzung; im 1. Halbjahr gehört ein Gesprächshinweis in die Halbjahresinformation (§ 4 Abs. 2 NVO)."
+                         : LandNames.code(land) == "HE"
+                         ? "NoKuS erinnert nur. In Hessen ist die Benachrichtigung schriftlich, mit Beratungsangebot und Durchschrift zur Schülerakte (§ 23 Abs. 2 VOGSV); in der Oberstufe gibt es keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
                 }
             }
@@ -157,6 +159,9 @@ struct DeadlinesSection: View {
         }
         if LandNames.code(land) == "BW" {
             return "nvo-4-2"
+        }
+        if LandNames.code(land) == "HE" {
+            return "vogsv-23-2"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

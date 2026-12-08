@@ -1,0 +1,130 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Hessen (Mittelstufe nach der VOGSV, gymnasiale Oberstufe nach der OAVO, neunjähriger Bildungsgang). Andere Schulformen in Hessen hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den amtlichen Texten (Bürgerservice Hessenrecht, rv.hessenrecht.hessen.de, jeweils aktuelle Fassung) am 08.12.2026.",
+  "sources": [
+    "VOGSV · Verordnung zur Gestaltung des Schulverhältnisses vom 19. August 2011 (ABl. S. 546) · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026 (GVBl. 2026 Nr. 38)",
+    "OAVO · Oberstufen- und Abiturverordnung vom 20. Juli 2009 · zuletzt geändert durch Art. 5 des Gesetzes vom 22. Juni 2026 (GVBl. 2026 Nr. 38)",
+    "SchDSV · Schul-Datenschutzverordnung vom 1. Dezember 2023 (ABl. S. 763) · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026 · gültig bis 31.12.2030"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "vogsv-30-1",
+          "title": "§ 30 Abs. 1 VOGSV",
+          "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
+          "text": "„Die Erteilung von Zwischennoten und von gebrochenen Noten, wie beispielsweise von Dezimalzahlen, ist unzulässig. Eine aufwärts oder abwärts gerichtete Tendenz kann bei einer Leistungsbewertung durch eine Anmerkung oder, mit Ausnahme von Zeugnissen, durch ein in Klammern gesetztes Plus (+) oder Minus (-) charakterisiert werden.“",
+          "in_app": "Notenskala 1 bis 6 mit Tendenzen bei einzelnen Leistungen; die Zeugnisnote setzt du als ganze Note. Eine 5 oder 6 zählt als nicht ausreichend."
+        },
+        {
+          "id": "vogsv-32-3",
+          "title": "§ 32 Abs. 3 VOGSV",
+          "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
+          "text": "„In den Fächern, in denen gemäß Nr. 7.1 der Anlage 2 Klassen- oder Kursarbeiten nach Abs. 2 Nr. 1 vorgesehen sind, machen die schriftlichen Arbeiten die Hälfte der Grundlagen der Leistungsbeurteilung aus, in den übrigen Fächern etwa ein Drittel.“",
+          "in_app": "Vorlage Deutsch: Schriftlich 50 : Sonstige Mitarbeit 50. Vorlage Geschichte: Schriftlich (Lernkontrollen) 33 : Sonstige Mitarbeit 67. Die Gewichte bleiben änderbar."
+        },
+        {
+          "id": "vogsv-19-1",
+          "title": "§ 19 Abs. 1 VOGSV",
+          "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
+          "text": "„Fachnoten, die zum Ende eines Schuljahres erteilt werden, sind die Leistungen der Schülerin oder des Schülers des gesamten Schuljahres unter Berücksichtigung der individuellen Lernentwicklung zugrunde zu legen, wobei der erreichte Leistungsstand am Ende des Schuljahres den Schwerpunkt bildet (§ 74 Abs. 2 Hessisches Schulgesetz).“",
+          "in_app": "Jahresnote: Regler für den Anteil des 2. Halbjahres; ein Anteil über 1/2 entspricht dem Schwerpunkt am Ende."
+        }
+      ]
+    },
+    {
+      "title": "Gefährdung der Versetzung",
+      "norms": [
+        {
+          "id": "vogsv-23-2",
+          "title": "§ 23 Abs. 2 VOGSV",
+          "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
+          "text": "„Über die Gefährdung der Versetzung einer Schülerin oder eines Schülers sind Eltern, bei Volljährigen diese selbst, unter Angabe der Fächer oder Lernbereiche, in denen mangelhafte oder ungenügende Leistungen vorliegen, wie folgt in Kenntnis zu setzen: Eine Mitteilung erfolgt zunächst durch einen Vermerk in dem zum Ende des ersten Schulhalbjahres zu erteilenden Zeugnis. Unabhängig von dem Vermerk über die Versetzungsgefährdung in dem zum Ende des ersten Schulhalbjahres erteilten Zeugnis muss in allen Fällen einer Versetzungsgefährdung eine Benachrichtigung der Eltern, bei Volljährigen dieser selbst, darüber bis spätestens acht Wochen vor dem Termin der Zeugnisausgabe erfolgen; gleichzeitig ist ihnen eine Beratung anzubieten. Die Benachrichtigung bedarf der Schriftform; eine Durchschrift ist zu der Schülerakte zu nehmen.“",
+          "in_app": "Fristen-Radar (Mittelstufe): im 1. Halbjahr Vermerk im Halbjahreszeugnis (Frist: Halbjahresende); im 2. Halbjahr Benachrichtigung bei jeder nicht ausreichenden Leistung, auch wenn das Halbjahreszeugnis schon den Vermerk trug. Frist: acht Wochen vor der Zeugnisausgabe, gerechnet als letzter Werktag vor den Sommerferien aus dem Ferienkalender."
+        },
+        {
+          "id": "vogsv-23-3",
+          "title": "§ 23 Abs. 3 VOGSV",
+          "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
+          "text": "„Aus einer Nichtbeachtung der Vorschriften in Abs. 2 ergeben sich keine Rechtsfolgen für die Versetzungsentscheidung.“",
+          "in_app": "Die Frist ist eine Dienstpflicht; NoKuS erinnert daran, entscheidet aber nichts über die Versetzung."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "oavo-8-1",
+          "title": "§ 8 Abs. 1 OAVO",
+          "source": "OAVO · zuletzt geändert durch Art. 5 des Gesetzes vom 22. Juni 2026",
+          "text": "„Die gymnasiale Oberstufe gliedert sich in die einjährige Einführungsphase und die zweijährige Qualifikationsphase.“",
+          "in_app": "Lerngruppen „11“, „E“, „E1“, „E2“ sind Einführungsphase, „12“, „13“ und „Q1“ bis „Q4“ Qualifikationsphase. Fortführung 10 → 11 → 12 → 13, „E2“ → „Q1“, „Q2“ → „Q3“."
+        },
+        {
+          "id": "oavo-9-1",
+          "title": "§ 9 Abs. 1 OAVO",
+          "source": "OAVO · zuletzt geändert durch Art. 5 des Gesetzes vom 22. Juni 2026",
+          "text": "„Die Leistungen der Schülerinnen und Schüler werden in der gymnasialen Oberstufe nach einem Punktsystem bewertet …“",
+          "in_app": "Punkte 15 bis 0 schon in der Einführungsphase."
+        },
+        {
+          "id": "oavo-9-2",
+          "title": "§ 9 Abs. 2 OAVO",
+          "source": "OAVO · zuletzt geändert durch Art. 5 des Gesetzes vom 22. Juni 2026",
+          "text": "„Für die Bewertung der Leistungen am Ende eines Schulhalbjahres sind die im Unterricht kontinuierlich erbrachten Leistungen mindestens so bedeutsam wie die Ergebnisse der Leistungsnachweise. Bei Kursen, in denen nur eine Klausur pro Schulhalbjahr geschrieben wird, geht die Bewertung dieser Klausur etwa zu einem Drittel in die Schulhalbjahresnote ein.“",
+          "in_app": "Vorlage Klausuren 50 : Sonstige Mitarbeit 50, nicht gesperrt. Bei nur einer Klausur im Halbjahr setzt du die Klausuren auf etwa ein Drittel."
+        },
+        {
+          "id": "oavo-12-6",
+          "title": "§ 12 Abs. 1 und 6 OAVO",
+          "source": "OAVO · zuletzt geändert durch Art. 5 des Gesetzes vom 22. Juni 2026",
+          "text": "„Über die Zulassung zur Qualifikationsphase entscheidet die Konferenz … auf der Grundlage der Leistungen des zweiten Halbjahres.“ (Abs. 1) „Im Übrigen gelten § 17, § 18 sowie § 19 Abs. 3 bis 5, 11 und 12 der Verordnung zur Gestaltung des Schulverhältnisses.“ (Abs. 6)",
+          "in_app": "§ 23 VOGSV ist für die Einführungsphase nicht genannt: NoKuS führt dort keine Benachrichtigungsfrist, ebenso wenig in der Qualifikationsphase. Halbjahresnoten je Kurs, keine Jahresnote."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz auf privaten Geräten",
+      "norms": [
+        {
+          "id": "schdsv-20-1",
+          "title": "§ 20 Abs. 1 SchDSV",
+          "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
+          "text": "„Auf privaten Endgeräten dürfen Lehrkräfte und sonstige in der Schule beschäftigte Personen die in Anlage 1 Teil A unter Nr. 6 personenbezogene Daten von Schülerinnen und Schülern oder Eltern nur im Zusammenhang mit eigenem Unterricht oder Klassenführung sowie der Wahrnehmung der jeweiligen dienstlichen Aufgabenstellung verarbeiten. … Nach Ende des Datenverarbeitungsvorgangs sind alle für die Schüler- oder die Schulaktenführung relevanten personenbezogenen Daten unverzüglich zu diesen Akten zu nehmen.“",
+          "in_app": "NoKuS führt nur eigene Lerngruppen. Zeugnisnoten und Benachrichtigungen gehören danach in die Schülerakte bzw. die LUSD."
+        },
+        {
+          "id": "schdsv-20-2",
+          "title": "§ 20 Abs. 2 SchDSV",
+          "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
+          "text": "„Eine Verarbeitung personenbezogener Daten nach Abs. 1 durch Lehrkräfte und sonstige in der Schule beschäftigte Personen auf privaten Endgeräten darf nur auf Antrag nach einer schriftlichen Genehmigung durch die Schulleiterin oder den Schulleiter erfolgen. Der Antrag muss enthalten: 1. Eine Beschreibung des Zweckes der Datenverarbeitung, 2. Zusicherung geeigneter technisch organisatorischer Maßnahmen nach den Bestimmungen von Artt. 25 und 32 der Datenschutz-Grundverordnung.“",
+          "in_app": "Die Selbstdokumentation ist als Anlage zum Antrag gebaut: Zweck (Abschnitt 2) und technisch-organisatorische Maßnahmen (Abschnitt 8)."
+        },
+        {
+          "id": "schdsv-anl1-a-6",
+          "title": "SchDSV Anlage 1 Teil A Nr. 6",
+          "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
+          "text": "„Datensatz bei der Verarbeitung personenbezogener Schülerdaten auf privaten Endgeräten der Lehrkräfte 6.1 Name einschließlich Geburtsname, 6.2 Vorname, 6.3 Geschlecht, 6.4 Geburtsdatum, 6.5 Klasse, Jahrgangsstufe, Kurs, … 6.8 Unterrichtsfächer, … 6.11 selbst erteilte Zeugnisnoten und Ergebnisse und Teilergebnisse schriftlicher, mündlicher und praktischer Leistungsüberprüfungen sowie Verhaltensbewertungen in dem von der Lehrkraft erteilten Unterricht sowie Art und Datum der Leistungserhebung beziehungsweise der Bewertung, 6.12 Zeiten des Fernbleibens vom Unterricht in den Fächern, in denen die Lehrkraft die Schülerinnen und Schüler unterrichtet, …“",
+          "in_app": "Die Selbstdokumentation ordnet jede Datenart von NoKuS einer Nummer zu; was keiner Nummer entspricht, ist „mit der Schulleitung prüfen“."
+        },
+        {
+          "id": "schdsv-17-3",
+          "title": "§ 17 Abs. 3 SchDSV",
+          "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
+          "text": "„Personenbezogene Daten nach dieser Verordnung, die in Aufzeichnungen oder privaten Speichermedien der Lehrkräfte oder sonstigen in der Schule beschäftigten Personen verarbeitet werden, sind regelmäßig datenschutzkonform zu vernichten oder zu löschen, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist. Sie sind jedoch spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem sie angefallen sind, zu vernichten oder zu löschen. Im Fall eines Widerspruchs- oder Klageverfahren verlängert sich die Aufbewahrungs- und Löschfrist nach Satz 1 und 2 bis zum bestands- oder rechtskräftige Abschluss des Verfahrens.“",
+          "in_app": "Löschfrist: ein Jahr nach dem Ende des letzten Schuljahres mit der Person. NoKuS erinnert und löscht auf Knopfdruck; bei einem laufenden Verfahren löschst du erst nach dessen Abschluss."
+        },
+        {
+          "id": "schdsv-20-5",
+          "title": "§ 20 Abs. 5 und 6 SchDSV",
+          "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
+          "text": "„Bei der Verarbeitung der personenbezogenen Daten durch eine Lehrkraft und sonstige in der Schule beschäftigte Personen bleibt die Schule die datenverarbeitende Stelle im Sinne der Datenschutz-Grundverordnung und damit auch für die Datensicherheit verantwortlich.“ (Abs. 5) „Die Genehmigung nach Abs. 2 ist durch die Schulleiterin oder den Schulleiter zu widerrufen, wenn eine Verarbeitung personenbezogener Daten auf privaten Datenverarbeitungseinrichtungen gegen Bestimmungen dieser Verordnung oder anderer Rechtsvorschriften verstößt.“ (Abs. 6)",
+          "in_app": "Die Schule bleibt verantwortlich; die Selbstdokumentation gibt der Schulleitung die Grundlage für die Genehmigung."
+        }
+      ]
+    }
+  ]
+}

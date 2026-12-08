@@ -78,6 +78,16 @@ fn summer_start(land: &str, s2: Date, e2: Date) -> Date {
         .unwrap_or(e2 + Duration::days(1))
 }
 
+/// Tag der Zeugnisausgabe am Ende des Schuljahres: der letzte Werktag (Mo–Fr) vor den
+/// Sommerferien.
+fn report_day(land: &str, s2: Date, e2: Date) -> Date {
+    let mut d = summer_start(land, s2, e2) - Duration::days(1);
+    while matches!(d.weekday(), time::Weekday::Saturday | time::Weekday::Sunday) {
+        d -= Duration::days(1);
+    }
+    d
+}
+
 impl Store {
     /// Vermerkt, dass die Benachrichtigung bzw. der Vermerk erledigt ist.
     pub fn record_warning(
@@ -163,6 +173,7 @@ impl Store {
         let ni = land == "NI";
         let by = land == "BY";
         let bw = land == "BW";
+        let he = land == "HE";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -187,7 +198,9 @@ impl Store {
                 // (§ 40 GSO), keine Quartalsrückmeldung in der Qualifikationsphase.
                 // Baden-Württemberg: Halbjahreszeugnisse in der Kursstufe (§ 8 Abs. 1 AGVO),
                 // keine Rückmeldung zur Quartalsmitte, keine Benachrichtigungspflicht.
-                if ni || by || bw {
+                // Hessen: § 23 VOGSV gilt in der gymnasialen Oberstufe nicht (§ 12 Abs. 6 OAVO
+                // nennt ihn nicht), keine Quartalsrückmeldung in der OAVO.
+                if ni || by || bw || he {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -221,7 +234,7 @@ impl Store {
                 continue;
             }
             let stage = crate::laender::stage(&land, &c.label);
-            if (ni && stage != crate::laender::Stage::SekI)
+            if ((ni || he) && stage != crate::laender::Stage::SekI)
                 || ((by || bw) && stage == crate::laender::Stage::Qualifikation)
             {
                 continue;
@@ -279,10 +292,21 @@ impl Store {
                         .as_deref()
                         .and_then(|g| grades::score_value(g, Scale::GradesTendency, &key))
                         .is_some_and(is_deficient);
-                    if was_deficient {
+                    // Hessen: Benachrichtigung „in allen Fällen einer Versetzungsgefährdung“,
+                    // unabhängig vom Vermerk im Halbjahreszeugnis (§ 23 Abs. 2 Satz 3 VOGSV)
+                    if was_deficient && !he {
                         continue;
                     }
-                    if by {
+                    if he {
+                        // spätestens acht Wochen vor dem Termin der Zeugnisausgabe, schriftlich,
+                        // mit Beratungsangebot (§ 23 Abs. 2 Satz 3, 4 VOGSV)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            report_day(&land, s2, e2) - Duration::weeks(8),
+                            "§ 23 Abs. 2 VOGSV",
+                        )
+                    } else if by {
                         // Art. 75 Abs. 1 BayEUG: „möglichst frühzeitig“ in Textform – keine feste
                         // Frist, also sofort fällig, sobald das Absinken auffällt
                         item(
@@ -319,6 +343,8 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
                 } else if bw {
                     item(DeadlineKind::Vermerk, None, e1, "§ 4 Abs. 2 NVO")
+                } else if he {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
                 } else if ni {
                     item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
@@ -659,6 +685,81 @@ mod tests {
             .unwrap();
         s.set_score(ka2, anna, "6", ScoreStatus::Value).unwrap();
         assert!(s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hessen_acht_wochen_vor_der_zeugnisausgabe() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[10; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HE",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        let e = s.create_course(y.id, "E1 Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(e.id, &[p("Eva")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let eva = s.members(e.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        // 1. Halbjahr: Vermerk im Halbjahreszeugnis; Einführungsphase ohne Frist (§ 12 Abs. 6 OAVO)
+        let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        let book_e = s.gradebook(e.id, 1, 0, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(book_e.scale, Scale::Points);
+        let ne = node(&mut s, e.id, 1, date!(2026 - 12 - 01));
+        let ke = s
+            .add_assessment(ne, "Klausur 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(ke, eva, "2", ScoreStatus::Value).unwrap();
+        let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d1.len(), 1);
+        assert_eq!(
+            (d1[0].person, d1[0].kind, d1[0].norm.as_str()),
+            (anna, DeadlineKind::Vermerk, "§ 23 Abs. 2 VOGSV")
+        );
+        // 2. Halbjahr: auch nach mangelhafter Halbjahresnote Benachrichtigung („in allen Fällen“),
+        // spätestens acht Wochen vor der Zeugnisausgabe (Fr 25.06.2027, Ferien ab 28.06.)
+        s.set_grade(c.id, 1, anna, Some("5")).unwrap();
+        let n2 = node(&mut s, c.id, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(
+            (d2[0].kind, d2[0].deadline, d2[0].norm.as_str()),
+            (
+                DeadlineKind::Mahnung,
+                date!(2027 - 04 - 30),
+                "§ 23 Abs. 2 VOGSV"
+            )
+        );
     }
 }
 
