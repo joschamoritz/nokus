@@ -8,8 +8,12 @@ pub mod absences;
 pub mod archive;
 pub mod backup;
 pub mod calendar;
+pub mod checklists;
 pub mod classroom;
 pub mod closing;
+pub mod codes;
+pub mod colors;
+pub mod continuation;
 pub mod deadlines;
 pub mod demo;
 pub mod error;
@@ -32,6 +36,7 @@ pub mod replica;
 pub mod report;
 pub mod retention;
 pub mod schedule;
+pub mod screenshot;
 pub mod selfdoc;
 pub mod settings;
 pub mod setup;
@@ -41,6 +46,7 @@ pub mod syncmeta;
 pub mod teaching;
 #[cfg(test)]
 mod testreihe;
+pub mod trash;
 pub mod wlan;
 pub mod yearly;
 

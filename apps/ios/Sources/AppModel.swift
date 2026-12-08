@@ -286,6 +286,8 @@ final class AppModel {
 
     /// Personen, deren Löschfrist erreicht ist (§ 9 Abs. 2 VO-DV I)
     private(set) var retentionDue = 0
+    /// Zählt Änderungen an Stunden außerhalb der Stundenansicht (Schnellaktionen)
+    var lessonsChanged = 0
 
     // MARK: „Offen“ (20 Konzept/Offen.md) mit der Abschluss-Prüfliste
 
@@ -311,8 +313,17 @@ final class AppModel {
     }
     var openLessonRequest: LessonTarget?
 
+    /// Modul „Pseudonyme für Korrekturen“ (Dauerkürzel, Datenmodell 3a; Standard aus)
+    private(set) var pseudonymsOn = false
+
+    func setPseudonyms(_ on: Bool) {
+        perform { try $0.setPseudonymsOn(on: on) }
+        refreshOpen()
+    }
+
     func refreshOpen() {
         courseBookOn = (try? store?.courseBookOn()) ?? false
+        pseudonymsOn = (try? store?.pseudonymsOn()) ?? false
         guard let store, let y = schoolYear, !courses.isEmpty else {
             openOverview = nil
             return
@@ -425,7 +436,8 @@ final class AppModel {
     }
 
     func lessons(on day: Date) -> [LessonInfo] {
-        perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
+        _ = lessonsChanged // Ansichten zeichnen nach Schnellaktionen neu
+        return perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
     }
 
     func members(of course: CourseInfo, on day: Date = .now) -> [MemberInfo] {

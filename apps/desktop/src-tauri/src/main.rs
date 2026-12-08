@@ -735,6 +735,7 @@ fn call_on(
         set_setting(key: String, value: Option<String>),
         dismiss_deviation(key: String),
         self_documentation(device: String, sync_mode: String, cloud_service: String, lock_minutes: Option<u32>, today: String),
+        assessment_stats(assessment_id: String),
         retention_overview(today: String),
         deletion_log(),
         set_lesson_room(lesson_id: String, room: String),
@@ -751,6 +752,7 @@ fn call_on(
         mark_noten42_filled(course_id: String, half: u8),
         open_overview(school_year_id: String, today: String),
         set_nothing_to_record(lesson_id: String, on: bool, today: String),
+        set_no_topic(lesson_id: String, on: bool, today: String),
         set_topic(lesson_id: String, topic: String),
         course_book_on(),
         set_course_book_on(on: bool),
@@ -759,6 +761,30 @@ fn call_on(
         delete_person_note(note_id: String),
         laender(),
         set_school_year_land(school_year_id: String, land: String),
+        pseudonyms_on(),
+        set_pseudonyms_on(on: bool),
+        course_codes(course_id: String, today: String),
+        assign_codes(course_id: String, today: String),
+        set_code_prefix(course_id: String, prefix: String),
+        preview_code_import(course_id: String, text: String, today: String),
+        apply_code_import(course_id: String, text: String, today: String),
+        continuation_candidates(school_year_id: String),
+        continue_course(course_id: String, school_year_id: String, label: String, valid_from: String),
+        set_note_follow_up(note_id: String, day: Option<String>),
+        trash_list(),
+        restore_trash(trash_id: String),
+        delete_trash(trash_id: String),
+        empty_trash(),
+        snippets(),
+        set_snippets(list: Vec<String>, reset: bool),
+        check_board(course_id: String, today: String),
+        add_checklist(course_id: String, label: String, due: Option<String>),
+        update_checklist(checklist_id: String, label: String, due: Option<String>),
+        delete_checklist(checklist_id: String),
+        set_check(checklist_id: String, person_id: String, on: bool, today: String),
+        check_all(checklist_id: String, today: String),
+        set_assessment_color(assessment_id: String, color: Option<i64>),
+        set_node_color(node_id: String, color: Option<i64>),
     )
 }
 
@@ -1212,6 +1238,70 @@ mod tests {
         ] {
             call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
+        // Notenspiegel einer Leistung aus dem Beispiel
+        let assessment = courses
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|c| {
+                let id = c["id"].as_str()?;
+                let b = call_on(
+                    &store,
+                    "gradebook",
+                    json!({ "course_id": id, "half": 1, "part": 0, "today": "2026-11-30" }),
+                )
+                .ok()?;
+                Some(b["assessments"].get(0)?["id"].as_str()?.to_string())
+            })
+            .expect("Beispiel ohne Leistung");
+        let stats = call_on(
+            &store,
+            "assessment_stats",
+            json!({ "assessment_id": assessment }),
+        )
+        .unwrap();
+        assert_eq!(stats["counts"].as_array().unwrap().len(), 6);
+        // Farben: Leistung färben, im Notenbuch angezeigt, wieder entfernen
+        call_on(
+            &store,
+            "set_assessment_color",
+            json!({ "assessment_id": assessment, "color": 3 }),
+        )
+        .unwrap();
+        let with_color = courses
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|c| {
+                let b = call_on(
+                    &store,
+                    "gradebook",
+                    json!({ "course_id": c["id"], "half": 1, "part": 0, "today": "2026-11-30" }),
+                )
+                .ok()?;
+                let a = b["assessments"]
+                    .as_array()?
+                    .iter()
+                    .find(|a| a["id"] == json!(assessment))?
+                    .clone();
+                let node = a["node_id"].as_str()?.to_string();
+                Some((a, node))
+            })
+            .unwrap();
+        assert_eq!(with_color.0["color"], json!(3));
+        assert_eq!(with_color.0["shown_color"], json!(3));
+        call_on(
+            &store,
+            "set_node_color",
+            json!({ "node_id": with_color.1, "color": null }),
+        )
+        .unwrap();
+        call_on(
+            &store,
+            "set_assessment_color",
+            json!({ "assessment_id": assessment, "color": null }),
+        )
+        .unwrap();
         // Stunde: Eindruck, Vermerk, Anwesenheit, entschuldigen
         let mut lesson = None;
         let mut lc = String::new();
@@ -1288,8 +1378,39 @@ mod tests {
                 json!({ "lesson_id": lesson, "on": true, "today": "2026-11-30" }),
             ),
             (
+                "set_no_topic",
+                json!({ "lesson_id": lesson, "on": true, "today": "2026-11-30" }),
+            ),
+            (
                 "open_overview",
                 json!({ "school_year_id": y, "today": "2026-12-03" }),
+            ),
+            ("continuation_candidates", json!({ "school_year_id": y })),
+            ("trash_list", json!({})),
+            ("snippets", json!({})),
+            (
+                "set_snippets",
+                json!({ "list": ["Hausaufgabe fehlt"], "reset": false }),
+            ),
+            ("set_snippets", json!({ "list": [], "reset": true })),
+            // Dauerkürzel
+            ("set_pseudonyms_on", json!({ "on": true })),
+            ("pseudonyms_on", json!({})),
+            (
+                "assign_codes",
+                json!({ "course_id": lc, "today": "2026-12-03" }),
+            ),
+            (
+                "set_code_prefix",
+                json!({ "course_id": lc, "prefix": "T1" }),
+            ),
+            (
+                "preview_code_import",
+                json!({ "course_id": lc, "text": "K99 Niemand Hier", "today": "2026-12-03" }),
+            ),
+            (
+                "apply_code_import",
+                json!({ "course_id": lc, "text": "", "today": "2026-12-03" }),
             ),
             // Personenprofil
             (
@@ -1313,6 +1434,49 @@ mod tests {
         ] {
             call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
+        // Häkchen-Listen: anlegen, abhaken, Tafel lesen
+        let list = call_on(
+            &store,
+            "add_checklist",
+            json!({ "course_id": lc, "label": "Einverständnis zurück", "due": "2026-12-10" }),
+        )
+        .unwrap();
+        let list = list.as_str().unwrap().to_string();
+        for (name, args) in [
+            (
+                "set_check",
+                json!({ "checklist_id": list, "person_id": p, "on": true, "today": "2026-12-03" }),
+            ),
+            (
+                "update_checklist",
+                json!({ "checklist_id": list, "label": "Einverständnis", "due": null }),
+            ),
+            (
+                "check_all",
+                json!({ "checklist_id": list, "today": "2026-12-03" }),
+            ),
+        ] {
+            call_on(&store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        let board = call_on(
+            &store,
+            "check_board",
+            json!({ "course_id": lc, "today": "2026-12-03" }),
+        )
+        .unwrap();
+        assert_eq!(board["lists"][0]["label"], "Einverständnis");
+        assert_eq!(board["rows"][0]["marks"][0], "2026-12-03");
+        call_on(&store, "delete_checklist", json!({ "checklist_id": list })).unwrap();
+        let codes = call_on(
+            &store,
+            "course_codes",
+            json!({ "course_id": lc, "today": "2026-12-03" }),
+        )
+        .unwrap();
+        assert!(codes["entries"][0]["long"]
+            .as_str()
+            .unwrap()
+            .starts_with("T1_K"));
         let names = call_on(
             &store,
             "preview_names",

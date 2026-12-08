@@ -69,7 +69,52 @@ impl Store {
         };
         Ok(())
     }
+
+    /// Textbausteine für Kommentare zu Eindrücken. Ohne eigene Liste die Vorgabe.
+    pub fn snippets(&self) -> Result<Vec<String>, CoreError> {
+        match self.setting(SETTING_SNIPPETS)? {
+            Some(json) => serde_json::from_str(&json).map_err(|e| CoreError::Data(e.to_string())),
+            None => Ok(DEFAULT_SNIPPETS.iter().map(|s| s.to_string()).collect()),
+        }
+    }
+
+    /// Textbausteine speichern (leere und doppelte fallen weg). Eine leere Liste bleibt leer;
+    /// `reset` stellt die Vorgabe wieder her.
+    pub fn set_snippets(&mut self, list: &[String], reset: bool) -> Result<(), CoreError> {
+        if reset {
+            return self.set_setting(SETTING_SNIPPETS, None);
+        }
+        let mut clean: Vec<String> = Vec::new();
+        for s in list {
+            let s = s.trim();
+            if s.chars().count() > MAX_SNIPPET_CHARS {
+                return Err(CoreError::Data(format!(
+                    "Textbaustein zu lang (höchstens {MAX_SNIPPET_CHARS} Zeichen): „{s}“"
+                )));
+            }
+            if !s.is_empty() && !clean.iter().any(|c| c == s) {
+                clean.push(s.to_string());
+            }
+        }
+        let json = serde_json::to_string(&clean).map_err(|e| CoreError::Data(e.to_string()))?;
+        self.set_setting(SETTING_SNIPPETS, Some(&json))
+    }
 }
+
+/// Schlüssel der Textbausteine (JSON-Liste).
+pub const SETTING_SNIPPETS: &str = "snippets";
+const MAX_SNIPPET_CHARS: usize = 120;
+/// Vorgabe, bis die Lehrkraft eine eigene Liste speichert.
+const DEFAULT_SNIPPETS: &[&str] = &[
+    "Hausaufgabe fehlt",
+    "Material fehlt",
+    "gute Beiträge",
+    "bringt eigene Ideen ein",
+    "arbeitet konzentriert",
+    "hilft anderen",
+    "abgelenkt",
+    "nach Aufforderung",
+];
 
 #[cfg(test)]
 mod tests {
@@ -99,5 +144,26 @@ mod tests {
         a.apply_changes(&b.export_changes(&ida).unwrap()).unwrap();
         assert_eq!(a.subject_colors().unwrap().len(), 1);
         assert!(a.set_subject_color(" ", Some(1)).is_err());
+    }
+
+    #[test]
+    fn textbausteine() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Store::open(&dir.path().join("a.db"), &[1; 32]).unwrap();
+        assert!(a
+            .snippets()
+            .unwrap()
+            .contains(&"Hausaufgabe fehlt".to_string()));
+        a.set_snippets(
+            &[" eins ".into(), "".into(), "eins".into(), "zwei".into()],
+            false,
+        )
+        .unwrap();
+        assert_eq!(a.snippets().unwrap(), vec!["eins", "zwei"]);
+        a.set_snippets(&[], false).unwrap();
+        assert!(a.snippets().unwrap().is_empty());
+        a.set_snippets(&[], true).unwrap();
+        assert_eq!(a.snippets().unwrap().len(), 8);
+        assert!(a.set_snippets(&["x".repeat(121)], false).is_err());
     }
 }

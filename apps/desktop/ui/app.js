@@ -43,6 +43,8 @@ const el = (tag, attrs = {}, ...children) => {
   return e;
 };
 const minus = (s) => (s ?? "").replaceAll("-", "−");
+/// Laufende Nummer vor dem Namen in Kurslisten (alphabetische Reihenfolge der Liste)
+const nr = (i) => el("span", { class: "nr" }, `${i + 1}`);
 const fmt2 = (v) => v.toFixed(2).replace(".", ",");
 const dateDe = (iso) => {
   if (!iso) return "";
@@ -280,6 +282,7 @@ $("#moreBtn").addEventListener("click", (ev) => {
   $("#moreMenu").classList.toggle("hidden");
   $("#moreMenu").querySelector('[data-more="year"]').classList.toggle("hidden", state.bookScale === "Points");
   $("#moreMenu").querySelector('[data-more="noten42"]').classList.toggle("hidden", state.bookScale !== "Points");
+  call("pseudonyms_on", {}).then((on) => $("#moreMenu").querySelector('[data-more="codes"]').classList.toggle("hidden", !on), () => {});
 });
 document.addEventListener("click", () => $("#moreMenu").classList.add("hidden"));
 $("#moreMenu").addEventListener("click", (ev) => {
@@ -293,6 +296,8 @@ $("#moreMenu").addEventListener("click", (ev) => {
   if (what === "csv") return saveCsv();
   if (what === "noten42") return noten42FillDialog();
   if (what === "closing") return closingDialog();
+  if (what === "codes") return codesDialog();
+  if (what === "checks") return checksDialog();
   state.tab = what;
   state.lesson = null;
   render();
@@ -462,29 +467,81 @@ $("#addAssessment").addEventListener("click", () => {
   label.focus();
 });
 
-function editAssessment(a, d) {
+// ------------------------------------------------------------ Farben und eingeklappte Bereiche im Notenbuch
+
+/// [[id, Farbe], …] aus dem Kern als Map
+const colorMap = (list) => new Map((list ?? []).map(([id, c]) => [id, c]));
+
+/// Eingeklappte Bereiche je Lerngruppe, nur auf diesem Gerät
+function collapsedSet(courseId) {
+  try { return new Set(JSON.parse(localStorage.getItem(`nokus.collapsed.${courseId}`) || "[]")); } catch { return new Set(); }
+}
+function saveCollapsed(courseId, set) {
+  try { localStorage.setItem(`nokus.collapsed.${courseId}`, JSON.stringify([...set])); } catch { /* ohne Speicher bleibt es für diese Sitzung */ }
+}
+
+/// Farbknöpfe der Palette; `null` = keine eigene Farbe
+function swatchRow(current, onPick, noneTitle) {
+  const row = el("div", { class: "swatches" });
+  const paint = (sel) => row.querySelectorAll(".swatch").forEach((x) => x.classList.toggle("on", Number(x.dataset.i) === sel));
+  PALETTE.forEach(([name], i) => row.append(el("button", { type: "button", class: "swatch", "data-i": String(i), title: name, style: `background: ${paletteColor(i)}`, onclick: () => { paint(i); onPick(i); } })));
+  row.append(el("button", { type: "button", class: "swatch none", "data-i": "-1", title: noneTitle, onclick: () => { paint(-1); onPick(null); } }, "–"));
+  paint(current ?? -1);
+  return row;
+}
+
+function nodeColorDialog(node, current) {
+  let pick = current;
+  const errP = el("p", { class: "error" });
+  openDialog(
+    el("h3", {}, `Farbe für „${node.label}“`),
+    el("p", { class: "muted small" }, "Alle Leistungen in diesem Bereich bekommen die Farbe, solange sie keine eigene haben. Farben ändern keine Rechnung."),
+    swatchRow(current, (c) => { pick = c; }, "keine Farbe"),
+    errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: async () => {
+        try {
+          await call("set_node_color", { node_id: node.id, color: pick });
+          $("#dlg").close();
+          renderBook();
+        } catch (e) { errP.textContent = String(e); }
+      } }, "Übernehmen"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
+}
+
+function editAssessment(a, d, color = null) {
   const label = el("input", { value: a.label, required: true });
   const on = el("input", { type: "date", value: d, required: true });
   const counts = el("input", { type: "checkbox" });
   counts.checked = a.counts;
+  let pick = color;
   const errP = el("p", { class: "error" });
   const form = el("form", { method: "dialog" },
     el("h3", {}, "Leistung bearbeiten"),
     el("label", {}, "Bezeichnung", label),
     el("label", {}, "Datum", on),
     el("label", { class: "check" }, counts, " zählt für die Note"),
+    el("div", { class: "field" }, el("span", {}, "Farbe der Spalte"),
+      swatchRow(color, (c) => { pick = c; }, "keine eigene – Farbe des Bereichs")),
     errP,
     el("div", { class: "row" },
       el("button", { type: "submit", class: "primary" }, "Speichern"),
+      el("button", { type: "button", onclick: () => showStats(a.id) }, "Notenspiegel"),
       el("button", { type: "button", class: "danger", onclick: async () => {
-        if (!confirm(`„${a.label}“ samt allen eingetragenen Werten löschen?`)) return;
-        try { await invoke("delete_assessment", { assessment: a.id }); $("#dlg").close(); render(); } catch (e) { errP.textContent = String(e); }
+        if (!confirm(`„${a.label}“ samt allen eingetragenen Werten löschen? Sie bleibt 30 Tage im Papierkorb (Einstellungen).`)) return;
+        try {
+          await invoke("delete_assessment", { assessment: a.id });
+          $("#dlg").close();
+          toast(`„${a.label}“ gelöscht – 30 Tage im Papierkorb (Einstellungen).`);
+          render();
+        } catch (e) { errP.textContent = String(e); }
       } }, "Löschen"),
       el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {
       await invoke("update_assessment", { assessment: a.id, label: label.value, on: on.value, counts: counts.checked });
+      if (pick !== color) await call("set_assessment_color", { assessment_id: a.id, color: pick });
       $("#dlg").close();
       render();
     } catch (e) {
@@ -492,6 +549,47 @@ function editAssessment(a, d) {
     }
   });
   openDialog(form);
+}
+
+// ------------------------------------------------------------ Notenspiegel (wie am iPad, ohne Namen)
+
+/// Balken je Notenstufe; 5 und 6 abgesetzt.
+function statsBars(s, height) {
+  const labels = s.scale === "points" ? ["15–13", "12–10", "9–7", "6–4", "3–1", "0"] : ["1", "2", "3", "4", "5", "6"];
+  const max = Math.max(1, ...s.counts);
+  return el("div", { class: "bars", style: `height: ${height + 44}px` }, labels.map((t, i) => {
+    const c = s.counts[i] ?? 0;
+    return el("div", { class: "bar" },
+      el("strong", { class: "mono" }, String(c)),
+      el("div", { class: `fill${i >= 4 ? " low" : ""}`, style: `height: ${Math.max(2, (height * c) / max)}px` }),
+      el("span", { class: "mono small" }, t));
+  }));
+}
+
+function statsSummary(s) {
+  const below = (s.counts[4] ?? 0) + (s.counts[5] ?? 0);
+  const rest = [s.makeup && `${s.makeup} nachschreiben`, s.exempt && `${s.exempt} befreit`, s.missing && `${s.missing} ohne Eintrag`].filter(Boolean);
+  return el("div", {},
+    el("p", {}, `${s.n} Arbeiten bewertet${s.mean_display ? ` · Durchschnitt ${s.mean_display}` : ""}`),
+    s.n ? el("p", {}, `unter ausreichend: ${below} (${Math.round((below / s.n) * 100)} %)`) : null,
+    rest.length ? el("p", { class: "muted" }, rest.join(" · ")) : null);
+}
+
+async function showStats(assessmentId) {
+  const s = await guarded(() => call("assessment_stats", { assessment_id: assessmentId }));
+  if (!s) return;
+  const head = `${s.course_label} · ${s.label} · ${dateDe(s.date)}`;
+  const page = () => el("article", { class: "selfdoc statspage" },
+    el("h1", {}, "Notenspiegel"), el("p", {}, head), statsBars(s, 220), statsSummary(s),
+    el("p", { class: "muted small" }, `Erstellt mit NoKuS am ${dateDe(isoToday())}`));
+  openDialog(
+    el("h3", {}, "Notenspiegel"),
+    el("p", { class: "muted small" }, head),
+    s.n ? el("div", {}, statsBars(s, 140), statsSummary(s)) : el("p", { class: "muted" }, "Noch keine Werte eingetragen."),
+    el("div", { class: "row" },
+      s.n ? el("button", { class: "primary", onclick: () => { $("#dlg").close(); printElement(page()); } }, "Drucken oder als PDF …") : null,
+      el("button", { onclick: () => $("#dlg").close() }, "Schließen")),
+    el("p", { class: "muted small" }, "Ohne Namen – zum Aushang, für die Rückgabefolie oder die Akte. Im Druckdialog „Microsoft Print to PDF“ wählen."));
 }
 
 // ------------------------------------------------------------ Notenbuch
@@ -529,35 +627,91 @@ async function renderBook() {
   const walk = (p) => b.nodes.filter((n) => n.parent === p).sort((a, c) => a.position - c.position)
     .forEach((n) => (n.kind === "Group" ? walk(n.id) : n.kind === "Assessments" && order.push(n)));
   walk(null);
-  const cols = order.flatMap((n) => b.assessments.filter(([a]) => a.node === n.id).map(([a, d]) => ({ a, d, node: n })));
+  const allCols = order.flatMap((n) => b.assessments.filter(([a]) => a.node === n.id).map(([a, d]) => ({ a, d, node: n })));
   const hasImp = b.nodes.some((n) => n.kind === "Impressions");
 
-  const head = el("tr", {},
-    el("th", { class: "name" }, "Name"),
-    hasImp && el("th", {}, "Eindrücke"),
-    cols.map(({ a, d, node }) => el("th", { class: `edit${a.counts ? "" : " dim"}`, title: `${node.label} · ${dateDe(d)} · Doppelklick zum Bearbeiten`, ondblclick: () => editAssessment(a, d) }, a.label)),
-    el("th", { class: "addcol" }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
-    top.map((n) => el("th", {}, `Σ ${n.label}`)),
-    el("th", {}, "Vorschlag"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"));
+  // Farben: Spalte (eigene oder vom Bereich geerbt), Bereich (eigene oder vom übergeordneten)
+  const colColor = colorMap(b.colors?.columns);
+  const ownNode = colorMap(b.colors?.nodes);
+  const ownAss = colorMap(b.colors?.assessments);
+  const nodeColor = (id) => {
+    for (let n = b.nodes.find((x) => x.id === id), guard = 0; n && guard < 32; n = b.nodes.find((x) => x.id === n.parent), guard++) {
+      if (ownNode.has(n.id)) return ownNode.get(n.id);
+    }
+    return null;
+  };
+  const tint = (c) => (c === null || c === undefined ? {} : { "data-color": String(c), style: `--col: ${paletteColor(c)}` });
+  const tinted = (c) => (c === null || c === undefined ? "" : " tinted");
 
-  const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...cols.map((c) => c.a.label),
+  // Bereiche einklappen: dann steht statt der Spalten nur der Wert des Bereichs
+  const collapsed = collapsedSet(state.course.id);
+  const toggle = (id) => {
+    if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+    saveCollapsed(state.course.id, collapsed);
+    renderBook();
+  };
+  const groups = order.map((n) => ({ node: n, cols: allCols.filter((c) => c.node.id === n.id) })).filter((g) => g.cols.length);
+  const pathOf = (n) => { const p = b.nodes.find((x) => x.id === n.parent); return p ? `${p.label} · ${n.label}` : n.label; };
+  const groupHead = groups.map(({ node, cols: gc }) => {
+    const shut = collapsed.has(node.id);
+    const c = nodeColor(node.id);
+    return el("th", {
+      class: `group${shut ? " shut" : ""}${tinted(c)}`, colspan: String(shut ? 1 : gc.length), ...tint(c),
+      title: `${pathOf(node)} · Klick: ${shut ? "aufklappen" : "einklappen"} · Rechtsklick: Farbe`,
+      onclick: () => toggle(node.id),
+      oncontextmenu: (e) => { e.preventDefault(); nodeColorDialog(node, ownNode.get(node.id) ?? null); },
+    }, `${shut ? "▸" : "▾"} ${node.label}`, shut ? el("span", { class: "muted small" }, ` (${gc.length})`) : null);
+  });
+  const anyGroups = groups.length > 0;
+  const r2 = anyGroups ? { rowspan: "2" } : {};
+
+  const groupRow = anyGroups && el("tr", { class: "groups" },
+    el("th", { class: "name", ...r2 }, "Name"),
+    hasImp && el("th", r2, "Eindrücke"),
+    groupHead,
+    el("th", { class: "addcol", ...r2 }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
+    top.map((n) => el("th", r2, `Σ ${n.label}`)),
+    el("th", r2, "Vorschlag"), showPart && el("th", r2, partTitle), state.part === 0 && el("th", r2, "Note"));
+
+  const colHeads = groups.flatMap(({ node, cols: gc }) => collapsed.has(node.id)
+    ? [el("th", { class: `shut${tinted(nodeColor(node.id))}`, ...tint(nodeColor(node.id)), title: `Wert des Bereichs ${pathOf(node)}` }, "Ø")]
+    : gc.map(({ a, d }) => el("th", {
+      class: `edit${a.counts ? "" : " dim"}${tinted(colColor.get(a.id))}`, ...tint(colColor.get(a.id)),
+      title: `${pathOf(node)} · ${dateDe(d)} · Doppelklick zum Bearbeiten`, ondblclick: () => editAssessment(a, d, ownAss.get(a.id) ?? null),
+    }, a.label)));
+  const head = anyGroups
+    ? [groupRow, el("tr", { class: "cols" }, colHeads)]
+    : [el("tr", {},
+      el("th", { class: "name" }, "Name"),
+      hasImp && el("th", {}, "Eindrücke"),
+      el("th", { class: "addcol" }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
+      top.map((n) => el("th", {}, `Σ ${n.label}`)),
+      el("th", {}, "Vorschlag"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"))];
+
+  const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...allCols.map((c) => c.a.label),
     ...top.map((n) => `Σ ${n.label}`), "Vorschlag", "Note"]];
 
-  const rows = b.rows.map((r) => {
+  const rows = b.rows.map((r, i) => {
     const imp = r.impression_result;
-    const cells = cols.map(({ a }) => {
+    const cell = ({ a }) => {
       const s = r.scores[a.id];
       const [raw, status] = s ?? ["", "Value"];
       const pg = r.percent_grades?.[a.id];
       const txt = !s ? "" : status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit"
         : a.scale === "Percent" ? `${raw} %${pg ? " · " + minus(pg) : ""}` : a.scale === "Points" ? pts(raw) : minus(raw);
-      const td = el("td", { class: `val${a.counts ? "" : " dim"}` }, txt);
+      const td = el("td", { class: `val${a.counts ? "" : " dim"}${tinted(colColor.get(a.id))}`, ...tint(colColor.get(a.id)) }, txt);
       const current = status === "MakeupPending" ? "n" : status === "Exempt" ? "b" : raw;
       editable(td, current, (v) => {
         const st = v.toLowerCase() === "n" ? "MakeupPending" : v.toLowerCase() === "b" ? "Exempt" : "Value";
         return invoke("set_score", { assessment: a.id, person: r.person_id, raw: st === "Value" ? v : "", status: st });
       }, "Doppelklick: Wert eintragen (n = nachschreiben, b = befreit, leer = löschen)");
       return td;
+    };
+    const cells = groups.flatMap((gr) => {
+      if (!collapsed.has(gr.node.id)) return gr.cols.map(cell);
+      const nv = r.evaluation.nodes.find((x) => x.node === gr.node.id);
+      const c = nodeColor(gr.node.id);
+      return [el("td", { class: `sum shut${tinted(c)}`, ...tint(c), title: `${gr.node.label} – zum Eintragen aufklappen` }, disp(nv?.value))];
     });
     const sums = top.map((n) => {
       const nv = r.evaluation.nodes.find((x) => x.node === n.id);
@@ -566,11 +720,11 @@ async function renderBook() {
     const pl = (x) => (b.scale === "Points" ? pts(x) : minus(x));
     const prop = r.proposal ? `≈ ${pl(r.proposal.label)}${r.proposal.alternative ? " / " + pl(r.proposal.alternative) : ""}` : "";
     csv.push([r.last_name, r.first_name, ...(hasImp ? [imp ? display(imp.value, b.scale) : ""] : []),
-      ...cols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
+      ...allCols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop.replace("≈ ", ""), r.set_grade ?? ""]);
     const tr = el("tr", {},
-      el("td", { class: "name" }, el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`)),
+      el("td", { class: "name" }, nr(i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`)),
       hasImp && el("td", { class: "val" }, imp ? `${disp(imp.value)} (${imp.count})` : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
@@ -656,10 +810,10 @@ async function renderMatrix() {
     lessons.map(([, d, s, status]) => el("th", { class: `lesson${status === "cancelled" ? " cancel" : ""}`, title: `${dateDe(d)} ${s}` },
       `${d.slice(8, 10)}.${d.slice(5, 7)}.`)));
   const csv = [["Name", "Vorname", ...lessons.map(([, d]) => dateDe(d))]];
-  const rows = b.rows.map((r) => {
+  const rows = b.rows.map((r, i) => {
     const vals = lessons.map(([l]) => cell.get(`${r.person_id}|${l}`) ?? "");
     csv.push([r.last_name, r.first_name, ...vals]);
-    return el("tr", {}, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
+    return el("tr", {}, el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
       vals.map((v) => {
         if (v === "fehlt") return el("td", { class: "val cell-abs" }, "f");
         if (v === "verspätet") return el("td", { class: "val cell-late" }, "v");
@@ -678,10 +832,10 @@ async function renderMatrix() {
 async function renderAbsences() {
   const rows = await invoke("absences", { course: state.course.id, half: state.half });
   const csv = [["Name", "Vorname", "Stunden", "entschuldigt", "unentschuldigt", "offen"]];
-  const tr = rows.map((r) => {
+  const tr = rows.map((r, i) => {
     const t = r.totals;
     csv.push([r.last_name, r.first_name, t.total, t.excused, t.unexcused, t.open]);
-    const row = el("tr", { onclick: () => absenceDetail(r) }, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
+    const row = el("tr", { onclick: () => absenceDetail(r) }, el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
       el("td", { class: "val" }, t.total || "–"), el("td", { class: "val" }, t.excused || ""),
       el("td", { class: "val neg" }, t.unexcused || ""), el("td", { class: "val unc" }, t.open || ""));
     return row;
@@ -702,10 +856,10 @@ async function renderYear() {
     return;
   }
   const csv = [["Name", "Vorname", "1. Halbjahr", "2. Halbjahr", "Vorschlag", "Jahresnote"]];
-  const rows = o.rows.map((r) => {
+  const rows = o.rows.map((r, i) => {
     const prop = r.proposal ? minus(r.proposal.label) + (r.proposal.alternative ? " / " + minus(r.proposal.alternative) : "") : "";
     csv.push([r.last_name, r.first_name, r.half1 ?? "", r.half2 ?? "", prop, r.year_grade ?? ""]);
-    const tr = el("tr", {}, el("td", { class: "name" }, `${r.last_name}, ${r.first_name}`),
+    const tr = el("tr", {}, el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
       el("td", { class: "val" }, minus(r.half1 ?? "–")),
       el("td", { class: "val" }, minus(r.half2 ?? "–"), r.half2_is_set ? "" : el("span", { class: "muted" }, "*")),
       el("td", { class: "prop" }, prop ? `≈ ${prop}` : ""), (() => {

@@ -46,7 +46,7 @@ struct RetentionView: View {
                     Button("Jetzt löschen: \(dueCount) Personen", role: .destructive) { confirm = true }
                         .bold()
                 } footer: {
-                    Text("Gelöscht werden Namen, Noten, Leistungswerte, Eindrücke, Fehlzeiten, Vermerke und Sitzplätze dieser Personen, dazu Lerngruppen und Schuljahre, die dadurch leer sind. Über den Abgleich auch auf dem gekoppelten PC. Selbst erstellte Sicherungsdateien löschst du selbst.")
+                    Text("Gelöscht werden Namen, Noten, Leistungswerte, Eindrücke, Fehlzeiten, Vermerke und Sitzplätze dieser Personen, dazu Lerngruppen und Schuljahre, die dadurch leer sind. Über den Abgleich auch auf dem gekoppelten PC. Selbst erstellte Sicherungsdateien löschst du selbst.\(model.pseudonymsOn ? " Mit der Person verschwindet auch ihr Dauerkürzel: Prüfe das Korrektur-Profil im Archiv-Vault und andere Dateien unter dem Kürzel und lösche sie ebenfalls." : "")")
                 }
             }
             if let result {

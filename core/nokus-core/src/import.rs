@@ -69,7 +69,7 @@ pub struct SlotCandidate {
 }
 
 /// Klasse oder Stufe: „5a“, „10d“, „EF“, „Q1“, „Q2“ (auch mehrere Buchstaben wie „7ab“).
-fn is_class(token: &str) -> bool {
+pub(crate) fn is_class(token: &str) -> bool {
     let t = token.to_ascii_uppercase();
     if matches!(t.as_str(), "EF" | "Q1" | "Q2" | "E1" | "E2" | "Q3" | "Q4") {
         return true;
@@ -84,7 +84,7 @@ fn is_class(token: &str) -> bool {
 }
 
 /// Fachname zum Untis-Kürzel (gängige Kürzel; Unbekanntes bleibt Kürzel).
-fn subject_name(code: &str) -> String {
+pub(crate) fn subject_name(code: &str) -> String {
     let name = match code.to_ascii_uppercase().as_str() {
         "D" => "Deutsch",
         "GE" | "G" => "Geschichte",
@@ -113,7 +113,7 @@ fn subject_name(code: &str) -> String {
 }
 
 /// Termine, die keine eigene Lerngruppe sind (Vertretungsbereitschaft, Präsenzzeiten).
-fn is_duty(summary: &str) -> bool {
+pub(crate) fn is_duty(summary: &str) -> bool {
     let s = summary.to_lowercase().replace([' ', '.'], "");
     [
         "v-ber",

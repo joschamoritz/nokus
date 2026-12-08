@@ -22,6 +22,8 @@ struct PersonProfileView: View {
     var points = false
 
     @State private var profile: PersonProfileInfo?
+    /// Dauerkürzel (nur mit eingeschaltetem Modul; leer = noch nicht vergeben)
+    @State private var code: String?
     @State private var talk = false
     @State private var editing: ProfileImpressionInfo?
     @State private var editingNote: NoteDraft?
@@ -67,6 +69,12 @@ struct PersonProfileView: View {
             try $0.personProfile(courseId: courseId, personId: personId, half: half, today: ISODay.string(.now))
         }
         app.refreshOpen()
+        if app.pseudonymsOn {
+            let list = app.perform { try $0.courseCodes(courseId: courseId, today: ISODay.string(.now)) }
+            code = list?.entries.first(where: { $0.personId == personId })?.long ?? ""
+        } else {
+            code = nil
+        }
     }
 
     private func grade(_ v: String) -> String { points ? "\(v) P" : Theme.glyph(v) }
@@ -156,10 +164,13 @@ struct PersonProfileView: View {
                     }
                     ForEach(p.notes, id: \.id) { n in
                         Button {
-                            editingNote = NoteDraft(id: n.id, date: ISODay.date(n.date) ?? .now, text: n.text)
+                            editingNote = NoteDraft(id: n.id, date: ISODay.date(n.date) ?? .now, text: n.text,
+                                                    followUp: n.followUp.isEmpty ? nil : ISODay.date(n.followUp))
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(ISODay.short(n.date)).font(.caption).foregroundStyle(.secondary)
+                                Text(ISODay.short(n.date)
+                                     + (n.followUp.isEmpty ? "" : " · Wiedervorlage \(ISODay.short(n.followUp))"))
+                                    .font(.caption).foregroundStyle(.secondary)
                                 Text(n.text)
                             }
                         }
@@ -172,7 +183,7 @@ struct PersonProfileView: View {
                 } header: {
                     Text("Gesprächsnotizen")
                 } footer: {
-                    Text("Notizen sind Personendaten: Sie stehen in der Auskunft je Person und werden mit der Löschfrist gelöscht.")
+                    Text("Notizen sind Personendaten: Sie stehen in der Auskunft je Person und werden mit der Löschfrist gelöscht. Mit Wiedervorlage erscheint eine Notiz ab dem Tag unter „Offen“; gelöschte Notizen bleiben 30 Tage im Papierkorb (Einstellungen).")
                 }
             }
         }
@@ -198,6 +209,11 @@ struct PersonProfileView: View {
                         : "entsch. \(p.absenceExcused) · unentsch. \(p.absenceUnexcused)\(p.absenceOpen > 0 ? " · offen \(p.absenceOpen)" : "")")
                 fact("HA fehlt", "\(hw)")
                 fact("Material fehlt", "\(mat)")
+            }
+            if let code {
+                GridRow {
+                    fact("Dauerkürzel", code.isEmpty ? "–" : code, sub: code.isEmpty ? "noch nicht vergeben" : nil)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -270,6 +286,8 @@ struct NoteDraft: Identifiable {
     var id: String?
     var date: Date
     var text: String
+    /// Wiedervorlage (nil = keine)
+    var followUp: Date? = nil
 }
 
 /// Gesprächsnotiz anlegen oder ändern; leerer Text löscht sie.
@@ -280,6 +298,8 @@ private struct NoteEditSheet: View {
     let draft: NoteDraft
     @State private var date = Date.now
     @State private var text = ""
+    @State private var follow = false
+    @State private var followDate = Date.now
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -289,6 +309,15 @@ private struct NoteEditSheet: View {
                     .environment(\.locale, Locale(identifier: "de_DE"))
                 TextField("z. B. Elternsprechtag: besprochen, vereinbart …", text: $text, axis: .vertical)
                     .lineLimit(4...12)
+                Section {
+                    Toggle("Wiedervorlage", isOn: $follow)
+                    if follow {
+                        DatePicker("ab", selection: $followDate, displayedComponents: .date)
+                            .environment(\.locale, Locale(identifier: "de_DE"))
+                    }
+                } footer: {
+                    Text("Ab diesem Tag steht die Notiz unter „Offen“, bis du sie dort als erledigt markierst.")
+                }
                 if draft.id != nil {
                     Button("Notiz löschen", role: .destructive) {
                         if let id = draft.id { app.perform { try $0.deletePersonNote(noteId: id) } }
@@ -302,10 +331,15 @@ private struct NoteEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sichern") {
-                        _ = app.perform {
+                        let saved = app.perform {
                             try $0.savePersonNote(noteId: draft.id, courseId: courseId, personId: personId,
                                                   day: ISODay.string(date), text: text)
                         }
+                        if let saved, let id = saved {
+                            let day: String? = follow ? ISODay.string(followDate) : nil
+                            app.perform { try $0.setNoteFollowUp(noteId: id, day: day) }
+                        }
+                        app.refreshOpen()
                         if app.message == nil { dismiss() }
                     }
                     .disabled(draft.id == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -314,6 +348,8 @@ private struct NoteEditSheet: View {
             .onAppear {
                 date = draft.date
                 text = draft.text
+                follow = draft.followUp != nil
+                followDate = draft.followUp ?? Calendar.current.date(byAdding: .day, value: 14, to: .now) ?? .now
             }
         }
         .presentationDetents([.medium, .large])

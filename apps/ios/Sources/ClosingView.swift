@@ -85,7 +85,7 @@ struct ClosingSections: View {
     }
 }
 
-/// „Offen“ in der Seitenleiste (20 Konzept/Offen.md): Fristen · Halbjahresabschluss ·
+/// „Offen“ in der Seitenleiste (20 Konzept/Offen.md): Fristen · Wiedervorlage · Halbjahresabschluss · Häkchen ·
 /// Nachschreiben · Stunden ohne Eintrag · Kursbuch fehlt.
 struct OpenListView: View {
     @Bindable var model: AppModel
@@ -112,6 +112,30 @@ struct OpenListView: View {
                     if !o.deadlines.isEmpty {
                         DeadlinesSection(app: model) { model.refreshOpen() }
                     }
+                    if !o.followUps.isEmpty {
+                        Section {
+                            ForEach(o.followUps, id: \.noteId) { f in
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(f.lastName), \(f.firstName)").bold()
+                                        Text("\(f.courseLabel) · Notiz vom \(ISODay.short(f.date))")
+                                            .font(.subheadline).foregroundStyle(Theme.text2)
+                                        Text(f.text).font(.subheadline)
+                                    }
+                                    Spacer()
+                                    Button("Erledigt") {
+                                        model.perform { try $0.setNoteFollowUp(noteId: f.noteId, day: nil) }
+                                        model.refreshOpen()
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        } header: {
+                            Text("Wiedervorlage")
+                        } footer: {
+                            Text("Gesprächsnotizen mit Wiedervorlage. „Erledigt“ nimmt nur die Wiedervorlage weg, die Notiz bleibt im Profil.")
+                        }
+                    }
                     ForEach(o.closing, id: \.courseId) { c in
                         ClosingSections(app: model, course: c, showTitle: true,
                                         onOpen: { onOpen(c, $0) }, changed: { model.refreshOpen() })
@@ -129,6 +153,26 @@ struct OpenListView: View {
                                     Button("Öffnen") { onMakeup(m) }.buttonStyle(.borderless)
                                 }
                             }
+                        }
+                    }
+                    ForEach(o.checklists, id: \.checklistId) { l in
+                        Section {
+                            ForEach(l.missing, id: \.personId) { p in
+                                HStack {
+                                    Text("\(p.lastName), \(p.firstName)")
+                                    Spacer()
+                                    Button("Abhaken") {
+                                        model.perform {
+                                            try $0.setCheck(checklistId: l.checklistId, personId: p.personId, on: true,
+                                                            today: ISODay.string(.now))
+                                        }
+                                        model.refreshOpen()
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        } header: {
+                            Text("Häkchen · \(l.label) · \(l.courseLabel) · Frist \(ISODay.short(l.due))")
                         }
                     }
                     if !o.unrecorded.isEmpty {
@@ -161,12 +205,19 @@ struct OpenListView: View {
                                     Spacer()
                                     TopicField(app: model, lessonId: l.lessonId, initial: "") { model.refreshOpen() }
                                         .frame(maxWidth: 280)
+                                    Button("Leer lassen") {
+                                        model.perform {
+                                            try $0.setNoTopic(lessonId: l.lessonId, on: true, today: ISODay.string(.now))
+                                        }
+                                        model.refreshOpen()
+                                    }
+                                    .buttonStyle(.bordered)
                                 }
                             }
                         } header: {
                             Text("Kursbuch fehlt")
                         } footer: {
-                            Text("Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen.")
+                            Text("Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen. „Leer lassen“ hakt eine Stunde ohne Thema ab, z. B. eine Klassenarbeit.")
                         }
                     }
                     Section {

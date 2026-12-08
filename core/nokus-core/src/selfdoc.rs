@@ -2,8 +2,9 @@
 //! eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO), ausgefüllt mit dem
 //! tatsächlichen Stand der App (Datenarten, Geräte, Abgleichweg, Schutzmaßnahmen, Fristen).
 //!
-//! Was die App nicht weiß (Name der Lehrkraft, Schule, Eigentum der Geräte), bleibt als Zeile
-//! zum Ausfüllen. Maßgeblich ist das Formular der Schule; dies ist die Anlage dazu.
+//! Name der Lehrkraft, Schule, Ort sowie Eigentum und Bezeichnung der Geräte trägt die Lehrkraft
+//! einmal ein (abgeglichene Einstellungen, Schlüssel unten); was fehlt, bleibt als Zeile zum
+//! Ausfüllen. Maßgeblich ist das Formular der Schule; dies ist die Anlage dazu.
 
 use rusqlite::OptionalExtension;
 use serde::Serialize;
@@ -44,6 +45,49 @@ pub struct SelfDoc {
     pub subtitle: String,
     pub sections: Vec<DocSection>,
     pub footer: String,
+    /// Geräte, deren Eigentum und Bezeichnung sich eintragen lassen (dieses zuerst)
+    pub devices: Vec<DocDevice>,
+}
+
+/// Ein Gerät in Abschnitt 6 mit den Schlüsseln seiner Angaben.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DocDevice {
+    pub label: String,
+    /// Einstellung „Eigentum“: `privat` / `dienstlich` / leer
+    pub owner_key: String,
+    pub owner: String,
+    /// Einstellung „Bezeichnung“ (z. B. „iPad Air, Seriennr. …“)
+    pub name_key: String,
+    pub name: String,
+}
+
+/// Einstellungen der Selbstdokumentation (abgeglichen).
+pub const KEY_TEACHER: &str = "selfdoc_teacher";
+pub const KEY_SCHOOL: &str = "selfdoc_school";
+pub const KEY_PLACE: &str = "selfdoc_place";
+
+fn owner_key(device: &str) -> String {
+    format!("device_owner:{device}")
+}
+
+fn name_key(device: &str) -> String {
+    format!("device_name:{device}")
+}
+
+const BLANK: &str = "______________________________";
+
+fn owner_line(owner: &str, name: &str) -> String {
+    let (p, d) = match owner {
+        "privat" => ("☒", "☐"),
+        "dienstlich" => ("☐", "☒"),
+        _ => ("☐", "☐"),
+    };
+    let name = if name.is_empty() {
+        "____________"
+    } else {
+        name
+    };
+    format!("Eigentum: {p} privat  {d} dienstlich    Bezeichnung: {name}")
 }
 
 fn section(heading: &str) -> DocSection {
@@ -95,14 +139,47 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
+        let notes = self.count("SELECT count(*) FROM person_note")?;
+        let codes = self.count("SELECT count(*) FROM membership WHERE permanent_code <> ''")?;
+        let get =
+            |k: &str| -> Result<String, CoreError> { Ok(self.setting(k)?.unwrap_or_default()) };
+        let or_blank = |v: String| if v.is_empty() { BLANK.to_string() } else { v };
+        let teacher = get(KEY_TEACHER)?;
+        let school = get(KEY_SCHOOL)?;
+        let place = get(KEY_PLACE)?;
+        let this = self.device_id()?;
+        let mut devices = vec![DocDevice {
+            label: format!("{} (dieses Gerät)", input.device),
+            owner_key: owner_key(&this),
+            owner: get(&owner_key(&this))?,
+            name_key: name_key(&this),
+            name: get(&name_key(&this))?,
+        }];
+        for p in &pairings {
+            devices.push(DocDevice {
+                label: format!("{} (gekoppelt, Prüfcode {})", p.label, p.check_code),
+                owner_key: owner_key(&p.peer),
+                owner: get(&owner_key(&p.peer))?,
+                name_key: name_key(&p.peer),
+                name: get(&name_key(&p.peer))?,
+            });
+        }
 
         let mut sections = Vec::new();
 
         let mut s = section("1. Angaben zur Genehmigung");
         s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten digitalen Geräten (§ 2 Abs. 2 VO-DV I). Sie enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
         s.rows = vec![
-            ("Lehrkraft".into(), "______________________________".into()),
-            ("Schule".into(), "______________________________".into()),
+            ("Lehrkraft".into(), or_blank(teacher.clone())),
+            (
+                "Schule".into(),
+                or_blank(match (school.as_str(), place.as_str()) {
+                    ("", _) => String::new(),
+                    (s, "") => s.to_string(),
+                    (s, p) if s.contains(p) => s.to_string(),
+                    (s, p) => format!("{s}, {p}"),
+                }),
+            ),
             (
                 "Verantwortlich".into(),
                 "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)".into(),
@@ -166,6 +243,18 @@ impl Store {
             "Nr. 11".into(),
         ));
         s.rows.push(("Vermerke über Benachrichtigungen (Mahnung, Zeugnisvermerk) und gegebene Quartalsrückmeldungen".into(), "Nr. 12".into()));
+        if notes > 0 {
+            s.rows.push((
+                "Gesprächsnotizen je Person (z. B. Elternsprechtag, Notenbesprechung)".into(),
+                "Nr. 14".into(),
+            ));
+        }
+        if codes > 0 {
+            s.rows.push((
+                "Dauerkürzel je Lerngruppe (K01, K02 …) als Schlüssel zu pseudonymisierten Korrekturunterlagen außerhalb der App".into(),
+                "Nr. 10".into(),
+            ));
+        }
         s.after.push("Nicht gespeichert: Geburtsdatum, Konfession, Anschrift und Erreichbarkeit, Gesundheitsdaten, Förderbedarf, Nachteilsausgleich, Gründe für Fehlzeiten, Atteste. Die App hat für diese Daten keine Felder.".into());
         sections.push(s);
 
@@ -174,15 +263,9 @@ impl Store {
         sections.push(s);
 
         let mut s = section("6. Geräte");
-        s.rows.push((
-            format!("{} (dieses Gerät)", input.device),
-            "Eigentum: ☐ privat  ☐ dienstlich    Bezeichnung: ____________".into(),
-        ));
-        for p in &pairings {
-            s.rows.push((
-                format!("{} (gekoppelt, Prüfcode {})", p.label, p.check_code),
-                "Eigentum: ☐ privat  ☐ dienstlich    Bezeichnung: ____________".into(),
-            ));
+        for dv in &devices {
+            s.rows
+                .push((dv.label.clone(), owner_line(&dv.owner, &dv.name)));
         }
         s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         sections.push(s);
@@ -270,15 +353,21 @@ impl Store {
         sections.push(s);
 
         let mut s = section("11. Unterschriften");
+        let sign = if place.is_empty() {
+            "Ort, Datum, Unterschrift: ________________________".to_string()
+        } else {
+            format!("{place}, den ____________   Unterschrift: ________________________")
+        };
         s.rows = vec![
             (
-                "Lehrkraft".into(),
-                "Ort, Datum, Unterschrift: ________________________".into(),
+                if teacher.is_empty() {
+                    "Lehrkraft".into()
+                } else {
+                    format!("Lehrkraft ({teacher})")
+                },
+                sign.clone(),
             ),
-            (
-                "Genehmigt (Schulleitung)".into(),
-                "Ort, Datum, Unterschrift: ________________________".into(),
-            ),
+            ("Genehmigt (Schulleitung)".into(), sign),
         ];
         sections.push(s);
 
@@ -292,6 +381,7 @@ impl Store {
                 de(input.today),
                 input.device
             ),
+            devices,
         })
     }
 }
@@ -366,6 +456,38 @@ mod tests {
             .last_name
             .clone();
         assert!(!text.contains(&name));
+    }
+
+    #[test]
+    fn angaben_der_lehrkraft_vorausgefuellt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[3; 32]).unwrap();
+        let mut pc = Store::open(&dir.path().join("p.db"), &[4; 32]).unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        s.accept_pairing(&qr, "PC").unwrap();
+        let blank = s.self_documentation(&input("wlan")).unwrap();
+        assert_eq!(blank.devices.len(), 2);
+        assert!(serde_json::to_string(&blank).unwrap().contains(BLANK));
+
+        s.set_setting(KEY_TEACHER, Some("Erika Beispiel")).unwrap();
+        s.set_setting(KEY_SCHOOL, Some("Muster-Gymnasium")).unwrap();
+        s.set_setting(KEY_PLACE, Some("Musterstadt")).unwrap();
+        s.set_setting(&blank.devices[0].owner_key, Some("dienstlich"))
+            .unwrap();
+        s.set_setting(&blank.devices[1].owner_key, Some("privat"))
+            .unwrap();
+        s.set_setting(&blank.devices[1].name_key, Some("Laptop zu Hause"))
+            .unwrap();
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        let rows = |i: usize| d.sections[i].rows.clone();
+        assert_eq!(rows(0)[0].1, "Erika Beispiel");
+        assert_eq!(rows(0)[1].1, "Muster-Gymnasium, Musterstadt");
+        let geraete = rows(5);
+        assert!(geraete[0].1.contains("☐ privat  ☒ dienstlich"));
+        assert!(geraete[1].1.contains("☒ privat") && geraete[1].1.contains("Laptop zu Hause"));
+        let sign = d.sections.last().unwrap().rows[0].clone();
+        assert_eq!(sign.0, "Lehrkraft (Erika Beispiel)");
+        assert!(sign.1.starts_with("Musterstadt, den"));
     }
 
     #[test]

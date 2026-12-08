@@ -181,6 +181,7 @@ struct LessonView: View {
                     Section("\(e.firstName) \(e.lastName)") {
                         TextField("Kommentar", text: $commentText, axis: .vertical)
                             .lineLimit(3...6)
+                        SnippetChips(app: model.app, text: $commentText)
                     }
                     Section {
                         Text("Nur Beobachtungen zur Leistung. Keine Gesundheitsdaten oder Gründe für Fehlzeiten.")

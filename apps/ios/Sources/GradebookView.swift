@@ -19,6 +19,7 @@ final class GradebookModel {
         self.app = app
         self.course = course
         half = 1
+        loadCollapsed()
         reload()
         // Nach dem Ende des 1. Halbjahres gleich das 2. zeigen
         if let b = book, ISODay.string(.now) > b.end {
@@ -134,6 +135,58 @@ final class GradebookModel {
         reload()
     }
 
+    // Farben (Index der Palette; nil = keine eigene) – ändern keine Rechnung
+
+    func setAssessmentColor(_ a: AssessmentInfo, _ color: Int?) {
+        app.perform { try $0.setAssessmentColor(assessmentId: a.id, color: color.map(Int64.init)) }
+        reload()
+    }
+
+    func setNodeColor(_ n: GradeNodeInfo, _ color: Int?) {
+        app.perform { try $0.setNodeColor(nodeId: n.id, color: color.map(Int64.init)) }
+        reload()
+    }
+
+    /// Farbe eines Bereichs: eigene, sonst die des nächsten darüber
+    func nodeColor(_ id: String) -> Int? {
+        var cur = book?.nodes.first { $0.id == id }
+        var guardCount = 0
+        while let n = cur, guardCount < 32 {
+            if n.color >= 0 { return Int(n.color) }
+            cur = n.parent.flatMap { p in book?.nodes.first { $0.id == p } }
+            guardCount += 1
+        }
+        return nil
+    }
+
+    // Eingeklappte Bereiche: nur auf diesem Gerät, je Lerngruppe
+
+    private var collapsedKey: String { "collapsedAreas.\(course.id)" }
+    private(set) var collapsed: Set<String> = []
+
+    func loadCollapsed() {
+        collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
+    }
+
+    func toggleCollapsed(_ id: String) {
+        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+        UserDefaults.standard.set(Array(collapsed), forKey: collapsedKey)
+    }
+
+    /// Bereiche mit ihren Leistungen (nur Bereiche, die Leistungen haben)
+    var groups: [(node: GradeNodeInfo, assessments: [AssessmentInfo])] {
+        assessmentNodes.compactMap { n in
+            let list = (book?.assessments ?? []).filter { $0.nodeId == n.id }
+            return list.isEmpty ? nil : (n, list)
+        }
+    }
+
+    /// „Sonstige Mitarbeit · Weitere“ für Bereiche unterhalb einer Gruppe
+    func path(_ n: GradeNodeInfo) -> String {
+        guard let p = n.parent, let parent = book?.nodes.first(where: { $0.id == p }) else { return n.label }
+        return "\(parent.label) · \(n.label)"
+    }
+
     func setWeight(_ n: GradeNodeInfo, _ w: Double) {
         app.perform { try $0.setNodeWeight(nodeId: n.id, weight: w) }
         reload()
@@ -224,6 +277,7 @@ struct GradebookView: View {
     @State private var explain: GradeRowInfo?
     @State private var profile: GradeRowInfo?
     @State private var editColumn: AssessmentInfo?
+    @State private var editNode: IdentifiedNode?
     @State private var adding = false
     @State private var settings = false
     @State private var importing = false
@@ -233,6 +287,8 @@ struct GradebookView: View {
     @State private var noten42 = false
     @State private var monitor = PrivacyMonitor()
     @State private var showMembers = false
+    @State private var showCodes = false
+    @State private var showChecks = false
     @State private var showAbsences = false
     @State private var showYear = false
     @State private var showPeriods = false
@@ -334,6 +390,10 @@ struct GradebookView: View {
                     Section {
                         Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
                         Button { showMembers = true } label: { Label("Personen …", systemImage: "person.2") }
+                        if model.app.pseudonymsOn {
+                            Button { showCodes = true } label: { Label("Dauerkürzel …", systemImage: "number") }
+                        }
+                        Button { showChecks = true } label: { Label("Häkchen-Listen …", systemImage: "checklist") }
                     }
                     Section("Zum Halbjahresende") {
                         Button { showClosing = true } label: { Label("Abschluss prüfen …", systemImage: "checklist") }
@@ -375,6 +435,7 @@ struct GradebookView: View {
         .sheet(item: $editColumn) { a in
             AssessmentEditor(model: model, assessment: a)
         }
+        .sheet(item: $editNode) { item in NodeEditor(model: model, node: item.node) }
         .sheet(isPresented: $showTree) { TreeSheet(model: model) }
         .sheet(isPresented: $showYear) { YearGradeSheet(app: model.app, course: model.course) }
         .sheet(isPresented: $showAbsences) {
@@ -390,6 +451,12 @@ struct GradebookView: View {
         }
         .sheet(isPresented: $showMembers, onDismiss: { model.reload() }) {
             MembersSheet(app: model.app, course: model.course)
+        }
+        .sheet(isPresented: $showCodes) {
+            CourseCodesSheet(app: model.app, course: model.course)
+        }
+        .sheet(isPresented: $showChecks, onDismiss: { model.app.refreshOpen() }) {
+            ChecklistsSheet(app: model.app, course: model.course)
         }
         .sheet(isPresented: $showPeriods, onDismiss: { model.reload() }) {
             CoursePeriodsSheet(app: model.app, course: model.course)
@@ -437,15 +504,32 @@ struct GradebookView: View {
         idx % 2 == 1 ? Theme.sunk.opacity(0.7) : Color.clear
     }
 
+    /// Hintergrund einer Spalte: nicht zählend grau, sonst leicht in der Farbe der Spalte
+    private func tint(_ color: Int?, counts: Bool = true, header: Bool = false) -> Color {
+        if !counts { return Theme.sunk }
+        guard let c = color else { return header ? Theme.sunk : Color.clear }
+        return SubjectPalette.color(c).opacity(header ? 0.22 : 0.10)
+    }
+
+    /// Farbbalken oben an einer Kopfzelle
+    @ViewBuilder private func colorBar(_ color: Int?) -> some View {
+        if let c = color { Rectangle().fill(SubjectPalette.color(c)).frame(height: 3) }
+    }
+
     private func table(_ book: GradeBookInfo) -> some View {
-        let cols = model.columns
+        let groups = model.groups
+        let shut = model.collapsed
+        let visibleCount = groups.reduce(0) { $0 + (shut.contains($1.node.id) ? 1 : $1.assessments.count) }
         let impNode = book.nodes.first { $0.kind == "impressions" }
         let grades = model.isOberstufe && asGrades
         let points = book.scale == "points"
+        // Mit Bereichen ist der Kopf zweizeilig: Bereich (antippen klappt ein), darunter die Leistungen
+        let groupHeight: CGFloat = groups.isEmpty ? 0 : 28
+        let headHeight: CGFloat = 44 + groupHeight
         // Gerechnet wird in Punkten; in der Notenansicht nur anders angezeigt
         let shown: (String) -> String = { grades ? PointsGrade.display($0) : Theme.glyph($0) }
         // Natürliche Breite der rechten Spalten; reicht der Platz, wird alles gleichmäßig gestreckt
-        let natural = (impNode != nil ? 170 : 0) + CGFloat(cols.count) * colWidth + 44
+        let natural = (impNode != nil ? 170 : 0) + CGFloat(visibleCount) * colWidth + 44
             + CGFloat(model.topNodes.count) * 96 + 104
             + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? 80 : 0)
         return GeometryReader { geo in
@@ -454,13 +538,19 @@ struct GradebookView: View {
                 HStack(alignment: .top, spacing: 0) {
                     // feste Namensspalte
                     VStack(spacing: 0) {
-                        headerCell("Name", width: nameWidth, alignment: .leading)
+                        headerCell("Name", width: nameWidth, alignment: .leading, height: headHeight)
                         ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
                             // Name antippen öffnet das Personenprofil
                             Button { profile = r } label: {
-                                Text("\(r.lastName), \(r.firstName)")
-                                    .font(.body).lineLimit(1)
-                                    .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
+                                HStack(spacing: 6) {
+                                    Text("\(idx + 1)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(Theme.text3)
+                                        .frame(width: 22, alignment: .trailing)
+                                    Text("\(r.lastName), \(r.firstName)")
+                                        .font(.body).lineLimit(1)
+                                }
+                                .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
                                     .padding(.horizontal, 8)
                                     .contentShape(Rectangle())
                             }
@@ -475,29 +565,66 @@ struct GradebookView: View {
                     ScrollView(.horizontal) {
                         VStack(spacing: 0) {
                             // Kopfzeile
-                            HStack(spacing: 0) {
-                                if impNode != nil { headerCell("Eindrücke", width: 170 * k) }
-                                ForEach(cols, id: \.assessment.id) { c in
-                                    Button { editColumn = c.assessment } label: {
-                                        VStack(spacing: 1) {
-                                            Text(c.assessment.label).font(.footnote.weight(.semibold))
-                                                .strikethrough(!c.assessment.counts).lineLimit(1)
-                                            Text(c.node.label).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1)
+                            HStack(alignment: .top, spacing: 0) {
+                                if impNode != nil { headerCell("Eindrücke", width: 170 * k, height: headHeight) }
+                                ForEach(groups, id: \.node.id) { g in
+                                    let isShut = shut.contains(g.node.id)
+                                    let areaColor = model.nodeColor(g.node.id)
+                                    VStack(spacing: 0) {
+                                        // Bereich: antippen klappt ein und aus, langes Drücken wählt die Farbe
+                                        Button { model.toggleCollapsed(g.node.id) } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: isShut ? "chevron.right" : "chevron.down").font(.caption2.bold())
+                                                Text(g.node.label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.4)
+                                                if isShut { Text("(\(g.assessments.count))").font(.caption2) }
+                                            }
+                                            .lineLimit(1).minimumScaleFactor(0.7)
+                                            .foregroundStyle(Theme.text3)
+                                            .frame(width: colWidth * k * CGFloat(isShut ? 1 : g.assessments.count), height: groupHeight)
+                                            .background(tint(areaColor, header: true))
+                                            .overlay(alignment: .top) { colorBar(areaColor) }
+                                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineStrong).frame(height: 1) }
+                                            .contentShape(Rectangle())
                                         }
-                                        .frame(width: colWidth * k, height: 44)
+                                        .accessibilityLabel(Text("\(model.path(g.node)), \(isShut ? "eingeklappt" : "aufgeklappt")"))
+                                        .accessibilityHint(Text(isShut ? "Klappt die Leistungen auf" : "Zeigt nur den Wert des Bereichs"))
+                                        .contextMenu {
+                                            Button { editNode = IdentifiedNode(node: g.node) } label: {
+                                                Label("Farbe und Gewicht …", systemImage: "paintpalette")
+                                            }
+                                        }
+                                        HStack(spacing: 0) {
+                                            if isShut {
+                                                Text("Ø").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text2)
+                                                    .frame(width: colWidth * k, height: 44)
+                                                    .background(tint(areaColor, header: true))
+                                            } else {
+                                                ForEach(g.assessments, id: \.id) { a in
+                                                    let c = a.shownColor >= 0 ? Int(a.shownColor) : nil
+                                                    Button { editColumn = a } label: {
+                                                        Text(a.label).font(.footnote.weight(.semibold))
+                                                            .strikethrough(!a.counts).lineLimit(1).minimumScaleFactor(0.8)
+                                                            .padding(.horizontal, 4)
+                                                            .frame(width: colWidth * k, height: 44)
+                                                            .background(tint(c, counts: a.counts, header: true))
+                                                            .overlay(alignment: .top) { colorBar(c) }
+                                                    }
+                                                    .foregroundStyle(.primary)
+                                                }
+                                            }
+                                        }
                                     }
-                                    .foregroundStyle(.primary)
                                 }
                                 // Leistung direkt in der Kopfzeile anlegen
                                 Button { adding = true } label: {
                                     Image(systemName: "plus.circle").font(.title3)
-                                        .frame(width: 44 * k, height: 44)
+                                        .frame(width: 44 * k, height: headHeight)
                                 }
                                 .accessibilityLabel(Text("Leistung hinzufügen"))
-                                ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k) }
-                                headerCell("Vorschlag", width: 104 * k)
-                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * k) }
-                                if model.part == 0 { headerCell("Note", width: 80 * k) }
+                                ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k, height: headHeight) }
+                                headerCell("Vorschlag", width: 104 * k, height: headHeight)
+                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * k, height: headHeight) }
+                                if model.part == 0 { headerCell("Note", width: 80 * k, height: headHeight) }
                             }
                             .background(Theme.sunk)
                             ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
@@ -513,17 +640,30 @@ struct GradebookView: View {
                                         }
                                         .frame(width: 170 * k, height: rowHeight)
                                     }
-                                    ForEach(cols, id: \.assessment.id) { c in
-                                        let s = model.score(r, c.assessment)
-                                        Button { entry = EntryTarget(assessment: c.assessment, personIndex: idx) } label: {
-                                            Text(GradeLabels.cell(s, scale: c.assessment.scale, asGrades: grades))
-                                                .font(s?.status == "value" ? .body.monospacedDigit().weight(.medium) : .caption)
-                                                .foregroundStyle(s?.status == "value" ? Color.primary : Theme.text3)
-                                                .lineLimit(1).minimumScaleFactor(0.8)
-                                                .frame(width: colWidth * k, height: rowHeight)
-                                                .background(c.assessment.counts ? Color.clear : Theme.sunk)
+                                    ForEach(groups, id: \.node.id) { g in
+                                        if shut.contains(g.node.id) {
+                                            // eingeklappt: nur der Wert des Bereichs
+                                            let v = model.nodeValue(r, g.node)
+                                            Button { explain = r } label: {
+                                                Text(v?.display.map(shown) ?? "–").font(.footnote.monospacedDigit())
+                                                    .foregroundStyle(Theme.text2)
+                                                    .frame(width: colWidth * k, height: rowHeight)
+                                                    .background(tint(model.nodeColor(g.node.id)))
+                                            }
+                                        } else {
+                                            ForEach(g.assessments, id: \.id) { a in
+                                                let s = model.score(r, a)
+                                                Button { entry = EntryTarget(assessment: a, personIndex: idx) } label: {
+                                                    Text(GradeLabels.cell(s, scale: a.scale, asGrades: grades))
+                                                        .font(s?.status == "value" ? .body.monospacedDigit().weight(.medium) : .caption)
+                                                        .foregroundStyle(s?.status == "value" ? Color.primary : Theme.text3)
+                                                        .lineLimit(1).minimumScaleFactor(0.8)
+                                                        .frame(width: colWidth * k, height: rowHeight)
+                                                        .background(tint(a.shownColor >= 0 ? Int(a.shownColor) : nil, counts: a.counts))
+                                                }
+                                                .foregroundStyle(.primary)
+                                            }
                                         }
-                                        .foregroundStyle(.primary)
                                     }
                                     Color.clear.frame(width: 44 * k, height: rowHeight)
                                     ForEach(model.topNodes, id: \.id) { n in
@@ -579,9 +719,9 @@ struct GradebookView: View {
         }
     }
 
-    private func headerCell(_ text: String, width: CGFloat, alignment: Alignment = .center) -> some View {
+    private func headerCell(_ text: String, width: CGFloat, alignment: Alignment = .center, height: CGFloat = 44) -> some View {
         Text(text).font(.footnote.weight(.semibold)).foregroundStyle(Theme.text2).lineLimit(1)
-            .frame(width: width - 16, height: 44, alignment: alignment)
+            .frame(width: width - 16, height: height, alignment: alignment)
             .padding(.horizontal, 8)
             .background(Theme.sunk)
     }
@@ -834,6 +974,7 @@ private struct AssessmentEditor: View {
     @State private var label = ""
     @State private var day = Date.now
     @State private var counts = true
+    @State private var color: Int?
     @State private var confirmDelete = false
     @Environment(\.dismiss) private var dismiss
 
@@ -844,6 +985,13 @@ private struct AssessmentEditor: View {
                 DatePicker("Datum", selection: $day, displayedComponents: .date)
                 Toggle("Zählt", isOn: $counts)
                 LabeledContent("Skala", value: GradeLabels.scale(assessment.scale))
+                Section {
+                    PaletteRow(selection: $color)
+                } header: {
+                    Text("Farbe der Spalte")
+                } footer: {
+                    Text("Ohne eigene Farbe gilt die des Bereichs. Farben ändern keine Rechnung.")
+                }
                 StatsSection(app: model.app, assessmentId: assessment.id)
                 Section {
                     Button("Leistung löschen …", role: .destructive) { confirmDelete = true }
@@ -856,6 +1004,8 @@ private struct AssessmentEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sichern") {
                         model.updateAssessment(assessment, label: label, day: day, counts: counts)
+                        let before = assessment.color >= 0 ? Int(assessment.color) : nil
+                        if color != before { model.setAssessmentColor(assessment, color) }
                         dismiss()
                     }
                 }
@@ -865,11 +1015,14 @@ private struct AssessmentEditor: View {
                     model.deleteAssessment(assessment)
                     dismiss()
                 }
+            } message: {
+                Text("Sie bleibt 30 Tage im Papierkorb (Einstellungen) und lässt sich dort wiederherstellen.")
             }
             .onAppear {
                 label = assessment.label
                 day = ISODay.date(assessment.date) ?? .now
                 counts = assessment.counts
+                color = assessment.color >= 0 ? Int(assessment.color) : nil
             }
         }
     }
@@ -880,6 +1033,7 @@ struct NodeEditor: View {
     let node: GradeNodeInfo
     @State private var weight: Double = 0
     @State private var dropWorst = false
+    @State private var color: Int?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -903,6 +1057,15 @@ struct NodeEditor: View {
                 if node.kind == "assessments" {
                     Toggle("Schlechteste Leistung zählt nicht", isOn: $dropWorst)
                 }
+                if node.kind != "impressions" {
+                    Section {
+                        PaletteRow(selection: $color)
+                    } header: {
+                        Text("Farbe des Bereichs")
+                    } footer: {
+                        Text("Alle Leistungen darin bekommen die Farbe, solange sie keine eigene haben. Farben ändern keine Rechnung.")
+                    }
+                }
             }
             .navigationTitle(node.label)
             .navigationBarTitleDisplayMode(.inline)
@@ -914,6 +1077,8 @@ struct NodeEditor: View {
                         if node.kind == "assessments", dropWorst != (node.method == "mean_drop_worst") {
                             model.setMethod(node, dropWorst: dropWorst)
                         }
+                        let before = node.color >= 0 ? Int(node.color) : nil
+                        if node.kind != "impressions", color != before { model.setNodeColor(node, color) }
                         dismiss()
                     }
                 }
@@ -921,8 +1086,39 @@ struct NodeEditor: View {
             .onAppear {
                 weight = node.weight
                 dropWorst = node.method == "mean_drop_worst"
+                color = node.color >= 0 ? Int(node.color) : nil
             }
         }
+    }
+}
+
+/// Farbwahl aus der Palette der Fächerfarben; „Keine“ = nil
+struct PaletteRow: View {
+    @Binding var selection: Int?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(SubjectPalette.colors.indices, id: \.self) { i in
+                Button { selection = i } label: {
+                    Circle().fill(SubjectPalette.color(i))
+                        .frame(width: 28, height: 28)
+                        .overlay(Circle().stroke(Color.primary, lineWidth: selection == i ? 2 : 0).padding(-4))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(SubjectPalette.colors[i].name))
+                .accessibilityAddTraits(selection == i ? .isSelected : [])
+            }
+            Button { selection = nil } label: {
+                Image(systemName: "nosign")
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(Theme.text3)
+                    .overlay(Circle().stroke(Color.primary, lineWidth: selection == nil ? 2 : 0).padding(-4))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Keine Farbe"))
+            .accessibilityAddTraits(selection == nil ? .isSelected : [])
+        }
+        .padding(.vertical, 6)
     }
 }
 

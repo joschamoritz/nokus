@@ -81,7 +81,7 @@ Lerngruppe. `label` (z. B. „9b Deutsch“), `subject`, `level`, `course_type`,
 Schülerin oder Schüler. `last_name`, `first_name`, `gender`, `source_ref`, `created_at`.
 
 #### `membership`
-Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`), `permanent_code`.
+Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`; `continued` = aus der Lerngruppe des Vorjahres fortgeführt), `permanent_code` (Dauerkürzel für Korrekturen, `K07`; leer = keins. Die Langform `<code_prefix>_K07` wird nicht gespeichert, sondern aus `course.code_prefix` gebildet).
 
 #### `timetable_version`
 Stand des Stundenplans ab `valid_from`; `source` (Herkunft), `imported_at`.
@@ -115,10 +115,10 @@ Raster des Raums je Lerngruppe. `cols`, `rows`, `board` (Lage der Tafel, z. B. `
 Notenbuch je Lerngruppe und Halbjahr. `template` (`deutsch_sek1`, `geschichte_sek1`, `oberstufe_schriftlich`, `oberstufe_muendlich`), `scale`, `curve` (Umrechnung der Eindrücke als JSON).
 
 #### `grade_node`
-Knoten im Notenbaum (z. B. „Schriftlich“, „SoMi“). `parent`, `label`, `weight` (Gewicht), `method` (`mean` = Mittelwert, `mean_drop_worst` = Mittelwert ohne schlechtesten Wert), `kind` (`group`, `impressions` = aus den Eindrücken, `assessments` = aus Leistungen), `locked`, `position`.
+Knoten im Notenbaum (z. B. „Schriftlich“, „SoMi“). `parent`, `label`, `weight` (Gewicht), `method` (`mean` = Mittelwert, `mean_drop_worst` = Mittelwert ohne schlechtesten Wert), `kind` (`group`, `impressions` = aus den Eindrücken, `assessments` = aus Leistungen), `locked`, `position`, `color` (Farbe als Vorgabe für die Spalten darin: Index der Palette 0–7, -1 = keine; nur Darstellung).
 
 #### `assessment`
-Leistung (Klassenarbeit, Test, Referat …). `node`, `label`, `date`, `scale`, `counts` (1 = zählt), `position`.
+Leistung (Klassenarbeit, Test, Referat …). `node`, `label`, `date`, `scale`, `counts` (1 = zählt), `position`, `color` (eigene Spaltenfarbe, Index 0–7, -1 = die des Bereichs; nur Darstellung).
 
 #### `score`
 Ergebnis einer Person. `raw`: Eingabe in der Skala der Leistung; `status`: `value` (Wert gilt), `makeup_pending` (wird nachgeschrieben), `exempt` (befreit).
@@ -145,10 +145,16 @@ Quartalsrückmeldung gegeben am `given_on` (Q-Phase).
 Merker der Abschluss-Prüfliste je `course` und `half`. `kind` `few_impressions` oder `deviation` mit `person`: dieser „prüfen“-Punkt wurde am `value` (Datum) als gesehen abgehakt. `kind` `noten42_filled` mit leerer `person`: Noten42 zuletzt gefüllt zum Zeitpunkt `value`.
 
 #### `lesson_mark`
-Merker an einer Stunde (`lesson`) für „Offen“. `kind` `nothing_to_record`: Die Stunde wurde am `value` (Datum) mit „nichts einzutragen“ abgehakt und steht nicht mehr unter „Stunden ohne Eintrag“.
+Merker an einer Stunde (`lesson`) für „Offen“. `kind` `nothing_to_record`: Die Stunde wurde am `value` (Datum) mit „nichts einzutragen“ abgehakt und steht nicht mehr unter „Stunden ohne Eintrag“. `kind` `no_topic`: Die Stunde wurde am `value` mit „leer lassen“ abgehakt und steht nicht mehr unter „Kursbuch fehlt“.
 
 #### `person_note`
-Gesprächsnotiz (`id`) zu einer Person (`person`) in einer Lerngruppe (`course`): `date` (Tag des Gesprächs), `text` (Freitext, z. B. „Elternsprechtag: …“). Personendaten wie Eindrücke: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe.
+Gesprächsnotiz (`id`) zu einer Person (`person`) in einer Lerngruppe (`course`): `date` (Tag des Gesprächs), `text` (Freitext, z. B. „Elternsprechtag: …“). Personendaten wie Eindrücke: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe. `follow_up`: Wiedervorlage (Datum oder leer); ab dem Tag steht die Notiz unter „Offen“.
+
+#### `checklist`
+Häkchen-Liste (`id`) einer Lerngruppe (`course`), z. B. „Einverständnis zurück“: `label`, `due` (Frist oder leer – danach stehen alle ohne Häkchen unter „Offen“), `position` (Reihenfolge). Keine Note, kein Einfluss auf Berechnungen.
+
+#### `check_mark`
+Häkchen einer Person (`person`) in einer Liste (`checklist`) mit dem Tag (`done_on`). Fehlt die Zeile, ist das Häkchen nicht gesetzt. Personendaten: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe.
 
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
@@ -161,7 +167,7 @@ Gesprächsnotiz (`id`) zu einer Person (`person`) in einer Lerngruppe (`course`)
 Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`.
 
 #### `app_setting`
-Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten).
+Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten). `pseudonyms` = `on` schaltet das Modul „Pseudonyme für Korrekturen“ ein; `code_high:<Lerngruppe>` hält die höchste je vergebene Kürzelnummer, damit kein Kürzel neu vergeben wird. `continued:<alte Lerngruppe>` = Kennung der Lerngruppe, in der sie im neuen Schuljahr fortgeführt wurde. `selfdoc_teacher`, `selfdoc_school`, `selfdoc_place`, `device_owner:<Gerät>` (`privat`/`dienstlich`), `device_name:<Gerät>`: Angaben für die Selbstdokumentation.
 
 #### `subject_color`
 Fächerfarbe: `subject`, `palette` (Nummer der Farbe).
@@ -190,6 +196,9 @@ Kopplung mit dem anderen Gerät (gemeinsamer Schlüssel).
 
 #### `sync_pairing_pending`
 Angefangene Kopplung (QR-Code).
+
+#### `trash`
+Papierkorb, nur auf diesem Gerät: gelöschte Leistungen (mit ihren Werten) und Gesprächsnotizen, 30 Tage wiederherstellbar. `kind` (`assessment`, `person_note`), `label` (Anzeige), `course`, `deleted_on`, `payload` (die gelöschten Zeilen als JSON: `[{"table": …, "rows": [{Spalte: Wert}]}]`). Einträge verschwinden nach 30 Tagen, beim endgültigen Löschen und mit der Löschfrist der Personen bzw. Lerngruppe.
 
 #### `deletion_log`
 Protokoll der Löschungen nach Löschfrist, ohne Personendaten: Datum und Anzahl gelöschter Personen, Lerngruppen und Schuljahre.

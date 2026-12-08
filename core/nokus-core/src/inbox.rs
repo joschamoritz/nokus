@@ -1,9 +1,12 @@
 //! „Offen“ – Sammelstelle für Liegengebliebenes (20 Konzept/Offen.md, entschieden 07.12.2026).
 //!
-//! Abschnitte in fester Reihenfolge: Fristen · Halbjahresabschluss · Nachschreiben · Stunden ohne
-//! Eintrag · Kursbuch fehlt. NoKuS prüft nur und setzt nichts selbst.
+//! Abschnitte in fester Reihenfolge: Fristen · Wiedervorlage · Halbjahresabschluss · Nachschreiben ·
+//! Häkchen · Stunden ohne Eintrag · Kursbuch fehlt. NoKuS prüft nur und setzt nichts selbst.
+//!
+//! - **Häkchen:** Listen mit Frist ≤ heute, je Liste die aktuellen Mitglieder ohne Häkchen.
 //!
 //! - **Fristen:** nur noch nicht vermerkte (Quelle `deadlines`).
+//! - **Wiedervorlage:** Gesprächsnotizen mit `follow_up` ≤ heute, bis sie erledigt sind.
 //! - **Halbjahresabschluss:** wie `closing_overview`, aber ohne Nachschreiben und Zeugnisvermerk –
 //!   die stehen in eigenen Abschnitten.
 //! - **Nachschreiben:** ganzjährig, je zählende Leistung mit Datum ≤ heute.
@@ -33,6 +36,8 @@ pub const UNRECORDED_DAYS: i64 = 7;
 pub const SETTING_COURSE_BOOK: &str = "course_book";
 /// Merker an einer Stunde: „nichts einzutragen“.
 const MARK_NOTHING: &str = "nothing_to_record";
+/// Merker an einer Stunde: „Thema bleibt leer“ (Kursbuch fehlt nicht).
+const MARK_NO_TOPIC: &str = "no_topic";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MakeupPerson {
@@ -65,11 +70,30 @@ pub struct OpenLesson {
     pub periods: Vec<u32>,
 }
 
+/// Eine fällige Wiedervorlage (Gesprächsnotiz mit Datum ≤ heute).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FollowUp {
+    pub note: Uuid,
+    pub course: Uuid,
+    pub course_label: String,
+    pub person: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    /// Tag des Gesprächs
+    pub date: Date,
+    pub follow_up: Date,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OpenOverview {
     pub deadlines: Vec<DeadlineItem>,
+    /// Wiedervorlagen aus Gesprächsnotizen, fällig bis heute
+    pub follow_ups: Vec<FollowUp>,
     pub closing: Vec<ClosingCourse>,
     pub makeups: Vec<MakeupGroup>,
+    /// Häkchen-Listen nach ihrer Frist mit Personen ohne Häkchen
+    pub checklists: Vec<crate::checklists::OverdueChecklist>,
     pub unrecorded: Vec<OpenLesson>,
     pub course_book: Vec<OpenLesson>,
     /// Kursbuch wird in NoKuS geführt (Abschnitt „Kursbuch fehlt“ aktiv)
@@ -113,16 +137,32 @@ impl Store {
         on: bool,
         today: Date,
     ) -> Result<(), CoreError> {
+        self.set_lesson_mark(lesson, MARK_NOTHING, on, today)
+    }
+
+    /// „Thema bleibt leer“ an einer Stunde setzen oder entfernen: Sie erscheint dann nicht
+    /// mehr unter „Kursbuch fehlt“.
+    pub fn set_no_topic(&mut self, lesson: Uuid, on: bool, today: Date) -> Result<(), CoreError> {
+        self.set_lesson_mark(lesson, MARK_NO_TOPIC, on, today)
+    }
+
+    fn set_lesson_mark(
+        &mut self,
+        lesson: Uuid,
+        kind: &str,
+        on: bool,
+        today: Date,
+    ) -> Result<(), CoreError> {
         if on {
             self.conn().execute(
                 "INSERT INTO lesson_mark(lesson, kind, value) VALUES (?1, ?2, ?3)
                  ON CONFLICT(lesson, kind) DO UPDATE SET value = excluded.value",
-                params![lesson.to_string(), MARK_NOTHING, d(&today)],
+                params![lesson.to_string(), kind, d(&today)],
             )?;
         } else {
             self.conn().execute(
                 "DELETE FROM lesson_mark WHERE lesson = ?1 AND kind = ?2",
-                params![lesson.to_string(), MARK_NOTHING],
+                params![lesson.to_string(), kind],
             )?;
         }
         Ok(())
@@ -242,7 +282,13 @@ impl Store {
             }
             let earliest = start.values().min().copied();
             if let Some(earliest) = earliest {
-                for l in self.open_lessons(school_year, earliest, today, "AND l.topic = ''")? {
+                for l in self.open_lessons(
+                    school_year,
+                    earliest,
+                    today,
+                    "AND l.topic = ''
+                     AND NOT EXISTS (SELECT 1 FROM lesson_mark m WHERE m.lesson = l.id AND m.kind = 'no_topic')",
+                )? {
                     if start.get(&l.course).is_some_and(|s| l.date >= *s) {
                         course_book.push(l);
                     }
@@ -250,15 +296,27 @@ impl Store {
             }
         }
 
+        // Wiedervorlagen, fällig bis heute
+        let follow_ups = self.due_follow_ups(today)?;
+        // Häkchen-Listen nach der Frist
+        let checklists = self.overdue_checklists(school_year, today)?;
+
         let open = deadlines.len() as u32
+            + follow_ups.len() as u32
+            + checklists
+                .iter()
+                .map(|c| c.missing.len() as u32)
+                .sum::<u32>()
             + closing.iter().map(|c| c.open).sum::<u32>()
             + makeups.iter().map(|m| m.persons.len() as u32).sum::<u32>()
             + unrecorded.len() as u32
             + course_book.len() as u32;
         Ok(OpenOverview {
             deadlines,
+            follow_ups,
             closing,
             makeups,
+            checklists,
             unrecorded,
             course_book,
             course_book_on,
@@ -305,6 +363,49 @@ impl Store {
                 end,
                 periods: serde_json::from_str(&periods)
                     .map_err(|e| CoreError::Data(e.to_string()))?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Fällige Wiedervorlagen, älteste zuerst. Unabhängig vom Schuljahr: eine Erinnerung aus dem
+    /// Vorjahr soll nicht verschwinden, nur weil das neue Schuljahr gewählt ist.
+    pub fn due_follow_ups(&self, today: Date) -> Result<Vec<FollowUp>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT n.id, n.course, coalesce(c.label, ''), n.person, coalesce(p.last_name, ''),
+                    coalesce(p.first_name, ''), n.date, n.follow_up, n.text
+             FROM person_note n
+             LEFT JOIN course c ON c.id = n.course
+             LEFT JOIN person p ON p.id = n.person
+             WHERE n.follow_up <> '' AND n.follow_up <= ?1
+             ORDER BY n.follow_up, c.label, p.last_name COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([d(&today)], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, course, course_label, person, last, first, date, follow, text) = row?;
+            out.push(FollowUp {
+                note: pu(&id)?,
+                course: pu(&course)?,
+                course_label,
+                person: pu(&person)?,
+                last_name: last,
+                first_name: first,
+                date: pd(&date)?,
+                follow_up: pd(&follow)?,
+                text,
             });
         }
         Ok(out)
@@ -412,6 +513,18 @@ mod tests {
         s.set_topic(tue.lesson, "Erörterung: Gliederung").unwrap();
         let ov = s.open_overview(y.id, today).unwrap();
         assert_eq!(ov.course_book.len(), n - 1);
+        // „Thema bleibt leer“: Stunde fällt aus „Kursbuch fehlt“, zurücknehmen bringt sie wieder
+        let other = ov.course_book[0].lesson;
+        s.set_no_topic(other, true, today).unwrap();
+        assert_eq!(
+            s.open_overview(y.id, today).unwrap().course_book.len(),
+            n - 2
+        );
+        s.set_no_topic(other, false, today).unwrap();
+        assert_eq!(
+            s.open_overview(y.id, today).unwrap().course_book.len(),
+            n - 1
+        );
         // Thema von Hand gesetzt, Obsidian überschreibt es nicht
         let src: String = s
             .conn()

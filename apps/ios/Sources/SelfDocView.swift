@@ -21,7 +21,33 @@ struct SelfDocView: View {
                         .bold()
                     }
                 } footer: {
-                    Text("Lege das PDF deinem Antrag bei. Name, Schule, Eigentum der Geräte und die Unterschriften ergänzt du von Hand.")
+                    Text("Lege das PDF deinem Antrag bei. Was unten leer bleibt, und die Unterschriften ergänzt du von Hand.")
+                }
+                Section {
+                    SettingField(model: model, key: "selfdoc_teacher", label: "Lehrkraft", prompt: "Vor- und Nachname", changed: load)
+                    SettingField(model: model, key: "selfdoc_school", label: "Schule", prompt: "Name der Schule", changed: load)
+                    SettingField(model: model, key: "selfdoc_place", label: "Ort", prompt: "für die Unterschriftszeile", changed: load)
+                    ForEach(doc.devices, id: \.ownerKey) { d in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(d.label).font(.callout.weight(.medium))
+                            Picker("Eigentum", selection: Binding(
+                                get: { d.owner },
+                                set: { v in
+                                    model.perform { try $0.setSetting(key: d.ownerKey, value: v.isEmpty ? nil : v) }
+                                    load()
+                                })) {
+                                Text("offen").tag("")
+                                Text("privat").tag("privat")
+                                Text("dienstlich").tag("dienstlich")
+                            }
+                            .pickerStyle(.segmented)
+                            SettingField(model: model, key: d.nameKey, label: "Bezeichnung", prompt: "z. B. Modell oder Inventarnummer", changed: load)
+                        }
+                    }
+                } header: {
+                    Text("Angaben für die Dokumentation")
+                } footer: {
+                    Text("Wird mit dem gekoppelten Gerät abgeglichen. Leere Felder bleiben im Dokument als Zeile zum Ausfüllen.")
                 }
                 ForEach(doc.sections, id: \.heading) { s in
                     Section(s.heading) {
@@ -60,6 +86,43 @@ struct SelfDocView: View {
             try $0.selfDocumentation(device: "iPad", syncMode: mode.rawValue, cloudService: service,
                                      lockMinutes: UInt32(max(0, minutes)), today: ISODay.string(.now))
         }
+        // Inhalt hat sich geändert: altes PDF verwerfen
+        if let f = file { try? FileManager.default.removeItem(at: f) }
+        file = nil
+    }
+}
+
+/// Textfeld für eine abgeglichene Einstellung; sichert beim Bestätigen oder Verlassen.
+private struct SettingField: View {
+    let model: AppModel
+    let key: String
+    let label: String
+    let prompt: String
+    var changed: () -> Void
+    @State private var text = ""
+    @State private var saved = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        LabeledContent(label) {
+            TextField(prompt, text: $text)
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .onSubmit(save)
+                .onChange(of: focused) { _, f in if !f { save() } }
+        }
+        .onAppear {
+            saved = (model.perform { try $0.setting(key: key) } ?? nil) ?? ""
+            text = saved
+        }
+    }
+
+    private func save() {
+        let v = text.trimmingCharacters(in: .whitespaces)
+        guard v != saved else { return }
+        model.perform { try $0.setSetting(key: key, value: v.isEmpty ? nil : v) }
+        saved = v
+        changed()
     }
 }
 

@@ -168,6 +168,11 @@ enum PersonReportPDF {
             add("Gesprächsnotizen:", bold: true)
             for n in r.notes { add("  \(ISODay.short(n.date))  \(n.text)") }
         }
+        if !r.checks.isEmpty {
+            add("")
+            add("Häkchen:", bold: true)
+            for c in r.checks { add("  \(c)") }
+        }
         let perPage = 46
         let chunks = stride(from: 0, to: max(lines.count, 1), by: perPage).map {
             Array(lines[$0..<min($0 + perPage, lines.count)])

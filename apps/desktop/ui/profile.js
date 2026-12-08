@@ -13,6 +13,10 @@ async function openProfile(personId) {
   if (state.privacy) return;
   const p = await guarded(() => call("person_profile", { course_id: state.course.id, person_id: personId, half: state.half, today: isoToday() }));
   if (!p) return;
+  if (!document.getElementById("snippetlist")) await refreshSnippetList();
+  const code = (await call("pseudonyms_on", {}).catch(() => false))
+    ? (await call("course_codes", { course_id: state.course.id, today: isoToday() }).catch(() => null))?.entries.find((e) => e.person_id === personId)?.long ?? ""
+    : null;
   const again = async () => {
     await openProfile(personId);
     if (state.view === "course") render();
@@ -41,7 +45,8 @@ async function openProfile(personId) {
     fact("Fehlzeiten", p.absence_total ? `${p.absence_total} Std.` : "keine",
       p.absence_total ? `entsch. ${p.absence_excused} · unentsch. ${p.absence_unexcused}${p.absence_open ? " · offen " + p.absence_open : ""}` : null),
     fact("HA fehlt", String(marks("homework_missing").length)),
-    fact("Material fehlt", String(marks("material_missing").length)));
+    fact("Material fehlt", String(marks("material_missing").length)),
+    code === null ? null : fact("Dauerkürzel", code || "–", code ? null : "noch nicht vergeben"));
 
   const impressions = p.impressions.length
     ? p.impressions.map((i) => impressionRow(p, i, again))
@@ -96,7 +101,7 @@ function impressionRow(p, i, after) {
     class: v === i.value ? "on" : "",
     onclick: () => v !== i.value && set(v, null),
   }, minus(v))));
-  const comment = el("input", { type: "text", placeholder: "Kommentar", value: i.comment, style: "width: 220px" });
+  const comment = el("input", { type: "text", placeholder: "Kommentar", value: i.comment, list: "snippetlist", style: "width: 220px" });
   comment.addEventListener("change", () => set(i.value, comment.value));
   comment.addEventListener("keydown", (e) => { if (e.key === "Enter") comment.blur(); });
   return el("div", { class: "row person" },
@@ -105,27 +110,42 @@ function impressionRow(p, i, after) {
       el("button", { class: "ghost", title: "Eindruck löschen", onclick: () => set(null, null) }, "×")));
 }
 
-/// Gesprächsnotizen: neue oben, vorhandene ändern (leerer Text löscht).
+/// Gesprächsnotizen: neue oben, vorhandene ändern (leerer Text löscht). Mit Wiedervorlage steht
+/// die Notiz ab dem Tag unter „Offen“.
 function notesSection(p, after) {
-  const save = (noteId, day, text) => guarded(() => call("save_person_note", { note_id: noteId, course_id: state.course.id, person_id: p.person_id, day, text }), after);
+  const save = (noteId, day, text) => call("save_person_note", { note_id: noteId, course_id: state.course.id, person_id: p.person_id, day, text });
+  const follow = (noteId, day) => call("set_note_follow_up", { note_id: noteId, day: day || null });
   const newDate = el("input", { type: "date", value: isoToday() });
+  const newFollow = el("input", { type: "date", title: "Wiedervorlage: ab diesem Tag unter „Offen“" });
   const newText = el("textarea", { rows: 2, placeholder: "z. B. Elternsprechtag: besprochen, vereinbart …", style: "width: 100%" });
+  const create = () => newText.value.trim() && guarded(async () => {
+    const id = await save(null, newDate.value || isoToday(), newText.value);
+    if (id && newFollow.value) await follow(id, newFollow.value);
+  }, () => { after(); refreshOpenCount(); });
+  const label = (text, input) => el("label", { class: "row", style: "margin-top: 0; align-items: center; gap: 6px" }, el("span", { class: "muted small" }, text), input);
   return [
     el("div", { class: "seclabel" }, "Gesprächsnotizen"),
     el("div", { class: "item" },
       newText,
-      el("div", { class: "row" }, newDate,
-        el("button", { onclick: () => newText.value.trim() && save(null, newDate.value || isoToday(), newText.value) }, "Notiz speichern"))),
+      el("div", { class: "row" }, label("Datum", newDate), label("Wiedervorlage", newFollow),
+        el("button", { onclick: create }, "Notiz speichern"))),
     p.notes.map((n) => {
       const text = el("textarea", { rows: 2, style: "width: 100%" }, n.text);
       const day = el("input", { type: "date", value: n.date });
-      const store = () => (text.value !== n.text || day.value !== n.date) && save(n.id, day.value || n.date, text.value);
+      const fu = el("input", { type: "date", value: n.follow_up, title: "Wiedervorlage: ab diesem Tag unter „Offen“" });
+      const store = () => (text.value !== n.text || day.value !== n.date) && guarded(() => save(n.id, day.value || n.date, text.value), after);
       text.addEventListener("change", store);
       day.addEventListener("change", store);
+      fu.addEventListener("change", () => guarded(() => follow(n.id, fu.value), () => { after(); refreshOpenCount(); }));
+      const due = n.follow_up && n.follow_up <= isoToday();
       return el("div", { class: "item" }, text,
-        el("div", { class: "row" }, day,
-          el("button", { class: "ghost", onclick: () => guarded(() => call("delete_person_note", { note_id: n.id }), after) }, "Löschen")));
+        el("div", { class: "row" }, label("Datum", day), label("Wiedervorlage", fu),
+          due ? el("span", { class: "muted small" }, "fällig") : null,
+          el("button", {
+            class: "ghost",
+            onclick: () => guarded(() => call("delete_person_note", { note_id: n.id }), () => { toast("Notiz gelöscht – 30 Tage im Papierkorb (Einstellungen)."); after(); refreshOpenCount(); }),
+          }, "Löschen")));
     }),
-    el("p", { class: "muted small" }, "Notizen sind Personendaten: Sie stehen in der Auskunft je Person und werden mit der Löschfrist gelöscht."),
+    el("p", { class: "muted small" }, "Notizen sind Personendaten: Sie stehen in der Auskunft je Person und werden mit der Löschfrist gelöscht. Mit Wiedervorlage erscheint die Notiz ab dem Tag unter „Offen“."),
   ];
 }

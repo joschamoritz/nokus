@@ -46,6 +46,8 @@ pub struct GradeBook {
     pub nodes: Vec<Node>,
     pub assessments: Vec<(Assessment, Date)>,
     pub rows: Vec<GradeRow>,
+    /// Farben der Bereiche und Spalten (nur Darstellung)
+    pub colors: crate::colors::BookColors,
 }
 
 fn method_str(m: Method) -> &'static str {
@@ -341,6 +343,7 @@ impl Store {
     pub fn delete_assessment(&mut self, id: Uuid) -> Result<(), CoreError> {
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
+        crate::trash::keep_assessment(&tx, &id)?;
         tx.execute("DELETE FROM score WHERE assessment = ?1", [id.to_string()])?;
         tx.execute("DELETE FROM assessment WHERE id = ?1", [id.to_string()])?;
         record::<()>(&tx, &device, "assessment", &id, None)?;
@@ -651,6 +654,7 @@ impl Store {
                 set_grade: set.remove(&m.person_id),
             });
         }
+        let colors = self.book_colors(&nodes, &assessments)?;
         Ok(GradeBook {
             course,
             half,
@@ -662,6 +666,7 @@ impl Store {
             nodes,
             assessments,
             rows,
+            colors,
         })
     }
 

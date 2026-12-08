@@ -34,6 +34,7 @@ const SKIP_TABLES: &[&str] = &[
     "sync_conflict",
     "sync_pairing",
     "sync_pairing_pending",
+    "trash",
 ];
 
 /// Spalten nur für den Abgleich, ohne Bedeutung für den Inhalt.

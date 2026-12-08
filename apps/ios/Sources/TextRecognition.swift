@@ -11,6 +11,19 @@ enum TextRecognition {
     /// Erkennt Text und setzt ihn zeilenweise zusammen. Spalten einer Tabelle
     /// (z. B. „Nachname | Vorname“) werden zu einer Zeile verbunden, getrennt durch Tabulatoren.
     static func lines(in image: UIImage) async throws -> [String] {
+        group(try await items(in: image))
+    }
+
+    /// Erkannte Textstücke mit Lage für den Stundenplan-Import: relativ zum Bild (0…1),
+    /// Ursprung oben links (Vision zählt von unten).
+    static func boxes(in image: UIImage) async throws -> [TextBoxInput] {
+        try await items(in: image).map { i in
+            TextBoxInput(text: i.text, x: Double(i.box.minX), y: Double(1 - i.box.maxY),
+                         w: Double(i.box.width), h: Double(i.box.height))
+        }
+    }
+
+    private static func items(in image: UIImage) async throws -> [(box: CGRect, text: String)] {
         guard let cg = image.cgImage else { throw Failed() }
         let observations: [VNRecognizedTextObservation] = try await withCheckedThrowingContinuation { cont in
             let request = VNRecognizeTextRequest { req, error in
@@ -31,7 +44,7 @@ enum TextRecognition {
             return (o.boundingBox, t)
         }
         guard !items.isEmpty else { throw Failed() }
-        return group(items)
+        return items
     }
 
     /// Gruppiert Textstücke nach Zeilen (Vision: Ursprung unten links, y wächst nach oben).

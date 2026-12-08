@@ -304,16 +304,44 @@ async function renderSelfDoc() {
       sec.checklist.length ? el("ul", { class: "check" }, sec.checklist.map((c) => el("li", {}, c))) : null)),
     el("p", { class: "muted small" }, doc.footer));
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    await selfDocFields(doc),
     el("div", { class: "row noprint" },
       el("button", { class: "primary", onclick: () => window.print() }, "Drucken oder als PDF speichern …"),
-      el("span", { class: "muted small" }, "Im Druckdialog „Microsoft Print to PDF“ wählen. Name, Schule, Eigentum der Geräte und Unterschriften ergänzt du von Hand.")),
+      el("span", { class: "muted small" }, "Im Druckdialog „Microsoft Print to PDF“ wählen. Was oben leer bleibt, und die Unterschriften ergänzt du von Hand.")),
     page));
+}
+
+/// Angaben, die NoKuS nicht selbst weiß: einmal eintragen, gelten auf allen gekoppelten Geräten.
+async function selfDocFields(doc) {
+  const keys = [["selfdoc_teacher", "Lehrkraft", "Vor- und Nachname"], ["selfdoc_school", "Schule", "Name der Schule"], ["selfdoc_place", "Ort", "für die Unterschriftszeile"]];
+  const values = await Promise.all(keys.map(([k]) => call("setting", { key: k })));
+  const save = (key, value) => guarded(() => call("set_setting", { key, value: value.trim() || null }), renderSelfDoc);
+  const text = (key, value, placeholder) => {
+    const i = el("input", { type: "text", value: value ?? "", placeholder, style: "width: 280px" });
+    i.addEventListener("change", () => save(key, i.value));
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") i.blur(); });
+    return i;
+  };
+  return el("div", { class: "item noprint" },
+    el("div", { class: "h" }, "Angaben für die Dokumentation"),
+    keys.map(([k, label, ph], n) => el("label", { class: "row" }, el("span", { style: "width: 9em" }, label), text(k, values[n], ph))),
+    doc.devices.map((d) => {
+      const owner = el("select", {}, [["", "Eigentum offen"], ["privat", "privat"], ["dienstlich", "dienstlich"]].map(([v, t]) => el("option", { value: v }, t)));
+      owner.value = d.owner;
+      owner.addEventListener("change", () => save(d.owner_key, owner.value));
+      // „PC (Windows) (dieses Gerät)“: nur die letzte Klammer ist der Zusatz
+      const extra = d.label.match(/ \(([^()]*)\)$/);
+      return el("div", { class: "row" }, el("span", { style: "width: 9em" }, extra ? d.label.slice(0, extra.index) : d.label), owner,
+        text(d.name_key, d.name, "Bezeichnung, z. B. Modell oder Inventarnummer"),
+        el("span", { class: "muted small" }, extra?.[1] ?? ""));
+    }),
+    el("p", { class: "muted small" }, "Wird mit dem gekoppelten Gerät abgeglichen. Leere Felder bleiben im Dokument als Zeile zum Ausfüllen."));
 }
 
 // ------------------------------------------------------------ Löschfristen (§ 9 Abs. 2 VO-DV I)
 
 async function renderRetention() {
-  const [groups, log] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log")]);
+  const [groups, log, pseudonyms] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log"), call("pseudonyms_on", {})]);
   const due = groups.filter((g) => g.due).reduce((n, g) => n + g.persons, 0);
   const result = el("p", { class: "toastline" });
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
@@ -335,9 +363,72 @@ async function renderRetention() {
           render();
         } catch (e) { showError("#error", e); }
       } }, `Jetzt löschen: ${due} Personen`),
-      el("p", { class: "muted small" }, "Gelöscht werden Namen, Noten, Leistungswerte, Eindrücke, Fehlzeiten, Vermerke und Sitzplätze dieser Personen, dazu Lerngruppen und Schuljahre, die dadurch leer sind. Über den Abgleich auch auf dem gekoppelten iPad. Selbst erstellte Sicherungsdateien löschst du selbst.")) : null,
+      el("p", { class: "muted small" }, "Gelöscht werden Namen, Noten, Leistungswerte, Eindrücke, Fehlzeiten, Vermerke und Sitzplätze dieser Personen, dazu Lerngruppen und Schuljahre, die dadurch leer sind. Über den Abgleich auch auf dem gekoppelten iPad. Selbst erstellte Sicherungsdateien löschst du selbst."),
+      pseudonyms ? el("p", { class: "muted small" }, "Mit der Person verschwindet auch ihr Dauerkürzel. Prüfe das Korrektur-Profil im Archiv-Vault und andere Dateien, die du unter dem Kürzel angelegt hast, und lösche sie ebenfalls.") : null) : null,
     result,
     log.length ? section("Löschprotokoll", log.map((e) => el("div", { class: "small" }, `${dateDe(e.done_on)}: ${e.persons} Personen, ${e.courses} Lerngruppen, ${e.school_years} Schuljahre`))) : null));
+}
+
+// ------------------------------------------------------------ Papierkorb
+
+/// Gelöschte Leistungen und Gesprächsnotizen der letzten 30 Tage (nur dieses Gerät).
+async function renderTrash() {
+  const list = await call("trash_list", {});
+  const again = () => render();
+  const kind = { assessment: "Leistung", person_note: "Notiz" };
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    section("Papierkorb",
+      list.length ? list.map((t) => el("div", { class: "row person" },
+        el("span", {}, t.label,
+          el("span", { class: "muted small" }, ` · ${kind[t.kind] ?? t.kind} · gelöscht ${dateDe(t.deleted_on)} · noch ${t.days_left} ${t.days_left === 1 ? "Tag" : "Tage"}`)),
+        el("span", { class: "row", style: "margin-top: 0" },
+          el("button", { onclick: () => guarded(() => call("restore_trash", { trash_id: t.id }), async () => { toast("Wiederhergestellt."); await refreshOpenCount(); again(); }) }, "Wiederherstellen"),
+          el("button", { class: "ghost", title: "Endgültig löschen", onclick: () => confirm("Endgültig löschen? Das lässt sich nicht rückgängig machen.") && guarded(() => call("delete_trash", { trash_id: t.id }), again) }, "×"))))
+        : el("p", { class: "muted" }, "Der Papierkorb ist leer."),
+      list.length ? el("div", { class: "row" },
+        el("button", { class: "danger", onclick: () => confirm(`${list.length} Einträge endgültig löschen?`) && guarded(() => call("empty_trash", {}), again) }, "Papierkorb leeren")) : null,
+      el("p", { class: "muted small" }, "Gelöschte Leistungen (mit allen Werten) und Gesprächsnotizen bleiben 30 Tage hier und verschwinden dann von selbst. Der Papierkorb gilt nur für dieses Gerät: Gelöscht wird auch auf dem iPad, wiederhergestellt wird von hier aus – danach ist der Eintrag auf beiden Geräten wieder da. Mit der Löschfrist einer Person oder Lerngruppe verschwinden auch ihre Einträge im Papierkorb."))));
+}
+
+// ------------------------------------------------------------ Textbausteine
+
+/// Liste für Kommentarfelder (`list="snippetlist"`): Vorschläge beim Tippen.
+async function refreshSnippetList() {
+  const list = await call("snippets", {}).catch(() => []);
+  let dl = document.getElementById("snippetlist");
+  if (!dl) {
+    dl = el("datalist", { id: "snippetlist" });
+    document.body.append(dl);
+  }
+  dl.replaceChildren(...list.map((s) => el("option", { value: s })));
+  return list;
+}
+
+/// Knöpfe mit den Textbausteinen; ein Klick hängt den Baustein an das Feld an.
+async function snippetChips(input) {
+  const list = await refreshSnippetList();
+  if (!list.length) return null;
+  return el("div", { class: "chips" }, list.map((s) => el("button", {
+    type: "button",
+    onclick: () => {
+      const v = input.value.trim();
+      input.value = v ? `${v}; ${s}` : s;
+      input.focus();
+    },
+  }, s)));
+}
+
+async function renderSnippets() {
+  const list = await call("snippets", {});
+  const area = el("textarea", { rows: Math.max(8, list.length + 2), style: "width: 100%" }, list.join("\n"));
+  const save = (reset) => guarded(() => call("set_snippets", { list: area.value.split("\n"), reset }), async () => { toast(reset ? "Vorgabe wiederhergestellt." : "Gespeichert."); await refreshSnippetList(); render(); });
+  $("#view").replaceChildren(backBar(), el("div", { class: "list" },
+    section("Textbausteine für Kommentare",
+      area,
+      el("div", { class: "row" },
+        el("button", { class: "primary", onclick: () => save(false) }, "Speichern"),
+        el("button", { onclick: () => confirm("Eigene Liste verwerfen und die Vorgabe wiederherstellen?") && save(true) }, "Vorgabe wiederherstellen")),
+      el("p", { class: "muted small" }, "Ein Baustein je Zeile, höchstens 120 Zeichen. Sie erscheinen als Knöpfe im Kommentar zu einem Eindruck und als Vorschlag beim Tippen; ein Klick hängt den Baustein an. Die Liste wird mit dem iPad abgeglichen. Bausteine landen im Kommentar und damit in der Auskunft – schreibe sie so, wie Eltern sie lesen dürfen."))));
 }
 
 // ------------------------------------------------------------ Drucken (Auskunft u. a.)
@@ -375,6 +466,8 @@ function printReport(r) {
       (h.absences ?? []).length ? el("ul", {}, h.absences.map((a) => el("li", {}, `${dateDe(a.date)} ${a.start}, ${a.periods} Std., ${exc[a.excused] ?? a.excused}`))) : null)),
     (r.notes ?? []).length ? el("section", {}, el("h2", {}, "Gesprächsnotizen"),
       el("ul", {}, r.notes.map((n) => el("li", {}, `${dateDe(n.date)}: ${n.text}`)))) : null,
+    (r.checks ?? []).length ? el("section", {}, el("h2", {}, "Häkchen"),
+      el("ul", {}, r.checks.map((c) => el("li", {}, c)))) : null,
     el("p", { class: "muted small" }, "Erstellt mit NoKuS. Eindrücke sind Beobachtungen der Lehrkraft, keine Noten."));
   printElement(doc);
 }
@@ -534,6 +627,172 @@ async function renderLegal() {
       el("p", { class: "small" }, "In NoKuS: ", n.in_app),
       el("p", { class: "muted small" }, n.source))))),
     section("Quellen und Stand", b.sources.map((s) => el("p", { class: "small" }, `NRW · ${s}`)), el("p", { class: "muted small" }, b.checked))));
+}
+
+// ------------------------------------------------------------ Dauerkürzel (Modul „Pseudonyme für Korrekturen“, Datenmodell 3a)
+
+const PSEUDONYM_INFO = [
+  ["Wofür ist diese Liste?", "Du kannst Arbeiten unter einem Kürzel statt unter dem Namen bearbeiten – etwa Scans, Transkripte oder Korrekturhilfen, die nicht in NoKuS liegen. Die Liste in NoKuS ordnet jedem Kürzel den Namen zu. Sie ist der Schlüssel zu deinen Pseudonymen."],
+  ["Was das bedeutet:", "Pseudonymisierte Daten bleiben personenbezogen (Art. 4 Nr. 5 DSGVO), solange es diese Liste gibt. Sie schützen aber, wenn ein Scan oder ein Dokument in falsche Hände gerät."],
+  ["Regeln:", "Die Liste bleibt nur in NoKuS (verschlüsselt). Lege keine Kopie in Cloud-Ordnern ab. Ein Kürzel wird nie neu vergeben. Mit der Löschfrist der Person verschwindet auch ihr Kürzel – lösche dann auch die Dateien, die du unter dem Kürzel angelegt hast."],
+  ["Grundlage:", "Leistungsbewertung nach Anlage 3 Nr. 10 VO-DV I. Für die Nutzung privater Geräte brauchst du die Genehmigung deiner Schulleitung."],
+];
+
+function pseudonymInfo() {
+  return el("div", { class: "small" }, PSEUDONYM_INFO.map(([h, t]) => el("p", {}, el("strong", {}, h), " ", t)));
+}
+
+/// Schalter für die Einstellungen; Einschalten erst nach der Erklärung.
+async function pseudonymSwitch() {
+  const box = el("input", { type: "checkbox" });
+  box.checked = await call("pseudonyms_on", {});
+  box.addEventListener("change", () => {
+    if (!box.checked) {
+      if (!confirm("Modul ausschalten? Die Kürzel bleiben gespeichert, werden aber nicht mehr angezeigt.")) { box.checked = true; return; }
+      guarded(() => call("set_pseudonyms_on", { on: false }));
+      return;
+    }
+    box.checked = false;
+    const d = openDialog(el("div", {},
+      el("h3", {}, "Pseudonyme für Korrekturen"),
+      pseudonymInfo(),
+      el("div", { class: "row end" },
+        el("button", { onclick: () => d.close() }, "Abbrechen"),
+        el("button", { class: "primary", onclick: () => guarded(() => call("set_pseudonyms_on", { on: true }), () => { box.checked = true; d.close(); toast("Dauerkürzel eingeschaltet: im Kurs unter „Mehr …“."); }) }, "Einschalten"))));
+  });
+  return el("label", { class: "check" }, box, " Pseudonyme für Korrekturen (Dauerkürzel)");
+}
+
+/// Kürzelliste der aktuellen Lerngruppe: vergeben, Präfix, vorhandene Liste übernehmen, drucken.
+async function codesDialog() {
+  if (state.privacy) return;
+  const c = state.course;
+  const l = await guarded(() => call("course_codes", { course_id: c.id, today: isoToday() }));
+  if (!l) return;
+  const missing = l.entries.filter((e) => !e.code).length;
+  const prefix = el("input", { value: l.prefix, style: "width: 7em; margin: 0" });
+  const errP = el("p", { class: "error" });
+  const rows = l.entries.map((e) => el("div", { class: "row person" },
+    el("span", {}, `${e.last_name}, ${e.first_name}`, e.active ? null : el("span", { class: "muted small" }, " · nicht mehr in der Gruppe")),
+    el("strong", { class: "mono" }, e.long || "–")));
+  const d = openDialog(el("div", {},
+    el("h3", {}, `Dauerkürzel · ${l.course_label}`),
+    el("div", { class: "row" },
+      el("span", {}, "Präfix"), prefix,
+      el("button", { onclick: () => call("set_code_prefix", { course_id: c.id, prefix: prefix.value }).then(() => codesDialog(), (e) => { errP.textContent = String(e); }) }, "Ändern"),
+      el("span", { class: "muted small" }, "bleibt beim Schuljahreswechsel, z. B. „9b“ auch in der 10")),
+    errP,
+    el("div", { class: "codelist" }, rows.length ? rows : el("p", { class: "muted" }, "Keine Personen.")),
+    el("p", { class: "muted small" }, missing
+      ? `${missing} ohne Kürzel. „Vergeben“ gibt ihnen alphabetisch nach Nachname die nächsten freien Nummern${l.high ? ` ab K${String(l.high + 1).padStart(2, "0")}` : ""}.`
+      : `Höchste vergebene Nummer: K${String(l.high).padStart(2, "0")}. Kürzel werden nie neu vergeben.`),
+    el("div", { class: "row end" },
+      el("button", { onclick: () => codesImportDialog() }, "Vorhandene Liste übernehmen …"),
+      el("button", { onclick: () => { d.close(); printCodes(l); } }, "Drucken …"),
+      missing ? el("button", { class: "primary", onclick: () => guarded(() => call("assign_codes", { course_id: c.id, today: isoToday() }), (n) => { toast(`${n} Kürzel vergeben.`); codesDialog(); }) }, `Vergeben (${missing})`) : null,
+      el("button", { class: missing ? "" : "primary", onclick: () => d.close() }, "Fertig"))));
+}
+
+// ------------------------------------------------------------ Häkchen-Listen
+
+/// Tafel der Häkchen-Listen einer Lerngruppe: je Liste eine Spalte, je Person ein Kästchen.
+async function checksDialog() {
+  if (state.privacy) return;
+  const c = state.course;
+  const b = await guarded(() => call("check_board", { course_id: c.id, today: isoToday() }));
+  if (!b) return;
+  const errP = el("p", { class: "error" });
+  const counts = b.lists.map((l) => el("span", { class: "muted small" }, `${l.done}/${l.total}`));
+  const head = el("tr", {},
+    el("th", {}), el("th", {}, "Name"),
+    b.lists.map((l, i) => el("th", { class: "checkcol" },
+      el("button", { class: "linkrow", title: "Titel, Frist, Löschen", onclick: () => checklistEditDialog(l) }, l.label),
+      el("div", {}, counts[i], l.due ? el("span", { class: `muted small${l.due <= isoToday() && l.done < l.total ? " neg" : ""}` }, ` · bis ${dateDe(l.due)}`) : null),
+      l.done < l.total ? el("button", { class: "ghost small", onclick: () => guarded(() => call("check_all", { checklist_id: l.id, today: isoToday() }), () => { refreshOpenCount(); checksDialog(); }) }, "alle") : null)));
+  const rows = b.rows.map((r, ri) => el("tr", {},
+    el("td", { class: "nr" }, String(ri + 1)),
+    el("td", {}, `${r.last_name}, ${r.first_name}`),
+    r.marks.map((m, i) => {
+      const box = el("input", { type: "checkbox", title: m ? `abgehakt am ${dateDe(m)}` : "" });
+      box.checked = !!m;
+      box.addEventListener("change", async () => {
+        errP.textContent = "";
+        try {
+          await call("set_check", { checklist_id: b.lists[i].id, person_id: r.person_id, on: box.checked, today: isoToday() });
+          b.lists[i].done += box.checked ? 1 : -1;
+          counts[i].textContent = `${b.lists[i].done}/${b.lists[i].total}`;
+          box.title = box.checked ? `abgehakt am ${dateDe(isoToday())}` : "";
+          refreshOpenCount();
+        } catch (e) { box.checked = !box.checked; errP.textContent = String(e); }
+      });
+      return el("td", { class: "checkcol" }, box);
+    })));
+  const label = el("input", { placeholder: "z. B. Einverständnis zurück", style: "width: 18em; margin: 0" });
+  const due = el("input", { type: "date", title: "Frist (optional): danach stehen alle ohne Häkchen unter „Offen“", style: "margin: 0" });
+  const add = () => call("add_checklist", { course_id: c.id, label: label.value, due: due.value || null })
+    .then(() => { refreshOpenCount(); checksDialog(); }, (e) => { errP.textContent = String(e); });
+  label.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); add(); } });
+  const d = openDialog(el("div", {},
+    el("h3", {}, `Häkchen-Listen · ${c.label}`),
+    b.lists.length
+      ? el("div", { class: "checktable" }, el("table", { class: "members" }, el("thead", {}, head), el("tbody", {}, rows)))
+      : el("p", { class: "muted" }, "Noch keine Liste. Lege unten eine an, z. B. für Einverständniserklärungen, Exkursionsgeld oder die Lektüre."),
+    el("div", { class: "row" }, el("span", {}, "Neue Liste"), label, el("span", { class: "muted small" }, "Frist"), due, el("button", { onclick: add }, "Anlegen")),
+    errP,
+    el("p", { class: "muted small" }, "Häkchen sind keine Noten und fließen in nichts ein. Mit Frist stehen danach alle ohne Häkchen unter „Offen“. Häkchen sind Personendaten: Sie stehen in der Auskunft und werden mit der Löschfrist gelöscht. Ein Klick auf den Titel ändert ihn oder löscht die Liste."),
+    el("div", { class: "row end" }, el("button", { class: "primary", onclick: () => d.close() }, "Fertig"))));
+  $("#dlg").classList.add("profile");
+  $("#dlg").addEventListener("close", () => $("#dlg").classList.remove("profile"), { once: true });
+}
+
+function checklistEditDialog(l) {
+  const label = el("input", { value: l.label });
+  const due = el("input", { type: "date", value: l.due });
+  const errP = el("p", { class: "error" });
+  openDialog(el("div", {},
+    el("h3", {}, "Liste ändern"),
+    el("label", {}, "Titel", label),
+    el("label", {}, "Frist (optional)", due),
+    errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => call("update_checklist", { checklist_id: l.id, label: label.value, due: due.value || null })
+        .then(() => { refreshOpenCount(); checksDialog(); }, (e) => { errP.textContent = String(e); }) }, "Speichern"),
+      el("button", { class: "danger", onclick: () => confirm(`Liste „${l.label}“ mit allen Häkchen löschen?`) && call("delete_checklist", { checklist_id: l.id })
+        .then(() => { refreshOpenCount(); checksDialog(); }, (e) => { errP.textContent = String(e); }) }, "Löschen"),
+      el("button", { onclick: () => checksDialog() }, "Abbrechen"))));
+}
+
+function codesImportDialog() {
+  const c = state.course;
+  const text = el("textarea", { rows: 10, placeholder: "Eine Person je Zeile, z. B.\nK07 Muster, Anna\nBen Probe;K03" });
+  const out = el("div", { class: "codelist" });
+  let ok = 0;
+  const apply = el("button", { class: "primary", disabled: true, onclick: () => guarded(() => call("apply_code_import", { course_id: c.id, text: text.value, today: isoToday() }), (n) => { toast(`${n} Kürzel übernommen.`); codesDialog(); }) }, "Übernehmen");
+  const preview = async () => {
+    const rows = await guarded(() => call("preview_code_import", { course_id: c.id, text: text.value, today: isoToday() }));
+    if (!rows) return;
+    ok = rows.filter((r) => !r.problem).length;
+    out.replaceChildren(...rows.map((r) => el("div", { class: "row person" },
+      el("span", {}, r.problem ? el("span", { class: "muted" }, r.text) : `${r.last_name}, ${r.first_name}`),
+      r.problem ? el("span", { class: "error small" }, r.problem) : el("strong", { class: "mono" }, r.code))));
+    apply.disabled = !ok;
+    apply.textContent = `Übernehmen (${ok})`;
+  };
+  openDialog(el("div", {},
+    el("h3", {}, "Vorhandene Kürzelliste übernehmen"),
+    el("p", { class: "muted small" }, "Füge deine bisherige Liste ein (Kürzel und Name je Zeile, Reihenfolge egal). Übernommen werden nur Zeilen ohne Problem; vorhandene Kürzel werden nicht überschrieben."),
+    text,
+    el("div", { class: "row" }, el("button", { onclick: preview }, "Vorschau")),
+    out,
+    el("div", { class: "row end" }, el("button", { onclick: () => codesDialog() }, "Zurück"), apply)));
+}
+
+function printCodes(l) {
+  const sorted = l.entries.filter((e) => e.code);
+  printElement(el("article", { class: "selfdoc" },
+    el("h1", {}, `Dauerkürzel · ${l.course_label}`),
+    el("p", {}, `Stand ${dateDe(isoToday())} · vertraulich: Schlüssel zu den Pseudonymen, nicht in Cloud-Ordnern ablegen, nach Gebrauch vernichten.`),
+    el("table", {}, el("tbody", {}, sorted.map((e) => el("tr", {}, el("td", { class: "mono" }, e.long), el("td", {}, `${e.last_name}, ${e.first_name}`)))))));
 }
 
 // ------------------------------------------------------------ Sichtschutz

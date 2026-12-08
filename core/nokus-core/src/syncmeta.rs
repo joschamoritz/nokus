@@ -53,6 +53,9 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     ("lesson_mark", &["lesson", "kind"]),
     // ab Migration 19
     ("person_note", &["id"]),
+    // ab Migration 21
+    ("checklist", &["id"]),
+    ("check_mark", &["checklist", "person"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
@@ -63,6 +66,8 @@ const V15_TABLES: usize = V11_TABLES + 2;
 const V17_TABLES: usize = V15_TABLES + 1;
 /// Tabellen bis Migration 18 (lesson_mark).
 const V18_TABLES: usize = V17_TABLES + 1;
+/// Tabellen bis Migration 19 (person_note).
+const V19_TABLES: usize = V18_TABLES + 1;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -215,7 +220,30 @@ pub fn migration_19_sql() -> String {
          CREATE INDEX person_note_person ON person_note(course, person);
 ",
     );
-    for (t, cols) in &SYNC_TABLES[V18_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V18_TABLES..V19_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 21: Häkchen-Listen je Lerngruppe (z. B. „Einverständnis zurück“) und die Häkchen je
+/// Person. Keine Noten; Personendaten mit Löschfrist und Auskunft wie alles andere.
+pub fn migration_21_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE checklist (
+            id TEXT PRIMARY KEY, course TEXT NOT NULL, label TEXT NOT NULL,
+            due TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT ''
+         );
+         CREATE INDEX checklist_course ON checklist(course);
+         CREATE TABLE check_mark (
+            checklist TEXT NOT NULL, person TEXT NOT NULL, done_on TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (checklist, person)
+         );
+",
+    );
+    for (t, cols) in &SYNC_TABLES[V19_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

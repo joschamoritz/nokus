@@ -57,6 +57,8 @@ pub struct PersonReport {
     pub warnings: Vec<(String, u8, Date)>,
     /// Gesprächsnotizen, neueste zuerst
     pub notes: Vec<crate::profile::PersonNote>,
+    /// Häkchen in den Listen der Lerngruppe: (Liste, Tag)
+    pub checks: Vec<(String, Date)>,
 }
 
 impl Store {
@@ -200,8 +202,10 @@ impl Store {
             .collect::<Result<Vec<_>, CoreError>>()?
         };
         let notes = self.person_notes(course, person)?;
+        let checks = self.person_checks(course, person)?;
         Ok(PersonReport {
             notes,
+            checks,
             last_name: m.last_name,
             first_name: m.first_name,
             course_label,

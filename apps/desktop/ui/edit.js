@@ -180,7 +180,44 @@ async function coursesBlock(y) {
   courses.sort((a, b) => (sortKey(a.label) < sortKey(b.label) ? -1 : 1));
   return section("Lerngruppen und Namen",
     courses.length ? el("div", { class: "row" }, courses.map((c) => el("button", { onclick: () => membersDialog(c) }, c.label))) : el("p", { class: "small" }, "Lerngruppen entstehen mit dem Stundenplan."),
-    el("p", { class: "muted small" }, "Lerngruppe anklicken: Namen einfügen, umbenennen, Austritt eintragen."));
+    el("p", { class: "muted small" }, "Lerngruppe anklicken: Namen einfügen, umbenennen, Austritt eintragen."),
+    await continuationBlock(y));
+}
+
+/// Lerngruppen des Vorjahres fortführen (9b → 10b): Personen und Dauerkürzel wandern mit.
+async function continuationBlock(y) {
+  const cands = await call("continuation_candidates", { school_year_id: y }).catch(() => []);
+  if (!cands.length) return null;
+  const sy = (await call("school_years")).find((x) => x.id === y);
+  const rows = cands.map((c) => {
+    const name = el("input", { value: c.continued_to || c.suggestion, style: "margin: 0" });
+    const take = el("input", { type: "checkbox" });
+    take.checked = !c.continued_to;
+    return { c, name, take, row: el("tr", {},
+      el("td", {}, take),
+      el("td", {}, c.label, el("div", { class: "muted small" }, `${c.members} Personen`)),
+      el("td", {}, "→"),
+      el("td", {}, name),
+      el("td", { class: "muted small" }, c.continued_to ? "schon fortgeführt" : "")) };
+  });
+  const btn = el("button", { class: "primary", onclick: async () => {
+    const chosen = rows.filter((r) => r.take.checked);
+    if (!chosen.length) return;
+    let n = 0;
+    for (const r of chosen) {
+      const res = await guarded(() => call("continue_course", { course_id: r.c.course_id, school_year_id: y, label: r.name.value, valid_from: sy?.start ?? isoToday() }));
+      if (!res) return;
+      n += res.added;
+    }
+    toast(`${chosen.length} Lerngruppen fortgeführt, ${n} Personen übernommen.`);
+    await refresh();
+    render();
+  } }, "Ausgewählte fortführen");
+  return el("div", {},
+    el("h4", {}, `Aus dem Schuljahr ${cands[0].school_year_label} fortführen`),
+    el("table", { class: "plain" }, el("tbody", {}, rows.map((r) => r.row))),
+    el("div", { class: "row" }, btn),
+    el("p", { class: "muted small" }, "Übernommen werden Fach, Notenskala, das Kürzel-Präfix und alle Personen, die am Ende des Schuljahres dabei waren – mit ihren Dauerkürzeln. Noten, Stunden und Fehlzeiten bleiben im alten Schuljahr. Heißt die Lerngruppe schon so (z. B. aus dem Stundenplan), werden die Personen dort ergänzt. Wer neu dazukommt oder gegangen ist, trägst du danach unter der Lerngruppe ein."));
 }
 
 function sortKey(label) {
@@ -194,10 +231,12 @@ async function membersDialog(c) {
   const list = await guarded(() => call("memberships", { course_id: c.id }));
   if (!list) return;
   const errP = el("p", { class: "error" });
+  let count = 0;
   const rows = list.map((m) => {
     const last = el("input", { value: m.last_name });
     const first = el("input", { value: m.first_name });
     return el("tr", {},
+      el("td", { class: "nr" }, m.valid_to ? "" : `${++count}`),
       el("td", {}, last), el("td", {}, first),
       el("td", { class: "muted small" }, m.valid_to ? `bis ${dateDe(m.valid_to)}` : `seit ${dateDe(m.valid_from)}`),
       el("td", {},
@@ -246,8 +285,16 @@ async function rosterView(lessonId) {
   const l = r.lesson;
   const refreshRoster = () => render();
   const att = { present: "da", absent: "fehlt", late: "verspätet" };
-  const rows = r.entries.map((e) => el("tr", {},
-    el("td", { class: "name" }, `${e.last_name}, ${e.first_name}`),
+  // Tastatur (UX-Konzept 3C): gewählte Person bleibt über das Neuzeichnen erhalten
+  if (state.rosterSel?.lesson !== l.id || !r.entries.some((e) => e.person_id === state.rosterSel.person)) {
+    state.rosterSel = { lesson: l.id, person: nextRosterPerson(r.entries, null) ?? r.entries[0]?.person_id ?? null };
+  }
+  state.rosterCtx = l.status === "cancelled" ? null : { lesson: l.id, entries: r.entries };
+  const rows = r.entries.map((e) => el("tr", {
+    class: e.person_id === state.rosterSel.person ? "sel" : "", "data-person": e.person_id,
+  },
+    el("td", { class: "name", onclick: () => selectRosterPerson(e.person_id) }, `${e.last_name}, ${e.first_name}`,
+      e.comment ? el("div", { class: "muted small" }, e.comment) : null),
     el("td", {}, el("button", { class: `att ${e.attendance}`, onclick: () => guarded(() => call("cycle_attendance", { lesson_id: l.id, person_id: e.person_id, late_minutes: 5 }), refreshRoster) },
       att[e.attendance] ?? e.attendance, e.attendance === "late" && e.late_minutes ? ` ${e.late_minutes}′` : "")),
     el("td", { class: "imp" }, ["++", "+", "o", "-", "--"].map((v) => el("button", {
@@ -270,7 +317,84 @@ async function rosterView(lessonId) {
     l.status === "cancelled" ? el("p", { class: "muted" }, `Entfällt${l.status_note ? ": " + l.status_note : ""}.`) :
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Anwesenheit"), el("th", {}, "Eindruck"), el("th", {}, "Vermerke"), el("th", {}, "zuletzt"))),
         el("tbody", {}, rows)),
-    el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet. Eindruck erneut anklicken entfernt ihn."));
+    el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet. Eindruck erneut anklicken entfernt ihn."),
+    l.status === "cancelled" ? null : el("p", { class: "muted small" },
+      "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar."));
+}
+
+/// Nächste anwesende Person ohne Eindruck nach `after` (wie `teaching::next_person`, Listenreihenfolge).
+function nextRosterPerson(entries, after) {
+  const i = entries.findIndex((e) => e.person_id === after);
+  const n = entries.length;
+  for (let k = 0; k < n; k++) {
+    const e = entries[(i + 1 + k) % n];
+    if (e.attendance !== "absent" && !e.impression && e.person_id !== after) return e.person_id;
+  }
+  return null;
+}
+
+function selectRosterPerson(personId) {
+  if (!state.rosterSel) return;
+  state.rosterSel.person = personId;
+  for (const tr of document.querySelectorAll("#view tr[data-person]")) {
+    tr.classList.toggle("sel", tr.dataset.person === personId);
+    if (tr.dataset.person === personId) tr.scrollIntoView({ block: "nearest" });
+  }
+}
+
+const KEY_VALUES = { 1: "++", 2: "+", 3: "o", 4: "-", 5: "--" };
+
+/// Tastenkürzel in der Stunde. Greift nicht, solange ein Eingabefeld oder Dialog offen ist.
+document.addEventListener("keydown", (k) => {
+  const ctx = state.rosterCtx;
+  if (!ctx || state.privacy || $("#dlg").open || k.ctrlKey || k.altKey || k.metaKey) return;
+  if (!document.querySelector("#view tr[data-person]")) return;
+  if (k.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const list = ctx.entries;
+  const cur = list.findIndex((e) => e.person_id === state.rosterSel?.person);
+  const e = list[cur];
+  if (k.key === "ArrowDown" || k.key === "ArrowUp") {
+    k.preventDefault();
+    const step = k.key === "ArrowDown" ? 1 : -1;
+    const i = cur < 0 ? 0 : Math.min(list.length - 1, Math.max(0, cur + step));
+    if (list[i]) selectRosterPerson(list[i].person_id);
+    return;
+  }
+  if (!e) return;
+  const value = KEY_VALUES[k.key] ?? (k.key === "0" || k.key === "Delete" || k.key === "Backspace" ? null : undefined);
+  if (value !== undefined) {
+    k.preventDefault();
+    if (value && e.attendance === "absent") return toast("Wer fehlt, bekommt keinen Eindruck.");
+    if (!value && !e.impression) return;
+    const next = value ? nextRosterPerson(list.map((x) => (x === e ? { ...x, impression: value } : x)), e.person_id) : null;
+    guarded(() => call("set_impression", { lesson_id: ctx.lesson, person_id: e.person_id, value, comment: null }), () => {
+      if (next) state.rosterSel.person = next;
+      return render();
+    });
+    return;
+  }
+  if (k.key === "Enter") {
+    k.preventDefault();
+    if (!e.impression) return toast("Ein Kommentar gehört zu einem Eindruck – erst einen Wert setzen (1–5).");
+    rosterCommentDialog(ctx.lesson, e);
+  }
+});
+
+async function rosterCommentDialog(lessonId, e) {
+  const input = el("input", { type: "text", value: e.comment, placeholder: "Kommentar", style: "width: 100%" });
+  const save = () => guarded(() => call("set_impression", { lesson_id: lessonId, person_id: e.person_id, value: e.impression, comment: input.value.trim() }),
+    () => { $("#dlg").close(); return render(); });
+  input.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); save(); } });
+  const chips = await snippetChips(input);
+  openDialog(
+    el("h3", {}, `${e.first_name} ${e.last_name} · ${minus(e.impression)}`),
+    input,
+    chips,
+    el("p", { class: "muted small" }, "Enter speichert, Esc schließt ohne Änderung. Leeres Feld löscht den Kommentar. Textbausteine hängen sich an; ändern in den Einstellungen."),
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: save }, "Speichern"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
+  input.focus();
 }
 
 // ------------------------------------------------------------ Fehlzeiten entschuldigen
@@ -377,6 +501,8 @@ const SETTINGS_PAGES = {
   notes: "Thema und Kursbuch",
   legal: "Rechtsgrundlagen",
   sync: "Abgleich mit dem iPad",
+  trash: "Papierkorb",
+  snippets: "Textbausteine",
 };
 /// Unterseiten von „Schuljahr einrichten“ führen dorthin zurück
 const SETTINGS_PARENT = { calendar: "setup", periods: "setup", webuntis: "setup", colors: "setup" };
@@ -409,6 +535,8 @@ async function renderSettings() {
   if (page === "setup") return renderSchoolSetup();
   if (page === "notes") return renderNotes();
   if (page === "legal") return renderLegal();
+  if (page === "trash") return renderTrash();
+  if (page === "snippets") return renderSnippets();
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -455,6 +583,8 @@ async function renderSettings() {
     groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Unterricht und Ansicht"),
       el("label", { class: "setrow static" }, el("span", {}, "Startansicht"), start),
       settingsRow("Thema und Kursbuch", o.settings.notes_folder ? "Ordner gewählt" : "Obsidian-Ordner", "notes"),
+      settingsRow("Textbausteine für Kommentare", "", "snippets"),
+      o.demo ? null : settingsRow("Papierkorb", "", "trash"),
       startHint,
       el("p", { class: "muted small" }, "Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")));
 
@@ -471,6 +601,8 @@ async function renderSettings() {
     settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
     settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
     settingsRow("Rechtsgrundlagen", "", "legal"),
+    el("div", { class: "setrow static" }, await pseudonymSwitch()),
+    el("p", { class: "muted small" }, "Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen. Die Liste erscheint im Kurs unter „Mehr …“."),
     el("p", { class: "muted small" }, "Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")));
 
   // 5. Selten
@@ -715,7 +847,10 @@ async function renderToday() {
   const dl = state.privacy ? null : await deadlinesLine();
   if (dl) parts.push(dl);
   parts.push(el("div", { class: "item" },
-    lessons.length ? lessons.map((l) => el("button", { class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); } },
+    lessons.length ? lessons.map((l) => el("button", {
+      class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); },
+      oncontextmenu: (e) => lessonMenu(e, l, () => { state.lesson = l.id; render(); }),
+    },
       el("span", { class: "per mono" }, periodsLabel(l.periods)),
       el("span", { class: "what" },
         el("strong", {}, subjectDot(l.course_label), l.course_label),
@@ -723,8 +858,66 @@ async function renderToday() {
         l.topic ? el("span", { class: "small topic" }, l.topic) : null),
       markers(l),
       l.status !== "planned" ? el("span", { class: "neg small" }, [STATUS_DE[l.status] ?? l.status, l.status_note].filter(Boolean).join(" · ")) : null))
-      : el("p", { class: "muted" }, "An diesem Tag hast du keinen Unterricht.")));
+      : el("p", { class: "muted" }, "An diesem Tag hast du keinen Unterricht."),
+    lessons.length ? el("p", { class: "muted small" }, "Rechtsklick auf eine Stunde: entfällt, Thema, nichts einzutragen.") : null));
   $("#view").replaceChildren(el("div", { class: "list" }, parts));
+}
+
+// ------------------------------------------------------------ Schnellaktionen an einer Stunde (Rechtsklick)
+
+function closeLessonMenu() {
+  document.querySelector(".ctxmenu")?.remove();
+}
+document.addEventListener("click", closeLessonMenu);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLessonMenu(); });
+window.addEventListener("blur", closeLessonMenu);
+
+/// Menü wie am iPad (langer Druck): öffnen, entfällt/zurücknehmen, Sonderform, Thema, leer lassen, nichts einzutragen.
+function lessonMenu(ev, l, open) {
+  ev.preventDefault();
+  closeLessonMenu();
+  const done = () => { refreshOpenCount(); return render(); };
+  const act = (fn) => () => { closeLessonMenu(); guarded(fn, done); };
+  const past = l.date <= isoToday();
+  const items = [["Stunde öffnen", () => { closeLessonMenu(); open(); }]];
+  if (l.status === "cancelled") {
+    items.push(["Entfall zurücknehmen", act(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }))]);
+  } else {
+    items.push(["Fällt aus …", () => { closeLessonMenu(); lessonTextDialog(l, "cancel"); }]);
+    items.push(l.status === "special"
+      ? ["Normale Stunde", act(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }))]
+      : ["Sonderform (Exkursion, Klausur …)", act(() => call("set_lesson_status", { lesson_id: l.id, status: "special", note: "Sonderform" }))]);
+    items.push([l.topic ? "Thema ändern …" : "Thema eintragen …", () => { closeLessonMenu(); lessonTextDialog(l, "topic"); }]);
+    if (!l.topic && past) items.push(["Thema leer lassen", act(() => call("set_no_topic", { lesson_id: l.id, on: true, today: isoToday() }))]);
+    if (past && !l.impressions && !l.absent) items.push(["Nichts einzutragen", act(() => call("set_nothing_to_record", { lesson_id: l.id, on: true, today: isoToday() }))]);
+  }
+  const menu = el("div", { class: "ctxmenu", role: "menu" },
+    el("div", { class: "muted small ctxhead" }, `${l.course_label} · ${dateDe(l.date)} ${l.start}`),
+    items.map(([t, f]) => el("button", { role: "menuitem", onclick: (e) => { e.stopPropagation(); f(); } }, t)));
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(ev.clientX, window.innerWidth - r.width - 8)}px`;
+  menu.style.top = `${Math.min(ev.clientY, window.innerHeight - r.height - 8)}px`;
+  menu.querySelector("button")?.focus();
+}
+
+/// Grund für den Entfall oder Thema der Stunde.
+function lessonTextDialog(l, kind) {
+  const topic = kind === "topic";
+  const input = el("input", { type: "text", value: topic ? l.topic : "", placeholder: topic ? "Thema" : "Grund (optional)", style: "width: 100%" });
+  const save = () => guarded(() => topic
+    ? call("set_topic", { lesson_id: l.id, topic: input.value })
+    : call("set_lesson_status", { lesson_id: l.id, status: "cancelled", note: input.value.trim() || null }),
+  () => { $("#dlg").close(); refreshOpenCount(); return render(); });
+  input.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); save(); } });
+  openDialog(
+    el("h3", {}, topic ? "Thema der Stunde" : "Stunde fällt aus"),
+    el("p", { class: "muted small" }, `${l.course_label} · ${dateDe(l.date)} · ${l.start}–${l.end}`),
+    input,
+    el("div", { class: "row" },
+      el("button", { class: topic ? "primary" : "danger", onclick: save }, topic ? "Sichern" : "Entfällt"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
+  input.focus();
 }
 
 /// Woche im Untis-Raster wie am iPad: Spalten Mo–Fr, Höhe nach Uhrzeit, entfallene gestrichelt.
@@ -784,6 +977,7 @@ async function renderWeek() {
       style: `--c: ${colorFor(l.course_label) ?? "var(--accent)"}; top: ${top}px; height: ${h}px; left: calc(${AXIS}px + ${col} * ${l.wd} + ${col} / ${count} * ${lane} + 3px); width: calc(${col} / ${count} - 6px)`,
       title: `${l.course_label} · ${l.start}–${l.end} · ${l.room}${l.topic ? " · " + l.topic : ""}`,
       onclick: () => { state.day = days[l.wd]; state.lesson = l.id; render(); },
+      oncontextmenu: (e) => lessonMenu(e, l, () => { state.day = days[l.wd]; state.lesson = l.id; render(); }),
     }, el("strong", {}, l.course_label), sub ? el("span", { class: "sub" }, sub) : null, l.room ? el("span", { class: "room" }, l.room) : null));
   }
   parts.push(grid);

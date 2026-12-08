@@ -23,6 +23,8 @@ struct TimetableGridView: View {
     /// Überschriften der fünf Tage (z. B. „Mo. 30.11.“); sonst nur Wochentage
     var dayTitles: [String]? = nil
     var onTap: ((GridEntry) -> Void)?
+    /// Menü bei langem Druck auf einen Eintrag (z. B. Schnellaktionen der Stunde)
+    var menu: ((GridEntry) -> AnyView)? = nil
 
     private let days: [UInt8] = [0, 1, 2, 3, 4]
     private let perMinute: CGFloat = 1.25
@@ -107,6 +109,7 @@ struct TimetableGridView: View {
                         .frame(width: w - 6, height: h - 3)
                         .offset(x: axisWidth + CGFloat(e.weekday) * colWidth + CGFloat(lane) * w + 3, y: y + 1)
                         .onTapGesture { onTap?(e) }
+                        .contextMenu { if let menu { menu(e) } }
                 }
             }
         }

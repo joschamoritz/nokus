@@ -25,6 +25,12 @@ struct MainView: View {
             List(selection: $selection) {
                 Section("Heute") {
                     Label("Stunden", systemImage: "calendar").tag(Item.today)
+                    // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
+                    if model.openCount > 0 {
+                        Label("Offen", systemImage: "checklist")
+                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
+                            .tag(Item.open)
+                    }
                 }
                 Section("Kurse") {
                     ForEach(model.sortedCourses, id: \.id) { c in
@@ -40,12 +46,6 @@ struct MainView: View {
                     }
                 }
                 Section {
-                    // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
-                    if model.openCount > 0 {
-                        Label("Offen", systemImage: "checklist")
-                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
-                            .tag(Item.open)
-                    }
                     Label("Einstellungen", systemImage: "gearshape").tag(Item.settings)
                 }
             }
@@ -159,6 +159,7 @@ private struct TodayView: View {
     @AppStorage("todayMode") private var mode = "day"
     @State private var openLesson: String?
     @State private var monitor = PrivacyMonitor()
+    @State private var prompt: LessonPrompt?
 
     private var privacyOn: Bool { model.privacyManual || monitor.screenShared }
 
@@ -176,11 +177,12 @@ private struct TodayView: View {
                 .background(Color(white: 0.15))
             }
             if mode == "week" {
-                WeekView(model: model, day: $day, privacy: privacyOn) { openLesson = $0 }
+                WeekView(model: model, day: $day, privacy: privacyOn, open: { openLesson = $0 }, ask: { prompt = $0 })
             } else {
                 dayList
             }
         }
+        .lessonPrompts(model: model, prompt: $prompt)
         .navigationDestination(item: $openLesson) { id in
             LessonView(app: model, lessonId: id)
                 // In der Stunde die Seitenleiste ausblenden, damit nichts verdeckt wird
@@ -309,6 +311,10 @@ private struct TodayView: View {
                     }
                     }
                     .foregroundStyle(.primary)
+                    // Langer Druck: Schnellaktionen (entfällt, Thema …)
+                    .contextMenu {
+                        LessonQuickMenu(model: model, lesson: l, open: { openLesson = l.id }, ask: { prompt = $0 })
+                    }
                 }
             }
         }
@@ -333,6 +339,7 @@ private struct WeekView: View {
     @Binding var day: Date
     let privacy: Bool
     let open: (String) -> Void
+    let ask: (LessonPrompt) -> Void
 
     private var monday: Date {
         var cal = Calendar(identifier: .iso8601)
@@ -364,7 +371,14 @@ private struct WeekView: View {
                                        description: Text("Ferien, Feiertage oder noch kein Stundenplan."))
                     .padding(.top, 60)
             } else {
-                TimetableGridView(entries: entries, dayTitles: titles) { open($0.id) }
+                TimetableGridView(entries: entries, dayTitles: titles, onTap: { open($0.id) },
+                                  menu: { e in
+                                      AnyView(Group {
+                                          if let l = lessons.first(where: { $0.id == e.id }) {
+                                              LessonQuickMenu(model: model, lesson: l, open: { open(l.id) }, ask: ask)
+                                          }
+                                      })
+                                  })
                     .padding()
             }
             syncLine

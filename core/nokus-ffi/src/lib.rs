@@ -89,6 +89,14 @@ fn id(s: &str) -> Result<Uuid, NokusError> {
     Uuid::parse_str(s).map_err(|_| invalid("Ungültige ID."))
 }
 
+/// Farbe aus einer Liste (Id, Index) holen, -1 = keine.
+fn color_of(list: &[(Uuid, i64)], key: Uuid) -> i64 {
+    list.iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, c)| *c)
+        .unwrap_or(-1)
+}
+
 fn weekday(n: u8) -> Result<Weekday, NokusError> {
     if n > 6 {
         return Err(invalid("Ungültiger Wochentag."));
@@ -323,24 +331,66 @@ pub fn preview_timetable(
             "Im Kalender wurden ab diesem Datum keine Unterrichtstermine gefunden.",
         ));
     }
-    Ok(candidates
+    Ok(candidates.into_iter().map(slot_proposal).collect())
+}
+
+fn slot_proposal(c: import::SlotCandidate) -> SlotProposal {
+    SlotProposal {
+        summary: c.summary,
+        class_name: c.class_name,
+        subject: c.subject,
+        course_label: c.course_label,
+        skip_reason: c.skip_reason,
+        room: c.location,
+        weekday: c.weekday.number_days_from_monday(),
+        start: hm(&c.start),
+        end: hm(&c.end),
+        periods: c.periods.into_iter().map(u32::from).collect(),
+        pattern: pattern_str(c.pattern),
+        occurrences: c.occurrences as u32,
+        notes: c.notes,
+    }
+}
+
+/// Erkanntes Textstück eines Screenshots; Lage relativ zum Bild (0…1, Ursprung oben links).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct TextBoxInput {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Vorschau: Stundenplan aus einem Screenshot der Wochenansicht (Texterkennung am Gerät).
+/// `known_labels`: vorhandene Lerngruppen, deren Namen bei passender Klasse und Fach übernommen
+/// werden. `fill_down`: Text steht nur in der ersten Stunde eines Blocks (Doppelstunden).
+#[uniffi::export]
+pub fn preview_timetable_screenshot(
+    boxes: Vec<TextBoxInput>,
+    known_labels: Vec<String>,
+    valid_from: String,
+    fill_down: bool,
+) -> Result<Vec<SlotProposal>, NokusError> {
+    let boxes: Vec<nokus_core::screenshot::TextBox> = boxes
         .into_iter()
-        .map(|c| SlotProposal {
-            summary: c.summary,
-            class_name: c.class_name,
-            subject: c.subject,
-            course_label: c.course_label,
-            skip_reason: c.skip_reason,
-            room: c.location,
-            weekday: c.weekday.number_days_from_monday(),
-            start: hm(&c.start),
-            end: hm(&c.end),
-            periods: c.periods.into_iter().map(u32::from).collect(),
-            pattern: pattern_str(c.pattern),
-            occurrences: c.occurrences as u32,
-            notes: c.notes,
+        .map(|b| nokus_core::screenshot::TextBox {
+            text: b.text,
+            x: b.x,
+            y: b.y,
+            w: b.w,
+            h: b.h,
         })
-        .collect())
+        .collect();
+    let slots = nokus_core::screenshot::slots_from_screenshot(
+        &boxes,
+        &BellSchedule::asgsg(),
+        &known_labels,
+        date(&valid_from)?,
+        fill_down,
+    )
+    .map_err(|e| invalid(&e))?;
+    Ok(slots.into_iter().map(slot_proposal).collect())
 }
 
 /// Vorschau einer Noten42-Datei (ohne Geburtsdatum, E-Mails oder Noten).
@@ -1104,6 +1154,8 @@ pub struct GradeNodeInfo {
     /// Gewicht durch Vorschrift festgelegt
     pub locked: bool,
     pub position: u32,
+    /// eigene Farbe (Index der Palette, -1 = keine)
+    pub color: i64,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1115,6 +1167,10 @@ pub struct AssessmentInfo {
     /// "grades_tendency", "points", "percent"
     pub scale: String,
     pub counts: bool,
+    /// eigene Farbe (-1 = die des Bereichs)
+    pub color: i64,
+    /// angezeigte Farbe: eigene oder geerbte (-1 = keine)
+    pub shown_color: i64,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1261,6 +1317,7 @@ impl NokusStore {
                     .into(),
                     locked: n.locked,
                     position: n.position,
+                    color: color_of(&b.colors.nodes, n.id),
                 })
                 .collect(),
             assessments: b
@@ -1273,6 +1330,8 @@ impl NokusStore {
                     date: d.to_string(),
                     scale: a.scale.as_str().into(),
                     counts: a.counts,
+                    color: color_of(&b.colors.assessments, a.id),
+                    shown_color: color_of(&b.colors.columns, a.id),
                 })
                 .collect(),
             rows: b
@@ -1371,6 +1430,22 @@ impl NokusStore {
 
     pub fn delete_assessment(&self, assessment_id: String) -> Result<(), NokusError> {
         Ok(self.lock()?.delete_assessment(id(&assessment_id)?)?)
+    }
+
+    /// Farbe einer Leistung (Index der Palette 0–7, `None` = die des Bereichs).
+    pub fn set_assessment_color(
+        &self,
+        assessment_id: String,
+        color: Option<i64>,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_assessment_color(id(&assessment_id)?, color)?)
+    }
+
+    /// Farbe eines Bereichs als Vorgabe für seine Leistungen (`None` = keine).
+    pub fn set_node_color(&self, node_id: String, color: Option<i64>) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_node_color(id(&node_id)?, color)?)
     }
 
     /// Wert setzen; `status`: "value", "makeup_pending" (nachschreiben), "exempt" (befreit).
@@ -1986,8 +2061,33 @@ pub struct OpenLessonInfo {
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct FollowUpInfo {
+    pub note_id: String,
+    pub course_id: String,
+    pub course_label: String,
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub date: String,
+    pub follow_up: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct OverdueChecklistInfo {
+    pub checklist_id: String,
+    pub course_id: String,
+    pub course_label: String,
+    pub label: String,
+    pub due: String,
+    pub missing: Vec<MakeupPersonInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct OpenOverviewInfo {
     pub deadlines: Vec<DeadlineInfo>,
+    pub follow_ups: Vec<FollowUpInfo>,
+    pub checklists: Vec<OverdueChecklistInfo>,
     pub closing: Vec<ClosingCourseInfo>,
     pub makeups: Vec<MakeupGroupInfo>,
     pub unrecorded: Vec<OpenLessonInfo>,
@@ -2025,7 +2125,42 @@ impl NokusStore {
                 .into_iter()
                 .map(|i| deadline_info(i, t))
                 .collect(),
+            follow_ups: o
+                .follow_ups
+                .into_iter()
+                .map(|f| FollowUpInfo {
+                    note_id: f.note.to_string(),
+                    course_id: f.course.to_string(),
+                    course_label: f.course_label,
+                    person_id: f.person.to_string(),
+                    last_name: f.last_name,
+                    first_name: f.first_name,
+                    date: f.date.to_string(),
+                    follow_up: f.follow_up.to_string(),
+                    text: f.text,
+                })
+                .collect(),
             closing: o.closing.into_iter().map(Into::into).collect(),
+            checklists: o
+                .checklists
+                .into_iter()
+                .map(|c| OverdueChecklistInfo {
+                    checklist_id: c.checklist.to_string(),
+                    course_id: c.course.to_string(),
+                    course_label: c.course_label,
+                    label: c.label,
+                    due: c.due.to_string(),
+                    missing: c
+                        .missing
+                        .into_iter()
+                        .map(|(p, last_name, first_name)| MakeupPersonInfo {
+                            person_id: p.to_string(),
+                            last_name,
+                            first_name,
+                        })
+                        .collect(),
+                })
+                .collect(),
             makeups: o
                 .makeups
                 .into_iter()
@@ -2064,6 +2199,18 @@ impl NokusStore {
         Ok(self
             .lock()?
             .set_nothing_to_record(id(&lesson_id)?, on, date(&today)?)?)
+    }
+
+    /// „Thema bleibt leer“ an einer Stunde setzen oder entfernen (Kursbuch fehlt nicht).
+    pub fn set_no_topic(
+        &self,
+        lesson_id: String,
+        on: bool,
+        today: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_no_topic(id(&lesson_id)?, on, date(&today)?)?)
     }
 
     /// Thema einer Stunde von Hand (leer = entfernen).
@@ -2384,6 +2531,8 @@ pub struct PersonReportInfo {
     pub warnings: Vec<String>,
     /// Gesprächsnotizen, neueste zuerst
     pub notes: Vec<PersonNoteInfo>,
+    /// Häkchen, z. B. „Einverständnis zurück: 08.12.2026“
+    pub checks: Vec<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -2391,6 +2540,8 @@ pub struct PersonNoteInfo {
     pub id: String,
     pub date: String,
     pub text: String,
+    /// Wiedervorlage (leer = keine)
+    pub follow_up: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -2450,6 +2601,7 @@ fn note_info(n: nokus_core::profile::PersonNote) -> PersonNoteInfo {
         id: n.id.to_string(),
         date: n.date.to_string(),
         text: n.text,
+        follow_up: n.follow_up.map(|x| x.to_string()).unwrap_or_default(),
     }
 }
 
@@ -2581,6 +2733,13 @@ impl NokusStore {
             year_grade: r.year_grade,
             warnings: r.warnings.into_iter().map(warning_text).collect(),
             notes: r.notes.into_iter().map(note_info).collect(),
+            checks: r
+                .checks
+                .into_iter()
+                .map(|(l, on)| {
+                    format!("{l}: {:02}.{:02}.{}", on.day(), on.month() as u8, on.year())
+                })
+                .collect(),
         })
     }
 
@@ -2657,6 +2816,190 @@ impl NokusStore {
 
     pub fn delete_person_note(&self, note_id: String) -> Result<(), NokusError> {
         Ok(self.lock()?.delete_person_note(id(&note_id)?)?)
+    }
+
+    /// Wiedervorlage einer Notiz setzen (`day` = Tag, ab dem sie unter „Offen“ steht) oder
+    /// entfernen (`None` = erledigt).
+    pub fn set_note_follow_up(
+        &self,
+        note_id: String,
+        day: Option<String>,
+    ) -> Result<(), NokusError> {
+        let day = match day.filter(|s| !s.is_empty()) {
+            Some(s) => Some(date(&s)?),
+            None => None,
+        };
+        Ok(self.lock()?.set_note_follow_up(id(&note_id)?, day)?)
+    }
+}
+
+// ---------------------------------------------------------------- Häkchen-Listen
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ChecklistInfo {
+    pub id: String,
+    pub label: String,
+    /// Frist (leer = keine)
+    pub due: String,
+    pub done: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CheckRowInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// je Liste: Tag des Häkchens oder leer
+    pub marks: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CheckBoardInfo {
+    pub lists: Vec<ChecklistInfo>,
+    pub rows: Vec<CheckRowInfo>,
+}
+
+fn opt_day(s: Option<String>) -> Result<Option<Date>, NokusError> {
+    match s.filter(|x| !x.is_empty()) {
+        Some(x) => Ok(Some(date(&x)?)),
+        None => Ok(None),
+    }
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Häkchen-Listen einer Lerngruppe mit den aktuellen Mitgliedern.
+    pub fn check_board(
+        &self,
+        course_id: String,
+        today: String,
+    ) -> Result<CheckBoardInfo, NokusError> {
+        let b = self.lock()?.check_board(id(&course_id)?, date(&today)?)?;
+        Ok(CheckBoardInfo {
+            lists: b
+                .lists
+                .into_iter()
+                .map(|l| ChecklistInfo {
+                    id: l.id.to_string(),
+                    label: l.label,
+                    due: l.due.map(|x| x.to_string()).unwrap_or_default(),
+                    done: l.done,
+                    total: l.total,
+                })
+                .collect(),
+            rows: b
+                .rows
+                .into_iter()
+                .map(|r| CheckRowInfo {
+                    person_id: r.person.to_string(),
+                    last_name: r.last_name,
+                    first_name: r.first_name,
+                    marks: r
+                        .marks
+                        .into_iter()
+                        .map(|m| m.map(|x| x.to_string()).unwrap_or_default())
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+
+    pub fn add_checklist(
+        &self,
+        course_id: String,
+        label: String,
+        due: Option<String>,
+    ) -> Result<String, NokusError> {
+        Ok(self
+            .lock()?
+            .add_checklist(id(&course_id)?, &label, opt_day(due)?)?
+            .to_string())
+    }
+
+    pub fn update_checklist(
+        &self,
+        checklist_id: String,
+        label: String,
+        due: Option<String>,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .update_checklist(id(&checklist_id)?, &label, opt_day(due)?)?)
+    }
+
+    pub fn delete_checklist(&self, checklist_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_checklist(id(&checklist_id)?)?)
+    }
+
+    pub fn set_check(
+        &self,
+        checklist_id: String,
+        person_id: String,
+        on: bool,
+        today: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_check(id(&checklist_id)?, id(&person_id)?, on, date(&today)?)?)
+    }
+
+    /// Alle aktuellen Mitglieder abhaken; gibt die Zahl der neuen Häkchen zurück.
+    pub fn check_all(&self, checklist_id: String, today: String) -> Result<u32, NokusError> {
+        Ok(self.lock()?.check_all(id(&checklist_id)?, date(&today)?)?)
+    }
+}
+
+// ---------------------------------------------------------------- Papierkorb und Textbausteine
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct TrashInfo {
+    pub id: String,
+    /// `assessment` oder `person_note`
+    pub kind: String,
+    pub label: String,
+    pub deleted_on: String,
+    pub days_left: u32,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Papierkorb (nur dieses Gerät): gelöschte Leistungen und Notizen der letzten 30 Tage.
+    pub fn trash_list(&self) -> Result<Vec<TrashInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .trash_list()?
+            .into_iter()
+            .map(|t| TrashInfo {
+                id: t.id.to_string(),
+                kind: t.kind,
+                label: t.label,
+                deleted_on: t.deleted_on.to_string(),
+                days_left: t.days_left,
+            })
+            .collect())
+    }
+
+    pub fn restore_trash(&self, trash_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.restore_trash(id(&trash_id)?)?)
+    }
+
+    pub fn delete_trash(&self, trash_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_trash(id(&trash_id)?)?)
+    }
+
+    pub fn empty_trash(&self) -> Result<(), NokusError> {
+        Ok(self.lock()?.empty_trash()?)
+    }
+
+    /// Textbausteine für Kommentare (abgeglichen).
+    pub fn snippets(&self) -> Result<Vec<String>, NokusError> {
+        Ok(self.lock()?.snippets()?)
+    }
+
+    /// Textbausteine speichern; `reset` stellt die Vorgabe wieder her.
+    pub fn set_snippets(&self, list: Vec<String>, reset: bool) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_snippets(&list, reset)?)
     }
 }
 
@@ -2917,6 +3260,20 @@ pub struct SelfDocInfo {
     pub subtitle: String,
     pub sections: Vec<DocSectionInfo>,
     pub footer: String,
+    /// Geräte mit den Einstellungs-Schlüsseln für Eigentum und Bezeichnung (dieses zuerst)
+    pub devices: Vec<DocDeviceInfo>,
+}
+
+/// Gerät in Abschnitt 6; `owner` ist `privat`, `dienstlich` oder leer. Gesetzt wird über
+/// `set_setting(owner_key | name_key, …)`; Lehrkraft, Schule, Ort über `selfdoc_teacher`,
+/// `selfdoc_school`, `selfdoc_place`.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DocDeviceInfo {
+    pub label: String,
+    pub owner_key: String,
+    pub owner: String,
+    pub name_key: String,
+    pub name: String,
 }
 
 #[uniffi::export]
@@ -2944,6 +3301,17 @@ impl NokusStore {
             title: d.title,
             subtitle: d.subtitle,
             footer: d.footer,
+            devices: d
+                .devices
+                .into_iter()
+                .map(|v| DocDeviceInfo {
+                    label: v.label,
+                    owner_key: v.owner_key,
+                    owner: v.owner,
+                    name_key: v.name_key,
+                    name: v.name,
+                })
+                .collect(),
             sections: d
                 .sections
                 .into_iter()
@@ -2959,6 +3327,188 @@ impl NokusStore {
                         .collect(),
                 })
                 .collect(),
+        })
+    }
+}
+
+// ---------------------------------------------------------------- Dauerkürzel
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CodeEntryInfo {
+    pub person_id: String,
+    pub membership_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// „K07“, leer ohne Kürzel
+    pub code: String,
+    /// „9b_K07“, leer ohne Kürzel
+    pub long: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CodeListInfo {
+    pub course_id: String,
+    pub course_label: String,
+    pub prefix: String,
+    pub high: u32,
+    pub entries: Vec<CodeEntryInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CodeImportRowInfo {
+    pub line: u32,
+    pub text: String,
+    pub code: String,
+    pub person_id: Option<String>,
+    pub last_name: String,
+    pub first_name: String,
+    /// leer = wird übernommen
+    pub problem: String,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Modul „Pseudonyme für Korrekturen“ (Standard aus).
+    pub fn pseudonyms_on(&self) -> Result<bool, NokusError> {
+        Ok(self.lock()?.pseudonyms_on()?)
+    }
+
+    pub fn set_pseudonyms_on(&self, on: bool) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_pseudonyms_on(on)?)
+    }
+
+    pub fn course_codes(
+        &self,
+        course_id: String,
+        today: String,
+    ) -> Result<CodeListInfo, NokusError> {
+        let l = self.lock()?.course_codes(id(&course_id)?, date(&today)?)?;
+        Ok(CodeListInfo {
+            course_id: l.course.to_string(),
+            course_label: l.course_label,
+            prefix: l.prefix,
+            high: l.high,
+            entries: l
+                .entries
+                .into_iter()
+                .map(|e| CodeEntryInfo {
+                    person_id: e.person.to_string(),
+                    membership_id: e.membership.to_string(),
+                    last_name: e.last_name,
+                    first_name: e.first_name,
+                    code: e.code,
+                    long: e.long,
+                    active: e.active,
+                })
+                .collect(),
+        })
+    }
+
+    /// Vergibt Kürzel an alle derzeitigen Mitglieder ohne (alphabetisch nach Nachname, nächste
+    /// nie benutzte Nummer).
+    pub fn assign_codes(&self, course_id: String, today: String) -> Result<u32, NokusError> {
+        Ok(self.lock()?.assign_codes(id(&course_id)?, date(&today)?)?)
+    }
+
+    pub fn set_code_prefix(&self, course_id: String, prefix: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_code_prefix(id(&course_id)?, &prefix)?)
+    }
+
+    pub fn preview_code_import(
+        &self,
+        course_id: String,
+        text: String,
+        today: String,
+    ) -> Result<Vec<CodeImportRowInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .preview_code_import(id(&course_id)?, &text, date(&today)?)?
+            .into_iter()
+            .map(|r| CodeImportRowInfo {
+                line: r.line,
+                text: r.text,
+                code: r.code,
+                person_id: r.person.map(|p| p.to_string()),
+                last_name: r.last_name,
+                first_name: r.first_name,
+                problem: r.problem,
+            })
+            .collect())
+    }
+
+    /// Übernimmt die Zeilen ohne Problem; Rückgabe = Zahl übernommener Kürzel.
+    pub fn apply_code_import(
+        &self,
+        course_id: String,
+        text: String,
+        today: String,
+    ) -> Result<u32, NokusError> {
+        Ok(self
+            .lock()?
+            .apply_code_import(id(&course_id)?, &text, date(&today)?)?)
+    }
+}
+
+// ---------------------------------------------------------------- Lerngruppe fortführen
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ContinuationInfo {
+    pub course_id: String,
+    pub label: String,
+    pub school_year_label: String,
+    pub members: u32,
+    /// Vorschlag, z. B. „10b Deutsch“
+    pub suggestion: String,
+    /// schon fortgeführt als …, sonst leer
+    pub continued_to: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct ContinuationResult {
+    pub course_id: String,
+    pub added: u32,
+}
+
+#[uniffi::export]
+impl NokusStore {
+    /// Lerngruppen des Vorjahres, die sich ins Schuljahr `school_year_id` fortführen lassen.
+    pub fn continuation_candidates(
+        &self,
+        school_year_id: String,
+    ) -> Result<Vec<ContinuationInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .continuation_candidates(id(&school_year_id)?)?
+            .into_iter()
+            .map(|c| ContinuationInfo {
+                course_id: c.course.to_string(),
+                label: c.label,
+                school_year_label: c.school_year_label,
+                members: c.members,
+                suggestion: c.suggestion,
+                continued_to: c.continued_to,
+            })
+            .collect())
+    }
+
+    /// Führt eine Lerngruppe mit ihren Personen und Dauerkürzeln im neuen Schuljahr fort.
+    pub fn continue_course(
+        &self,
+        course_id: String,
+        school_year_id: String,
+        label: String,
+        valid_from: String,
+    ) -> Result<ContinuationResult, NokusError> {
+        let (c, added) = self.lock()?.continue_course(
+            id(&course_id)?,
+            id(&school_year_id)?,
+            &label,
+            date(&valid_from)?,
+        )?;
+        Ok(ContinuationResult {
+            course_id: c.to_string(),
+            added,
         })
     }
 }

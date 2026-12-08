@@ -1,6 +1,6 @@
 // NoKuS Desktop – „Offen“ (20 Konzept/Offen.md) mit der Abschluss-Prüfliste
-// (20 Konzept/Abschluss-Prüfliste.md). Abschnitte in fester Reihenfolge: Fristen ·
-// Halbjahresabschluss · Nachschreiben · Stunden ohne Eintrag · Kursbuch fehlt.
+// (20 Konzept/Abschluss-Prüfliste.md). Abschnitte in fester Reihenfolge: Fristen · Wiedervorlage ·
+// Halbjahresabschluss · Nachschreiben · Häkchen · Stunden ohne Eintrag · Kursbuch fehlt.
 // Alles kommt aus dem Kern (open_overview / closing_check), hier wird nur angezeigt.
 "use strict";
 
@@ -57,16 +57,19 @@ async function renderOpen() {
   const allDeadlines = o.deadlines.length ? await call("deadlines", { school_year_id: yearId(), today: isoToday() }) : [];
   $("#view").replaceChildren(el("div", { class: "list" },
     allDeadlines.length ? [el("div", { class: "seclabel" }, "Fristen"), ...deadlineBlocks(allDeadlines, again)] : null,
+    o.follow_ups.length ? [el("div", { class: "seclabel" }, "Wiedervorlage"), followUpBlock(o.follow_ups, again)] : null,
     o.closing.length ? [el("div", { class: "seclabel" }, "Halbjahresabschluss"),
       ...o.closing.map((c) => closingBlock(c, `${c.course_label} · ${c.half}. Halbjahr`))] : null,
     o.makeups.length ? [el("div", { class: "seclabel" }, "Nachschreiben"), ...o.makeups.map(makeupBlock)] : null,
+    o.checklists.length ? [el("div", { class: "seclabel" }, "Häkchen"), ...o.checklists.map((l) => checklistBlock(l, again))] : null,
     o.unrecorded.length ? [el("div", { class: "seclabel" }, "Stunden ohne Eintrag"),
       el("div", { class: "item" }, o.unrecorded.map((l) => lessonRow(l,
         el("button", { onclick: () => guarded(() => call("set_nothing_to_record", { lesson_id: l.lesson_id, on: true, today: isoToday() }), again) }, "Nichts einzutragen"))),
         el("p", { class: "muted small" }, "Stunden der letzten sieben Tage ohne Eindruck, Fehlen oder Vermerk. NoKuS speichert nur Abweichungen – war nichts Besonderes, hake die Stunde ab."))] : null,
     o.course_book.length ? [el("div", { class: "seclabel" }, "Kursbuch fehlt"),
-      el("div", { class: "item" }, o.course_book.map((l) => lessonRow(l, topicInput(l.lesson_id, "", again))),
-        el("p", { class: "muted small" }, "Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen."))] : null,
+      el("div", { class: "item" }, o.course_book.map((l) => lessonRow(l, [topicInput(l.lesson_id, "", again),
+        el("button", { title: "Stunde ohne Thema abhaken, z. B. Klassenarbeit oder Vertretung", onclick: () => guarded(() => call("set_no_topic", { lesson_id: l.lesson_id, on: true, today: isoToday() }), again) }, "Leer lassen")])),
+        el("p", { class: "muted small" }, "Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen. „Leer lassen“ hakt eine Stunde ohne Thema ab."))] : null,
     el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")));
 }
 
@@ -94,6 +97,33 @@ function deadlineBlocks(items, after) {
           : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), after) }, "erledigt"))),
       el("div", { class: "muted small" }, `NRW · ${first.norm} · NoKuS vermerkt nur, dass du gehandelt hast – den Brief schreibst du selbst.`));
   });
+}
+
+/// Fällige Wiedervorlagen aus Gesprächsnotizen: Notiz lesen, Profil öffnen, erledigt.
+function followUpBlock(items, after) {
+  return el("div", { class: "item" },
+    items.map((f) => el("div", { class: "row person followup" },
+      el("span", {},
+        el("strong", {}, `${f.last_name}, ${f.first_name}`),
+        el("span", { class: "muted small" }, ` · ${f.course_label} · Notiz vom ${dateDe(f.date)}${f.follow_up < isoToday() ? ` · fällig seit ${dateDe(f.follow_up)}` : ""}`),
+        el("div", { class: "small" }, f.text)),
+      el("span", { class: "row", style: "margin-top: 0" },
+        // Profil nur für Lerngruppen des gewählten Schuljahres (sonst steht die Notiz im alten Jahr)
+        state.courses.some((c) => c.id === f.course_id)
+          ? el("button", { class: "ghost", onclick: async () => { await openCourse(f.course_id, state.half || 1, "book"); openProfile(f.person_id); } }, "Profil")
+          : null,
+        el("button", { onclick: () => guarded(() => call("set_note_follow_up", { note_id: f.note_id, day: null }), after) }, "erledigt")))),
+    el("p", { class: "muted small" }, "Gesprächsnotizen mit Wiedervorlage. „erledigt“ nimmt nur die Wiedervorlage weg, die Notiz bleibt im Profil."));
+}
+
+/// Häkchen-Liste nach ihrer Frist: wer fehlt, direkt abhaken.
+function checklistBlock(l, after) {
+  return el("div", { class: "item" },
+    el("div", { class: "h" }, `${l.label} · ${l.course_label}`, el("span", { class: "badge over" }, `Frist ${dateDe(l.due)}`)),
+    l.missing.map((p) => el("div", { class: "row person" },
+      el("span", {}, `${p.last_name}, ${p.first_name}`),
+      el("button", { onclick: () => guarded(() => call("set_check", { checklist_id: l.checklist_id, person_id: p.person_id, on: true, today: isoToday() }), after) }, "abhaken"))),
+    el("div", { class: "muted small" }, "Häkchen-Liste der Lerngruppe (Kurs → Mehr → Häkchen-Listen). Ohne Frist erscheint eine Liste hier nicht."));
 }
 
 /// Eine Leistung mit offenem Nachschreiben.

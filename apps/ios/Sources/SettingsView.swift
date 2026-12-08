@@ -66,6 +66,8 @@ struct SettingsView: View {
                 NavigationLink { ObsidianSettingsView(app: model) } label: {
                     LabeledContent("Thema und Kursbuch", value: "Obsidian-Ordner")
                 }
+                NavigationLink("Textbausteine für Kommentare") { SnippetsView(app: model) }
+                NavigationLink("Papierkorb") { TrashView(app: model) }
             } header: {
                 Text("Unterricht und Ansicht")
             } footer: {
@@ -95,10 +97,11 @@ struct SettingsView: View {
                 }
                 NavigationLink("Selbstdokumentation für die Genehmigung") { SelfDocView(model: model) }
                 NavigationLink("Rechtsgrundlagen") { LegalView() }
+                PseudonymToggle(model: model)
             } header: {
                 Text("Datenschutz und Recht")
             } footer: {
-                Text("Die App-Sperre fragt nach Face ID oder Gerätecode, höchstens nach 15 Minuten im Hintergrund. Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")
+                Text("Pseudonyme für Korrekturen: Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen; die Liste steht im Kurs unter „Mehr“. Die App-Sperre fragt nach Face ID oder Gerätecode, höchstens nach 15 Minuten im Hintergrund. Für private Geräte braucht es eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I); NoKuS erstellt die Anlage dazu. Die Regeln gelten für Schulen in Nordrhein-Westfalen.")
             }
 
             // 5. Selten
@@ -340,8 +343,9 @@ struct CoursesSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Neue Lerngruppen entstehen beim Einlesen des Stundenplans.")
+                Text("Neue Lerngruppen entstehen beim Einlesen des Stundenplans oder durch Fortführen aus dem Vorjahr.")
             }
+            ContinuationSection(model: model)
         }
         .navigationTitle("Lerngruppen und Namen")
         .sheet(item: $selected) { course in

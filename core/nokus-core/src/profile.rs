@@ -35,6 +35,8 @@ pub struct PersonNote {
     pub id: Uuid,
     pub date: Date,
     pub text: String,
+    /// Wiedervorlage: ab diesem Tag unter „Offen“
+    pub follow_up: Option<Date>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -160,7 +162,7 @@ impl Store {
     /// Gesprächsnotizen einer Person in einer Lerngruppe, neueste zuerst.
     pub fn person_notes(&self, course: Uuid, person: Uuid) -> Result<Vec<PersonNote>, CoreError> {
         let mut st = self.conn().prepare(
-            "SELECT id, date, text FROM person_note WHERE course = ?1 AND person = ?2
+            "SELECT id, date, text, follow_up FROM person_note WHERE course = ?1 AND person = ?2
              ORDER BY date DESC, id DESC",
         )?;
         let rows = st.query_map(params![course.to_string(), person.to_string()], |r| {
@@ -168,17 +170,35 @@ impl Store {
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, date, text) = row?;
+            let (id, date, text, follow_up) = row?;
             Ok(PersonNote {
                 id: pu(&id)?,
                 date: pd(&date)?,
                 text,
+                follow_up: if follow_up.is_empty() {
+                    None
+                } else {
+                    Some(pd(&follow_up)?)
+                },
             })
         })
         .collect()
+    }
+
+    /// Wiedervorlage einer Notiz setzen oder entfernen (`None` = erledigt).
+    pub fn set_note_follow_up(&mut self, id: Uuid, on: Option<Date>) -> Result<(), CoreError> {
+        let n = self.conn().execute(
+            "UPDATE person_note SET follow_up = ?2 WHERE id = ?1",
+            params![id.to_string(), on.map(|x| d(&x)).unwrap_or_default()],
+        )?;
+        if n == 0 {
+            return Err(CoreError::Data("Notiz nicht gefunden.".into()));
+        }
+        Ok(())
     }
 
     /// Legt eine Gesprächsnotiz an (`id = None`) oder ändert sie. Leerer Text löscht sie.
@@ -225,9 +245,12 @@ impl Store {
         Ok(Some(id))
     }
 
+    /// Löscht eine Gesprächsnotiz; sie bleibt 30 Tage im Papierkorb.
     pub fn delete_person_note(&mut self, id: Uuid) -> Result<(), CoreError> {
-        self.conn()
-            .execute("DELETE FROM person_note WHERE id = ?1", [id.to_string()])?;
+        let tx = self.conn_mut().transaction()?;
+        crate::trash::keep_person_note(&tx, &id)?;
+        tx.execute("DELETE FROM person_note WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -329,6 +352,30 @@ mod tests {
             (notes[0].date, notes[0].text.as_str()),
             (date!(2026 - 11 - 21), "Elternsprechtag")
         );
+
+        // Wiedervorlage: erst ab dem Tag unter „Offen“, erledigt verschwindet sie
+        s.set_note_follow_up(n, Some(date!(2026 - 12 - 07)))
+            .unwrap();
+        assert!(s.due_follow_ups(date!(2026 - 12 - 06)).unwrap().is_empty());
+        let due = s.due_follow_ups(date!(2026 - 12 - 08)).unwrap();
+        assert_eq!(
+            (
+                due.len(),
+                due[0].first_name.as_str(),
+                due[0].course_label.as_str()
+            ),
+            (1, "Anna", "9b Deutsch")
+        );
+        assert_eq!(
+            s.open_overview(y.id, date!(2026 - 12 - 08))
+                .unwrap()
+                .follow_ups
+                .len(),
+            1
+        );
+        s.set_note_follow_up(n, None).unwrap();
+        assert!(s.due_follow_ups(date!(2026 - 12 - 08)).unwrap().is_empty());
+
         s.save_person_note(Some(n), c.id, anna, date!(2026 - 11 - 21), "  ")
             .unwrap();
         assert!(s.person_notes(c.id, anna).unwrap().is_empty());

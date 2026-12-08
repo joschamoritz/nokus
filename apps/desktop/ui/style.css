@@ -104,11 +104,37 @@ button.danger { color: var(--neg); border-color: var(--neg); }
 select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 8px; width: 100%; margin-top: 4px; }
 dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; width: 440px; background: var(--bg); color: var(--text); }
 dialog::backdrop { background: rgba(0, 0, 0, .35); }
+/* Notenspiegel: Balken je Stufe, 5/6 abgesetzt */
+.bars { display: flex; align-items: flex-end; gap: 10px; margin: 12px 0; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bars .fill { width: 100%; border-radius: 4px; background: #3b4fb0; }
+.bars .fill.low { background: #994522; }
+@media print { .bars .fill { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+/* Schnellaktionen an einer Stunde (Rechtsklick), Popover = shadow-2 (DESIGN.md) */
+.ctxmenu { position: fixed; z-index: 50; min-width: 220px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; padding: 4px; box-shadow: 0 8px 24px rgba(24, 24, 27, .14), 0 1px 3px rgba(24, 24, 27, .08); display: flex; flex-direction: column; }
+.ctxmenu .ctxhead { padding: 4px 10px 6px; }
+.ctxmenu button { border: 0; border-radius: 6px; text-align: left; padding: 6px 10px; background: transparent; }
+.ctxmenu button:hover, .ctxmenu button:focus-visible { background: var(--hover); outline: none; }
 dialog h3 { margin-top: 0; }
 dialog label, .item label { display: block; margin: 10px 0; }
 label.check { display: flex; align-items: center; gap: 8px; }
 label.check input { width: auto; margin: 0; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.row.end { justify-content: flex-end; }
+/* Laufende Nummer in Kurslisten */
+span.nr { display: inline-block; min-width: 2.2em; color: var(--text3); font-family: var(--mono); font-size: 0.85em; }
+td.nr { color: var(--text3); font-family: var(--mono); font-size: 0.85em; text-align: right; }
+.codelist { max-height: 340px; overflow: auto; margin: 10px 0; padding: 0 4px; }
+/* Textbausteine im Kommentar, Wiedervorlage unter „Offen“ */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+/* Häkchen-Listen */
+.checktable { max-height: 60vh; overflow: auto; margin: 10px 0; }
+.checktable th.checkcol, .checktable td.checkcol { text-align: center; min-width: 7em; }
+.checktable th.checkcol .linkrow { font-weight: 600; padding: 0; }
+.checktable th { position: sticky; top: 0; background: var(--bg, #fff); vertical-align: bottom; }
+.checktable button.small { margin: 2px 0 0; padding: 1px 8px; font-size: 12px; }
+.chips button { margin: 0; padding: 3px 10px; border-radius: 999px; font-size: 13px; }
+.row.person.followup { align-items: flex-start; }
 
 /* Abgleich */
 .toast { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
@@ -203,6 +229,18 @@ table.book tbody tr:nth-child(even) td { background: var(--sunk); }
 table.book tbody tr:nth-child(even) td.name { background: var(--sunk); }
 table.book tbody tr:hover td { background: var(--hover); }
 table.book tbody tr.sel td { background: var(--accent-soft); }
+/* Notenbuch: Bereichszeile (Klick klappt ein) und Spaltenfarben (--col aus der Palette) */
+table.book tr.groups th { height: 30px; padding-top: 4px; padding-bottom: 4px; }
+table.book tr.cols th { top: 30px; }
+table.book th.group { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); border-bottom: 1px solid var(--line-strong); }
+table.book th.group:hover { color: var(--text); }
+table.book th.shut, table.book td.shut { min-width: 52px; }
+table.book th.tinted { background: color-mix(in srgb, var(--col) 22%, var(--sunk)); box-shadow: inset 0 3px 0 var(--col); color: var(--text); }
+table.book td.tinted, table.book tbody tr:nth-child(even) td.tinted { background: color-mix(in srgb, var(--col) 9%, var(--bg)); }
+table.book tbody tr:hover td.tinted { background: color-mix(in srgb, var(--col) 16%, var(--hover)); }
+table.book tbody tr.sel td.tinted { background: var(--accent-soft); }
+dialog .field { margin: 10px 0; }
+dialog .field > span { display: block; margin-bottom: 6px; }
 th.addcol, td.addcol { width: 40px; padding: 0 4px; }
 th.addcol button { font-size: 18px; padding: 0 8px; color: var(--accent); }
 table.coursebook td.topic { white-space: normal; text-align: left; width: 70%; }

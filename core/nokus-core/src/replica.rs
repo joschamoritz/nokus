@@ -1031,6 +1031,8 @@ fn table_label(t: &str) -> &'static str {
         "year_share" | "year_grade" => "Jahresnote",
         "feedback_given" => "Rückmeldung",
         "person_note" => "Gesprächsnotiz",
+        "checklist" => "Häkchen-Liste",
+        "check_mark" => "Häkchen",
         _ => "Eintrag",
     }
 }

@@ -73,9 +73,13 @@ struct MembersSheet: View {
         NavigationStack {
             Form {
                 Section("\(people.filter { $0.validTo == nil }.count) Personen") {
-                    ForEach(people.filter { $0.validTo == nil }, id: \.personId) { p in
+                    ForEach(Array(people.filter { $0.validTo == nil }.enumerated()), id: \.element.personId) { i, p in
                         Button { editing = p } label: {
-                            Text("\(p.lastName), \(p.firstName)").foregroundStyle(.primary)
+                            HStack(spacing: 8) {
+                                Text("\(i + 1)").font(.callout.monospacedDigit()).foregroundStyle(Theme.text3)
+                                    .frame(width: 26, alignment: .trailing)
+                                Text("\(p.lastName), \(p.firstName)").foregroundStyle(.primary)
+                            }
                         }
                     }
                 }

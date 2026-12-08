@@ -1,8 +1,10 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Stundenplan aus WebUntis übernehmen: Link oder Datei → Raster wie in Untis → antippen und
-/// zuordnen → übernehmen. Dient der Einrichtung und dem Neueinlesen bei Planwechseln.
+/// Stundenplan übernehmen: WebUntis-Link oder -Datei, Screenshot der Wochenansicht oder von Hand
+/// → Raster wie in Untis → antippen und zuordnen → übernehmen. Dient der Einrichtung und dem
+/// Neueinlesen bei Planwechseln. Der Screenshot wird am iPad gelesen (Vision), nicht gespeichert.
 struct TimetableImportView: View {
     @Bindable var model: AppModel
     /// Einrichtung: weiter zum nächsten Schritt. Einstellungen: zurück.
@@ -26,6 +28,10 @@ struct TimetableImportView: View {
     @State private var rows: [Row] = []
     @State private var editing: Row?
     @State private var summary: ScheduleSummary?
+    @State private var photo: PhotosPickerItem?
+    /// Textstücke des zuletzt gelesenen Screenshots (leer = Quelle ist WebUntis oder Hand)
+    @State private var shotBoxes: [TextBoxInput] = []
+    @State private var fillDown = false
 
     private var included: [Row] { rows.filter(\.include) }
     private var labels: [String] { Array(Set(included.map(\.courseLabel))).sorted() }
@@ -45,12 +51,13 @@ struct TimetableImportView: View {
                     Spacer()
                     Button("Von Hand eintragen") { addingManual = true }
                 }
+                PhotosPicker("Screenshot der Wochenansicht wählen", selection: $photo, matching: .images)
                 DatePicker("Plan gilt ab", selection: $validFrom, displayedComponents: .date)
                 if loading { ProgressView() }
             } header: {
                 Text("Quelle")
             } footer: {
-                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem PC abgeglichen. Ohne WebUntis trägst du die Stunden von Hand ein.")
+                Text("WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem PC abgeglichen. Ohne WebUntis nimmst du einen Screenshot der Wochenansicht (Tage als Spalten, Stundennummern oder Uhrzeiten links) – er wird nur am iPad gelesen und nicht gespeichert – oder trägst die Stunden von Hand ein.")
             }
 
             if !rows.isEmpty {
@@ -59,11 +66,19 @@ struct TimetableImportView: View {
                         editing = rows.first { $0.id == e.id }
                     }
                     .padding(.vertical, 6)
+                    if !shotBoxes.isEmpty {
+                        Toggle("Doppelstunden: Text steht nur in der ersten Stunde", isOn: $fillDown)
+                            .onChange(of: fillDown) { _, _ in previewShot() }
+                    }
                     Button("Stunde hinzufügen …") { addingManual = true }
                 } header: {
                     Text("Stundenplan")
                 } footer: {
-                    Text("Tippe eine Stunde an, um Lerngruppe, Woche oder Raum zu ändern. Gestrichelt: wird nicht übernommen (Aufsicht, Bereitschaft, Einzeltermin). Der Kalender reicht nur einige Wochen voraus – prüfe besonders uW/gW.")
+                    if shotBoxes.isEmpty {
+                        Text("Tippe eine Stunde an, um Lerngruppe, Woche oder Raum zu ändern. Gestrichelt: wird nicht übernommen (Aufsicht, Bereitschaft, Einzeltermin). Der Kalender reicht nur einige Wochen voraus – prüfe besonders uW/gW.")
+                    } else {
+                        Text("Aus dem Screenshot gelesen – prüfe jede Stunde. Tippe eine Stunde an, um Lerngruppe, Woche oder Raum zu ändern; fehlende Stunden fügst du hinzu. Ob eine Stunde nur in ungeraden oder geraden Wochen stattfindet (uW/gW), zeigt ein einzelner Screenshot nicht. Gestrichelt: wird nicht übernommen.")
+                    }
                 }
                 Section("\(labels.count) Lerngruppen") {
                     ForEach(labels, id: \.self) { l in
@@ -119,6 +134,42 @@ struct TimetableImportView: View {
             }
         }
         .onAppear { if link.isEmpty { link = model.webUntisLink } }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task { await readShot(item) }
+        }
+    }
+
+    private func readShot(_ item: PhotosPickerItem) async {
+        loading = true
+        defer {
+            loading = false
+            photo = nil
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+            model.message = "Das Bild konnte nicht geöffnet werden."
+            return
+        }
+        do {
+            shotBoxes = try await TextRecognition.boxes(in: image)
+            previewShot()
+        } catch {
+            model.message = error.localizedDescription
+        }
+    }
+
+    private func previewShot() {
+        let from = ISODay.string(validFrom)
+        let known = model.courses.map(\.label)
+        if let proposals = model.perform({ _ in
+            try previewTimetableScreenshot(boxes: shotBoxes, knownLabels: known, validFrom: from, fillDown: fillDown)
+        }) {
+            rows = proposals.map {
+                Row(proposal: $0, include: $0.skipReason == nil, courseLabel: $0.courseLabel,
+                    pattern: $0.pattern, room: $0.room)
+            }
+            summary = nil
+        }
     }
 
     private var knownLabels: [String] {
@@ -149,6 +200,7 @@ struct TimetableImportView: View {
     private func preview(_ text: String) {
         let from = ISODay.string(validFrom)
         if let proposals = model.perform({ _ in try previewTimetable(icsText: text, validFrom: from) }) {
+            shotBoxes = []
             rows = proposals.map {
                 Row(proposal: $0, include: $0.skipReason == nil, courseLabel: $0.courseLabel,
                     pattern: $0.pattern, room: $0.room)
@@ -305,7 +357,8 @@ private struct SlotEditor: View {
                         TextField("Raum", text: $row.room)
                     }
                 }
-                Section(row.proposal.occurrences > 0 ? "Aus WebUntis" : "Von Hand eingetragen") {
+                Section(row.proposal.occurrences > 0 ? "Aus WebUntis"
+                        : row.proposal.summary.isEmpty ? "Von Hand eingetragen" : "Aus dem Screenshot") {
                     LabeledContent("Termin", value: "\(Labels.weekday(row.proposal.weekday)) \(row.proposal.start)–\(row.proposal.end) · \(Labels.periods(row.proposal.periods))")
                     LabeledContent("Titel", value: row.proposal.summary.isEmpty ? "–" : row.proposal.summary)
                     LabeledContent("Klasse", value: row.proposal.className.isEmpty ? "–" : row.proposal.className)

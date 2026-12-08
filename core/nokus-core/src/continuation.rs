@@ -1,0 +1,345 @@
+//! Lerngruppe ins neue Schuljahr fortführen (9b → 10b, EF → Q1).
+//!
+//! Die neue Lerngruppe ist ein eigener Datensatz im neuen Schuljahr (Noten, Stunden, Fehlzeiten
+//! bleiben beim alten). Mitgenommen werden: Fach, Stufe, Kursart, Prüfungsordnung, Notenskala,
+//! das Kürzel-Präfix und die Personen, die am letzten Tag des alten Schuljahres noch dabei waren,
+//! jeweils **mit ihrem Dauerkürzel** (Datenmodell 3a, Punkt 6). Gibt es die Lerngruppe im neuen
+//! Jahr schon (z. B. aus dem Stundenplan-Import mit gleichem Namen), werden die Personen dort
+//! ergänzt. Welche Lerngruppe wohin fortgeführt wurde, steht in `continued:<alte Lerngruppe>`.
+//!
+//! Für die Löschfristen zählt danach das neue Schuljahr (zuletzt unterrichtet).
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use time::Date;
+use uuid::Uuid;
+
+use crate::setup::{d, pu, record};
+use crate::store::Store;
+use crate::CoreError;
+
+fn continued_key(course: Uuid) -> String {
+    format!("continued:{course}")
+}
+
+/// Vorschlag für den Namen im nächsten Jahr: „9b Deutsch“ → „10b Deutsch“, „EF …“ → „Q1 …“,
+/// „Q1 …“ → „Q2 …“. Was nicht passt, bleibt.
+pub fn next_label(label: &str) -> String {
+    let mut words: Vec<String> = label.split_whitespace().map(String::from).collect();
+    let Some(first) = words.first_mut() else {
+        return label.to_string();
+    };
+    let up = first.to_ascii_uppercase();
+    let next = match up.as_str() {
+        "EF" => Some("Q1".to_string()),
+        "Q1" => Some("Q2".to_string()),
+        _ => {
+            let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let rest = &first[digits.len()..];
+            match digits.parse::<u32>() {
+                Ok(n) if (5..=9).contains(&n) => Some(format!("{}{rest}", n + 1)),
+                // nach der 10 (G9): Einführungsphase
+                Ok(10) => Some("EF".to_string()),
+                _ => None,
+            }
+        }
+    };
+    if let Some(n) = next {
+        *first = n;
+    }
+    words.join(" ")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContinuationCandidate {
+    pub course: Uuid,
+    pub label: String,
+    pub school_year_label: String,
+    /// am letzten Tag des alten Schuljahres dabei
+    pub members: u32,
+    pub suggestion: String,
+    /// schon fortgeführt nach (Name im neuen Jahr), sonst leer
+    pub continued_to: String,
+}
+
+impl Store {
+    /// Lerngruppen des Schuljahres vor `to_year`, die sich fortführen lassen.
+    pub fn continuation_candidates(
+        &self,
+        to_year: Uuid,
+    ) -> Result<Vec<ContinuationCandidate>, CoreError> {
+        let years = self.school_years()?;
+        let Some(to) = years.iter().find(|y| y.id == to_year) else {
+            return Err(CoreError::Data("Schuljahr nicht gefunden.".into()));
+        };
+        let Some(prev) = years
+            .iter()
+            .filter(|y| y.start < to.start)
+            .max_by_key(|y| y.start)
+        else {
+            return Ok(vec![]);
+        };
+        let mut out = Vec::new();
+        for c in self.courses(prev.id)? {
+            let members = self.members(c.id, prev.end)?.len() as u32;
+            let continued_to = match self.setting(&continued_key(c.id))? {
+                Some(id) => self
+                    .conn()
+                    .query_row("SELECT label FROM course WHERE id = ?1", [id], |r| {
+                        r.get::<_, String>(0)
+                    })
+                    .optional()?
+                    .unwrap_or_default(),
+                None => String::new(),
+            };
+            out.push(ContinuationCandidate {
+                course: c.id,
+                suggestion: next_label(&c.label),
+                label: c.label,
+                school_year_label: prev.label.clone(),
+                members,
+                continued_to,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Führt `from` als `label` im Schuljahr `to_year` fort (Personen ab `valid_from`).
+    /// Liefert die neue (oder vorhandene) Lerngruppe und die Zahl übernommener Personen.
+    pub fn continue_course(
+        &mut self,
+        from: Uuid,
+        to_year: Uuid,
+        label: &str,
+        valid_from: Date,
+    ) -> Result<(Uuid, u32), CoreError> {
+        let label = label.trim();
+        if label.is_empty() {
+            return Err(CoreError::Data(
+                "Bitte einen Namen für die Lerngruppe angeben.".into(),
+            ));
+        }
+        let (old_year, old_prefix): (String, String) = self.conn().query_row(
+            "SELECT school_year, code_prefix FROM course WHERE id = ?1",
+            [from.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let old_year = pu(&old_year)?;
+        if old_year == to_year {
+            return Err(CoreError::Data(
+                "Die Lerngruppe gehört schon zu diesem Schuljahr.".into(),
+            ));
+        }
+        let old_end = self
+            .school_years()?
+            .into_iter()
+            .find(|y| y.id == old_year)
+            .map(|y| y.end)
+            .ok_or_else(|| CoreError::Data("Schuljahr der Lerngruppe nicht gefunden.".into()))?;
+        let members = self.members(from, old_end)?;
+        let codes = self.course_codes(from, old_end)?;
+        let target = crate::syncmeta::stable_id(&format!("course|{to_year}|{label}"));
+        let target_codes = self
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM membership WHERE course = ?1 AND permanent_code <> ''",
+                [target.to_string()],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0);
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT 1 FROM course WHERE id = ?1",
+                [target.to_string()],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if exists {
+            // Vorhandene Lerngruppe (z. B. aus dem Stundenplan): Präfix übernehmen, solange sie
+            // noch keine eigenen Kürzel hat.
+            if target_codes == 0 {
+                tx.execute(
+                    "UPDATE course SET code_prefix = ?2 WHERE id = ?1",
+                    params![target.to_string(), old_prefix],
+                )?;
+            }
+        } else {
+            tx.execute(
+                "INSERT INTO course(id, school_year, label, subject, level, course_type, exam_regime, scale, code_prefix)
+                 SELECT ?2, ?3, ?4, subject, level, course_type, exam_regime, scale, code_prefix
+                 FROM course WHERE id = ?1",
+                params![from.to_string(), target.to_string(), to_year.to_string(), label],
+            )?;
+        }
+        record(&tx, &device, "course", &target, Some(&label))?;
+        let already: Vec<String> = {
+            let mut st = tx.prepare("SELECT person FROM membership WHERE course = ?1")?;
+            let rows = st.query_map([target.to_string()], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut added = 0;
+        for m in &members {
+            if already.contains(&m.person_id.to_string()) {
+                continue;
+            }
+            let code = codes
+                .entries
+                .iter()
+                .find(|e| e.membership == m.membership_id)
+                .map(|e| e.code.clone())
+                .unwrap_or_default();
+            let mid = crate::syncmeta::stable_id(&format!("membership|{}|{target}", m.person_id));
+            tx.execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason, permanent_code)
+                 VALUES (?1, ?2, ?3, ?4, 'continued', ?5)",
+                params![
+                    mid.to_string(),
+                    m.person_id.to_string(),
+                    target.to_string(),
+                    d(&valid_from),
+                    code
+                ],
+            )?;
+            record(
+                &tx,
+                &device,
+                "membership",
+                &mid,
+                Some(&(m.person_id, target, d(&valid_from))),
+            )?;
+            added += 1;
+        }
+        tx.commit()?;
+        // Kürzel: nie eine Nummer vergeben, die es in der alten Lerngruppe schon gab
+        let high = codes.high.max(
+            codes
+                .entries
+                .iter()
+                .filter_map(|e| crate::codes::number_of(&e.code))
+                .max()
+                .unwrap_or(0),
+        );
+        let key = format!("code_high:{target}");
+        let now: u32 = self
+            .setting(&key)?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if high > now {
+            self.set_setting(&key, Some(&high.to_string()))?;
+        }
+        self.set_setting(&continued_key(from), Some(&target.to_string()))?;
+        Ok((target, added))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::setup::ImportPerson;
+    use time::macros::date;
+
+    #[test]
+    fn namen_fuers_naechste_jahr() {
+        assert_eq!(next_label("9b Deutsch"), "10b Deutsch");
+        assert_eq!(next_label("5a Geschichte"), "6a Geschichte");
+        assert_eq!(next_label("10c Deutsch"), "EF Deutsch");
+        assert_eq!(next_label("EF Deutsch G2"), "Q1 Deutsch G2");
+        assert_eq!(next_label("Q1 Deutsch GK"), "Q2 Deutsch GK");
+        assert_eq!(next_label("Q2 Geschichte Z2"), "Q2 Geschichte Z2");
+        assert_eq!(next_label("AG Theater"), "AG Theater");
+    }
+
+    fn p(l: &str, f: &str) -> ImportPerson {
+        ImportPerson {
+            last_name: l.into(),
+            first_name: f.into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        }
+    }
+
+    #[test]
+    fn fortfuehren_mit_kuerzeln() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y1 = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        let y2 = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        let c = s
+            .create_course(y1.id, "9b Deutsch", "Deutsch", "", "")
+            .unwrap();
+        s.add_people(
+            c.id,
+            &[p("Muster", "Anna"), p("Probe", "Ben"), p("Weg", "Udo")],
+            date!(2026 - 08 - 10),
+        )
+        .unwrap();
+        s.assign_codes(c.id, date!(2026 - 09 - 01)).unwrap();
+        // Udo geht im Mai
+        let udo = s.members(c.id, date!(2026 - 09 - 01)).unwrap()[2].membership_id;
+        s.conn()
+            .execute(
+                "UPDATE membership SET valid_to = '2027-05-01' WHERE id = ?1",
+                [udo.to_string()],
+            )
+            .unwrap();
+
+        let cand = s.continuation_candidates(y2.id).unwrap();
+        assert_eq!(cand.len(), 1);
+        assert_eq!(cand[0].suggestion, "10b Deutsch");
+        assert_eq!(cand[0].members, 2);
+        assert!(cand[0].continued_to.is_empty());
+
+        let (t, n) = s
+            .continue_course(c.id, y2.id, "10b Deutsch", date!(2027 - 08 - 01))
+            .unwrap();
+        assert_eq!(n, 2);
+        let codes = s.course_codes(t, date!(2027 - 09 - 01)).unwrap();
+        assert_eq!(codes.prefix, "9b", "Präfix wandert mit");
+        let long: Vec<_> = codes.entries.iter().map(|e| e.long.as_str()).collect();
+        assert_eq!(long, ["9b_K01", "9b_K02"]);
+        assert_eq!(codes.high, 3, "K03 (Udo) bleibt gesperrt");
+        // Neue Person im neuen Jahr bekommt K04
+        s.add_people(t, &[p("Neu", "Nina")], date!(2027 - 08 - 20))
+            .unwrap();
+        s.assign_codes(t, date!(2027 - 09 - 01)).unwrap();
+        let nina = s
+            .course_codes(t, date!(2027 - 09 - 01))
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.first_name == "Nina")
+            .unwrap();
+        assert_eq!(nina.code, "K04");
+        // Zweimal fortführen legt nichts doppelt an
+        let (t2, n2) = s
+            .continue_course(c.id, y2.id, "10b Deutsch", date!(2027 - 08 - 01))
+            .unwrap();
+        assert_eq!((t2, n2), (t, 0));
+        assert_eq!(
+            s.continuation_candidates(y2.id).unwrap()[0].continued_to,
+            "10b Deutsch"
+        );
+        // Fach und Skala übernommen
+        let c2 = s.courses(y2.id).unwrap();
+        assert_eq!(c2[0].subject, "Deutsch");
+        // Alte Lerngruppe unverändert
+        assert_eq!(s.members(c.id, date!(2027 - 07 - 31)).unwrap().len(), 2);
+    }
+}
