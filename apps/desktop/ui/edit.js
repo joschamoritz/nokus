@@ -120,6 +120,20 @@ async function calendarBlock(y) {
     el("button", { onclick: () => guarded(() => call("load_official_calendar", { school_year_id: y }), (c) => { toast(`${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage geladen.`); render(); }) }, "Ferien und Feiertage neu laden"));
 }
 
+/// Eigener Notenschlüssel für Leistungen in Prozent (je Zeile „ab Prozent Note“).
+async function gradingKeyBlock() {
+  const sy = (await call("school_years").catch(() => [])).find((x) => x.id === yearId());
+  const k = await call("grading_key", { land: sy?.land ?? "NW" });
+  const area = el("textarea", { rows: 18, style: "font-variant-numeric: tabular-nums; width: 14em" });
+  area.value = k.text;
+  return section(k.custom ? "Eigener Schlüssel" : `Vorgabe: ${k.label}`,
+    el("p", { class: "small" }, "Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent, auch bereits eingetragene, und wird mit dem iPad abgeglichen."),
+    area,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => guarded(() => call("set_grading_key", { text: area.value }), () => { toast("Notenschlüssel gespeichert."); render(); }) }, "Als eigenen Schlüssel speichern"),
+      k.custom ? el("button", { class: "ghost", onclick: () => guarded(() => call("set_grading_key", { text: null }), () => { toast("Vorgabe wiederhergestellt."); render(); }) }, "Vorgabe wiederherstellen") : null));
+}
+
 /// Auswahl des Bundeslandes; Länder ohne geprüfte Rechtsregeln sind gekennzeichnet.
 function landSelect(value) {
   const s = el("select", {}, (state.laender ?? []).map((l) => el("option", { value: l.code }, l.legal_checked || l.code === "XX" ? l.name : `${l.name} (Fristen noch nicht geprüft)`)));
@@ -529,6 +543,7 @@ const SETTINGS_PAGES = {
   timetable: "Stundenplan",
   courses: "Lerngruppen und Namen",
   colors: "Fächerfarben",
+  gradingkey: "Notenschlüssel für Prozente",
   webuntis: "WebUntis-Kalender",
   selfdoc: "Selbstdokumentation für die Genehmigung",
   retention: "Löschfristen",
@@ -577,6 +592,7 @@ async function renderSettings() {
       : page === "timetable" ? await timetableBlock(y)
       : page === "colors" ? await colorsBlock()
       : page === "webuntis" ? await webuntisBlock()
+      : page === "gradingkey" ? await gradingKeyBlock()
       : await coursesBlock(y);
     $("#view").replaceChildren(backBar(), el("div", { class: "list" }, block));
     return;
@@ -618,6 +634,7 @@ async function renderSettings() {
       el("label", { class: "setrow static" }, el("span", {}, "Startansicht"), start),
       settingsRow("Thema und Kursbuch", o.settings.notes_folder ? "Ordner gewählt" : "Obsidian-Ordner", "notes"),
       settingsRow("Textbausteine für Kommentare", "", "snippets"),
+      settingsRow("Notenschlüssel für Prozente", "", "gradingkey"),
       o.demo ? null : settingsRow("Papierkorb", "", "trash"),
       startHint,
       el("p", { class: "muted small" }, "Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")));

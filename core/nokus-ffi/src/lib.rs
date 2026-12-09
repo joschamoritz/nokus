@@ -3313,6 +3313,54 @@ impl NokusStore {
     pub fn set_setting(&self, key: String, value: Option<String>) -> Result<(), NokusError> {
         Ok(self.lock()?.set_setting(&key, value.as_deref())?)
     }
+
+    /// Notenschlüssel für Prozentwerte: der eigene, sonst der Vorschlag nach Land (Sek I).
+    pub fn grading_key(&self, land: String) -> Result<GradingKeyInfo, NokusError> {
+        let store = self.lock()?;
+        let own = store
+            .setting(nokus_core::setup::GRADING_KEY_SETTING)?
+            .and_then(|t| nokus_core::grades::GradingKey::parse(&t).ok());
+        let custom = own.is_some();
+        let key = own.unwrap_or_else(|| nokus_core::grades::GradingKey::for_land(&land, ""));
+        Ok(GradingKeyInfo {
+            custom,
+            label: key.label.clone(),
+            text: key.to_text(),
+        })
+    }
+
+    /// Eigenen Notenschlüssel setzen (je Zeile „ab Prozent Note“); `None` = Vorgabe nach Land.
+    /// Ein fehlerhafter Text wird abgelehnt und nichts geändert.
+    pub fn set_grading_key(&self, text: Option<String>) -> Result<(), NokusError> {
+        let text = text.filter(|t| !t.trim().is_empty());
+        if let Some(t) = &text {
+            nokus_core::grades::GradingKey::parse(t).map_err(nokus_core::CoreError::Data)?;
+        }
+        Ok(self
+            .lock()?
+            .set_setting(nokus_core::setup::GRADING_KEY_SETTING, text.as_deref())?)
+    }
+
+    /// Eigene Löschfrist in Monaten nach Schuljahresende; `None` = Frist des Landes.
+    pub fn retention_months(&self) -> Result<Option<u32>, NokusError> {
+        Ok(self.lock()?.retention_months()?)
+    }
+
+    /// Eigene Löschfrist setzen (0 bis 120 Monate); `None` = Frist des Landes. In einem Land
+    /// gilt die frühere von eigener und gesetzlicher Frist.
+    pub fn set_retention_months(&self, months: Option<u32>) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_retention_months(months)?)
+    }
+}
+
+/// Notenschlüssel für die Oberfläche.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct GradingKeyInfo {
+    /// eigener Schlüssel statt Vorgabe nach Land
+    pub custom: bool,
+    pub label: String,
+    /// je Zeile „ab Prozent Note“
+    pub text: String,
 }
 
 // ---------------------------------------------------------------- Beispiel („Beispiel ansehen“)
@@ -4155,6 +4203,20 @@ END:VCALENDAR\n";
             .set_school_year_land(y.id.clone(), "NW".into())
             .unwrap();
         assert!(c.holidays_available && c.public_holidays == 11);
+
+        // Notenschlüssel und Löschfrist selbst einstellen
+        let k = store.grading_key("NW".into()).unwrap();
+        assert!(!k.custom && k.text.starts_with("97 1+"));
+        assert!(store.set_grading_key(Some("50 4\n60 5".into())).is_err());
+        assert!(!store.grading_key("NW".into()).unwrap().custom);
+        store.set_grading_key(Some("50 4\n0 6".into())).unwrap();
+        let k = store.grading_key("NW".into()).unwrap();
+        assert!(k.custom && k.text == "50 4\n0 6");
+        store.set_grading_key(None).unwrap();
+        assert!(!store.grading_key("NW".into()).unwrap().custom);
+        store.set_retention_months(Some(12)).unwrap();
+        assert_eq!(store.retention_months().unwrap(), Some(12));
+        assert!(store.set_retention_months(Some(500)).is_err());
 
         // Noten42: Vorschau und Übernahme in eine Lerngruppe (erfundene Namen)
         let data = nokus_core::noten42::fixture(&[

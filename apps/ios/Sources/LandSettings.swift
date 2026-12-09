@@ -91,3 +91,58 @@ struct SchoolYearLandRow: View {
         }
     }
 }
+
+/// Eigener Notenschlüssel für Leistungen in Prozent: je Zeile „ab Prozent Note“. Gilt für alle
+/// Lerngruppen und wird abgeglichen; ohne eigenen Schlüssel gilt die Vorgabe nach Land.
+struct GradingKeyView: View {
+    let model: AppModel
+    @State private var info: GradingKeyInfo?
+    @State private var text = ""
+    @State private var saved = false
+
+    private var land: String { model.schoolYear?.land ?? "NW" }
+
+    var body: some View {
+        Form {
+            Section {
+                TextEditor(text: $text)
+                    .font(.body.monospacedDigit())
+                    .frame(minHeight: 320)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+            } header: {
+                Text(info?.custom == true ? "Eigener Schlüssel" : "Vorgabe: \(info?.label ?? "")")
+            } footer: {
+                Text("Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent, auch bereits eingetragene.")
+            }
+            Section {
+                Button("Als eigenen Schlüssel speichern") {
+                    if model.perform({ try $0.setGradingKey(text: text) }) != nil {
+                        saved = true
+                        load()
+                    }
+                }
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if info?.custom == true {
+                    Button("Vorgabe wiederherstellen", role: .destructive) {
+                        model.perform { try $0.setGradingKey(text: nil) }
+                        saved = false
+                        load()
+                    }
+                }
+                if saved {
+                    Label("Gespeichert.", systemImage: "checkmark.circle")
+                } else if let m = model.message {
+                    Text(m).font(.footnote).foregroundStyle(Theme.neg)
+                }
+            }
+        }
+        .navigationTitle("Notenschlüssel")
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        info = model.perform { try $0.gradingKey(land: land) }
+        text = info?.text ?? ""
+    }
+}

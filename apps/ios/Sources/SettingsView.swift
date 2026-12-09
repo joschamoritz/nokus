@@ -389,6 +389,13 @@ struct SchoolSetupSettingsView: View {
                 Text("Kalender und Stundenplan")
             }
             Section {
+                NavigationLink("Notenschlüssel für Prozente") { GradingKeyView(model: model) }
+            } header: {
+                Text("Noten")
+            } footer: {
+                Text("Eine eigene Löschfrist stellst du unter „Löschfristen“ ein.")
+            }
+            Section {
                 NavigationLink("Fächerfarben") { SubjectColorsView(model: model) }
             } header: {
                 Text("Darstellung")

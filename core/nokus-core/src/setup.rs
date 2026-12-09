@@ -16,6 +16,10 @@ use crate::schedule::{self, ExistingLesson, LessonStatus, Slot, TimetableVersion
 use crate::store::Store;
 use crate::CoreError;
 
+/// Einstellung mit dem eigenen Notenschlüssel als Text ([`crate::grades::GradingKey::parse`]);
+/// gilt für alle Lerngruppen und wird mit den anderen Geräten abgeglichen.
+pub const GRADING_KEY_SETTING: &str = "grading_key";
+
 // ---------------------------------------------------------------- Hilfen: Text ↔ Werte
 
 pub(crate) fn d(s: &Date) -> String {
@@ -301,9 +305,14 @@ impl Store {
         Ok(crate::laender::code(&land))
     }
 
-    /// Notenschlüssel für Prozentwerte der Lerngruppe (nach Land und Stufe,
-    /// [`crate::grades::GradingKey::for_land`]).
+    /// Notenschlüssel für Prozentwerte der Lerngruppe: der eigene Schlüssel aus den Einstellungen
+    /// ([`GRADING_KEY_SETTING`]), sonst nach Land und Stufe ([`crate::grades::GradingKey::for_land`]).
     pub fn grading_key(&self, course: Uuid) -> Result<crate::grades::GradingKey, CoreError> {
+        if let Some(text) = self.setting(GRADING_KEY_SETTING)? {
+            if let Ok(key) = crate::grades::GradingKey::parse(&text) {
+                return Ok(key);
+            }
+        }
         let (land, label): (String, String) = self.conn().query_row(
             "SELECT sy.land, c.label FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
             [course.to_string()],

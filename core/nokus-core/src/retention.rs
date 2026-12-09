@@ -134,6 +134,33 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
     }
 }
 
+/// Einstellung mit der eigenen Löschfrist in Monaten nach dem Ende des Schuljahres; wird mit den
+/// anderen Geräten abgeglichen.
+pub const RETENTION_SETTING: &str = "retention_months";
+
+/// Höchstwert der eigenen Löschfrist (zehn Jahre).
+pub const RETENTION_MAX_MONTHS: u32 = 120;
+
+/// Frist mit eigener Einstellung: Ohne Bundesland gilt die eigene Frist allein; in einem Land
+/// gilt die frühere von eigener und gesetzlicher Frist – früher löschen ist erlaubt, länger
+/// aufbewahren nicht.
+pub fn deadline_with(end: Date, land: &str, own_months: Option<u32>) -> Date {
+    let legal = deadline_for_land(end, land);
+    let Some(m) = own_months else {
+        return legal;
+    };
+    let total = end.year() * 12 + (end.month() as i32 - 1) + m as i32;
+    let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u8 + 1);
+    let month = Month::try_from(month).expect("1 bis 12");
+    let day = end.day().min(month.length(year));
+    let own = Date::from_calendar_date(year, month, day).expect("gültiges Datum");
+    if crate::laender::code(land) == crate::laender::OHNE_LAND {
+        own
+    } else {
+        own.min(legal)
+    }
+}
+
 /// Regel zur Löschfrist für die Oberflächen: (Norm, Erklärung). Noch nicht geprüfte Länder
 /// bekommen die NRW-Regel mit Hinweis, weil [`deadline_for_land`] dort wie in NRW rechnet.
 pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
@@ -253,9 +280,28 @@ impl Store {
         Ok(rows)
     }
 
+    /// Eigene Löschfrist in Monaten ([`RETENTION_SETTING`]); `None` = gesetzliche Frist.
+    pub fn retention_months(&self) -> Result<Option<u32>, CoreError> {
+        Ok(self
+            .setting(RETENTION_SETTING)?
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|m| *m <= RETENTION_MAX_MONTHS))
+    }
+
+    /// Eigene Löschfrist setzen (`None` = gesetzliche Frist des Landes).
+    pub fn set_retention_months(&mut self, months: Option<u32>) -> Result<(), CoreError> {
+        if months.is_some_and(|m| m > RETENTION_MAX_MONTHS) {
+            return Err(CoreError::Data(format!(
+                "Höchstens {RETENTION_MAX_MONTHS} Monate."
+            )));
+        }
+        self.set_setting(RETENTION_SETTING, months.map(|m| m.to_string()).as_deref())
+    }
+
     /// Überblick über die Löschfristen, früheste zuerst.
     pub fn retention_overview(&self, today: Date) -> Result<Vec<RetentionGroup>, CoreError> {
         let years = self.school_years()?;
+        let own = self.retention_months()?;
         let mut groups: Vec<RetentionGroup> = Vec::new();
         for (_, last) in self.last_years()? {
             let (label, land, end, year_id) = match &last {
@@ -272,7 +318,7 @@ impl Store {
             if per_year(&land) {
                 continue;
             }
-            let deadline = end.map(|e| deadline_for_land(e, &land)).unwrap_or(today);
+            let deadline = end.map(|e| deadline_with(e, &land, own)).unwrap_or(today);
             if let Some(g) = groups.iter_mut().find(|g| g.school_year_end == end) {
                 g.persons += 1;
                 continue;
@@ -321,7 +367,7 @@ impl Store {
                 [y.id.to_string()],
                 |r| r.get(0),
             )?;
-            let deadline = deadline_for_land(y.end, &y.land);
+            let deadline = deadline_with(y.end, &y.land, own);
             groups.push(RetentionGroup {
                 school_year: y.label.clone(),
                 school_year_end: Some(y.end),
@@ -339,6 +385,7 @@ impl Store {
     /// Löscht alle Personen, deren Frist erreicht ist, samt allen Einträgen; danach Lerngruppen
     /// und Schuljahre, die dadurch leer sind und deren Frist ebenfalls erreicht ist.
     pub fn delete_due_data(&mut self, today: Date) -> Result<DeletionReport, CoreError> {
+        let own = self.retention_months()?;
         let years: Vec<(String, String, String)> = {
             let mut st = self
                 .conn()
@@ -360,7 +407,7 @@ impl Store {
             .into_iter()
             .filter(|(_, last)| match last {
                 Some((end, year)) => pd(end)
-                    .map(|e| deadline_for_land(e, land_of(year)) <= today)
+                    .map(|e| deadline_with(e, land_of(year), own) <= today)
                     .unwrap_or(false),
                 None => true,
             })
@@ -370,7 +417,7 @@ impl Store {
             .iter()
             .filter(|(_, end, land)| {
                 pd(end)
-                    .map(|e| deadline_for_land(e, land) <= today)
+                    .map(|e| deadline_with(e, land, own) <= today)
                     .unwrap_or(false)
             })
             .map(|(id, _, _)| id.clone())
@@ -663,6 +710,33 @@ mod tests {
         assert_eq!(r, DeletionReport::default());
         let r = s.delete_due_data(g[0].school_year_end.unwrap()).unwrap();
         assert_eq!((r.persons, r.school_years), (101, 1));
+    }
+
+    #[test]
+    fn eigene_frist() {
+        let end = date!(2027 - 07 - 31);
+        // im Land nur kürzer, nie länger als das Gesetz
+        assert_eq!(deadline_with(end, "NRW", Some(6)), date!(2028 - 01 - 31));
+        assert_eq!(deadline_with(end, "NRW", Some(60)), date!(2028 - 12 - 31));
+        assert_eq!(deadline_with(end, "NRW", None), date!(2028 - 12 - 31));
+        // ohne Bundesland gilt die eigene Frist allein
+        assert_eq!(deadline_with(end, "XX", Some(36)), date!(2030 - 07 - 31));
+        assert_eq!(deadline_with(end, "XX", Some(0)), end);
+        assert_eq!(
+            deadline_with(date!(2027 - 08 - 31), "XX", Some(6)),
+            date!(2028 - 02 - 29)
+        );
+
+        let (_d, mut s) = demo();
+        assert!(s.set_retention_months(Some(121)).is_err());
+        s.set_retention_months(Some(6)).unwrap();
+        assert_eq!(s.retention_months().unwrap(), Some(6));
+        let g = s.retention_overview(date!(2028 - 02 - 01)).unwrap();
+        assert!(g.iter().all(|g| g.due));
+        s.delete_due_data(date!(2028 - 02 - 01)).unwrap();
+        assert_eq!(n(&s, "person"), 0);
+        s.set_retention_months(None).unwrap();
+        assert_eq!(s.retention_months().unwrap(), None);
     }
 
     #[test]

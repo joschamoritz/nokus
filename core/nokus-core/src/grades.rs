@@ -135,6 +135,72 @@ impl GradingKey {
         Self::deutsch_sek1()
     }
 
+    /// Eigener Schlüssel aus Text: je Zeile „ab Prozent“ und Note, z. B. „92 1“ oder „45 % 4−“.
+    /// Die Prozente müssen absteigen, die letzte Zeile beginnt bei 0.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut thresholds: Vec<(f64, f64)> = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let cleaned = line.replace('%', " ").replace(['\t', ':', ';'], " ");
+            let mut parts = cleaned.split_whitespace();
+            let (Some(p), Some(g)) = (parts.next(), parts.next()) else {
+                return Err(format!(
+                    "Zeile {}: „Prozent Note“ erwartet, z. B. „45 4−“.",
+                    i + 1
+                ));
+            };
+            let p: f64 = p
+                .replace(',', ".")
+                .parse()
+                .map_err(|_| format!("Zeile {}: „{p}“ ist keine Prozentzahl.", i + 1))?;
+            let rest: String = std::iter::once(g).chain(parts).collect();
+            let g = parse_tendency(&rest)
+                .ok_or_else(|| format!("Zeile {}: „{rest}“ ist keine Note (1+ bis 6).", i + 1))?;
+            if !(0.0..=100.0).contains(&p) {
+                return Err(format!(
+                    "Zeile {}: Prozente liegen zwischen 0 und 100.",
+                    i + 1
+                ));
+            }
+            if let Some((prev_p, prev_g)) = thresholds.last() {
+                if p >= *prev_p || g < *prev_g {
+                    return Err(format!(
+                        "Zeile {}: Prozente müssen von oben nach unten kleiner, Noten schlechter werden.",
+                        i + 1
+                    ));
+                }
+            }
+            thresholds.push((p, g));
+        }
+        match thresholds.last() {
+            None => Err("Der Schlüssel ist leer.".into()),
+            Some((p, _)) if *p != 0.0 => Err("Die letzte Zeile muss bei 0 % beginnen.".into()),
+            _ => Ok(GradingKey {
+                label: "Eigener Schlüssel".into(),
+                thresholds,
+            }),
+        }
+    }
+
+    /// Schlüssel als Text, eine Zeile je Stufe („97 1+“), wie [`GradingKey::parse`] ihn liest.
+    pub fn to_text(&self) -> String {
+        self.thresholds
+            .iter()
+            .map(|(p, g)| {
+                let p = if p.fract() == 0.0 {
+                    format!("{p:.0}")
+                } else {
+                    format!("{p}").replace('.', ",")
+                };
+                format!("{p} {}", tendency_label(*g))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub fn grade_for(&self, percent: f64) -> f64 {
         self.thresholds
             .iter()
@@ -1194,6 +1260,32 @@ mod tests {
 
     fn approx(a: f64, b: f64) {
         assert!((a - b).abs() < 0.005, "{a} ≠ {b}");
+    }
+
+    #[test]
+    fn eigener_schluessel_aus_text() {
+        let k = GradingKey::parse("87,5 % 1\n75: 2\n\n60 3\n45 4-\n20 5\n0 6").unwrap();
+        approx(k.grade_for(88.0), 1.0);
+        approx(k.grade_for(87.4), 2.0);
+        approx(k.grade_for(45.0), 4.0 + THIRD);
+        approx(k.grade_for(3.0), 6.0);
+        // Hin und zurück ändert nichts
+        assert_eq!(GradingKey::parse(&k.to_text()).unwrap(), k);
+        let fk = GradingKey::deutsch_sek1();
+        assert_eq!(
+            GradingKey::parse(&fk.to_text()).unwrap().thresholds,
+            fk.thresholds
+        );
+        // Fehler mit Zeilenangabe
+        assert!(GradingKey::parse("").is_err());
+        assert!(GradingKey::parse("50 4\n20 5").unwrap_err().contains("0 %"));
+        assert!(GradingKey::parse("50 4\n60 5\n0 6")
+            .unwrap_err()
+            .contains("Zeile 2"));
+        assert!(GradingKey::parse("50 7\n0 6")
+            .unwrap_err()
+            .contains("Zeile 1"));
+        assert!(GradingKey::parse("50 4\n0 3").is_err());
     }
 
     #[test]

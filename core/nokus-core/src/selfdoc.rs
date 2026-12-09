@@ -1231,6 +1231,21 @@ impl Store {
             }
             s
         };
+        // eigene Frist: ohne Bundesland allein maßgeblich, sonst nur, wenn sie früher endet
+        if let Some(m) = self.retention_months()? {
+            if xx {
+                s.paragraphs.clear();
+                s.paragraphs.push(format!("Die Daten werden {m} Monate nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen. Die Frist hat die Lehrkraft selbst festgelegt; sie ist mit der Schulleitung abzustimmen."));
+            } else {
+                s.paragraphs.push(format!("Die Lehrkraft hat zusätzlich eine eigene, kürzere Frist von {m} Monaten nach dem Ende des Schuljahres festgelegt. Es gilt die frühere der beiden Fristen."));
+            }
+            if let Some(y) = &year {
+                s.paragraphs.push(format!(
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, damit spätestens am {}.",
+                    de(crate::retention::deadline_with(y.end, &y.land, Some(m)))
+                ));
+            }
+        }
         s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien und Exporte löscht die Lehrkraft.".into());
         sections.push(s);
 
@@ -1688,6 +1703,12 @@ mod tests {
         }
         assert!(text.contains("Schulleitung"));
         assert!(d.sections[8].heading.contains("DSGVO"));
+        // eigene Frist ersetzt den vorläufigen Text
+        s.set_retention_months(Some(18)).unwrap();
+        let d = s.self_documentation(&input("icloud")).unwrap();
+        let nine = d.sections[8].paragraphs.join(" ");
+        assert!(nine.contains("18 Monate") && !nine.contains("vorläufig"));
+        assert!(nine.contains("31.01.2029"), "{nine}");
     }
 
     #[test]

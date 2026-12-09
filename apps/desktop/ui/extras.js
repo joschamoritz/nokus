@@ -347,6 +347,19 @@ async function renderRetention() {
   const rule = await call("retention_rule", { land: sy?.land ?? "NRW" });
   const due = groups.filter((g) => g.due).reduce((n, g) => n + g.persons, 0);
   const result = el("p", { class: "toastline" });
+  // eigene Frist in Monaten nach Schuljahresende
+  const own = await call("retention_months", {});
+  const ownOn = el("input", { type: "checkbox" });
+  ownOn.checked = own != null;
+  const ownMonths = el("input", { type: "number", min: 0, max: 120, value: own ?? 12, style: "width: 5em" });
+  const noLand = (sy?.land ?? "").toUpperCase() === "XX";
+  const ownBlock = section("Eigene Löschfrist",
+    el("div", { class: "row" },
+      el("label", { class: "check" }, ownOn, " Eigene Frist:"), ownMonths, el("span", {}, " Monate nach Schuljahresende"),
+      el("button", { onclick: () => guarded(() => call("set_retention_months", { months: ownOn.checked ? Number(ownMonths.value) : null }), () => { toast("Löschfrist gespeichert."); render(); }) }, "Speichern")),
+    el("p", { class: "muted small" }, noLand
+      ? "Ohne Bundesland gilt deine eigene Frist; ohne sie erinnert NoKuS vorläufig wie in NRW. Stimme die Frist mit deiner Schulleitung ab."
+      : "Du kannst früher löschen, als das Land verlangt, aber nicht später: Es gilt die frühere der beiden Fristen."));
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
     section("Fristen",
       groups.length ? groups.map((g) => el("div", { class: "row person" },
@@ -356,6 +369,7 @@ async function renderRetention() {
         el("span", { class: `badge${g.due ? " over" : g.soon ? " soonb" : ""}` }, g.due ? "fällig" : g.soon ? "bald fällig" : `Frist ${dateDe(g.deadline)}`)))
         : el("p", { class: "muted" }, "Keine Personen gespeichert."),
       el("p", { class: "muted small" }, rule.text)),
+    ownBlock,
     due ? section("Löschen",
       el("button", { class: "danger", onclick: async () => {
         if (!confirm(`${due} Personen endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;

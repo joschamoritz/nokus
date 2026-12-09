@@ -9,6 +9,11 @@ struct RetentionView: View {
     @State private var log: [DeletionLogInfo] = []
     @State private var confirm = false
     @State private var result: String?
+    @State private var ownOn = false
+    @State private var ownMonths = 12
+    @State private var loaded = false
+
+    private var noLand: Bool { LandNames.code(model.schoolYear?.land ?? "NW") == LandNames.none }
 
     private var dueCount: UInt32 { groups.filter(\.due).reduce(0) { $0 + $1.persons } }
 
@@ -43,6 +48,20 @@ struct RetentionView: View {
                 // Regel nach dem Land des Schuljahres (Text aus dem Kern, wie am PC)
                 Text(retentionRule(land: model.schoolYear?.land ?? "NRW").text)
             }
+            Section {
+                Toggle("Eigene Frist", isOn: $ownOn)
+                    .onChange(of: ownOn) { saveOwn() }
+                if ownOn {
+                    Stepper("\(ownMonths) Monate nach Schuljahresende", value: $ownMonths, in: 0...120)
+                        .onChange(of: ownMonths) { saveOwn() }
+                }
+            } header: {
+                Text("Eigene Löschfrist")
+            } footer: {
+                Text(noLand
+                     ? "Ohne Bundesland gilt deine eigene Frist; ohne sie erinnert NoKuS vorläufig wie in NRW. Stimme die Frist mit deiner Schulleitung ab."
+                     : "Du kannst früher löschen, als das Land verlangt, aber nicht später: Es gilt die frühere der beiden Fristen.")
+            }
             if dueCount > 0 {
                 Section {
                     Button("Jetzt löschen: \(dueCount) Personen", role: .destructive) { confirm = true }
@@ -76,6 +95,22 @@ struct RetentionView: View {
         let today = ISODay.string(.now)
         groups = model.perform { try $0.retentionOverview(today: today) } ?? []
         log = model.perform { try $0.deletionLog() } ?? []
+        if !loaded {
+            if let m = model.perform({ try $0.retentionMonths() }) ?? nil {
+                ownMonths = Int(m)
+                ownOn = true
+            }
+            loaded = true
+        }
+    }
+
+    /// Speichert die eigene Frist und rechnet die Übersicht neu.
+    private func saveOwn() {
+        guard loaded else { return }
+        let months: UInt32? = ownOn ? UInt32(ownMonths) : nil
+        model.perform { try $0.setRetentionMonths(months: months) }
+        let today = ISODay.string(.now)
+        groups = model.perform { try $0.retentionOverview(today: today) } ?? []
     }
 
     private func delete() {
