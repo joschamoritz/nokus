@@ -100,6 +100,22 @@ fn summer_start(land: &str, s2: Date, e2: Date) -> Date {
         .unwrap_or(e2 + Duration::days(1))
 }
 
+/// Erster Schultag (Mo–Fr) nach den Sommerferien, die auf das 2. Halbjahr folgen. Ohne
+/// hinterlegte Ferien der erste Werktag nach dem Halbjahresende.
+fn next_year_start(land: &str, s2: Date, e2: Date) -> Date {
+    let mut d = crate::laender::holidays(land, s2, e2 + Duration::days(60))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h.start > s2 && h.start <= e2 + Duration::days(60))
+        .max_by_key(|h| (h.end - h.start, std::cmp::Reverse(h.start)))
+        .map(|h| h.end + Duration::days(1))
+        .unwrap_or(e2 + Duration::days(1));
+    while matches!(d.weekday(), time::Weekday::Saturday | time::Weekday::Sunday) {
+        d += Duration::days(1);
+    }
+    d
+}
+
 /// Erster Tag der Osterferien im 2. Halbjahr. Ohne hinterlegte Osterferien zwölf Wochen vor
 /// der Zeugnisausgabe.
 fn easter_start(land: &str, s2: Date, e2: Date) -> Date {
@@ -498,7 +514,12 @@ impl Store {
                     // Halbjahreszeugnis (§ 11 Abs. 2 GymVO, § 17 Abs. 2 GyO-VO)
                     // Mecklenburg-Vorpommern: maßgeblich ist der Notendurchschnitt zum Stichtag
                     // (§ 3 Abs. 1 Satz 2 VersVO), nicht das Halbjahreszeugnis
-                    if was_deficient && !he && !hb && !mv {
+                    // Berlin: „rechtzeitige Information“ über die Gefährdung, ohne Bezug auf das
+                    // Halbjahreszeugnis (§ 3 Nr. 8 Sek I-VO, § 18 Abs. 1 Satz 3 VO-GO)
+                    // Sachsen-Anhalt, Einführungsphase: Information „im Falle einer zu
+                    // erwartenden nicht ausreichenden Zeugnisnote“ (RdErl. Leistungsbewertung
+                    // Nr. 2.3), unabhängig vom Halbjahreszeugnis (Nutzerentscheidung 09.12.2026)
+                    if was_deficient && !he && !hb && !mv && !be && !(st && ef) {
                         continue;
                     }
                     if sl {
@@ -580,10 +601,16 @@ impl Store {
                             .expect("festes Datum");
                         item(DeadlineKind::Mahnung, fh, april, "§ 3 Abs. 2 VersVO")
                     } else if hh {
-                        // Lern- und Fördervereinbarung zu Beginn des nächsten Schulhalbjahres;
-                        // bei erheblicher Verschlechterung kann die Förderung auch im laufenden
-                        // Halbjahr einsetzen (§ 6 Abs. 4 Satz 2 VO-BF)
-                        item(DeadlineKind::Mahnung, fh, e2, "§ 4, § 6 Abs. 4 VO-BF")
+                        // Lern- und Fördervereinbarung zu Beginn des nächsten Schulhalbjahres,
+                        // also am ersten Schultag nach den Sommerferien; bei erheblicher
+                        // Verschlechterung kann die Förderung auch im laufenden Halbjahr
+                        // einsetzen (§ 6 Abs. 4 Satz 2 VO-BF)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            next_year_start(&land, s2, e2),
+                            "§ 4, § 6 Abs. 4 VO-BF",
+                        )
                     } else if th {
                         // § 18 Abs. 1 ThürSchulO: „möglichst frühzeitig“ schriftlich, keine feste
                         // Frist; ein Versäumnis begründet kein Recht auf Versetzung (Satz 2)
@@ -1651,6 +1678,11 @@ mod tests {
             (d2[0].kind, d2[0].deadline),
             (DeadlineKind::Mahnung, date!(2027 - 03 - 01))
         );
+        // auch nach mangelhaftem Halbjahreszeugnis: Information bleibt fällig
+        s.set_grade(c8, 1, anna, Some("5")).unwrap();
+        let d3 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d3.len(), 1);
+        assert_eq!(d3[0].kind, DeadlineKind::Mahnung);
     }
 
     #[test]
@@ -1957,6 +1989,14 @@ mod tests {
                 ),
             ]
         );
+        // Halbjahreszeugnis mangelhaft: Sek I ohne zweite Benachrichtigung (§ 13 Abs. 2 nur bei
+        // später auftretender Gefährdung), Einführungsphase trotzdem Information (Nr. 2.3)
+        for (c, anna) in &ids {
+            s.set_grade(*c, 1, *anna, Some("5")).unwrap();
+        }
+        let d = s.deadlines(y.id, today).unwrap();
+        let labels: Vec<&str> = d.iter().map(|i| i.course_label.as_str()).collect();
+        assert_eq!(labels, vec!["10 Deutsch"]);
     }
 
     #[test]
@@ -2021,7 +2061,8 @@ mod tests {
         s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
         let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
         assert_eq!(d2.len(), 1);
-        assert_eq!(d2[0].deadline, date!(2027 - 07 - 31));
+        // erster Schultag nach den Sommerferien (01.07.–11.08.2027): Do 12.08.2027
+        assert_eq!(d2[0].deadline, date!(2027 - 08 - 12));
     }
 }
 

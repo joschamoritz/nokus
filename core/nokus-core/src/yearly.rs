@@ -20,6 +20,18 @@ use crate::CoreError;
 pub const MIN_SHARE: f64 = 0.5;
 pub const MAX_SHARE: f64 = 2.0 / 3.0;
 
+/// Kleinster Anteil des 2. Halbjahres je Land. Hessen (§ 19 Abs. 1 VOGSV: der Leistungsstand am
+/// Ende des Schuljahres „bildet den Schwerpunkt“) und Rheinland-Pfalz (§ 61 Abs. 6 ÜSchO:
+/// „stärkere Berücksichtigung“ des 2. Halbjahres) verlangen ein spürbares Übergewicht des
+/// 2. Halbjahres: ab 55 % (Nutzerentscheidung 09.12.2026). Sonst ab 1/2.
+pub fn min_share(land: &str) -> f64 {
+    if matches!(crate::laender::code(land).as_str(), "HE" | "RP") {
+        0.55
+    } else {
+        MIN_SHARE
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct YearRow {
     pub person: Uuid,
@@ -42,6 +54,8 @@ pub struct YearOverview {
     /// Ob der Regler „Anteil 2. Halbjahr“ gilt (nicht in Bayern: Jahresfortgangsnote aus allen
     /// Leistungsnachweisen des Schuljahres, § 28 GSO)
     pub uses_share: bool,
+    /// Kleinster zulässiger Anteil des 2. Halbjahres (`min_share`)
+    pub min_share: f64,
     /// Anteil des 2. Halbjahres und Datum der Festlegung
     pub share: Option<(f64, Date)>,
     pub norm_title: String,
@@ -58,17 +72,23 @@ fn pct(v: f64) -> String {
 }
 
 impl Store {
-    /// Anteil des 2. Halbjahres festlegen (1/2 bis 2/3).
+    /// Anteil des 2. Halbjahres festlegen (`min_share` des Landes bis 2/3).
     pub fn set_year_share(
         &mut self,
         course: Uuid,
         share: f64,
         today: Date,
     ) -> Result<(), CoreError> {
-        if !(MIN_SHARE - 1e-9..=MAX_SHARE + 1e-9).contains(&share) {
-            return Err(CoreError::Data(
-                "Der Anteil des 2. Halbjahres liegt zwischen 1/2 und 2/3.".into(),
-            ));
+        let min = min_share(&self.course_land(course)?);
+        if !(min - 1e-9..=MAX_SHARE + 1e-9).contains(&share) {
+            return Err(CoreError::Data(format!(
+                "Der Anteil des 2. Halbjahres liegt zwischen {} und 2/3.",
+                if min == MIN_SHARE {
+                    "1/2".to_string()
+                } else {
+                    pct(min)
+                }
+            )));
         }
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
@@ -327,7 +347,9 @@ impl Store {
             )
             .optional()?
             .map(|(s, on)| pd(&on).map(|d| (s, d)))
-            .transpose()?;
+            .transpose()?
+            // ein früher festgelegter Anteil unter dem Mindestwert des Landes zählt mit diesem
+            .map(|(s, d)| (s.max(min_share(&land)), d));
         let mut year: std::collections::HashMap<Uuid, String> = std::collections::HashMap::new();
         {
             let mut st = self
@@ -446,6 +468,7 @@ impl Store {
         Ok(YearOverview {
             applicable,
             uses_share: !whole_year,
+            min_share: min_share(&land),
             share,
             norm_title,
             norm_text,
@@ -1006,6 +1029,15 @@ mod tests {
         let o = s.year_overview(c.id, today).unwrap();
         assert!(o.applicable && o.uses_share);
         assert!(o.norm_title.contains("§ 19 Abs. 1 VOGSV"));
+        // Schwerpunkt am Ende: Regler ab 55 % (Nutzerentscheidung 09.12.2026)
+        assert_eq!(o.min_share, 0.55);
+        assert!(s.set_year_share(c.id, 0.5, today).is_err());
+        s.set_year_share(c.id, 0.55, today).unwrap();
+        // ein alter Anteil von 50 % zählt mit 55 %
+        s.conn()
+            .execute("UPDATE year_share SET share = 0.5", [])
+            .unwrap();
+        assert_eq!(s.year_overview(c.id, today).unwrap().share.unwrap().0, 0.55);
         // Einführungsphase mit Punkten: keine Jahresnote
         let e = s.create_course(y.id, "E1 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(e.id, today).unwrap().applicable);
@@ -1016,6 +1048,7 @@ mod tests {
         let o = s.year_overview(c.id, today).unwrap();
         assert!(o.applicable && o.uses_share);
         assert!(o.norm_title.contains("§ 61 Abs. 6 ÜSchO"));
+        assert_eq!(o.min_share, 0.55);
         // Saarland: zweite Hälfte besonders zu berücksichtigen (§ 6 Abs. 3 GymZeugnO)
         s.conn()
             .execute("UPDATE school_year SET land = 'SL'", [])
@@ -1023,6 +1056,7 @@ mod tests {
         let o = s.year_overview(c.id, today).unwrap();
         assert!(o.applicable && o.uses_share);
         assert!(o.norm_title.contains("§ 6 Abs. 3 GymZeugnO"));
+        assert_eq!(o.min_share, 0.5);
     }
 
     #[test]

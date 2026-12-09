@@ -708,7 +708,8 @@ impl Template {
         use crate::laender::{stage, Stage};
         let code = crate::laender::code(land);
         let sh_ef = code == "SH" && self == Template::DeutschSek1;
-        if !(code == "MV" || sh_ef) || stage(land, label) != Stage::Einfuehrung {
+        let bb_ge = code == "BB" && self == Template::GeschichteSek1;
+        if !(code == "MV" || sh_ef || bb_ge) || stage(land, label) != Stage::Einfuehrung {
             return self.nodes_for(seed, land);
         }
         let n = |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, pos: u32| Node {
@@ -722,6 +723,26 @@ impl Template {
             position: pos,
         };
         use NodeKind::*;
+        if bb_ge {
+            // Brandenburg, Jahrgangsstufe 10 am Gymnasium: schriftliche Arbeiten „in den
+            // sonstigen Fächern“ mit 25 Prozent (VV-Leistungsbewertung Nr. 5 Abs. 6 Satz 2):
+            // fest, also gesperrt. In Jg. 7–9 schreibt Geschichte keine Arbeiten.
+            let s = Node {
+                locked: true,
+                ..n(None, "Schriftlich", 25.0, Assessments, 0)
+            };
+            let m = Node {
+                locked: true,
+                ..n(None, "Sonstige Leistungen", 75.0, Group, 1)
+            };
+            let mid = Some(m.id);
+            return vec![
+                s,
+                n(mid, "Eindrücke", 75.0, Impressions, 0),
+                n(mid, "Mappe", 25.0, Assessments, 1),
+                m,
+            ];
+        }
         if sh_ef {
             let k = n(None, "Leistungsnachweise", 40.0, Assessments, 0);
             let m = n(None, "Unterrichtsbeiträge", 60.0, Group, 1);
@@ -829,6 +850,21 @@ impl Template {
                 // Satz 2 erweitert die Regel nur auf die „sonstigen Fächer“ in Jg. 10.
                 let s = n(None, "Schriftlich", 25.0, Assessments, true, 0);
                 let m = n(None, "Sonstige Leistungen", 75.0, Group, true, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::DeutschSek1 if crate::laender::code(land) == "HE" => {
+                // Hessen: In Fächern mit Klassenarbeiten „machen die schriftlichen Arbeiten die
+                // Hälfte der Grundlagen der Leistungsbeurteilung aus“ (§ 32 Abs. 3 Satz 1 VOGSV),
+                // ohne „etwa“: fest, also gesperrt (Nutzerentscheidung 09.12.2026).
+                let s = n(None, "Schriftlich", 50.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Mitarbeit", 50.0, Group, true, 1);
                 let mid = Some(m.id);
                 vec![
                     s,
@@ -1356,6 +1392,10 @@ mod tests {
             .any(|n| n.parent.is_none() && n.label == "Schriftlich" && n.weight == 33.0));
         let ge_nw = Template::GeschichteSek1.nodes_for("x", "NW");
         assert!(!ge_nw.iter().any(|n| n.label == "Schriftlich"));
+        // Deutsch in Hessen: schriftliche Arbeiten „die Hälfte“ (§ 32 Abs. 3 VOGSV), gesperrt
+        let de = Template::DeutschSek1.nodes_for("x", "HE");
+        let top: Vec<_> = de.iter().filter(|n| n.parent.is_none()).collect();
+        assert!(top.iter().all(|n| n.locked && n.weight == 50.0));
         // Rheinland-Pfalz: Punkte ab Jahrgangsstufe 11 (§ 53 Abs. 3, § 80 Abs. 4 ÜSchO)
         assert_eq!(
             Template::suggest_for("11 Deutsch GK", "RP"),
@@ -1580,6 +1620,13 @@ mod tests {
         assert!(top
             .iter()
             .any(|n| n.label == "Klausuren" && n.weight == 40.0));
+        // Brandenburg Geschichte: Jg. 10 schriftlich 25 % gesperrt (VV-LB Nr. 5 Abs. 6 Satz 2),
+        // Jg. 7–9 ohne schriftlichen Anteil
+        let g10 = Template::GeschichteSek1.nodes_for_label("x", "BB", "10b Geschichte");
+        let s = g10.iter().find(|n| n.label == "Schriftlich").unwrap();
+        assert!(s.locked && s.weight == 25.0);
+        let g8 = Template::GeschichteSek1.nodes_for_label("x", "BB", "8b Geschichte");
+        assert!(!g8.iter().any(|n| n.label == "Schriftlich"));
         // andere Länder: nodes_for_label = nodes_for
         assert_eq!(
             Template::DeutschSek1.nodes_for_label("x", "BB", "10a Deutsch"),

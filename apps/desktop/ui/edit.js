@@ -492,8 +492,9 @@ async function periodsDialog() {
   if (block) openDialog(block, el("div", { class: "row" }, el("button", { onclick: () => $("#dlg").close() }, "Schließen")));
 }
 
-async function yearShareDialog(current) {
-  const share = el("input", { type: "number", min: "0", max: "100", step: "5", value: current ? Math.round(current * 100) : 50, style: "width: 6em" });
+async function yearShareDialog(current, minShare = 0.5) {
+  const min = Math.round(minShare * 100);
+  const share = el("input", { type: "number", min: String(min), max: "67", step: "1", value: current ? Math.round(current * 100) : min, style: "width: 6em" });
   const errP = el("p", { class: "error" });
   openDialog(el("h3", {}, `Anteil 2. Halbjahr · ${state.course.label}`),
     el("label", {}, "Anteil in Prozent", share),

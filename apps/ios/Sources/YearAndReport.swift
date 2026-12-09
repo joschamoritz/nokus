@@ -37,7 +37,7 @@ struct YearGradeSheet: View {
                                 Spacer()
                                 Text("\(Int((share * 100).rounded())) %").monospacedDigit().bold()
                             }
-                            Slider(value: $share, in: 0.5...(2.0 / 3.0))
+                            Slider(value: $share, in: o.minShare...(2.0 / 3.0))
                             Button(o.share == nil ? "Anteil festlegen" : "Anteil ändern") {
                                 app.perform { try $0.setYearShare(courseId: course.id, share: share, today: ISODay.string(.now)) }
                                 refresh()
@@ -48,7 +48,9 @@ struct YearGradeSheet: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                         } footer: {
-                            Text("Unter 1/2 wäre das 2. Halbjahr nicht mehr Grundlage, über 2/3 würde das 1. Halbjahr kaum noch berücksichtigt (eigene Auslegung als Leitplanke).")
+                            Text(o.minShare > 0.5
+                                 ? "Das 2. Halbjahr muss stärker zählen, deshalb mindestens \(Int((o.minShare * 100).rounded())) %; über 2/3 würde das 1. Halbjahr kaum noch berücksichtigt (eigene Auslegung als Leitplanke)."
+                                 : "Unter 1/2 wäre das 2. Halbjahr nicht mehr Grundlage, über 2/3 würde das 1. Halbjahr kaum noch berücksichtigt (eigene Auslegung als Leitplanke).")
                         }
                         }
                         Section("Jahresnoten") {
@@ -82,6 +84,7 @@ struct YearGradeSheet: View {
     private func refresh() {
         overview = app.perform { try $0.yearOverview(courseId: course.id, today: ISODay.string(.now)) }
         if let s = overview?.share { share = s }
+        if let m = overview?.minShare, share < m { share = m }
     }
 }
 

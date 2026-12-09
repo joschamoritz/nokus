@@ -1057,10 +1057,10 @@ impl Store {
             s
         } else if he {
             let mut s = section("9. Löschfristen (§ 17 Abs. 3, § 20 Abs. 3 SchDSV)");
-            s.paragraphs.push("Die Daten werden gelöscht, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind; Sicherungsdateien und Exporte eingeschlossen. Als Bezugspunkt gilt einheitlich das Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte. Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss.".into());
+            s.paragraphs.push("Die Daten werden gelöscht, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind; Sicherungsdateien und Exporte eingeschlossen. Die Frist läuft je Schuljahr: Die Lerngruppen eines Schuljahres werden mit allen Einträgen gelöscht, auch wenn die Lehrkraft die Personen im folgenden Schuljahr weiter unterrichtet. Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss.".into());
             if let Some(y) = &year {
                 s.paragraphs.push(format!(
-                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    "Die Daten dieses Schuljahres werden also spätestens am {} gelöscht.",
                     de(crate::retention::deadline_for_land(y.end, "HE"))
                 ));
             }
@@ -1109,10 +1109,10 @@ impl Store {
             let mut s = section(
                 "9. Löschfristen (Nr. 2 Privatgeräte-Richtlinie, § 4 Schul-Datenschutzverordnung)",
             );
-            s.paragraphs.push("„Sobald der Lehrkraft die Unterrichtung bzw. Betreuung einer Klasse oder eines Kurses nicht mehr obliegt, sind jegliche Daten zu löschen.“ Im Übrigen sind die Daten „spätestens nach dem Ende des jeweils nächsten Schuljahres“ zu löschen, und zwar „physikalisch“ (Nr. 2 der Richtlinie vom 1. Juli 1997; ebenso § 4 Abs. 1 Satz 1 Schul-Datenschutzverordnung: löschen, soweit „nicht mehr erforderlich“). NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte, also am Ende des nächsten Schuljahres; Sicherungsdateien und Exporte eingeschlossen. Gibst du eine Lerngruppe vorher ab, löschst du ihre Daten selbst.".into());
+            s.paragraphs.push("„Sobald der Lehrkraft die Unterrichtung bzw. Betreuung einer Klasse oder eines Kurses nicht mehr obliegt, sind jegliche Daten zu löschen.“ Im Übrigen sind die Daten „spätestens nach dem Ende des jeweils nächsten Schuljahres“ zu löschen, und zwar „physikalisch“ (Nr. 2 der Richtlinie vom 1. Juli 1997; ebenso § 4 Abs. 1 Satz 1 Schul-Datenschutzverordnung: löschen, soweit „nicht mehr erforderlich“). NoKuS erinnert am Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte, also wenn die Unterrichtung endet; Sicherungsdateien und Exporte eingeschlossen. Gibst du eine Lerngruppe vorher ab, löschst du ihre Daten selbst.".into());
             if let Some(y) = &year {
                 s.paragraphs.push(format!(
-                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also am {}.",
                     de(crate::retention::deadline_for_land(y.end, "HH"))
                 ));
             }

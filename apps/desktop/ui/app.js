@@ -906,7 +906,7 @@ async function renderYear() {
   $("#view").replaceChildren(
     el("div", { class: "list" }, el("p", { class: "note" }, el("strong", {}, o.norm_title), el("br"), o.norm_text),
       o.uses_share
-        ? el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0]) }, o.share ? "Ändern …" : "Festlegen …"))
+        ? el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0], o.min_share) }, o.share ? "Ändern …" : "Festlegen …"))
         : el("p", {}, "Vorschlag aus allen Leistungen beider Halbjahre (Zeile anklicken für die Rechnung)."),
       el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
     el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. Halbjahr"),

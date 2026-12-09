@@ -23,14 +23,14 @@
           "title": "§ 32 Abs. 3 VOGSV",
           "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
           "text": "„In den Fächern, in denen gemäß Nr. 7.1 der Anlage 2 Klassen- oder Kursarbeiten nach Abs. 2 Nr. 1 vorgesehen sind, machen die schriftlichen Arbeiten die Hälfte der Grundlagen der Leistungsbeurteilung aus, in den übrigen Fächern etwa ein Drittel.“",
-          "in_app": "Vorlage Deutsch: Schriftlich 50 : Sonstige Mitarbeit 50. Vorlage Geschichte: Schriftlich (Lernkontrollen) 33 : Sonstige Mitarbeit 67. Die Gewichte bleiben änderbar."
+          "in_app": "Vorlage Deutsch: Schriftlich 50 : Sonstige Mitarbeit 50, gesperrt, weil die Verordnung „die Hälfte“ ohne „etwa“ vorgibt. Vorlage Geschichte: Schriftlich (Lernkontrollen) 33 : Sonstige Mitarbeit 67; diese Gewichte bleiben änderbar („etwa ein Drittel“)."
         },
         {
           "id": "vogsv-19-1",
           "title": "§ 19 Abs. 1 VOGSV",
           "source": "VOGSV · zuletzt geändert durch Art. 7 des Gesetzes vom 22. Juni 2026",
           "text": "„Fachnoten, die zum Ende eines Schuljahres erteilt werden, sind die Leistungen der Schülerin oder des Schülers des gesamten Schuljahres unter Berücksichtigung der individuellen Lernentwicklung zugrunde zu legen, wobei der erreichte Leistungsstand am Ende des Schuljahres den Schwerpunkt bildet (§ 74 Abs. 2 Hessisches Schulgesetz).“",
-          "in_app": "Jahresnote: Regler für den Anteil des 2. Halbjahres; ein Anteil über 1/2 entspricht dem Schwerpunkt am Ende."
+          "in_app": "Jahresnote: Regler für den Anteil des 2. Halbjahres; er beginnt bei 55 %, damit der Leistungsstand am Ende den Schwerpunkt bildet."
         }
       ]
     },
@@ -115,7 +115,7 @@
           "title": "§ 17 Abs. 3 SchDSV",
           "source": "SchDSV vom 1. Dezember 2023 · zuletzt geändert durch Art. 11 des Gesetzes vom 22. Juni 2026",
           "text": "„Personenbezogene Daten nach dieser Verordnung, die in Aufzeichnungen oder privaten Speichermedien der Lehrkräfte oder sonstigen in der Schule beschäftigten Personen verarbeitet werden, sind regelmäßig datenschutzkonform zu vernichten oder zu löschen, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist. Sie sind jedoch spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem sie angefallen sind, zu vernichten oder zu löschen. Im Fall eines Widerspruchs- oder Klageverfahren verlängert sich die Aufbewahrungs- und Löschfrist nach Satz 1 und 2 bis zum bestands- oder rechtskräftige Abschluss des Verfahrens.“",
-          "in_app": "Löschfrist: ein Jahr nach dem Ende des letzten Schuljahres mit der Person. NoKuS erinnert und löscht auf Knopfdruck; bei einem laufenden Verfahren löschst du erst nach dessen Abschluss."
+          "in_app": "Löschfrist: ein Jahr nach dem Ende des Schuljahres, in dem die Daten angefallen sind, je Schuljahr, auch wenn du die Person weiter unterrichtest. NoKuS erinnert und löscht auf Knopfdruck; bei einem laufenden Verfahren löschst du erst nach dessen Abschluss."
         },
         {
           "id": "schdsv-20-5",

@@ -67,7 +67,8 @@ pub fn deadline_for(end: Date) -> Date {
 /// - Baden-Württemberg: „spätestens nach dem Ende des nächsten Schuljahres“ (VwV Datenschutz an
 ///   öffentlichen Schulen, Anlage 1) – also das Ende des letzten Schuljahres plus ein Jahr.
 /// - Hessen: „spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem sie
-///   angefallen sind“ (§ 17 Abs. 3 Satz 2 SchDSV) – ebenfalls Ende plus ein Jahr.
+///   angefallen sind“ (§ 17 Abs. 3 Satz 2 SchDSV) – Ende plus ein Jahr, und zwar je Schuljahr der
+///   Daten, nicht je Person (siehe `per_year`).
 /// - Rheinland-Pfalz: löschen, „sobald ihre Kenntnis … nicht mehr erforderlich ist, spätestens
 ///   jedoch ein Jahr nach dem Ende des Schuljahres, in dem die Schülerin oder der Schüler die
 ///   Schule verlassen hat“ (§ 90 Abs. 2 ÜSchO). Den Schulabgang kennt NoKuS nicht; es rechnet mit
@@ -98,7 +99,9 @@ pub fn deadline_for(end: Date) -> Date {
 ///   erforderlich sind“ (§ 4 Abs. 1 Schul-Datenschutzverordnung); die Fristen in Abs. 2 gelten
 ///   für Akten, Klassenbücher und Kurshefte der Schule. Für private Geräte der Lehrkräfte: löschen,
 ///   sobald die Unterrichtung nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten
-///   Schuljahres“ (Nr. 2 der Richtlinie vom 1. Juli 1997, MBlSchul 1997 S. 65): plus ein Jahr.
+///   Schuljahres“ (Nr. 2 der Richtlinie vom 1. Juli 1997, MBlSchul 1997 S. 65). NoKuS erinnert
+///   am Ende des letzten Schuljahres, in dem du die Person unterrichtet hast (Nutzerentscheidung
+///   09.12.2026); die Spätestgrenze nennt der Regeltext.
 /// - Mecklenburg-Vorpommern: „unwiderruflich zu löschen, wenn ihre Kenntnis für die
 ///   Aufgabenerfüllung nicht mehr erforderlich ist“ (§ 6 Abs. 6 SchulDSVO M-V); die 15 Jahre für
 ///   Notenbücher und Notenlisten (§ 5 Abs. 1 Nr. 2) gelten für die Akten der Schule. Auslegung:
@@ -109,7 +112,7 @@ pub fn deadline_for(end: Date) -> Date {
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
-        "NI" => end,
+        "NI" | "HH" => end,
         "BY" => {
             let year = if end.month() as u8 >= 9 {
                 end.year() + 1
@@ -118,7 +121,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV" | "ST" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HB" | "MV" | "ST" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -146,7 +149,7 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         ),
         "HE" => (
             "§ 17 Abs. 3 SchDSV",
-            "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind (§ 17 Abs. 3 SchDSV). Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+            "Gelöscht wird, sobald du die Daten nicht mehr brauchst, spätestens ein Jahr nach dem Ende des Schuljahres, in dem sie angefallen sind (§ 17 Abs. 3 SchDSV). Bei einem Widerspruchs- oder Klageverfahren verlängert sich die Frist bis zu dessen Abschluss. Die Frist gilt je Schuljahr: Ein Jahr nach dem Ende eines Schuljahres löscht NoKuS dessen Lerngruppen mit allen Einträgen, auch wenn du die Personen im nächsten Schuljahr weiter unterrichtest.",
         ),
         "RP" => (
             "§ 90 Abs. 2 ÜSchO",
@@ -178,7 +181,7 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         ),
         "HH" => (
             "Nr. 2 Privatgeräte-Richtlinie, § 4 Abs. 1 Schul-Datenschutzverordnung",
-            "Auf privaten Geräten sind die Daten zu löschen, sobald dir die Unterrichtung der Klasse oder des Kurses nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten Schuljahres“ (Nr. 2 der Richtlinie zur Verwendung privater Datenverarbeitungsgeräte vom 1. Juli 1997; ebenso § 4 Abs. 1 Schul-Datenschutzverordnung: löschen, soweit nicht mehr erforderlich). Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist. Gibst du eine Lerngruppe früher ab, lösche ihre Daten selbst.",
+            "Auf privaten Geräten sind die Daten zu löschen, sobald dir die Unterrichtung der Klasse oder des Kurses nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten Schuljahres“ (Nr. 2 der Richtlinie zur Verwendung privater Datenverarbeitungsgeräte vom 1. Juli 1997; ebenso § 4 Abs. 1 Schul-Datenschutzverordnung: löschen, soweit nicht mehr erforderlich). Ans Löschen erinnert NoKuS deshalb am Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast; spätestens müssen die Daten nach dem Ende des nächsten Schuljahres gelöscht sein. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist. Gibst du eine Lerngruppe früher ab, lösche ihre Daten selbst.",
         ),
         "HB" => (
             "§ 4 Abs. 2 BremSchulDSG",
@@ -201,6 +204,14 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
             "Die Löschfrist deines Landes ist in NoKuS noch nicht geprüft. NoKuS rechnet vorläufig nach der NRW-Regel: ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Prüfe die Frist mit deiner Schulleitung.",
         ),
     }
+}
+
+/// Länder, in denen die Frist je Schuljahr der Daten läuft, nicht je Person: Hessen (§ 17 Abs. 3
+/// Satz 2 SchDSV, „in dem sie angefallen sind“; Nutzerentscheidung 09.12.2026). Dort löscht
+/// NoKuS die Lerngruppen eines fälligen Schuljahres samt Mitgliedschaften, auch wenn die Personen
+/// in einem späteren Schuljahr weiter bei dir sind.
+fn per_year(land: &str) -> bool {
+    crate::laender::code(land) == "HE"
 }
 
 /// Person und (Ende, Kennung) ihres letzten Schuljahres.
@@ -250,6 +261,10 @@ impl Store {
                 }
                 None => (String::new(), String::new(), None, None),
             };
+            // Hessen: Frist je Schuljahr der Daten, Gruppen unten
+            if per_year(&land) {
+                continue;
+            }
             let deadline = end.map(|e| deadline_for_land(e, &land)).unwrap_or(today);
             if let Some(g) = groups.iter_mut().find(|g| g.school_year_end == end) {
                 g.persons += 1;
@@ -272,6 +287,39 @@ impl Store {
                 school_year_end: end,
                 deadline,
                 persons: 1,
+                courses,
+                due: deadline <= today,
+                soon: deadline > today && deadline - today <= Duration::days(SOON_DAYS),
+            });
+        }
+        // Hessen: Daten sind „spätestens ein Jahr nach dem Ende des jeweiligen Schuljahres, in dem
+        // sie angefallen sind“, zu löschen (§ 17 Abs. 3 Satz 2 SchDSV), auch wenn die Person im
+        // nächsten Schuljahr wieder bei dir ist: eine Gruppe je Schuljahr mit allen Mitgliedern
+        for y in years.iter().filter(|y| per_year(&y.land)) {
+            let courses: Vec<String> = {
+                let mut st = self
+                    .conn()
+                    .prepare("SELECT label FROM course WHERE school_year = ?1 ORDER BY label")?;
+                let v = st
+                    .query_map([y.id.to_string()], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                v
+            };
+            if courses.is_empty() {
+                continue;
+            }
+            let persons: u32 = self.conn().query_row(
+                "SELECT count(DISTINCT m.person) FROM membership m JOIN course c ON c.id = m.course
+                  WHERE c.school_year = ?1",
+                [y.id.to_string()],
+                |r| r.get(0),
+            )?;
+            let deadline = deadline_for_land(y.end, &y.land);
+            groups.push(RetentionGroup {
+                school_year: y.label.clone(),
+                school_year_end: Some(y.end),
+                deadline,
+                persons,
                 courses,
                 due: deadline <= today,
                 soon: deadline > today && deadline - today <= Duration::days(SOON_DAYS),
@@ -352,16 +400,25 @@ impl Store {
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_p);
              DELETE FROM person WHERE id IN (SELECT id FROM del_p);",
         )?;
-        // Leere Lerngruppen, deren Schuljahr die Frist erreicht hat
+        // Leere Lerngruppen, deren Schuljahr die Frist erreicht hat; in Hessen alle Lerngruppen
+        // des fälligen Schuljahres, auch mit Mitgliedern, die später weiter bei dir sind
         for y in &due_years {
-            tx.execute(
-                "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1
-                   AND NOT EXISTS (SELECT 1 FROM membership m WHERE m.course = c.id)",
-                [y],
-            )?;
+            if per_year(land_of(y)) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1",
+                    [y],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1
+                       AND NOT EXISTS (SELECT 1 FROM membership m WHERE m.course = c.id)",
+                    [y],
+                )?;
+            }
         }
         tx.execute_batch(
-            "DELETE FROM attendance WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
+            "DELETE FROM membership WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM attendance WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM impression WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM quick_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM lesson_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
@@ -545,10 +602,10 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("BE").0, "§ 16 Abs. 1 SchuldatenV");
-        // Hamburg: nicht mehr erforderlich (§ 4 Abs. 1 Schul-Datenschutzverordnung)
+        // Hamburg: löschen, sobald die Unterrichtung nicht mehr obliegt (Richtlinie Nr. 2)
         assert_eq!(
             deadline_for_land(date!(2027 - 07 - 31), "HH"),
-            date!(2028 - 07 - 31)
+            date!(2027 - 07 - 31)
         );
         assert!(rule_for_land("HH")
             .0
@@ -667,6 +724,44 @@ mod tests {
         assert_eq!(n(&s, "person"), 1);
         assert!(r.courses < 5);
         assert_eq!(r.school_years, 0);
+    }
+
+    #[test]
+    fn hessen_loescht_je_schuljahr_der_daten() {
+        let (_d, mut s) = demo();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'HE'", [])
+            .unwrap();
+        let old_year = s.school_years().unwrap()[0].clone();
+        let old_course = s.courses(old_year.id).unwrap()[0].id;
+        let keep = s.members(old_course, date!(2026 - 11 - 30)).unwrap()[0].person_id;
+        let y = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "HE",
+            )
+            .unwrap();
+        let c = s.create_course(y.id, "11a Deutsch", "", "", "").unwrap();
+        s.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, '2027-08-15', 'test')",
+                params![uuid::Uuid::now_v7().to_string(), keep.to_string(), c.id.to_string()],
+            )
+            .unwrap();
+        // Gruppe je Schuljahr; das alte Schuljahr zählt alle 101 Personen, auch die bleibende
+        let today = old_year.end + Duration::days(366);
+        let g = s.retention_overview(today).unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].persons, g[0].due), (101, true));
+        assert_eq!((g[1].persons, g[1].due), (1, false));
+        let r = s.delete_due_data(today).unwrap();
+        // alle Lerngruppen des alten Schuljahres weg, auch mit der bleibenden Person
+        assert_eq!((r.persons, r.courses, r.school_years), (100, 5, 1));
+        assert_eq!(n(&s, "person"), 1);
+        assert_eq!(s.courses(y.id).unwrap().len(), 1);
+        assert_eq!(n(&s, "membership"), 1);
     }
 
     #[test]

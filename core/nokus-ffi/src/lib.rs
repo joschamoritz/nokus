@@ -2538,7 +2538,9 @@ pub struct YearOverviewInfo {
     pub applicable: bool,
     /// false in Bayern: kein Regler, Vorschlag aus allen Leistungen des Schuljahres
     pub uses_share: bool,
-    /// Anteil 2. Halbjahr (0,5 … 0,667), leer = noch nicht festgelegt
+    /// kleinster Anteil 2. Halbjahr je Land (0,5; Hessen und Rheinland-Pfalz 0,55)
+    pub min_share: f64,
+    /// Anteil 2. Halbjahr (min_share … 0,667), leer = noch nicht festgelegt
     pub share: Option<f64>,
     pub share_set_on: Option<String>,
     pub norm_title: String,
@@ -2719,6 +2721,7 @@ impl NokusStore {
         Ok(YearOverviewInfo {
             applicable: o.applicable,
             uses_share: o.uses_share,
+            min_share: o.min_share,
             share: o.share.map(|s| s.0),
             share_set_on: o.share.map(|s| s.1.to_string()),
             norm_title: o.norm_title,
