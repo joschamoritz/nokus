@@ -1061,6 +1061,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "leistbewvo-14-5", summary: "In den Jahrgangsstufen 7 bis 9 gehen Klassenarbeiten in Deutsch, Mathematik und den Fremdsprachen mit 50 Prozent ein, in den übrigen Fächern mit einem Drittel.")
                             }
                         }
+                    } else if land == "ST" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "rderl-lb-4-1-11", summary: "In der Qualifikationsphase geht jede Klausur mit 40 Prozent in die Kurshalbjahresbewertung ein, im Sport mit 20 Prozent. Der Anteil ist gesperrt.")
+                            } else {
+                                NormHint(land: land, normId: "rderl-lb-4-1-10", summary: "In den Schuljahrgängen 5 bis 10 gehen Klassenarbeiten mit 25 bis 40 Prozent ein; den Anteil beschließt die Fachkonferenz. Der Anteil ist nicht gesperrt.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

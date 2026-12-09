@@ -1,0 +1,175 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Sachsen-Anhalt (Schuljahrgänge 5 bis 12: Sekundarstufe I bis Schuljahrgang 9, Einführungsphase in Schuljahrgang 10, Qualifikationsphase in den Schuljahrgängen 11 und 12). Sekundarschulen, Gemeinschaftsschulen, Gesamtschulen und Fachgymnasien hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze, Verordnungen und Erlasse sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Beschlüsse deiner Gesamt- und Fachkonferenzen und das Verzeichnis der Verarbeitungstätigkeiten deiner Schule kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den Gesamtausgaben im Landesrecht Sachsen-Anhalt (landesrecht.sachsen-anhalt.de) am 09.12.2026.",
+  "sources": [
+    "SchulG LSA · Schulgesetz des Landes Sachsen-Anhalt in der Fassung der Bekanntmachung vom 9. August 2018, zuletzt geändert durch Gesetz vom 2. Dezember 2025 (GVBl. LSA S. 819)",
+    "VersetzVO · Versetzungsverordnung vom 17. Dezember 2009, zuletzt geändert durch Verordnung vom 21. Juli 2021 (GVBl. LSA S. 442)",
+    "OberStV · Verordnung über die gymnasiale Oberstufe (Oberstufenverordnung) vom 3. Dezember 2013, zuletzt geändert durch Artikel 2 der Verordnung vom 12. Juli 2023 (GVBl. LSA S. 467)",
+    "RdErl. Leistungsbewertung · Leistungsbewertung und Beurteilung an allgemeinbildenden Schulen und Schulen des Zweiten Bildungsweges der Sekundarstufen I und II, RdErl. des MK vom 26. 6. 2012 – 2-83200 (SVBl. LSA S. 103), zuletzt geändert durch RdErl. des MB vom 8. 11. 2023 (SVBl. LSA S. 223)",
+    "RdErl. Zeugnisse · Zeugnisse und Bescheinigungen der allgemeinbildenden Schulen, RdErl. des MK vom 5. 11. 2015 – 21-8320/8321 (SVBl. LSA S. 270), zuletzt geändert durch RdErl. des MB vom 22. 4. 2025 (SVBl. LSA S. 122)",
+    "RdErl. Schülerstammblatt · Richtlinien zum Schülerstammblatt und zum sonstigen Datenbestand an allgemeinbildenden Schulen, berufsbildenden Schulen und Schulen des Zweiten Bildungsweges, RdErl. des MK vom 20. 6. 1995 – 4.12-81703 (MBl. LSA S. 1246; SVBl. LSA S. 208), zuletzt geändert durch Verwaltungsvorschrift vom 21. 10. 2005 (SVBl. LSA S. 378)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "rderl-lb-4-1-10",
+          "title": "Nr. 4.1.10 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„Die Fachkonferenzen beschließen unter folgenden Maßgaben: In den Schuljahrgängen 5 bis 10 und in der Einführungsphase der gymnasialen Oberstufe gehen die für Klassenarbeiten erteilten Noten mit einer besonderen Gesamtgewichtung, die einem Anteil von mindestens 25 v. H. und höchstens 40 v. H. entspricht, in die Notenbildung zum Schulhalbjahr und Schuljahresende ein. In modernen Fremdsprachen darf die Gewichtung bei nur einer Klassenarbeit 20 v. H. nicht überschreiten.“",
+          "in_app": "Die Vorlage Deutsch hat Klassenarbeiten 40 %, die Vorlage Geschichte 25 %, beide nicht gesperrt. Den Anteil zwischen 25 und 40 % stellst du nach dem Beschluss deiner Fachkonferenz ein."
+        },
+        {
+          "id": "rderl-lb-4-1-3",
+          "title": "Nr. 4.1.3 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„Die Fachkonferenzen beschließen unter folgenden Maßgaben: In den Schuljahrgängen 5 bis 10 und in der Einführungsphase der gymnasialen Oberstufe werden in den Kernfächern mindestens zwei Klassenarbeiten im Schuljahr geschrieben. In den sonstigen versetzungsrelevanten Fächern mit Ausnahme des Faches Sport wird mindestens eine Klassenarbeit im Schuljahr geschrieben; weitere Ausnahmen sind möglich.“",
+          "in_app": "Geschichte ist versetzungsrelevant (Anlage zur VersetzVO); die Vorlage hat deshalb einen Knoten für Klassenarbeiten. Die Zahl der Klassenarbeiten prüft NoKuS nicht."
+        },
+        {
+          "id": "rderl-lb-8-1",
+          "title": "Nr. 8.1 bis 8.3 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„8.1 Zur Bildung der Zeugnisnoten werden alle Noten eines Faches unter Berücksichtigung der jeweiligen Notentendenz sowie der Leistungsentwicklung im Verlaufe des Schuljahres und der Schwerpunkte der Leistungsfeststellung zu einer Note zusammengefasst. 8.2 Die besondere Gewichtung gemäß Nummer 4.1.10 wird berücksichtigt. 8.3 Für die Bewertung der Kurshalbjahre in der Qualifikationsphase werden nur die Leistungen des jeweiligen Kurshalbjahres berücksichtigt.“",
+          "in_app": "Die Jahresnote rechnet in der Sekundarstufe I und in der Einführungsphase über beide Halbjahre im Notenbaum des 2. Halbjahres. In der Qualifikationsphase zählt jedes Kurshalbjahr für sich. NoKuS zeigt den Durchschnitt; die Note setzt du selbst fest."
+        },
+        {
+          "id": "rderl-lb-2-3",
+          "title": "Nr. 2.3 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„Die Lehrkräfte sind verpflichtet, eine Schülerin oder einen Schüler bei deutlicher Veränderung sowie im Falle einer zu erwartenden nicht ausreichenden Zeugnisnote zu informieren und mit ihr oder ihm Möglichkeiten der Leistungsverbesserung zu beraten sowie Fördermaßnahmen zu vereinbaren. Die Erziehungsberechtigten minderjähriger Schülerinnen und Schüler sind zu beteiligen.“",
+          "in_app": "In der Einführungsphase erinnert NoKuS im 2. Halbjahr an diese Information, sobald eine nicht ausreichende Note absehbar ist; eine feste Frist nennt der Erlass nicht."
+        },
+        {
+          "id": "rderl-lb-7-3-2",
+          "title": "Nr. 7.3.2 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„Verweigerte oder unentschuldigt versäumte Leistungserhebungen werden mit der Note 6, in der Qualifikationsphase mit 0 Punkten bewertet. Dies gilt auch für angesetzte Nachschreibetermine.“",
+          "in_app": "Nur zur Information; NoKuS setzt keine Note von selbst."
+        }
+      ]
+    },
+    {
+      "title": "Versetzung und Information",
+      "norms": [
+        {
+          "id": "versetzvo-1-2",
+          "title": "§ 1 Abs. 2 VersetzVO",
+          "source": "Versetzungsverordnung vom 17. Dezember 2009",
+          "text": "„In der Verordnung sind zur Herstellung der Rechtssicherheit die dazu notwendigen Regelungen getroffen. Sie gilt für die Grundschule, die Sekundarschule, die Schuljahrgänge des Gymnasiums und der Gesamtschule, die nicht zur gymnasialen Oberstufe gehören, sowie für die Förderschulen.“",
+          "in_app": "Die Erinnerungen nach der Versetzungsverordnung gelten in NoKuS für die Schuljahrgänge 5 bis 9. Die Einführungsphase gehört zur gymnasialen Oberstufe (§ 2 Abs. 2 OberStV)."
+        },
+        {
+          "id": "versetzvo-2-2",
+          "title": "§ 2 Abs. 2 VersetzVO",
+          "source": "Versetzungsverordnung vom 17. Dezember 2009",
+          "text": "„Grundlage für eine Versetzungsentscheidung sind die erteilten Jahresnoten auf der Grundlage der Leistungen und Leistungsentwicklung der Schülerin oder des Schülers während des gesamten Schuljahres in den versetzungsrelevanten Fächern und Lernbereichen.“",
+          "in_app": "Die Jahresnote rechnet über das ganze Schuljahr, ohne Regler für den Anteil der Halbjahre."
+        },
+        {
+          "id": "versetzvo-13",
+          "title": "§ 13 VersetzVO",
+          "source": "Versetzungsverordnung vom 17. Dezember 2009",
+          "text": "„(1) Ist nach Auffassung der Klassenkonferenz die Versetzung oder der Verbleib einer Schülerin oder eines Schülers in der besuchten Schulform gefährdet, so ist in das Halbjahreszeugnis ein entsprechender Hinweis aufzunehmen. (2) Bei später auftretender Gefährdung der Versetzung oder des Verbleibs in der besuchten Schulform sind die Erziehungsberechtigten durch die Schule bis spätestens zehn Wochen vor Ausgabe der Jahreszeugnisse schriftlich zu benachrichtigen. (3) Ist die Versetzung gefährdet, führen die Klassenlehrerin oder der Klassenlehrer und die Fachlehrerin oder der Fachlehrer der betreffenden Fächer mit den Erziehungsberechtigten ein Beratungsgespräch. In diesem Beratungsgespräch werden mit den Erziehungsberechtigten individuelle Fördermaßnahmen abgestimmt. (4) Unterbleibt eine Benachrichtigung, so kann aus dem Versäumnis der Benachrichtigung kein Rechtsanspruch auf eine Versetzung erwachsen.“",
+          "in_app": "Im 1. Halbjahr erinnert NoKuS in den Schuljahrgängen 5 bis 9 an den Hinweis im Halbjahreszeugnis, wenn deine Note nicht ausreichend ist. Im 2. Halbjahr erinnert es an die Benachrichtigung, wenn die Note erst jetzt nicht ausreichend ist; als Frist rechnet es zehn Wochen vor dem letzten Schultag vor den Sommerferien. Über die Gefährdung entscheidet die Klassenkonferenz."
+        },
+        {
+          "id": "versetzvo-4-1",
+          "title": "§ 4 Abs. 1 VersetzVO",
+          "source": "Versetzungsverordnung vom 17. Dezember 2009",
+          "text": "„Eine Versetzung erfolgt, wenn die Schülerin oder der Schüler im Jahreszeugnis mindestens ausreichende Leistungen in allen versetzungsrelevanten Fächern nachweisen kann oder wenn ohne weitere nicht ausreichende Leistungen in anderen Fächern in nur einem sonstigen versetzungsrelevanten Fach mangelhafte Leistungen vorliegen.“",
+          "in_app": "Nur zur Information; NoKuS kennt nur deine Fächer."
+        },
+        {
+          "id": "rderl-zeugnisse-4-1-2",
+          "title": "Nr. 4.1.2 RdErl. Zeugnisse",
+          "source": "RdErl. Zeugnisse und Bescheinigungen der allgemeinbildenden Schulen vom 5. 11. 2015, i. d. F. vom 22. 4. 2025",
+          "text": "„In Halbjahreszeugnissen ist die auf dem Formular für den Versetzungsvermerk vorgesehene Zeile durch einen Strich zu sperren. Ist nach Auffassung der Klassenkonferenz die Versetzung gefährdet, ist unter „Bemerkungen“ ein entsprechender Hinweis aufzunehmen.“",
+          "in_app": "Der Erlass gilt auch für die Oberstufenverordnung (Nr. 1 Buchst. d). In der Einführungsphase erinnert NoKuS deshalb im 1. Halbjahr an den Hinweis im Halbjahreszeugnis."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "oberstv-2-2",
+          "title": "§ 2 Abs. 2 OberStV, § 6 Abs. 3 SchulG LSA",
+          "source": "Oberstufenverordnung vom 3. Dezember 2013",
+          "text": "„Die gymnasiale Oberstufe gliedert sich in eine einjährige Einführungsphase und eine zweijährige Qualifikationsphase. Die Qualifikationsphase umfasst vier Kurshalbjahre und schließt mit der Abiturprüfung ab.“ (§ 2 Abs. 2 OberStV) „Die Schuljahrgänge 11 und 12 bilden die Qualifikationsphase der gymnasialen Oberstufe.“ (§ 6 Abs. 3 SchulG LSA)",
+          "in_app": "Lerngruppen des Schuljahrgangs 10 gelten als Einführungsphase, 11 und 12 als Qualifikationsphase; fortgeführt wird 10 → 11 → 12."
+        },
+        {
+          "id": "oberstv-7",
+          "title": "§ 7 Abs. 1 und 3 OberStV",
+          "source": "Oberstufenverordnung vom 3. Dezember 2013",
+          "text": "„(1) In der Einführungsphase werden ein Halbjahreszeugnis und ein Jahreszeugnis erstellt. In der Qualifikationsphase werden für jedes Kurshalbjahr gesonderte Leistungsnachweise erstellt. … (3) Die Leistungen in der Einführungsphase werden mit den Noten 1 bis 6 bewertet. Die Noten werden in der Qualifikationsphase je nach Notentendenz in Punkte umgesetzt.“",
+          "in_app": "Die Einführungsphase wird in NoKuS mit Noten und Tendenzen bewertet, mit Jahresnote über das ganze Schuljahr; die Qualifikationsphase mit Punkten."
+        },
+        {
+          "id": "rderl-lb-4-1-11",
+          "title": "Nr. 4.1.6 und 4.1.11 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„In der Qualifikationsphase der gymnasialen Oberstufe wird je Kurshalbjahr und je Fach eine Klausur geschrieben, im Fach Sport je Schuljahr eine.“ (Nr. 4.1.6 Satz 1) „In der Qualifikationsphase der gymnasialen Oberstufe geht jede Klausurbewertung mit einer Gewichtung von 40 v. H., im Sport mit einer Gewichtung von 20 v. H. in die jeweilige Kurshalbjahresbewertung ein.“ (Nr. 4.1.11)",
+          "in_app": "Vorlage Qualifikationsphase: Klausuren 40 %, sonstige Leistungen 60 %, gesperrt."
+        },
+        {
+          "id": "oberstv-11-2",
+          "title": "§ 11 Abs. 1 und 2 OberStV",
+          "source": "Oberstufenverordnung vom 3. Dezember 2013",
+          "text": "„(1) Grundlage für die Versetzung sind die Leistungen in den Fächern des Pflicht- und Wahlpflichtbereiches gemäß Anlage 1. Kernfächer in der Einführungsphase sind Deutsch, Mathematik und die beiden Pflichtfremdsprachen. (2) In die Qualifikationsphase werden Schülerinnen und Schüler versetzt, die in allen Fächern gemäß Absatz 1 zumindest ausreichende Leistungen nachweisen. Eine Versetzung erfolgt auch, wenn in nur einem Fach eine mangelhafte Leistung vorliegt und diese durch eine mindestens befriedigende Leistung in einem anderen Fach ausgeglichen werden kann. Dieser Ausgleich kann in einem Kernfach nur durch ein anderes Kernfach erfolgen.“",
+          "in_app": "Nur zur Information; NoKuS kennt nur deine Fächer. In der Qualifikationsphase erinnert NoKuS nicht."
+        },
+        {
+          "id": "oberstv-17-3",
+          "title": "§ 17 Abs. 3 OberStV",
+          "source": "Oberstufenverordnung vom 3. Dezember 2013",
+          "text": "„Kann auf Grund erheblicher Unterrichtsversäumnisse eine Halbjahresleistung in der Qualifikationsphase nicht bewertet werden, erfolgt die Bewertung mit 0 Punkten. Soweit die Gründe nicht selbst zu vertreten sind, kann bis zu zwei Unterrichtswochen nach dem Kurshalbjahreswechsel eine besondere Leistungserhebung angesetzt werden.“",
+          "in_app": "Nur zur Information; die Fehlzeiten zeigt NoKuS, die Bewertung setzt du selbst fest."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "schulg-84a-5",
+          "title": "§ 84a Abs. 5 SchulG LSA",
+          "source": "Schulgesetz in der Fassung vom 9. August 2018",
+          "text": "„Die Verarbeitung personenbezogener Daten nach den Absätzen 1 bis 4 in analoger Form ist auch außerhalb der Schule zulässig. Soweit personenbezogene Daten nach den Absätzen 1 bis 4 automatisiert verarbeitet werden, sind innerhalb und außerhalb der Schule die für diese Zwecke zur Verfügung gestellten dienstlichen digitalen Endgeräte zu nutzen. Den Schülerinnen und Schülern kann die Nutzung privater digitaler Endgeräte gestattet werden, wenn den datenschutzrechtlichen Bestimmungen, den sonstigen Informationssicherheitsstandards sowie den Vorgaben des Landes und des Schulträgers entsprochen wird und insbesondere die erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff ergriffen werden. Die Gestattung nach Satz 3 hat abhängig von Art und Zweck der Verarbeitung nähere Vorgaben zur Art und Weise der Datenverarbeitung zu enthalten.“",
+          "in_app": "Eine Gestattung privater Geräte sieht das Gesetz nur für Schülerinnen und Schüler vor. Als Lehrkraft nutzt du NoKuS in Sachsen-Anhalt nur auf einem dienstlichen Gerät. Die Selbstdokumentation ist als Unterlage für die Abstimmung mit der Schulleitung aufgebaut."
+        },
+        {
+          "id": "schulg-84a-6",
+          "title": "§ 84a Abs. 6 SchulG LSA",
+          "source": "Schulgesetz in der Fassung vom 9. August 2018",
+          "text": "„Digitale Unterrichtsdokumentationen, wie Klassen- und Notenbücher, können geführt werden, wenn insbesondere sichergestellt ist, dass 1. diese Unterrichtsdokumentationen nur den die jeweiligen Klassen oder Lerngruppen unterrichtenden Personen, der Schulleitung und den durch die Gesamtkonferenz bestimmten Personen zugänglich sind, 2. der Zugang zu diesen Unterrichtsdokumentationen nur mit informationstechnischen Geräten im Sinne des Absatzes 5 erfolgt, 3. der Identitätsnachweis der Nutzerin oder des Nutzers mittels einer Kombination von mindestens zwei verschiedenen und unabhängigen Komponenten erfolgt (Zwei-Faktor-Authentisierung) und 4. die personenbezogenen Daten nicht auf den informationstechnischen Geräten im Sinne des Absatzes 5 oder außerhalb des digitalen Unterrichtsdokumentationssystems gespeichert werden; …“",
+          "in_app": "NoKuS speichert die Daten verschlüsselt auf dem Gerät selbst. Gelten deine Aufzeichnungen als digitales Notenbuch im Sinne von Absatz 6, ist das mit Nr. 4 nicht vereinbar. Kläre vor der Nutzung mit der Schulleitung, ob Absatz 6 auf deine eigenen Aufzeichnungen anzuwenden ist."
+        },
+        {
+          "id": "schulg-84a-1",
+          "title": "§ 84a Abs. 1 Satz 1 SchulG LSA",
+          "source": "Schulgesetz in der Fassung vom 9. August 2018",
+          "text": "„Die Schulen, die Schulbehörden, … dürfen personenbezogene Daten zur Erfüllung der ihnen durch Rechtsvorschriften zugewiesenen schulbezogenen Aufgaben verarbeiten, insbesondere zur Erfüllung des Erziehungs- und Bildungsauftrages der Schule, zur Erfüllung von Fürsorgemaßnahmen oder Aufgaben der Schulplanung, zu Zwecken der Schulverwaltung, zur Förderung der Schülerinnen und Schüler, zur Schulorganisation, …“",
+          "in_app": "Zweck der Verarbeitung in der Selbstdokumentation (Abschnitt 2)."
+        },
+        {
+          "id": "schulg-84e-2",
+          "title": "§ 84e Abs. 2 SchulG LSA",
+          "source": "Schulgesetz in der Fassung vom 9. August 2018",
+          "text": "„Die nach diesem Gesetz gespeicherten personenbezogenen Daten sind nach Abschluss der Aufgabe zu löschen, für die sie erhoben und gespeichert wurden.“",
+          "in_app": "NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
+        },
+        {
+          "id": "rderl-ssb-9-1-1",
+          "title": "Nr. 9.1.1 RdErl. Schülerstammblatt",
+          "source": "RdErl. Richtlinien zum Schülerstammblatt vom 20. 6. 1995, i. d. F. vom 21. 10. 2005",
+          "text": "„Die Aufbewahrungsfristen für den Datenbestand werden wie folgt festgelegt: … g) Klassenbücher, Jahreszeugnisse, Notenbücher mit Ausnahme der Abgangs- und Abschlußklassen: 2 Jahre nach Ende des entsprechenden Schuljahrganges“",
+          "in_app": "Diese Fristen gelten für den Datenbestand der Schule. Kläre mit deiner Schulleitung, ob deine Liste dazugehört."
+        }
+      ]
+    }
+  ]
+}

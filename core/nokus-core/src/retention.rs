@@ -103,6 +103,9 @@ pub fn deadline_for(end: Date) -> Date {
 ///   Aufgabenerfüllung nicht mehr erforderlich ist“ (§ 6 Abs. 6 SchulDSVO M-V); die 15 Jahre für
 ///   Notenbücher und Notenlisten (§ 5 Abs. 1 Nr. 2) gelten für die Akten der Schule. Auslegung:
 ///   plus ein Jahr.
+/// - Sachsen-Anhalt: „nach Abschluss der Aufgabe zu löschen, für die sie erhoben und gespeichert
+///   wurden“ (§ 84e Abs. 2 SchulG LSA); die zwei Jahre für Notenbücher (RdErl. Schülerstammblatt
+///   Nr. 9.1.1 Buchst. g) gelten für den Datenbestand der Schule. Auslegung: plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -115,7 +118,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV" | "ST" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -184,6 +187,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "MV" => (
             "§ 6 Abs. 6 SchulDSVO M-V",
             "Personenbezogene Daten sind „unwiderruflich zu löschen, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist“ (§ 6 Abs. 6 SchulDSVO M-V). Die 15 Jahre für Notenbücher und Notenlisten (§ 5 Abs. 1 Nr. 2) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Liste zu den Notenlisten der Schule gehört. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "ST" => (
+            "§ 84e Abs. 2 SchulG LSA",
+            "Personenbezogene Daten sind „nach Abschluss der Aufgabe zu löschen, für die sie erhoben und gespeichert wurden“ (§ 84e Abs. 2 SchulG LSA). Die zwei Jahre nach Ende des Schuljahrganges für Notenbücher (RdErl. Schülerstammblatt Nr. 9.1.1 Buchst. g) gelten für den Datenbestand der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Liste zum Notenbuch der Schule gehört. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -560,6 +567,13 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("MV").0, "§ 6 Abs. 6 SchulDSVO M-V");
+        // Sachsen-Anhalt: löschen nach Abschluss der Aufgabe (§ 84e Abs. 2 SchulG LSA);
+        // Auslegung plus ein Jahr
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "ST"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("ST").0, "§ 84e Abs. 2 SchulG LSA");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

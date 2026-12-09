@@ -752,7 +752,10 @@ impl Template {
     /// Fachkonferenz die Gewichtung der beiden Teilbewertungen (§ 24 Abs. 6 SOGYA): nicht gesperrt.
     /// In Thüringen zählt die Klausur fest zu einem Drittel (§ 74 Abs. 11 ThürSchulO): gesperrt.
     /// Mecklenburg-Vorpommern: Qualifikationsphase „in der Regel“ 50 % (§ 22 Abs. 1 APVO M-V),
-    /// also nicht gesperrt.
+    /// also nicht gesperrt. Sachsen-Anhalt: Klassenarbeiten in Jg. 5–10 und der Einführungsphase
+    /// 25 bis 40 %, Beschluss der Fachkonferenz (RdErl. Leistungsbewertung Nr. 4.1.10): nicht
+    /// gesperrt; Qualifikationsphase je Klausur 40 % (Nr. 4.1.11), eine Klausur je Kurshalbjahr
+    /// (Nr. 4.1.6): gesperrt.
     pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
         let fixed = matches!(crate::laender::code(land).as_str(), "NW" | "BY");
         let n = |parent: Option<Uuid>,
@@ -833,6 +836,22 @@ impl Template {
                     m,
                 ]
             }
+            Template::DeutschSek1 if crate::laender::code(land) == "ST" => {
+                // Sachsen-Anhalt: Klassenarbeiten gehen in Jg. 5–10 und in der Einführungsphase
+                // „mit einer besonderen Gesamtgewichtung, die einem Anteil von mindestens 25 v. H.
+                // und höchstens 40 v. H. entspricht“, ein; die Fachkonferenz beschließt
+                // (RdErl. Leistungsbewertung Nr. 4.1.10). Vorschlag 40 %, nicht gesperrt.
+                let s = n(None, "Klassenarbeiten", 40.0, Assessments, false, 0);
+                let m = n(None, "Sonstige Leistungen", 60.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
             Template::DeutschSek1 => {
                 let s = n(None, "Schriftlich", 50.0, Assessments, false, 0);
                 let m = n(None, "Sonstige Mitarbeit", 50.0, Group, false, 1);
@@ -842,6 +861,21 @@ impl Template {
                     n(mid, "Eindrücke", 60.0, Impressions, false, 0),
                     n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
                     n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::GeschichteSek1 if crate::laender::code(land) == "ST" => {
+                // Sachsen-Anhalt: in den „sonstigen versetzungsrelevanten Fächern“, also auch
+                // Geschichte, mindestens eine Klassenarbeit im Schuljahr (RdErl. Leistungsbewertung
+                // Nr. 4.1.3), Anteil 25 bis 40 % nach Beschluss der Fachkonferenz (Nr. 4.1.10).
+                // Vorschlag 25 %, nicht gesperrt.
+                let s = n(None, "Klassenarbeiten", 25.0, Assessments, false, 0);
+                let m = n(None, "Sonstige Leistungen", 75.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 75.0, Impressions, false, 0),
+                    n(mid, "Mappe", 25.0, Assessments, false, 1),
                     m,
                 ]
             }
@@ -878,6 +912,20 @@ impl Template {
                 // Leistungsnachweis zählt ebenfalls ein Drittel und gehört zu „Weitere“.
                 let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, true, 0);
                 let m = n(None, "Sonstige Leistungen", 200.0 / 3.0, Group, true, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
+                    m,
+                ]
+            }
+            Template::OberstufeSchriftlich if crate::laender::code(land) == "ST" => {
+                // Sachsen-Anhalt: je Kurshalbjahr eine Klausur (RdErl. Leistungsbewertung
+                // Nr. 4.1.6); „jede Klausurbewertung“ geht „mit einer Gewichtung von 40 v. H.“ in
+                // die Kurshalbjahresbewertung ein (Nr. 4.1.11): fest, also gesperrt.
+                let k = n(None, "Klausuren", 40.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Leistungen", 60.0, Group, true, 1);
                 let mid = Some(m.id);
                 vec![
                     k,
@@ -1433,6 +1481,28 @@ mod tests {
             .nodes_for_label("x", "MV", "11 Deutsch LK")
             .iter()
             .all(|n| !n.locked));
+        // Sachsen-Anhalt: Klassenarbeiten 25–40 % nach Fachkonferenz (Nr. 4.1.10), auch in
+        // Geschichte und in der Einführungsphase mit Noten; Q-Phase je Klausur 40 % fest (4.1.11)
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "ST"),
+            Template::DeutschSek1
+        );
+        assert_eq!(
+            Template::suggest_for("11 Deutsch eA", "ST"),
+            Template::OberstufeSchriftlich
+        );
+        let st = Template::DeutschSek1.nodes_for_label("x", "ST", "10a Deutsch");
+        let k = st.iter().find(|n| n.label == "Klassenarbeiten").unwrap();
+        assert!(!k.locked && k.weight == 40.0);
+        let stg = Template::GeschichteSek1.nodes_for("x", "ST");
+        let k = stg.iter().find(|n| n.label == "Klassenarbeiten").unwrap();
+        assert!(!k.locked && k.weight == 25.0);
+        let stq = Template::OberstufeSchriftlich.nodes_for("x", "ST");
+        let top: Vec<_> = stq.iter().filter(|n| n.parent.is_none()).collect();
+        assert!(top.iter().all(|n| n.locked));
+        assert!(top
+            .iter()
+            .any(|n| n.label == "Klausuren" && n.weight == 40.0));
         // andere Länder: nodes_for_label = nodes_for
         assert_eq!(
             Template::DeutschSek1.nodes_for_label("x", "BB", "10a Deutsch"),

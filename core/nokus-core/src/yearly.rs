@@ -158,6 +158,7 @@ impl Store {
             || land == "BE"
             || land == "HB"
             || land == "MV"
+            || land == "ST"
             || hh_whole;
         let (norm_title, norm_text) = if land == "MV" && ef {
             // Mecklenburg-Vorpommern, Einführungsphase (Jg. 10, Noten): Anteil der Klausuren nach
@@ -173,6 +174,21 @@ impl Store {
             (
                 "Mecklenburg-Vorpommern · § 14 Abs. 1 und 11 LeistBewVO M-V".to_string(),
                 "„Das Halbjahreszeugnis enthält das Ergebnis der bis dahin erreichten Leistungsbewertung. Das Schuljahreszeugnis enthält die abschließende Leistungsbewertung aller Leistungen des Schuljahres.“ (§ 14 Abs. 1 LeistBewVO M-V) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. Gesamtnoten werden aus dem dezimalen Durchschnitt gebildet; bei einer Fünf nach dem Komma darfst du „unter Berücksichtigung der Lernentwicklung“ abrunden (§ 14 Abs. 11).".to_string(),
+            )
+        } else if land == "ST" && ef {
+            // Sachsen-Anhalt, Einführungsphase (Jg. 10, Noten): Halbjahres- und Jahreszeugnis
+            // (§ 7 Abs. 1 OberStV); Zeugnisnote aus allen Noten unter Berücksichtigung der
+            // Leistungsentwicklung im Verlaufe des Schuljahres (RdErl. Leistungsbewertung Nr. 8.1)
+            (
+                "Sachsen-Anhalt · Nr. 8.1 und 8.2 RdErl. Leistungsbewertung, § 7 Abs. 1 OberStV".to_string(),
+                "„Zur Bildung der Zeugnisnoten werden alle Noten eines Faches unter Berücksichtigung der jeweiligen Notentendenz sowie der Leistungsentwicklung im Verlaufe des Schuljahres und der Schwerpunkte der Leistungsfeststellung zu einer Note zusammengefasst.“ (Nr. 8.1 RdErl. Leistungsbewertung) „In der Einführungsphase werden ein Halbjahreszeugnis und ein Jahreszeugnis erstellt.“ (§ 7 Abs. 1 OberStV) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; den Anteil der Klassenarbeiten (25 bis 40 %, Nr. 4.1.10) beschließt die Fachkonferenz.".to_string(),
+            )
+        } else if land == "ST" {
+            // Sachsen-Anhalt: Jahresnoten auf der Grundlage der Leistungen und der
+            // Leistungsentwicklung während des gesamten Schuljahres (§ 2 Abs. 2 VersetzVO)
+            (
+                "Sachsen-Anhalt · § 2 Abs. 2 VersetzVO, Nr. 8.1 RdErl. Leistungsbewertung".to_string(),
+                "„Grundlage für eine Versetzungsentscheidung sind die erteilten Jahresnoten auf der Grundlage der Leistungen und Leistungsentwicklung der Schülerin oder des Schülers während des gesamten Schuljahres in den versetzungsrelevanten Fächern und Lernbereichen.“ (§ 2 Abs. 2 VersetzVO) Zur Bildung der Zeugnisnoten werden alle Noten eines Faches „unter Berücksichtigung der jeweiligen Notentendenz sowie der Leistungsentwicklung im Verlaufe des Schuljahres“ zusammengefasst (Nr. 8.1 RdErl. Leistungsbewertung). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres.".to_string(),
             )
         } else if land == "HB" {
             // Bremen: Zeugnis am Ende des Schuljahres über das abgelaufene Schuljahr (§ 8 Abs. 1
@@ -941,6 +957,32 @@ mod tests {
         assert!(o.applicable && !o.uses_share);
         assert!(o.norm_title.contains("§ 21 Abs. 4 APVO M-V"));
         // Qualifikationsphase mit Punkten: keine Jahresnote
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn sachsen_anhalt_ganzes_schuljahr_bis_zur_einfuehrungsphase() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("st.db"), &[23; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "ST",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        let c = s.create_course(y.id, "7b Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 2 Abs. 2 VersetzVO"));
+        let e = s.create_course(y.id, "10 Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(e.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 7 Abs. 1 OberStV"));
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }

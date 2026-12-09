@@ -243,6 +243,15 @@ impl Store {
         // Erziehungsberechtigten schriftlich zu unterrichten, „ansonsten bis zum Ablauf des
         // 30. April“ (§ 3 Abs. 1, 2 VersVO). Kein Vermerk im Halbjahreszeugnis.
         let mv = land == "MV";
+        // Sachsen-Anhalt (Gymnasium Jg. 5–12): Versetzung in den Schuljahrgängen 5 bis 9; die
+        // VersetzVO gilt nicht für die gymnasiale Oberstufe (§ 1 Abs. 2), zu der die
+        // Einführungsphase (Jg. 10) gehört (§ 2 Abs. 2 OberStV). Sek I: Hinweis im
+        // Halbjahreszeugnis (§ 13 Abs. 1 VersetzVO), bei später auftretender Gefährdung
+        // schriftliche Benachrichtigung „bis spätestens zehn Wochen vor Ausgabe der
+        // Jahreszeugnisse“ (§ 13 Abs. 2). Einführungsphase: Hinweis im Halbjahreszeugnis
+        // (RdErl. Zeugnisse Nr. 4.1.2), danach Information bei einer zu erwartenden nicht
+        // ausreichenden Zeugnisnote ohne Frist (RdErl. Leistungsbewertung Nr. 2.3).
+        let st = land == "ST";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -295,7 +304,10 @@ impl Store {
                 // Bremen: in der Qualifikationsphase keine Versetzung (§ 42 Abs. 1 BremSchulG).
                 // Mecklenburg-Vorpommern: Versetzung nur bis in die Jahrgangsstufe 11 (§ 10 Abs. 1
                 // VersVO), keine Quartalsrückmeldung in der APVO M-V.
-                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh || hb || mv {
+                // Sachsen-Anhalt: in der Qualifikationsphase keine Versetzung (§ 12 ff. OberStV),
+                // keine Quartalsrückmeldung.
+                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh || hb || mv || st
+                {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -329,7 +341,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl || th || bb || be || hh || hb || mv)
+                || ((by || bw || rp || sl || th || bb || be || hh || hb || mv || st)
                     && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
@@ -516,6 +528,24 @@ impl Store {
                                 "§ 11 Abs. 2 GymVO"
                             },
                         )
+                    } else if st && ef {
+                        // keine Frist: Information „im Falle einer zu erwartenden nicht
+                        // ausreichenden Zeugnisnote“ (RdErl. Leistungsbewertung Nr. 2.3)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            today,
+                            "Nr. 2.3 RdErl. Leistungsbewertung",
+                        )
+                    } else if st {
+                        // schriftlich, spätestens zehn Wochen vor Ausgabe der Jahreszeugnisse,
+                        // mit Beratungsgespräch (§ 13 Abs. 2, 3 VersetzVO)
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            report_day(&land, s2, e2) - Duration::weeks(10),
+                            "§ 13 Abs. 2 VersetzVO",
+                        )
                     } else if mv {
                         // schriftlich auf der Grundlage der Notenübersicht, mit Beratung zur
                         // Förderung (§ 3 Abs. 1, 2 VersVO)
@@ -614,6 +644,15 @@ impl Store {
                         e1,
                         "§ 60 Abs. 5 Satz 3 ThürSchulO",
                     )
+                } else if st && ef {
+                    item(
+                        DeadlineKind::Vermerk,
+                        None,
+                        e1,
+                        "Nr. 4.1.2 RdErl. Zeugnisse",
+                    )
+                } else if st {
+                    item(DeadlineKind::Vermerk, None, e1, "§ 13 Abs. 1 VersetzVO")
                 } else if he {
                     item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
                 } else if sl {
@@ -1699,6 +1738,106 @@ mod tests {
                     DeadlineKind::Mahnung,
                     date!(2027 - 04 - 30),
                     "§ 3 Abs. 2 VersVO"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn sachsen_anhalt_hinweis_und_benachrichtigung_zehn_wochen_vorher() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("st.db"), &[23; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "ST",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let mut ids = Vec::new();
+        for label in ["5a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            // Einführungsphase mit Noten (§ 7 Abs. 3 OberStV), Qualifikationsphase mit Punkten
+            let (scale, low) = if label.starts_with("11") {
+                (Scale::Points, "2")
+            } else {
+                (Scale::GradesTendency, "5")
+            };
+            for (half, day) in [(1, date!(2026 - 11 - 20)), (2, date!(2027 - 02 - 26))] {
+                let n = node(&mut s, c.id, half, day);
+                let a = s.add_assessment(n, "KA", day, scale).unwrap();
+                s.set_score(a, anna, low, ScoreStatus::Value).unwrap();
+            }
+            ids.push((c.id, anna));
+        }
+        // 1. Halbjahr: Hinweis im Halbjahreszeugnis in Jg. 5 und der Einführungsphase
+        let mut d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        let got: Vec<(&str, DeadlineKind, &str)> = d
+            .iter()
+            .map(|i| (i.course_label.as_str(), i.kind, i.norm.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "10 Deutsch",
+                    DeadlineKind::Vermerk,
+                    "Nr. 4.1.2 RdErl. Zeugnisse"
+                ),
+                ("5a Deutsch", DeadlineKind::Vermerk, "§ 13 Abs. 1 VersetzVO"),
+            ]
+        );
+        // 2. Halbjahr, Halbjahreszeugnis noch ausreichend: Benachrichtigung zehn Wochen vor dem
+        // Jahreszeugnis (Sommerferien ab Sa 10.07.2027, Zeugnis Fr 09.07., Frist Fr 30.04.);
+        // in der Einführungsphase ohne Frist
+        for (c, anna) in &ids {
+            s.set_grade(*c, 1, *anna, Some("4")).unwrap();
+        }
+        let today = date!(2027 - 03 - 01);
+        let mut d = s.deadlines(y.id, today).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        let got: Vec<(&str, DeadlineKind, Date, &str)> = d
+            .iter()
+            .map(|i| (i.course_label.as_str(), i.kind, i.deadline, i.norm.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "10 Deutsch",
+                    DeadlineKind::Mahnung,
+                    today,
+                    "Nr. 2.3 RdErl. Leistungsbewertung"
+                ),
+                (
+                    "5a Deutsch",
+                    DeadlineKind::Mahnung,
+                    date!(2027 - 04 - 30),
+                    "§ 13 Abs. 2 VersetzVO"
                 ),
             ]
         );
