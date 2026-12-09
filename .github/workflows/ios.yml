@@ -9,6 +9,11 @@ on:
         description: "Build nach TestFlight hochladen"
         type: boolean
         default: false
+  # Einmaliger Nachholtermin mit TestFlight: 09.12.2026, 20:00 Uhr MEZ (19:00 UTC), weil die
+  # Mac-Rechner bei GitHub nachmittags dreimal ausgelastet waren. Danach wieder entfernen,
+  # sonst läuft er jedes Jahr am 9. Dezember.
+  schedule:
+    - cron: "0 19 9 12 *"
 
 permissions:
   contents: read
@@ -57,7 +62,7 @@ jobs:
           nm -u "$LIB" 2>/dev/null | grep -E "^_(stat|fstat|lstat|fstatat|stat64|fstat64|lstat64|statfs|fstatfs|statvfs|fstatvfs|getattrlist|fgetattrlist|getattrlistbulk|mach_absolute_time)(\\\$INODE64)?$" | sort -u || true
 
       - name: Signatur einrichten
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
@@ -79,7 +84,7 @@ jobs:
           cp $PP ~/Library/MobileDevice/Provisioning\ Profiles/
 
       - name: Archiv bauen
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
         run: |
           BUILD_NUMBER=$(( ${{ github.run_number }} + ${{ vars.IOS_BUILD_NUMBER_OFFSET || 0 }} ))
           echo "Buildnummer: $BUILD_NUMBER"
@@ -93,7 +98,7 @@ jobs:
             CURRENT_PROJECT_VERSION=$BUILD_NUMBER
 
       - name: IPA exportieren
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
         run: |
           cat > $RUNNER_TEMP/ExportOptions.plist << EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -114,7 +119,7 @@ jobs:
             -exportPath $RUNNER_TEMP/export
 
       - name: Nach TestFlight hochladen
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
