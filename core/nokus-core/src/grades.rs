@@ -718,20 +718,46 @@ impl Template {
             .chars()
             .take_while(|ch| ch.is_ascii_digit())
             .collect();
+        let nl =
+            |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, locked, pos| Node {
+                id: crate::syncmeta::stable_id(&format!("node|{seed}|{label}")),
+                parent,
+                label: label.into(),
+                weight,
+                method: Method::Mean,
+                kind,
+                locked,
+                position: pos,
+            };
+        // Saarland, Geschichte Kl. 8–10 (nicht schriftliches Fach): je Halbjahr ein großer
+        // Leistungsnachweis (Erlass Leistungsbewertung 2024, Nr. 3.3.4), „die Note aus dem großen
+        // Leistungsnachweis und die lernprozessbezogene Gesamtnote jeweils etwa gleichgewichtet“
+        // (Nr. 3.4.5); nicht gesperrt („etwa“). Kl. 5–7: nur Sonstige Leistungen (Standard).
+        if code == "SL"
+            && self == Template::GeschichteSek1
+            && matches!(grade.as_str(), "8" | "9" | "10")
+        {
+            use NodeKind::*;
+            let g = nl(
+                None,
+                "Großer Leistungsnachweis",
+                50.0,
+                Assessments,
+                false,
+                0,
+            );
+            let m = nl(None, "Sonstige Leistungen", 50.0, Group, false, 1);
+            let mid = Some(m.id);
+            return vec![
+                g,
+                nl(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                nl(mid, "Mappe", 20.0, Assessments, false, 1),
+                nl(mid, "Überprüfung", 20.0, Assessments, false, 2),
+                m,
+            ];
+        }
         if code == "MV" && self == Template::DeutschSek1 && matches!(grade.as_str(), "5" | "6") {
-            let n =
-                |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, locked, pos| {
-                    Node {
-                        id: crate::syncmeta::stable_id(&format!("node|{seed}|{label}")),
-                        parent,
-                        label: label.into(),
-                        weight,
-                        method: Method::Mean,
-                        kind,
-                        locked,
-                        position: pos,
-                    }
-                };
+            let n = nl;
             use NodeKind::*;
             let s = n(None, "Klassenarbeiten", 30.0, Assessments, true, 0);
             let m = n(None, "Sonstige Leistungen", 70.0, Group, true, 1);
@@ -1455,6 +1481,19 @@ mod tests {
         assert_eq!(top.len(), 3);
         assert!(top.iter().all(|n| n.weight == 33.0 && !n.locked));
         assert!(top.iter().any(|n| n.label == "Schriftlich"));
+        // Geschichte: Kl. 5–7 nur Sonstige Leistungen, Kl. 8–10 großer Leistungsnachweis etwa
+        // gleich gewichtet (Erlass 2024, 3.3.4 und 3.4.5), nicht gesperrt
+        assert!(Template::GeschichteSek1
+            .nodes_for_label("x", "SL", "7a Geschichte")
+            .iter()
+            .all(|n| n.label != "Großer Leistungsnachweis"));
+        for l in ["8a Geschichte", "10b Geschichte"] {
+            let g = Template::GeschichteSek1.nodes_for_label("x", "SL", l);
+            let top: Vec<_> = g.iter().filter(|n| n.parent.is_none()).collect();
+            assert_eq!(top.len(), 2);
+            assert!(top.iter().all(|n| n.weight == 50.0 && !n.locked));
+            assert!(top.iter().any(|n| n.label == "Großer Leistungsnachweis"));
+        }
         assert!(Template::OberstufeSchriftlich
             .nodes_for("x", "SL")
             .iter()
