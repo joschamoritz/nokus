@@ -49,7 +49,7 @@ struct PrivacyPolicyView: View {
         ]),
         ("Wer ist für die Daten verantwortlich?", [
             "NoKuS ist ein Werkzeug für Lehrkräfte. Die Daten von Schülerinnen und Schülern (Namen, Anwesenheit, Eindrücke, Leistungen, Noten, Notizen), die du einträgst, verarbeitest du im Rahmen deiner dienstlichen Aufgaben. Verantwortlich im Sinne der DSGVO ist dafür deine Schule bzw. die Schulleitung, nicht der Anbieter der App.",
-            "Ob und wie du NoKuS dienstlich nutzen darfst, richtet sich nach dem Schulrecht deines Landes. In Nordrhein-Westfalen brauchst du für private Geräte eine Genehmigung der Schulleitung (§ 2 Abs. 2 VO-DV I). NoKuS erstellt dafür eine Selbstdokumentation.",
+            "Ob und wie du NoKuS dienstlich nutzen darfst, richtet sich nach dem Schulrecht deines Landes. Je nach Land brauchst du für private Geräte eine Genehmigung der Schulleitung oder zeigst sie der Schule an (in Nordrhein-Westfalen: Genehmigung nach § 2 Abs. 2 VO-DV I). NoKuS erstellt dafür eine Selbstdokumentation nach den Regeln deines Landes.",
         ]),
         ("Wo die Daten liegen", [
             "iPad: in einer verschlüsselten Datenbank (SQLCipher, AES-256) im Datenordner der App. Der Schlüssel liegt im Schlüsselbund des Geräts und verlässt es nicht. Die Datenbank ist vom iCloud-Backup ausgenommen. Die App ist mit Face ID oder dem Gerätecode gesperrt.",
@@ -70,10 +70,12 @@ struct PrivacyPolicyView: View {
             "Texterkennung bei Bildschirmfotos von Namenslisten: läuft vollständig auf dem Gerät.",
         ]),
         ("Löschen", [
-            "Daten aus abgeschlossenen Schuljahren schlägt NoKuS nach den Löschfristen der VO-DV I zum Löschen vor. Über „Alles löschen“ in den Einstellungen entfernst du alle Daten auf dem Gerät. Beim Löschen der App werden auch ihre Daten gelöscht.",
+            "Daten aus abgeschlossenen Schuljahren schlägt NoKuS nach der Löschfrist des Landes zum Löschen vor, das du für das Schuljahr gewählt hast. Du kannst eine eigene, kürzere Frist festlegen; arbeitest du ohne gewähltes Bundesland, gilt deine eigene Frist. Über „Alles löschen“ in den Einstellungen entfernst du alle Daten auf dem Gerät. Beim Löschen der App werden auch ihre Daten gelöscht.",
         ]),
         ("Deine Rechte", [
-            "Da der Anbieter keine personenbezogenen Daten verarbeitet, kann er keine Auskunft über Daten in der App geben. Auskunft gegenüber Schülerinnen, Schülern und Eltern gibst du als Lehrkraft; NoKuS erstellt dafür eine Auskunft je Person.",
+            "Der Anbieter verarbeitet über die App keine personenbezogenen Daten und kann deshalb keine Auskunft über Daten in der App geben. Die App ist kostenlos und kommt ohne Konto aus. Den Download aus dem App Store wickelt Apple nach eigenen Datenschutzbestimmungen ab; der Anbieter erhält dabei keine Daten, die dich erkennen lassen.",
+            "Schreibst du dem Anbieter eine E-Mail, verarbeitet er deine Adresse und deine Nachricht, um die Anfrage zu beantworten (Art. 6 Abs. 1 Buchst. f DSGVO), und löscht beides, wenn sie erledigt ist. Für solche Daten hast du das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch (Art. 21). Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO); zuständig für den Anbieter ist die Landesbeauftragte für Datenschutz und Informationsfreiheit Nordrhein-Westfalen.",
+            "Auskunft gegenüber Schülerinnen, Schülern und Eltern über die Daten in der App gibst du als Lehrkraft; NoKuS erstellt dafür eine Auskunft je Person.",
         ]),
     ]
 
@@ -94,7 +96,7 @@ struct PrivacyPolicyView: View {
             } header: {
                 Text("Anbieter und Kontakt")
             } footer: {
-                Text("Stand: 08.12.2026")
+                Text("Stand: 09.12.2026")
             }
         }
         .navigationTitle("Datenschutzerklärung")
