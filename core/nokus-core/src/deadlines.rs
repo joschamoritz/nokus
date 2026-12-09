@@ -214,6 +214,10 @@ impl Store {
         // drohende Nichtversetzung (§ 18 Abs. 1 Satz 3 VO-GO); dazu schriftliche
         // Fördermaßnahmen (§ 31 Abs. 8 Sek I-VO). Also in beiden Halbjahren sofort fällig.
         let be = land == "BE";
+        // Hamburg: in Jg. 1–10 keine Versetzung, sondern Aufrücken (§ 45 Abs. 1 HmbSG); bei
+        // „mangelhaft“ oder schlechter besondere Förderung (§ 4 VO-BF) mit Lern- und
+        // Fördervereinbarung, „in der Regel“ zu Beginn eines Schulhalbjahres (§ 6 Abs. 4 VO-BF).
+        let hh = land == "HH";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -257,7 +261,9 @@ impl Store {
                 // (VV-Leistungsbewertung Nr. 4 Abs. 3), keine Quartalsrückmeldung in der GOSTV.
                 // Berlin: Versetzung nur bis zur Einführungsphase (§ 59 Abs. 1 SchulG), keine
                 // Quartalsrückmeldung in der VO-GO.
-                if ni || by || bw || he || rp || sl || sh || th || bb || be {
+                // Hamburg: besondere Förderung in der Studienstufe bei weniger als 5 Punkten
+                // (§ 5 Abs. 2 VO-BF); daran erinnert NoKuS nicht, keine Quartalsrückmeldung.
+                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -291,7 +297,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl || th || bb || be)
+                || ((by || bw || rp || sl || th || bb || be || hh)
                     && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
@@ -436,6 +442,11 @@ impl Store {
                         )
                     } else if be {
                         item(DeadlineKind::Mahnung, fh, today, be_norm(ef))
+                    } else if hh {
+                        // Lern- und Fördervereinbarung zu Beginn des nächsten Schulhalbjahres;
+                        // bei erheblicher Verschlechterung kann die Förderung auch im laufenden
+                        // Halbjahr einsetzen (§ 6 Abs. 4 Satz 2 VO-BF)
+                        item(DeadlineKind::Mahnung, fh, e2, "§ 4, § 6 Abs. 4 VO-BF")
                     } else if th {
                         // § 18 Abs. 1 ThürSchulO: „möglichst frühzeitig“ schriftlich, keine feste
                         // Frist; ein Versäumnis begründet kein Recht auf Versetzung (Satz 2)
@@ -482,6 +493,10 @@ impl Store {
                     // kein Vermerk im Halbjahreszeugnis vorgeschrieben: Information schon im
                     // 1. Halbjahr, sobald die Gefährdung erkennbar ist
                     item(DeadlineKind::Mahnung, None, today, be_norm(ef))
+                } else if hh {
+                    // Lern- und Fördervereinbarung „in der Regel … zu Beginn eines
+                    // Schulhalbjahres auf Anregung der Zeugniskonferenz“ (§ 6 Abs. 4 VO-BF)
+                    item(DeadlineKind::Mahnung, None, s2, "§ 4, § 6 Abs. 4 VO-BF")
                 } else if by {
                     item(DeadlineKind::Vermerk, None, e1, "§ 40 Abs. 3 GSO")
                 } else if bw {
@@ -1452,6 +1467,71 @@ mod tests {
             (d2[0].kind, d2[0].deadline),
             (DeadlineKind::Mahnung, date!(2027 - 03 - 01))
         );
+    }
+
+    #[test]
+    fn hamburg_lern_und_foerdervereinbarung_zum_halbjahr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("hh.db"), &[19; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        let mut eight = None;
+        for label in ["8a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n1 = node(&mut s, c.id, 1, date!(2026 - 12 - 01));
+            let ka = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+            if label == "8a Deutsch" {
+                eight = Some((c.id, anna));
+            }
+        }
+        // 1. Halbjahr: Vereinbarung zu Beginn des 2. Halbjahres; 11 ist Studienstufe
+        let d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d.len(), 2);
+        assert!(d.iter().all(|i| i.kind == DeadlineKind::Mahnung
+            && i.deadline == date!(2027 - 02 - 01)
+            && i.norm == "§ 4, § 6 Abs. 4 VO-BF"));
+        // 2. Halbjahr: neu „mangelhaft“ nach ausreichendem Halbjahreszeugnis
+        let (c8, anna) = eight.unwrap();
+        s.set_grade(c8, 1, anna, Some("4")).unwrap();
+        let n2 = node(&mut s, c8, 2, date!(2027 - 03 - 01));
+        let ka2 = s
+            .add_assessment(n2, "KA 3", date!(2027 - 02 - 26), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka2, anna, "5", ScoreStatus::Value).unwrap();
+        let d2 = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(d2[0].deadline, date!(2027 - 07 - 31));
     }
 }
 

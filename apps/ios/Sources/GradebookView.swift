@@ -1035,6 +1035,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "seki-20-4", summary: "In Fächern mit Klassenarbeiten gehen die schriftlichen Leistungen etwa zur Hälfte ein; der Anteil ist nicht gesperrt. Geschichte schreibt in der Sek I keine Klassenarbeiten. Die Jahrgangsstufe 10 ist zugleich Einführungsphase und wird mit Noten bewertet.")
                             }
                         }
+                    } else if land == "HH" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "apoah-10-1", summary: "Die Note ist eine pädagogisch-fachliche Gesamtbewertung aus Klausuren und laufender Unterrichtsarbeit; ein festes Verhältnis gibt es nicht. Die Anteile erläuterst du zu Beginn jedes Halbjahres.")
+                            } else {
+                                NormHint(land: land, normId: "apo-2-1", summary: "Bewertet werden schriftliche, mündliche und praktische Einzelleistungen nach ihren Anteilen an der Gesamtleistung; ein festes Verhältnis gibt es nicht, der Anteil ist nicht gesperrt. Die Jahrgangsstufe 10 ist Einführung in die Oberstufe und wird mit Noten bewertet.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

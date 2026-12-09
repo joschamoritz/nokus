@@ -1303,5 +1303,19 @@ mod tests {
         let k = beq.iter().find(|n| n.label == "Klausuren").unwrap();
         assert!(!k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
         assert!(beq.iter().any(|n| n.label == "Allgemeiner Teil"));
+        // Hamburg: kein festes Verhältnis, weder in der Sek I (§ 2 Abs. 1 APO-GrundStGy) noch
+        // in der Studienstufe (§ 10 Abs. 1 APO-AH); Jg. 10 mit Noten
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "HH"),
+            Template::DeutschSek1
+        );
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "HH")
+            .iter()
+            .all(|n| !n.locked));
+        assert!(Template::OberstufeSchriftlich
+            .nodes_for("x", "HH")
+            .iter()
+            .all(|n| !n.locked));
     }
 }

@@ -63,8 +63,12 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// (`10 Recherche/Rechtsregeln Brandenburg.md`).
 /// BE: geprüft am 09.12.2026 an gesetze.berlin.de (Gesamtausgaben), Gymnasium Jg. 7–12 (SchulG,
 /// Sek I-VO, VO-GO, SchuldatenV) (`10 Recherche/Rechtsregeln Berlin.md`).
-pub const LEGAL_CHECKED: [&str; 12] = [
-    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE",
+/// HH: geprüft am 09.12.2026 an landesrecht-hamburg.de (Gesamtausgaben), Gymnasium Jg. 5–12
+/// (HmbSG, APO-GrundStGy, VO-BF, APO-AH, Schul-Datenschutzverordnung); die Verwaltungsvorschrift
+/// zu privaten Geräten (§ 3 Abs. 4 Schul-Datenschutzverordnung) ist nicht eingesehen
+/// (`10 Recherche/Rechtsregeln Hamburg.md`).
+pub const LEGAL_CHECKED: [&str; 13] = [
+    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH",
 ];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
@@ -466,6 +470,11 @@ pub fn stage(land: &str, label: &str) -> Stage {
             // und zugleich Einführungsphase, 11 und 12 Qualifikationsphase (§ 28 Abs. 3 SchulG)
             ("BE", "10") => return Stage::Einfuehrung,
             ("BE", "11" | "12") => return Stage::Qualifikation,
+            // Hamburg (Gymnasium): „Die Einführung in die Oberstufe beginnt in der
+            // Jahrgangsstufe 10“, 11 und 12 sind die Studienstufe (§ 17 Abs. 1 HmbSG); aus der 10
+            // wird in die Studienstufe versetzt (§ 32 APO-GrundStGy)
+            ("HH", "10") => return Stage::Einfuehrung,
+            ("HH", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -720,6 +729,10 @@ mod tests {
         assert_eq!(stage("BE", "10a Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("BE", "11 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("BE"));
+        assert_eq!(stage("HH", "9b Deutsch"), Stage::SekI);
+        assert_eq!(stage("HH", "10a Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("HH", "12 Deutsch"), Stage::Qualifikation);
+        assert!(legal_checked("HH"));
     }
 
     #[test]

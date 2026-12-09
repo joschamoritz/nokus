@@ -1,0 +1,125 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Hamburg (Jahrgangsstufen 5 bis 10 in der Sekundarstufe I, Einführung in die Oberstufe in Jahrgangsstufe 10, Studienstufe in den Jahrgangsstufen 11 und 12). Stadtteilschulen und berufliche Gymnasien hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Beschlüsse der Zeugnis- und Lehrerkonferenz kennt NoKuS nicht. Die Verwaltungsvorschrift der Behörde zu privaten Geräten (§ 3 Abs. 4 Schul-Datenschutzverordnung) hat NoKuS nicht eingesehen. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den Gesamtausgaben im Landesrecht Hamburg (landesrecht-hamburg.de) am 09.12.2026.",
+  "sources": [
+    "HmbSG · Hamburgisches Schulgesetz vom 16. April 1997, zuletzt geändert durch Gesetz vom 27. Mai 2024 (HmbGVBl. S. 124)",
+    "APO-GrundStGy · Ausbildungs- und Prüfungsordnung für die Grundschule und die Jahrgangsstufen 5 bis 10 der Stadtteilschule und des Gymnasiums vom 22. Juli 2011, zuletzt geändert durch Verordnung vom 1. Juli 2025 (HmbGVBl. S. 471)",
+    "VO-BF · Verordnung über die besondere Förderung von Schülerinnen und Schülern gemäß § 45 des Hamburgischen Schulgesetzes vom 22. September 2011, zuletzt geändert durch Artikel 3 der Verordnung vom 26. Oktober 2022 (HmbGVBl. S. 561, 576)",
+    "APO-AH · Ausbildungs- und Prüfungsordnung zum Erwerb der allgemeinen Hochschulreife vom 25. März 2008, zuletzt geändert durch Artikel 2 der Verordnung vom 17. Oktober 2024 (HmbGVBl. S. 519)",
+    "Schul-Datenschutzverordnung · Verordnung über die Verarbeitung personenbezogener Daten im Schulwesen vom 20. Juni 2006, zuletzt geändert durch Artikel 6 der Verordnung vom 23. September 2025 (HmbGVBl. S. 526, 527)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "hmbsg-44-1",
+          "title": "§ 44 Abs. 1 HmbSG",
+          "source": "HmbSG vom 16. April 1997",
+          "text": "„Die Beurteilung der Lernentwicklung und des Lernstands der Schülerinnen und Schüler sowie die Einschätzung ihrer überfachlichen Kompetenzen obliegen den beteiligten Lehrkräften, gestützt auf regelmäßige Lernbeobachtung, in pädagogischer Verantwortung. Grundlage der Bewertung sind die schriftlichen, mündlichen, praktischen und sonstigen Leistungen der Schülerinnen und Schüler, die diese im Rahmen des Schulverhältnisses erbracht haben.“",
+          "in_app": "NoKuS rechnet einen Vorschlag aus; die Note setzt du selbst. Die Herleitung im Notenbaum hilft dir, die Note zu begründen."
+        },
+        {
+          "id": "apo-2-1",
+          "title": "§ 2 Abs. 1 und 5 APO-GrundStGy",
+          "source": "APO-GrundStGy vom 22. Juli 2011",
+          "text": "„(1) Gegenstand der Leistungsbewertung sind die schriftlichen, mündlichen und praktischen Einzelleistungen unter Berücksichtigung ihrer Anteile an der Gesamtleistung. Die Anforderungen und die Anforderungsebenen, auf die sich die Leistungsbewertung bezieht, ergeben sich aus den Bildungsplänen. … (5) In den Jahrgangsstufen 5 bis 10 des Gymnasiums beziehen sich die Noten auf die Anforderungen des Bildungsplans für die Sekundarstufe I des Gymnasiums. Die Note „ausreichend“ (4) wird erteilt, wenn die Mindestanforderungen erfüllt sind.“",
+          "in_app": "Ein festes Verhältnis zwischen schriftlichen und anderen Leistungen schreibt die Verordnung nicht vor. Die Deutsch-Vorlage beginnt mit 50 zu 50; der Anteil ist nicht gesperrt."
+        },
+        {
+          "id": "apo-10-1",
+          "title": "§ 9 Abs. 1 und 2, § 10 Abs. 1 APO-GrundStGy",
+          "source": "APO-GrundStGy vom 22. Juli 2011",
+          "text": "„§ 9 (1) … Beurteilungsgrundlage ist das jeweils vorangegangene Schulhalbjahr. Beurteilungsgrundlage für das Zeugnis am Ende der Jahrgangsstufe 6 ist das gesamte Schuljahr. (2) In den Jahrgangsstufen 5, 7 und 8 entscheidet die Lehrerkonferenz, ob auf Zeugnisse am Ende des ersten Schulhalbjahres verzichtet wird. Wird am Ende des ersten Schulhalbjahres kein Zeugnis erteilt, ist Beurteilungsgrundlage für das Zeugnis am Ende der Jahrgangsstufe das gesamte Schuljahr. … § 10 (1) In den Jahrgangsstufen 9 und 10 wird am Ende eines jeden Schulhalbjahres ein Zeugnis erteilt. … Beurteilungsgrundlage für das Zeugnis am Ende des ersten Halbjahres ist das vorausgegangene Halbjahr; Beurteilungsgrundlage für das Zeugnis am Ende des zweiten Halbjahres ist das gesamte Schuljahr.“",
+          "in_app": "In den Jahrgangsstufen 6, 9 und 10 rechnet NoKuS die Note über das ganze Schuljahr. In 5, 7 und 8 ist das Zeugnis am Schuljahresende die Note des 2. Halbjahres; verzichtet die Lehrerkonferenz auf das Halbjahreszeugnis, setzt du die Note aus beiden Halbjahren selbst fest."
+        }
+      ]
+    },
+    {
+      "title": "Aufrücken, Förderung und Versetzung",
+      "norms": [
+        {
+          "id": "hmbsg-45",
+          "title": "§ 45 Abs. 1 und 2 HmbSG",
+          "source": "HmbSG vom 16. April 1997",
+          "text": "„(1) Zwischen den Jahrgangsstufen 1 bis 10 rücken die Schülerinnen und Schüler am Ende des Schuljahres in die nächsthöhere Jahrgangsstufe ihrer Schulform auf; … (2) Erfüllt eine Schülerin oder ein Schüler nicht die in den Rahmenplänen festgelegten Leistungsanforderungen in einem oder mehreren Fächern bzw. Lernbereichen, schließen Schule und Schülerin beziehungsweise Schüler unter Einbeziehung der Sorgeberechtigten eine Lern- und Fördervereinbarung ab, in der die gegenseitigen Pflichten, insbesondere individuelle Fördermaßnahmen neben der regulären Unterrichtsteilnahme, vereinbart werden.“",
+          "in_app": "Eine Versetzung gibt es in den Jahrgangsstufen 5 bis 10 nicht, also auch keinen Vermerk „Versetzung gefährdet“. An die Stelle tritt die Lern- und Fördervereinbarung."
+        },
+        {
+          "id": "vobf-4-6",
+          "title": "§ 4, § 6 Abs. 1, 2 und 4 VO-BF",
+          "source": "VO-BF vom 22. September 2011",
+          "text": "„§ 4 Schülerinnen und Schüler der Jahrgangsstufen 5 bis 10 des Gymnasiums erhalten besondere Förderung, wenn ihre Leistungen in einem oder mehreren Fächern oder Lernbereichen mit der Note „mangelhaft“ (5) oder einer schlechteren Note bewertet wurden. … § 6 (1) Art und Umfang der besonderen Förderung sollen von der Schule mit der Schülerin bzw. dem Schüler und ihren bzw. seinen Sorgeberechtigten vereinbart werden. … (2) In der Lern- und Fördervereinbarung nach Absatz 1 werden die notwendigen Fördermaßnahmen und die wechselseitigen Pflichten verbindlich festgelegt. … Die Lern- und Fördervereinbarung wird in der Regel für ein Schulhalbjahr geschlossen. … (4) In der Regel wird die Lern- und Fördervereinbarung zu Beginn eines Schulhalbjahres auf Anregung der Zeugniskonferenz oder der bzw. des Sorgeberechtigten geschlossen. Verschlechtert sich das Leistungsbild einer Schülerin bzw. eines Schülers im Verlauf eines Schulhalbjahres erheblich, kann die zusätzliche Förderung auch im laufenden Schulhalbjahr einsetzen.“",
+          "in_app": "NoKuS erinnert an die Lern- und Fördervereinbarung, sobald eine Note „mangelhaft“ oder schlechter ist: im 1. Halbjahr zum Beginn des 2. Halbjahres, im 2. Halbjahr zum Schuljahresende. Schwach ausreichende Leistungen mit drohender Verschlechterung (§ 3 Abs. 2 Satz 2) erkennt NoKuS nicht."
+        },
+        {
+          "id": "vobf-5",
+          "title": "§ 5 VO-BF",
+          "source": "VO-BF vom 22. September 2011",
+          "text": "„(2) Schülerinnen und Schüler der Studienstufe erhalten besondere Förderung, wenn ihre Leistungen in einem oder mehreren Fächern, Lernbereichen oder im Seminar, wenn dieses eingerichtet wurde, mit weniger als 5 Punkten bewertet wurden.“",
+          "in_app": "In der Studienstufe erinnert NoKuS nicht an die besondere Förderung."
+        },
+        {
+          "id": "apo-32-1",
+          "title": "§ 32 Abs. 1 APO-GrundStGy",
+          "source": "APO-GrundStGy vom 22. Juli 2011",
+          "text": "„Die Schülerinnen und Schüler werden aus der Jahrgangsstufe 10 des Gymnasiums in die Studienstufe der gymnasialen Oberstufe versetzt, wenn sie 1. in allen Unterrichtsfächern mindestens die Note „ausreichend“ (4) erzielt haben oder schlechtere Noten gemäß § 30 Absatz 3 ausgleichen können und 2. kein Fall des § 30 Absatz 4 vorliegt.“",
+          "in_app": "Die einzige Versetzung am Gymnasium liegt am Ende der Jahrgangsstufe 10. In den Zeugnissen der Jahrgangsstufen 9 und 10 steht ein Vermerk, ob die Versetzung in die Oberstufe bei gleichbleibender Leistung voraussichtlich erreicht wird (§ 10 Abs. 2); den legt die Zeugniskonferenz fest."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "hmbsg-17-1",
+          "title": "§ 17 Abs. 1 HmbSG",
+          "source": "HmbSG vom 16. April 1997",
+          "text": "„Das Gymnasium umfasst die Jahrgangsstufen 5 bis 12. … Die Jahrgangsstufen 7 bis 10 bilden die Mittelstufe. Die Einführung in die Oberstufe beginnt in der Jahrgangsstufe 10. Die Jahrgangsstufen 11 und 12 bilden die Studienstufe der Oberstufe.“",
+          "in_app": "NoKuS führt „10“ als Einführung mit Noten und „11“, „12“ als Studienstufe mit Punkten; die Fortführung zählt 10 → 11 → 12."
+        },
+        {
+          "id": "apoah-10-1",
+          "title": "§ 10 Abs. 1 APO-AH",
+          "source": "APO-AH vom 25. März 2008",
+          "text": "„Die Noten für die von den Schülerinnen und Schülern während eines Beurteilungszeitraums erbrachten Leistungen werden im Rahmen einer pädagogisch-fachlichen Gesamtbewertung auf Grund der Leistungen in den Klausuren und den ihnen gleichgestellten Arbeiten sowie der dokumentierten mündlichen, schriftlichen und praktischen Leistungen in der laufenden Unterrichtsarbeit festgesetzt. Die Fachlehrkräfte erläutern den Schülerinnen und Schülern zu Beginn eines jeden Halbjahres die wesentlichen Bewertungskriterien und Anteile der Einzelleistungen an der Gesamtleistung.“",
+          "in_app": "Ein festes Verhältnis von Klausuren und laufender Unterrichtsarbeit gibt es nicht; die Vorlage beginnt mit 50 zu 50 und ist nicht gesperrt. Die Anteile erläuterst du zu Beginn jedes Halbjahres."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "hmbsg-98-5",
+          "title": "§ 98 Abs. 5 HmbSG",
+          "source": "HmbSG vom 16. April 1997",
+          "text": "„Soweit personenbezogene Daten nach Absatz 1 Sätze 1 und 2 von Lehrkräften und sonstigem Personal der Schule in automatisierter Form verarbeitet werden, sollen vorrangig die durch die zuständige Behörde für diese Zwecke zur Verfügung gestellten dienstlichen digitalen Endgeräte und Verfahren zur Datenverarbeitung genutzt werden. Wenn sachliche Gründe vorliegen, den datenschutzrechtlichen Bestimmungen entsprochen wird und insbesondere die erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff ergriffen werden, dürfen zur Erfüllung der gesetzlichen Aufgaben auch digitale private Endgeräte genutzt werden.“",
+          "in_app": "Eine Genehmigung der Schulleitung verlangt das Gesetz nicht. Vorrang hat das dienstliche Gerät; ein privates ist zulässig mit sachlichem Grund und den nötigen Sicherheitsmaßnahmen. Die Selbstdokumentation hält beides fest."
+        },
+        {
+          "id": "schuldsv-3-4",
+          "title": "§ 3 Abs. 4 Schul-Datenschutzverordnung",
+          "source": "Schul-Datenschutzverordnung vom 20. Juni 2006",
+          "text": "„Einzelheiten der Verwendung privater Datenverarbeitungsgeräte durch Lehrkräfte zur Erfüllung ihrer dienstlichen Aufgaben regelt die zuständige Behörde durch Verwaltungsvorschrift. Die bzw. der Hamburgische Beauftragte für Datenschutz und Informationsfreiheit ist zu beteiligen.“",
+          "in_app": "Den Wortlaut dieser Verwaltungsvorschrift hat NoKuS nicht eingesehen. Frag die Schulleitung, welche Fassung gilt; sie geht der Selbstdokumentation vor."
+        },
+        {
+          "id": "schuldsv-4-1",
+          "title": "§ 4 Abs. 1 und 2 Schul-Datenschutzverordnung",
+          "source": "Schul-Datenschutzverordnung vom 20. Juni 2006",
+          "text": "„(1) Personenbezogene Daten sind zu löschen, soweit ihre Speicherung unzulässig ist oder sie für die Erfüllung der schulischen Aufgaben nicht mehr erforderlich sind … Die in den Absätzen 2 und 3 bezeichneten Aufbewahrungsfristen bleiben unberührt. (2) Es sind aufzubewahren: … 3. nicht in Nummern 1 und 2 aufgeführte Zeugnisse und Zeugnisprotokolle, Prüfungsunterlagen, Schülerakten und Schülerbogen, Klassenbücher und Klassenlisten einschließlich Ergänzungs- und Kurshefte 3 Jahre. Die Aufbewahrungsfrist beginnt nach Ablauf des Kalenderjahres, in dem die Schülerin oder der Schüler die Schule verlassen hat.“",
+          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Die Fristen in Absatz 2 betreffen die Unterlagen der Schule."
+        },
+        {
+          "id": "hmbsg-32-3",
+          "title": "§ 32 Abs. 3 HmbSG",
+          "source": "HmbSG vom 16. April 1997",
+          "text": "„Der Anspruch der Sorgeberechtigten sowie der Schülerinnen und Schüler auf Auskunft aus Akten der Schule, … in denen personenbezogene Daten über sie enthalten sind, und anderen Akten, die personenbezogene Daten über sie enthalten und im Rahmen des Schulverhältnisses verarbeitet werden, umfasst auch die Einsichtnahme.“",
+          "in_app": "Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF; damit gibst du Auskunft (Art. 15 DSGVO)."
+        }
+      ]
+    }
+  ]
+}

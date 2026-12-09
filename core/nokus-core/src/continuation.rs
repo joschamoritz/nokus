@@ -41,12 +41,13 @@ pub fn next_label(label: &str) -> String {
 /// Thüringen (G8, § 7 Abs. 4 ThürSchulG): wie Sachsen, „10b“ → „11b“ → „12b“.
 /// Brandenburg (§ 1 Abs. 2 GOSTV, Abitur nach Jg. 12): ebenso.
 /// Berlin (§ 28 Abs. 3 SchulG, Gymnasium mit Qualifikationsphase 11/12): ebenso.
+/// Hamburg (§ 17 Abs. 1 HmbSG, Studienstufe 11/12): ebenso.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let he = crate::laender::code(land) == "HE";
     let sn = matches!(
         crate::laender::code(land).as_str(),
-        "SN" | "TH" | "BB" | "BE"
+        "SN" | "TH" | "BB" | "BE" | "HH"
     );
     let ni = matches!(
         crate::laender::code(land).as_str(),
@@ -324,6 +325,8 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch LK", "BB"), "12 Deutsch LK");
         assert_eq!(next_label_for("10c Deutsch", "BE"), "11c Deutsch");
         assert_eq!(next_label_for("12 Deutsch LK", "BE"), "12 Deutsch LK");
+        assert_eq!(next_label_for("10a Deutsch", "HH"), "11a Deutsch");
+        assert_eq!(next_label_for("12 Deutsch", "HH"), "12 Deutsch");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

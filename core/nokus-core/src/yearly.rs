@@ -139,14 +139,35 @@ impl Store {
         let by = land == "BY";
         // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
         // Leistungen des Schuljahres
+        // Hamburg: Zeugnis am Ende der Jahrgangsstufen 6, 9 und 10 über das gesamte Schuljahr
+        // (§ 9 Abs. 1 Satz 5, § 10 Abs. 1 Satz 3 APO-GrundStGy), in 5, 7 und 8 über das
+        // vorangegangene Halbjahr, außer die Lehrerkonferenz verzichtet auf das
+        // Halbjahreszeugnis (§ 9 Abs. 1 Satz 4, Abs. 2)
+        let hh_grade: String = label
+            .trim()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let hh_whole = land == "HH" && matches!(hh_grade.as_str(), "6" | "9" | "10");
         let whole_year = by
             || land == "BW"
             || land == "SN"
             || land == "SH"
             || land == "TH"
             || land == "BB"
-            || land == "BE";
-        let (norm_title, norm_text) = if land == "BE" && ef {
+            || land == "BE"
+            || hh_whole;
+        let (norm_title, norm_text) = if hh_whole {
+            (
+                "Hamburg · § 10 Abs. 1 APO-GrundStGy".to_string(),
+                "In den Jahrgangsstufen 9 und 10 ist „Beurteilungsgrundlage für das Zeugnis am Ende des zweiten Halbjahres … das gesamte Schuljahr“ (§ 10 Abs. 1 Satz 3 APO-GrundStGy); ebenso am Ende der Jahrgangsstufe 6 (§ 9 Abs. 1 Satz 5). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres.".to_string(),
+            )
+        } else if land == "HH" {
+            (
+                "Hamburg · § 9 Abs. 1 und 2 APO-GrundStGy".to_string(),
+                "In den Jahrgangsstufen 5, 7 und 8 ist „Beurteilungsgrundlage … das jeweils vorangegangene Schulhalbjahr“ (§ 9 Abs. 1 Satz 4 APO-GrundStGy): Das Zeugnis am Schuljahresende ist die Note des 2. Halbjahres, eine Jahresnote gibt es nicht. Hat die Lehrerkonferenz auf das Zeugnis zum ersten Halbjahr verzichtet, ist das gesamte Schuljahr Grundlage (§ 9 Abs. 2 Satz 2); dann setzt du die Note aus beiden Halbjahren selbst fest.".to_string(),
+            )
+        } else if land == "BE" && ef {
             // Berlin, Einführungsphase am Gymnasium (Jg. 10): Jahrgangsnote (§ 15 Abs. 4 Satz 3
             // VO-GO), gleichlautend mit § 20 Abs. 5 Sek I-VO
             (
@@ -252,7 +273,7 @@ impl Store {
         let applicable = matches!(
             b2.template,
             Template::DeutschSek1 | Template::GeschichteSek1
-        );
+        ) && (land != "HH" || hh_whole);
         let b1 = self.gradebook(course, 1, 0, today)?;
         let share: Option<(f64, Date)> = self
             .conn()
@@ -814,6 +835,33 @@ mod tests {
         let e = s.create_course(y.id, "10 Deutsch", "", "", "").unwrap();
         let oe = s.year_overview(e.id, today).unwrap();
         assert!(oe.applicable && oe.norm_title.contains("§ 15 Abs. 4 VO-GO"));
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn hamburg_ganzes_jahr_nur_in_6_9_und_10() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("hh.db"), &[15; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        for label in ["9b Deutsch", "10 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            let o = s.year_overview(c.id, today).unwrap();
+            assert!(o.applicable && !o.uses_share, "{label}");
+            assert!(o.norm_title.contains("§ 10 Abs. 1 APO-GrundStGy"));
+        }
+        let c = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(!o.applicable && o.norm_title.contains("§ 9 Abs. 1 und 2"));
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
