@@ -108,7 +108,7 @@ impl Store {
             }
             String::new()
         };
-        let key = crate::grades::GradingKey::deutsch_sek1();
+        let key = self.grading_key(course)?;
         let grade_points: Vec<ProfileGradePoint> = match &row {
             None => Vec::new(),
             Some(r) => book

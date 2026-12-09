@@ -53,7 +53,7 @@
           "title": "§ 2 Abs. 2 und 3 LeistBewVO M-V",
           "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
           "text": "„(2) … Zum 30. November sowie zum 30. April eines jeden Schuljahres werden die Erziehungsberechtigten über die Leistungen der Schülerin oder des Schülers in geeigneter Weise informiert. (3) Die Lehrkräfte sind verpflichtet, eine Schülerin oder einen Schüler bei deutlicher, über mehrere aufeinanderfolgende Leistungsnachweise hinweg fortbestehender Leistungsverschlechterung zu informieren und über Möglichkeiten der Leistungsverbesserung zu beraten sowie Fördermaßnahmen zu vereinbaren. Die Erziehungsberechtigten sind frühzeitig einzubeziehen. Bei einer Gefährdung der Versetzung gelten die Regelungen der Versetzungsverordnung.“",
-          "in_app": "Die Information zum 30. November und 30. April organisiert die Schule; NoKuS erinnert nur an die Unterrichtung bei gefährdeter Versetzung."
+          "in_app": "Am Gymnasium gilt die Verordnung bis zur Jahrgangsstufe 9 (§ 1 Abs. 1 Satz 2). In den Jahrgangsstufen 5 bis 9 erinnert NoKuS drei Wochen vorher an die Information zum 30. November und zum 30. April, je Schülerin und Schüler mit dem aktuellen Notenvorschlag; die Form („in geeigneter Weise“) legt die Schule fest. Die Information bei anhaltender Leistungsverschlechterung (Abs. 3) erkennt NoKuS nicht."
         }
       ]
     },
@@ -113,6 +113,13 @@
           "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
           "text": "„Die Klausuren und die komplexen Leistungen gemäß § 17 gehen in der Regel mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Soweit in einem Grundkurs nur eine Klausur geschrieben oder nur eine komplexe Leistung erbracht wird, geht diese in der Regel mit einem Anteil von 40 Prozent in die Gesamtbewertung ein.“",
           "in_app": "Vorlage Qualifikationsphase: Klausuren 50 %, nicht gesperrt („in der Regel“); bei nur einer Klausur im Grundkurs stellst du 40 % ein."
+        },
+        {
+          "id": "apvo-14-3",
+          "title": "§ 14 Abs. 3 APVO M-V",
+          "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
+          "text": "„Muss eine Lehrkraft in der Qualifikationsphase annehmen, dass die Gesamtleistung einer Schülerin oder eines Schülers in einem Schulhalbjahr wegen häufiger Versäumnisse voraussichtlich nicht beurteilt werden kann, teilt sie dies umgehend der Schulleiterin oder dem Schulleiter mit. Die Schülerin oder der Schüler sowie die Erziehungsberechtigten sind von der Lehrkraft auf die mögliche Versäumnisfolge unverzüglich schriftlich hinzuweisen.“",
+          "in_app": "Eine Schwelle („häufige Versäumnisse“) nennt die Verordnung nicht; NoKuS setzt deshalb keine Frist. Der Hinweis steht bei den Fristen; die Fehlzeiten siehst du je Person."
         }
       ]
     },

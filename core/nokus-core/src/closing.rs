@@ -20,7 +20,7 @@ use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::deadlines::DeadlineKind;
-use crate::grades::{self, GradingKey, ScoreStatus, Template};
+use crate::grades::{self, ScoreStatus, Template};
 use crate::setup::{d, pd};
 use crate::store::Store;
 use crate::CoreError;
@@ -301,7 +301,7 @@ impl Store {
             .range(half, 0)
             .ok_or_else(|| data("Halbjahresgrenzen fehlen."))?;
         let book = self.gradebook(course, half, 0, today)?;
-        let key = GradingKey::deutsch_sek1();
+        let key = self.grading_key(course)?;
         let seen = self.closing_marks(course, half)?;
         let mut items: Vec<ClosingItem> = Vec::new();
         let item = |r: &crate::gradebook::GradeRow, kind, detail: String, a: Option<Uuid>| {

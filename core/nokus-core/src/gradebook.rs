@@ -574,7 +574,7 @@ impl Store {
             .filter(|(_, d)| part == 0 || (*d >= start && *d <= end))
             .collect();
         let plain: Vec<Assessment> = assessments.iter().map(|(a, _)| a.clone()).collect();
-        let key = GradingKey::deutsch_sek1();
+        let key = self.grading_key(course)?;
 
         // Eindrücke des Halbjahres je Person, chronologisch
         let mut impressions: HashMap<Uuid, Vec<String>> = HashMap::new();
@@ -738,7 +738,7 @@ impl Store {
             }
         }
         plain.extend(self.assessments_of(course, 2)?.into_iter().map(|(a, _)| a));
-        let key = GradingKey::deutsch_sek1();
+        let key = self.grading_key(course)?;
         let mut impressions: HashMap<Uuid, Vec<String>> = HashMap::new();
         {
             let mut st = self.conn().prepare(
@@ -810,7 +810,7 @@ impl Store {
                 .ok_or_else(|| data("Leistung nicht gefunden."))?;
         let scale = Scale::parse(&scale).unwrap_or(Scale::GradesTendency);
         let date = pd(&date)?;
-        let key = GradingKey::deutsch_sek1();
+        let key = self.grading_key(Uuid::parse_str(&course).map_err(data)?)?;
         let mut st = self
             .conn()
             .prepare("SELECT person, raw, status FROM score WHERE assessment = ?1")?;

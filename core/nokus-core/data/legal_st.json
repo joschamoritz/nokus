@@ -48,6 +48,13 @@
           "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
           "text": "„Verweigerte oder unentschuldigt versäumte Leistungserhebungen werden mit der Note 6, in der Qualifikationsphase mit 0 Punkten bewertet. Dies gilt auch für angesetzte Nachschreibetermine.“",
           "in_app": "Nur zur Information; NoKuS setzt keine Note von selbst."
+        },
+        {
+          "id": "rderl-lb-6-3",
+          "title": "Nr. 6.1, 6.3 und 6.5 RdErl. Leistungsbewertung",
+          "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
+          "text": "„6.1 In den Schuljahrgängen 5 bis 10 und in der Einführungsphase der gymnasialen Oberstufe erfolgt die Leistungsbewertung anhand von ganzen Noten nach dem Sechs-Noten-System. Außer in Zeugnissen kann auch die Notentendenz ausgewiesen werden. … 6.3 Die Bewertung der Klassenarbeiten soll nach folgendem Bewertungsschlüssel erfolgen, wobei die Lehrkraft bei erhöhten oder geringeren Anforderungen davon abweichen kann.“ Erreichte Leistung ab 93 v. H.: 1; ab 75 v. H.: 2; ab 60 v. H.: 3; ab 40 v. H.: 4; ab 20 v. H.: 5; unter 20 v. H.: 6. „6.5 Die Bewertung der Klausuren in der Qualifikationsphase erfolgt nach folgendem Schlüssel:“ 15 Punkte ab 95 v. H., 14 ab 90, 13 ab 85, 12 ab 80, 11 ab 75, 10 ab 70, 09 ab 65, 08 ab 60, 07 ab 55, 06 ab 50, 05 ab 45, 04 ab 40, 03 ab 33, 02 ab 27, 01 ab 20, 00 ab 00.",
+          "in_app": "Leistungen in Prozent rechnet NoKuS in Sachsen-Anhalt nach diesem Schlüssel um: in den Schuljahrgängen 5 bis 10 und in der Einführungsphase in ganze Noten (Nr. 6.3), in der Qualifikationsphase in Punkte (Nr. 6.5). Weichst du nach Nr. 6.3 wegen erhöhter oder geringerer Anforderungen ab, trägst du die Note statt der Prozente ein."
         }
       ]
     },

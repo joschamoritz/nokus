@@ -16,7 +16,7 @@ use serde::Serialize;
 use time::{Date, Duration};
 use uuid::Uuid;
 
-use crate::grades::{self, GradingKey, Template};
+use crate::grades::{self, Template};
 use crate::setup::{d, pd, record};
 use crate::store::Store;
 use crate::CoreError;
@@ -63,10 +63,13 @@ pub struct DeadlineItem {
 
 /// Beschriftung eines Vermerks: Rheinland-Pfalz Kl. 9/10 schickt eine gesonderte Mitteilung
 /// statt eines Zeugnisvermerks (§ 77 Abs. 1 Satz 2 ÜSchO), Baden-Württemberg setzt einen Hinweis
-/// in die Halbjahresinformation (§ 4 Abs. 2 NVO).
+/// in die Halbjahresinformation (§ 4 Abs. 2 NVO), Hessen Kl. 10 erteilt den Vermerk auf einem
+/// besonderen Blatt zum Halbjahreszeugnis (§ 23 Abs. 4 VOGSV).
 pub fn vermerk_label(norm: &str) -> &'static str {
     if norm.contains("gesonderte Mitteilung") {
         "Gesonderte Mitteilung prüfen"
+    } else if norm.contains("besonderes Blatt") {
+        "Vermerk auf besonderem Blatt prüfen"
     } else if norm.contains("NVO") {
         "Hinweis in der Halbjahresinformation prüfen"
     } else {
@@ -282,7 +285,6 @@ impl Store {
         // ausreichenden Zeugnisnote ohne Frist (RdErl. Leistungsbewertung Nr. 2.3).
         let st = land == "ST";
         let courses = self.courses(school_year)?;
-        let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
         for c in courses {
             let periods = self.periods_for(c.id)?;
@@ -295,7 +297,61 @@ impl Store {
                 continue;
             };
             let book = self.gradebook(c.id, half, 0, today)?;
+            let key = self.grading_key(c.id)?;
             let stage = crate::laender::stage(&land, &c.label);
+            // Mecklenburg-Vorpommern, Gymnasium bis Jahrgangsstufe 9 (§ 1 Abs. 1 Satz 2
+            // LeistBewVO): „Zum 30. November sowie zum 30. April eines jeden Schuljahres werden
+            // die Erziehungsberechtigten über die Leistungen der Schülerin oder des Schülers in
+            // geeigneter Weise informiert“ (§ 2 Abs. 2 Satz 2 LeistBewVO). Erinnerung je Person,
+            // drei Wochen vorher; erledigt wie die Quartalsrückmeldung.
+            if mv {
+                let grade: u8 = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect::<String>()
+                    .parse()
+                    .unwrap_or(0);
+                if (5..=9).contains(&grade) {
+                    let (due, end) = if half == 1 {
+                        (
+                            Date::from_calendar_date(s1.year(), time::Month::November, 30),
+                            e1,
+                        )
+                    } else {
+                        (
+                            Date::from_calendar_date(e2.year(), time::Month::April, 30),
+                            e2,
+                        )
+                    };
+                    if let Ok(due) = due {
+                        if today + Duration::weeks(3) >= due && today <= end {
+                            let given = self.feedback_given(c.id, half)?;
+                            for r in &book.rows {
+                                out.push(DeadlineItem {
+                                    course: c.id,
+                                    course_label: c.label.clone(),
+                                    person: r.person_id,
+                                    last_name: r.last_name.clone(),
+                                    first_name: r.first_name.clone(),
+                                    kind: DeadlineKind::Rueckmeldung,
+                                    half,
+                                    current: r
+                                        .proposal
+                                        .as_ref()
+                                        .map(|p| p.label.clone())
+                                        .unwrap_or_default(),
+                                    first_half: None,
+                                    deadline: due,
+                                    done_on: given.get(&r.person_id).copied(),
+                                    norm: "§ 2 Abs. 2 LeistBewVO M-V".into(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
             // Rheinland-Pfalz: in der Einführungsphase (Halbjahr 11/1, Punkte) Vermerk, wenn die
             // Zulassung zur Jahrgangsstufe 12 gefährdet ist (§ 80 Abs. 5 ÜSchO)
             let rp_entry = rp && stage == crate::laender::Stage::Einfuehrung && half == 1;
@@ -727,7 +783,24 @@ impl Store {
                 } else if st {
                     item(DeadlineKind::Vermerk, None, e1, "§ 13 Abs. 1 VersetzVO")
                 } else if he {
-                    item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
+                    // abschließende Klasse der Mittelstufe (G9: Klasse 10): Vermerk nicht im
+                    // Halbjahreszeugnis, sondern „auf einem besonderen Blatt“ (§ 23 Abs. 4 VOGSV)
+                    let grade: String = c
+                        .label
+                        .trim()
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_digit())
+                        .collect();
+                    if grade == "10" {
+                        item(
+                            DeadlineKind::Vermerk,
+                            None,
+                            e1,
+                            "§ 23 Abs. 2, 4 VOGSV (besonderes Blatt)",
+                        )
+                    } else {
+                        item(DeadlineKind::Vermerk, None, e1, "§ 23 Abs. 2 VOGSV")
+                    }
                 } else if sl {
                     // Vermerk „Versetzung gefährdet“ im Halbjahreszeugnis (§ 16 Abs. 1 GymZeugnO);
                     // die Einführungsphase richtet sich nach der Zeugnisordnung 5–10
@@ -1182,6 +1255,49 @@ mod tests {
                 date!(2027 - 04 - 30),
                 "§ 23 Abs. 2 VOGSV"
             )
+        );
+    }
+
+    #[test]
+    fn hessen_klasse_10_vermerk_auf_besonderem_blatt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[10; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HE",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "10a Deutsch", "", "", "").unwrap();
+        let p = ImportPerson {
+            last_name: "Anna".into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p], date!(2026 - 09 - 01)).unwrap();
+        let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let n1 = s
+            .gradebook(c.id, 1, 0, date!(2026 - 12 - 01))
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        let d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].norm, "§ 23 Abs. 2, 4 VOGSV (besonderes Blatt)");
+        assert_eq!(
+            vermerk_label(&d[0].norm),
+            "Vermerk auf besonderem Blatt prüfen"
         );
     }
 
@@ -1875,8 +1991,57 @@ mod tests {
             // schon im Halbjahreszeugnis mangelhaft: zählt trotzdem (Stichtag, § 3 Abs. 1 VersVO)
             s.set_grade(c.id, 1, anna, Some(low)).unwrap();
         }
-        // 1. Halbjahr: kein Vermerk im Halbjahreszeugnis
-        assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
+        // 1. Halbjahr: kein Vermerk im Halbjahreszeugnis; nur die Information zum 30. November
+        // (§ 2 Abs. 2 LeistBewVO), und die nur bis Jahrgangsstufe 9
+        let mut d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        d1.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        let got1: Vec<(&str, DeadlineKind, Date, &str)> = d1
+            .iter()
+            .map(|i| (i.course_label.as_str(), i.kind, i.deadline, i.norm.as_str()))
+            .collect();
+        assert_eq!(
+            got1,
+            vec![
+                (
+                    "6a Deutsch",
+                    DeadlineKind::Rueckmeldung,
+                    date!(2026 - 11 - 30),
+                    "§ 2 Abs. 2 LeistBewVO M-V"
+                ),
+                (
+                    "7a Deutsch",
+                    DeadlineKind::Rueckmeldung,
+                    date!(2026 - 11 - 30),
+                    "§ 2 Abs. 2 LeistBewVO M-V"
+                ),
+            ]
+        );
+        // vor dem Fenster (drei Wochen vorher) noch nichts
+        assert!(s.deadlines(y.id, date!(2026 - 11 - 08)).unwrap().is_empty());
+        // erledigt wie die Quartalsrückmeldung
+        let (ic, ip) = (d1[0].course, d1[0].person);
+        s.record_warning(
+            ic,
+            ip,
+            1,
+            DeadlineKind::Rueckmeldung,
+            date!(2026 - 11 - 28),
+            "",
+        )
+        .unwrap();
+        let again = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(again.iter().filter(|x| x.done_on.is_some()).count(), 1);
+        // ab drei Wochen vor dem 30. April: Information für 6a und 7a
+        let april = s.deadlines(y.id, date!(2027 - 04 - 15)).unwrap();
+        assert_eq!(
+            april
+                .iter()
+                .filter(
+                    |x| x.kind == DeadlineKind::Rueckmeldung && x.deadline == date!(2027 - 04 - 30)
+                )
+                .count(),
+            2
+        );
         // 2. Halbjahr: Jg. 7 und Einführungsphase bis 30.04.; 6 (Orientierungsstufe) und 11 nicht
         let mut d = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
         d.sort_by(|a, b| a.course_label.cmp(&b.course_label));

@@ -74,11 +74,15 @@ async function renderOpen() {
 }
 
 /// Beschriftung eines Vermerks wie `deadlines::vermerk_label` im Kern: RP Kl. 9/10 gesonderte
-/// Mitteilung (§ 77 Abs. 1 Satz 2 ÜSchO), BW Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO).
+/// Mitteilung (§ 77 Abs. 1 Satz 2 ÜSchO), BW Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO),
+/// HE Kl. 10 Vermerk auf besonderem Blatt (§ 23 Abs. 4 VOGSV).
 function vermerkLabel(i) {
-  if (i.kind !== "vermerk") return null;
   const n = i.norm ?? "";
+  // MV: Information über die Leistungen zum 30.11./30.04. (§ 2 Abs. 2 LeistBewVO)
+  if (i.kind === "rueckmeldung" && n.includes("LeistBewVO")) return "Information über die Leistungen";
+  if (i.kind !== "vermerk") return null;
   if (n.includes("gesonderte Mitteilung")) return "Gesonderte Mitteilung prüfen";
+  if (n.includes("besonderes Blatt")) return "Vermerk auf besonderem Blatt prüfen";
   if (n.includes("NVO")) return "Hinweis in der Halbjahresinformation prüfen";
   return null;
 }

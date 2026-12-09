@@ -159,7 +159,7 @@ enum PersonReportPDF {
             add("\(h.half). Halbjahr (\(ISODay.short(h.start)) – \(ISODay.short(h.end)))", bold: true)
             if let g = h.setGrade { add("Gesetzte Note: \(Theme.glyph(g))") }
             for p in h.partGrades { add("Teilnote \(partName(p.part)): \(p.value)") }
-            if let f = h.feedbackGiven { add("Quartalsrückmeldung gegeben am \(ISODay.short(f))") }
+            if let f = h.feedbackGiven { add("Rückmeldung zum Leistungsstand gegeben am \(ISODay.short(f))") }
             add("Leistungen:", bold: true)
             if h.scores.isEmpty { add("  keine") }
             for s in h.scores { add("  \(ISODay.short(s.date))  \(s.title) (\(s.detail)): \(Theme.glyph(s.value))") }

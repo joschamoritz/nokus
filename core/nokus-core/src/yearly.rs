@@ -12,7 +12,7 @@ use serde::Serialize;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::grades::{self, GradingKey, Proposal, Template};
+use crate::grades::{self, Proposal, Template};
 use crate::setup::{d, pd, pu, record};
 use crate::store::Store;
 use crate::CoreError;
@@ -363,7 +363,7 @@ impl Store {
                 year.insert(pu(&p)?, v);
             }
         }
-        let key = GradingKey::deutsch_sek1();
+        let key = self.grading_key(course)?;
         let (mut whole, unmapped) = if whole_year && applicable {
             let (evs, unmapped) = self.year_evaluations(course, today)?;
             (

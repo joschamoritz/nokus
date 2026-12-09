@@ -154,7 +154,7 @@ struct DeadlinesSection: View {
                          : LandNames.code(land) == "HB"
                          ? "NoKuS erinnert nur. Am Gymnasium in Bremen wird nur am Ende der Jahrgangsstufe 9 und der Einführungsphase versetzt. Ist die Versetzung wegen mangelhafter oder ungenügender Leistungen gefährdet, begründest du das vor den Osterferien schriftlich, und Schülerin oder Schüler und Eltern werden schriftlich informiert (§ 11 GymVO, § 17 GyO-VO). Einen Zeugnisvermerk gibt es nicht; in der Qualifikationsphase erinnert NoKuS nicht."
                          : LandNames.code(land) == "MV"
-                         ? "NoKuS erinnert nur. In Mecklenburg-Vorpommern gilt die Versetzung als gefährdet, wenn zu einem Stichtag der Notendurchschnitt in einem Fach 4,5 oder schlechter ist. Die Erziehungsberechtigten werden bis zum 30. April schriftlich unterrichtet und beraten, bei epochalem Unterricht im ersten Halbjahr bis zum 30. November (§ 3 VersVO). Den Notenausgleich prüft NoKuS nicht; in der Qualifikationsphase erinnert NoKuS nicht. Fehlzeiten in deinen Fächern darfst du auf einer erlaubten privaten Anlage führen (Anlage 2 Nr. I Nr. 10 SchulDSVO M-V)."
+                         ? "NoKuS erinnert nur. In Mecklenburg-Vorpommern gilt die Versetzung als gefährdet, wenn zu einem Stichtag der Notendurchschnitt in einem Fach 4,5 oder schlechter ist. Die Erziehungsberechtigten werden bis zum 30. April schriftlich unterrichtet und beraten, bei epochalem Unterricht im ersten Halbjahr bis zum 30. November (§ 3 VersVO). Bis Jahrgangsstufe 9 erinnert NoKuS außerdem an die Information der Erziehungsberechtigten über die Leistungen zum 30. November und zum 30. April (§ 2 Abs. 2 LeistBewVO). Den Notenausgleich prüft NoKuS nicht; in der Qualifikationsphase erinnert NoKuS nicht. Lässt sich dort ein Halbjahr wegen häufiger Versäumnisse voraussichtlich nicht beurteilen, teilst du das umgehend der Schulleitung mit und weist Schülerin oder Schüler und Erziehungsberechtigte unverzüglich schriftlich darauf hin (§ 14 Abs. 3 APVO M-V). Fehlzeiten in deinen Fächern darfst du auf einer erlaubten privaten Anlage führen (Anlage 2 Nr. I Nr. 10 SchulDSVO M-V)."
                          : LandNames.code(land) == "ST"
                          ? "NoKuS erinnert nur. In Sachsen-Anhalt kommt bei gefährdeter Versetzung ein Hinweis ins Halbjahreszeugnis; tritt die Gefährdung später auf, benachrichtigt die Schule die Erziehungsberechtigten bis spätestens zehn Wochen vor Ausgabe der Jahreszeugnisse schriftlich (§ 13 VersetzVO, Schuljahrgänge 5 bis 9). In der Einführungsphase kommt der Hinweis ebenfalls ins Halbjahreszeugnis (Nr. 4.1.2 RdErl. Zeugnisse); im 2. Halbjahr informierst du bei absehbar nicht ausreichender Note und beteiligst die Erziehungsberechtigten (Nr. 2.3 RdErl. Leistungsbewertung). In der Qualifikationsphase erinnert NoKuS nicht."
                          : LandNames.code(land) == "TH"
@@ -218,7 +218,7 @@ struct DeadlinesSection: View {
             return i.norm.contains("GyO-VO") ? "gyovo-17" : "gymvo-11"
         }
         if LandNames.code(land) == "MV" {
-            return "versvo-3"
+            return i.kind == "rueckmeldung" ? "leistbewvo-2-2" : "versvo-3"
         }
         if LandNames.code(land) == "ST" {
             return i.norm.contains("Zeugnisse") ? "rderl-zeugnisse-4-1-2"
@@ -232,8 +232,10 @@ struct DeadlinesSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Image(systemName: i.kind == "mahnung" ? "envelope.badge" : i.kind == "rueckmeldung" ? "bubble.left.and.text.bubble.right" : "doc.text.magnifyingglass")
                     .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
-                Text(i.kind == "mahnung" ? "Mahnung" : i.kind == "rueckmeldung" ? "Quartalsrückmeldung"
+                Text(i.kind == "mahnung" ? "Mahnung"
+                     : i.kind == "rueckmeldung" ? (i.norm.contains("LeistBewVO") ? "Information über die Leistungen" : "Quartalsrückmeldung")
                      : i.norm.contains("gesonderte Mitteilung") ? "Gesonderte Mitteilung prüfen"
+                     : i.norm.contains("besonderes Blatt") ? "Vermerk auf besonderem Blatt prüfen"
                      : i.norm.contains("NVO") ? "Hinweis in der Halbjahresinformation prüfen"
                      : "Zeugnisvermerk prüfen").font(.headline)
                 Text("· \(i.courseLabel) · \(i.lastName), \(i.firstName)")
@@ -270,7 +272,7 @@ struct DeadlinesSection: View {
 
     private func detail(_ i: DeadlineInfo) -> String {
         var s = i.kind == "rueckmeldung"
-            ? "Leistungsstand mitteilen\(i.current.isEmpty ? "" : " (Vorschlag ≈ \(Theme.glyph(i.current)) P)")"
+            ? "Leistungsstand mitteilen\(i.current.isEmpty ? "" : " (Vorschlag ≈ \(Theme.glyph(i.current))\(i.norm.contains("LeistBewVO") ? "" : " P"))")"
             : "steht auf \(Theme.glyph(i.current))"
         if let f = i.firstHalf { s += " (Halbjahreszeugnis: \(Theme.glyph(f)))" }
         if i.kind == "mahnung" && i.firstHalf == nil { s += " · Halbjahresnote nicht gesetzt" }

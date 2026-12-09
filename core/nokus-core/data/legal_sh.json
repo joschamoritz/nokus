@@ -47,7 +47,14 @@
           "title": "Erlass Leistungsnachweise Sek I, Nr. 2",
           "source": "Erlass „Leistungsnachweise in der Sekundarstufe I“ vom 4. Juni 2025 – III 3 –",
           "text": "„Bei der summativen Beurteilung der Leistungen der Schülerinnen und Schüler unterscheiden die Fachanforderungen zwei maßgebliche Beurteilungsbereiche: Leistungsnachweise und Unterrichtsbeiträge. … Schriftliche Leistungsüberprüfungen (Tests) sind nicht Bestandteil der Leistungsnachweise, wenn sie sich unmittelbar auf den Unterrichtszusammenhang beziehen und nicht länger als 20 Minuten dauern. Deren Ergebnisse werden im Rahmen der Unterrichtsbeiträge berücksichtigt.“",
-          "in_app": "Ein Verhältnis der beiden Bereiche legt der Erlass nicht fest. Die Vorlage der Sek I teilt in „Leistungsnachweise“ und „Unterrichtsbeiträge“, 50 : 50, nicht gesperrt. Kurze Tests trägst du unter den Unterrichtsbeiträgen ein, nicht unter den Leistungsnachweisen."
+          "in_app": "Ein Verhältnis der beiden Bereiche legt der Erlass nicht fest. Die Vorlage der Sek I teilt in „Leistungsnachweise“ und „Unterrichtsbeiträge“, 40 : 60, nicht gesperrt, weil die Unterrichtsbeiträge nach den Fachanforderungen stärker zählen. Kurze Tests trägst du unter den Unterrichtsbeiträgen ein, nicht unter den Leistungsnachweisen."
+        },
+        {
+          "id": "fa-at-6",
+          "title": "Fachanforderungen Allgemeiner Teil, Abschnitt 6",
+          "source": "Fachanforderungen Allgemeiner Teil (2024), Leistungsbeurteilung",
+          "text": "„Zeugnisnoten können sich aus den folgenden zwei Beurteilungsbereichen zusammensetzen: Unterrichtsbeiträge und Leistungsnachweise. … Art und Zahl der in den Stufen und Fächern zu erbringenden Leistungsnachweise werden in Erlassen geregelt. Bei der Bildung der Zeugnisnote hat der Bereich der Unterrichtsbeiträge ein stärkeres Gewicht als der Bereich der Leistungsnachweise.“",
+          "in_app": "Die Vorlagen geben den Unterrichtsbeiträgen 60 % und den Leistungsnachweisen 40 %. Das genaue Verhältnis legt keine Vorschrift fest; du kannst es ändern, solange die Unterrichtsbeiträge stärker zählen."
         },
         {
           "id": "erlass-ln-3g",

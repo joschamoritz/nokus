@@ -75,6 +75,66 @@ impl GradingKey {
         }
     }
 
+    /// Sachsen-Anhalt, Schuljahrgänge 5 bis 10 und Einführungsphase: „Die Bewertung der
+    /// Klassenarbeiten soll nach folgendem Bewertungsschlüssel erfolgen, wobei die Lehrkraft bei
+    /// erhöhten oder geringeren Anforderungen davon abweichen kann“ – ab 93/75/60/40/20 v. H.
+    /// die Noten 1 bis 5, darunter 6 (Nr. 6.3 RdErl. Leistungsbewertung); ganze Noten (Nr. 6.1).
+    pub fn sachsen_anhalt_sek1() -> Self {
+        GradingKey {
+            label: "Sachsen-Anhalt Nr. 6.3".into(),
+            thresholds: vec![
+                (93.0, 1.0),
+                (75.0, 2.0),
+                (60.0, 3.0),
+                (40.0, 4.0),
+                (20.0, 5.0),
+                (0.0, 6.0),
+            ],
+        }
+    }
+
+    /// Sachsen-Anhalt, Qualifikationsphase: Klausurschlüssel nach Nr. 6.5 RdErl.
+    /// Leistungsbewertung (15 Punkte ab 95 v. H. … 01 ab 20 v. H.), als Notenwert (17 − P) / 3.
+    pub fn sachsen_anhalt_q() -> Self {
+        let t: [(f64, u8); 16] = [
+            (95.0, 15),
+            (90.0, 14),
+            (85.0, 13),
+            (80.0, 12),
+            (75.0, 11),
+            (70.0, 10),
+            (65.0, 9),
+            (60.0, 8),
+            (55.0, 7),
+            (50.0, 6),
+            (45.0, 5),
+            (40.0, 4),
+            (33.0, 3),
+            (27.0, 2),
+            (20.0, 1),
+            (0.0, 0),
+        ];
+        GradingKey {
+            label: "Sachsen-Anhalt Nr. 6.5".into(),
+            thresholds: t
+                .iter()
+                .map(|(p, pts)| (*p, (17.0 - *pts as f64) / 3.0))
+                .collect(),
+        }
+    }
+
+    /// Schlüssel für Prozentwerte nach Land und Lerngruppe. Nur Sachsen-Anhalt gibt einen
+    /// Schlüssel vor; sonst gilt der Schlüssel der Fachkonferenz (NRW unverändert).
+    pub fn for_land(land: &str, course_label: &str) -> Self {
+        if crate::laender::code(land) == "ST" {
+            if crate::laender::stage("ST", course_label) == crate::laender::Stage::Qualifikation {
+                return Self::sachsen_anhalt_q();
+            }
+            return Self::sachsen_anhalt_sek1();
+        }
+        Self::deutsch_sek1()
+    }
+
     pub fn grade_for(&self, percent: f64) -> f64 {
         self.thresholds
             .iter()
@@ -968,11 +1028,13 @@ impl Template {
                 ]
             }
             Template::DeutschSek1 if crate::laender::code(land) == "SH" => {
-                // Schleswig-Holstein: zwei Bereiche, Leistungsnachweise und Unterrichtsbeiträge;
-                // ein festes Verhältnis gibt es in der Sek I nicht (Erlass Leistungsnachweise
-                // Nr. 2): 50 : 50, nicht gesperrt. Kurze Tests zählen zu den Unterrichtsbeiträgen.
-                let s = n(None, "Leistungsnachweise", 50.0, Assessments, false, 0);
-                let m = n(None, "Unterrichtsbeiträge", 50.0, Group, false, 1);
+                // Schleswig-Holstein: zwei Bereiche, Leistungsnachweise und Unterrichtsbeiträge
+                // (Erlass Leistungsnachweise Nr. 2). „Bei der Bildung der Zeugnisnote hat der
+                // Bereich der Unterrichtsbeiträge ein stärkeres Gewicht als der Bereich der
+                // Leistungsnachweise“ (Fachanforderungen Allgemeiner Teil 2024, Abschnitt 6):
+                // Vorschlag 40 : 60, nicht gesperrt. Kurze Tests zählen zu den Unterrichtsbeiträgen.
+                let s = n(None, "Leistungsnachweise", 40.0, Assessments, false, 0);
+                let m = n(None, "Unterrichtsbeiträge", 60.0, Group, false, 1);
                 let mid = Some(m.id);
                 vec![
                     s,
@@ -1132,6 +1194,50 @@ mod tests {
 
     fn approx(a: f64, b: f64) {
         assert!((a - b).abs() < 0.005, "{a} ≠ {b}");
+    }
+
+    #[test]
+    fn sachsen_anhalt_bewertungsschluessel_6_3_und_6_5() {
+        // Nr. 6.3: ab 93/75/60/40/20 v. H. die Noten 1–5, darunter 6; ganze Noten
+        let k = GradingKey::for_land("ST", "8a Deutsch");
+        for (p, g) in [
+            (93.0, 1.0),
+            (92.9, 2.0),
+            (75.0, 2.0),
+            (60.0, 3.0),
+            (40.0, 4.0),
+            (39.9, 5.0),
+            (20.0, 5.0),
+            (19.9, 6.0),
+        ] {
+            approx(k.grade_for(p), g);
+        }
+        // Einführungsphase (Jg. 10) ebenso
+        assert_eq!(GradingKey::for_land("ST", "10a Deutsch"), k);
+        // Nr. 6.5, Qualifikationsphase: Punkte, als Notenwert (17 − P)/3
+        let q = GradingKey::for_land("ST", "11 Deutsch");
+        let points = |p: f64| (17.0 - 3.0 * q.grade_for(p)).round() as i64;
+        for (p, pts) in [
+            (95.0, 15),
+            (94.9, 14),
+            (45.0, 5),
+            (40.0, 4),
+            (33.0, 3),
+            (27.0, 2),
+            (20.0, 1),
+            (19.9, 0),
+        ] {
+            assert_eq!(points(p), pts, "{p} %");
+        }
+        // andere Länder: Schlüssel der Fachkonferenz, unverändert
+        assert_eq!(
+            GradingKey::for_land("NW", "8a Deutsch"),
+            GradingKey::deutsch_sek1()
+        );
+        assert_eq!(
+            GradingKey::for_land("MV", "11 Deutsch"),
+            GradingKey::deutsch_sek1()
+        );
     }
 
     #[test]
@@ -1530,7 +1636,8 @@ mod tests {
             .nodes_for("x", "SH")
             .iter()
             .all(|n| !n.locked));
-        // Sek I: Leistungsnachweise und Unterrichtsbeiträge (Erlass Nr. 2), 50 : 50; in der
+        // Sek I: Leistungsnachweise und Unterrichtsbeiträge (Erlass Nr. 2), die Unterrichtsbeiträge
+        // mit stärkerem Gewicht (Fachanforderungen Allgemeiner Teil 2024): 40 : 60; in der
         // Oberstufe geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO): 40 : 60
         let top = |v: Vec<Node>| -> Vec<(String, f64)> {
             v.into_iter()
@@ -1541,8 +1648,8 @@ mod tests {
         assert_eq!(
             top(Template::DeutschSek1.nodes_for_label("x", "SH", "8a Deutsch")),
             vec![
-                ("Leistungsnachweise".to_string(), 50.0),
-                ("Unterrichtsbeiträge".to_string(), 50.0)
+                ("Leistungsnachweise".to_string(), 40.0),
+                ("Unterrichtsbeiträge".to_string(), 60.0)
             ]
         );
         assert_eq!(

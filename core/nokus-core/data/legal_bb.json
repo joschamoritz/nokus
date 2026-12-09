@@ -81,6 +81,13 @@
           "in_app": "Die Klausuren zählen ein Drittel; dieser Anteil ist gesperrt. Einen Anderen Leistungsnachweis oder eine mündliche Leistungsfeststellung trägst du unter „Weitere“ ein und gewichtest sie dort so, dass sie ebenfalls ein Drittel ausmachen."
         },
         {
+          "id": "vv-lb-anlage-q",
+          "title": "Anlage zur VV-Leistungsbewertung, Qualifikationsphase",
+          "source": "Anlage zur VV-Leistungsbewertung („Anzahl und Dauer der schriftlichen Arbeiten“), Abschnitt „Bildungsgang in der gymnasialen Oberstufe“",
+          "text": "Qualifikationsphase an Gymnasien, 1. und 2. Schulhalbjahr: Grundkurse „1 in: Deutsch, Mathematik, Fremdsprache, einem naturwissenschaftlichen Fach und einem gesellschaftswissenschaftlichen Fach. Wurde eines dieser Fächer als Leistungskurs gewählt, ist ein anderes Fach als Klausurfach zu wählen.“, Dauer 90 Minuten; Leistungskurse „1 pro Kurs“, Dauer „mindestens 135“ (die Dauer legt die Fachkonferenz fest). 3. Schulhalbjahr: Grundkurse „1 im 3. Abiturprüfungsfach“ und „1 im mündlichen Abiturprüfungsfach“, Dauer „255 in Deutsch“, „210 in sonstigen Fächern“; Leistungskurse „1 pro Kurs“, Dauer „315 in Deutsch“, „270 in den sonstigen Fächern“. 4. Schulhalbjahr: Grundkurse „1 im 3. Abiturprüfungsfach“ und „1 im mündlichen Abiturprüfungsfach“, 90 Minuten; Leistungskurse „1 pro Kurs“, „mindestens 135“.",
+          "in_app": "In der Qualifikationsphase schreibt jeder Kurs höchstens eine Klausur im Halbjahr: der Leistungskurs immer, der Grundkurs nur für Schülerinnen und Schüler, die ihn als Klausurfach gewählt haben (Q1/Q2) bzw. dort ihr 3. oder mündliches Abiturprüfungsfach haben (Q3/Q4). Geschichte ist ein gesellschaftswissenschaftliches Fach. Wer im Kurs keine Klausur schreibt, bekommt bei der Klausur „befreit“; dann rechnet NoKuS ohne den Klausurteil. Die Wahl der Klausurfächer kennt NoKuS nicht, es zählt die Klausuren deshalb nicht nach."
+        },
+        {
           "id": "vv-gostv-9-3",
           "title": "VV-GOSTV Nr. 9 Abs. 3",
           "source": "VV-GOSTV vom 12. April 2011",

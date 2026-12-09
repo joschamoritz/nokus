@@ -1008,7 +1008,7 @@ private struct ExplanationSheet: View {
                             if oberstufe {
                                 NormHint(land: land, normId: "oapvo-11-3", summary: "In der Oberstufe geben die Unterrichtsbeiträge den Ausschlag; informiere über ihre Bewertung und deren Kriterien.")
                             } else {
-                                NormHint(land: land, normId: "erlass-ln-2", summary: "Zwei Bereiche: Leistungsnachweise und Unterrichtsbeiträge; ein festes Verhältnis gibt es nicht. Tests bis 20 Minuten zählen zu den Unterrichtsbeiträgen. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
+                                NormHint(land: land, normId: "erlass-ln-2", summary: "Zwei Bereiche: Leistungsnachweise und Unterrichtsbeiträge; die Unterrichtsbeiträge zählen stärker (Fachanforderungen, Allgemeiner Teil), ein festes Verhältnis gibt es nicht. Tests bis 20 Minuten zählen zu den Unterrichtsbeiträgen. In der Einführungsphase (Jahrgang 11) geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO).")
                             }
                         }
                     } else if land == "TH" {
@@ -1116,7 +1116,9 @@ private struct AddAssessmentSheet: View {
                     Text("Prozent (Notenschlüssel)").tag("percent")
                 }
                 if scale == "percent" {
-                    Text("Prozent werden über den Notenschlüssel der Fachkonferenz Deutsch Sek I umgerechnet (Bestehensgrenze 45 %).")
+                    Text(LandNames.code(model.app.schoolYear?.land ?? "NW") == "ST"
+                         ? "Prozent werden nach dem Bewertungsschlüssel des Landes umgerechnet: in den Schuljahrgängen 5 bis 10 ganze Noten, 1 ab 93 %, 2 ab 75 %, 3 ab 60 %, 4 ab 40 %, 5 ab 20 % (Nr. 6.3 RdErl. Leistungsbewertung); in der Qualifikationsphase Punkte, 15 ab 95 %, 5 ab 45 %, 1 ab 20 % (Nr. 6.5)."
+                         : "Prozent werden über den Notenschlüssel der Fachkonferenz Deutsch Sek I umgerechnet (Bestehensgrenze 45 %).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

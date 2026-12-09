@@ -301,6 +301,17 @@ impl Store {
         Ok(crate::laender::code(&land))
     }
 
+    /// Notenschlüssel für Prozentwerte der Lerngruppe (nach Land und Stufe,
+    /// [`crate::grades::GradingKey::for_land`]).
+    pub fn grading_key(&self, course: Uuid) -> Result<crate::grades::GradingKey, CoreError> {
+        let (land, label): (String, String) = self.conn().query_row(
+            "SELECT sy.land, c.label FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
+            [course.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(crate::grades::GradingKey::for_land(&land, &label))
+    }
+
     /// Legt die Halbjahresgrenze fest (jedes Schuljahr neu, Entscheidung 25.11.2026).
     /// Erzeugt zwei Halbjahre; Quartale folgen in M3 mit dem Notenbuch.
     pub fn set_half_years(
