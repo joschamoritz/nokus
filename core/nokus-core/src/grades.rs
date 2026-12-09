@@ -709,6 +709,41 @@ impl Template {
         let code = crate::laender::code(land);
         let sh_ef = code == "SH" && self == Template::DeutschSek1;
         let bb_ge = code == "BB" && self == Template::GeschichteSek1;
+        // Mecklenburg-Vorpommern, Jg. 5/6 (schulartunabhängige Orientierungsstufe): „in den
+        // Fächern Deutsch, Mathematik und der Fremdsprache des Pflichtunterrichts die
+        // Klassenarbeiten im Umfang von 30 Prozent“ (§ 14 Abs. 4 LeistBewVO M-V): fest, also
+        // gesperrt. Für Geschichte nennt Abs. 4 keinen Anteil; dort bleibt die freie Vorlage.
+        let grade: String = label
+            .trim()
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit())
+            .collect();
+        if code == "MV" && self == Template::DeutschSek1 && matches!(grade.as_str(), "5" | "6") {
+            let n =
+                |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, locked, pos| {
+                    Node {
+                        id: crate::syncmeta::stable_id(&format!("node|{seed}|{label}")),
+                        parent,
+                        label: label.into(),
+                        weight,
+                        method: Method::Mean,
+                        kind,
+                        locked,
+                        position: pos,
+                    }
+                };
+            use NodeKind::*;
+            let s = n(None, "Klassenarbeiten", 30.0, Assessments, true, 0);
+            let m = n(None, "Sonstige Leistungen", 70.0, Group, true, 1);
+            let mid = Some(m.id);
+            return vec![
+                s,
+                n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                n(mid, "Weitere", 15.0, Assessments, false, 2),
+                m,
+            ];
+        }
         if !(code == "MV" || sh_ef || bb_ge) || stage(land, label) != Stage::Einfuehrung {
             return self.nodes_for(seed, land);
         }
@@ -1583,6 +1618,16 @@ mod tests {
         let top: Vec<_> = mv.iter().filter(|n| n.parent.is_none()).collect();
         assert!(top.iter().all(|n| n.locked && n.weight == 50.0));
         assert!(top.iter().any(|n| n.label == "Klassenarbeiten"));
+        // Orientierungsstufe Jg. 5/6: Deutsch 30 % fest (§ 14 Abs. 4), Geschichte frei
+        for l in ["5a Deutsch", "6b Deutsch"] {
+            let os = Template::DeutschSek1.nodes_for_label("x", "MV", l);
+            let k = os.iter().find(|n| n.label == "Klassenarbeiten").unwrap();
+            assert!(k.locked && k.weight == 30.0);
+        }
+        assert!(Template::GeschichteSek1
+            .nodes_for_label("x", "MV", "5a Geschichte")
+            .iter()
+            .all(|n| !n.locked));
         let mve = Template::DeutschSek1.nodes_for_label("x", "MV", "10a Deutsch");
         let k = mve.iter().find(|n| n.label == "Klausuren").unwrap();
         assert!(!k.locked && k.weight == 40.0);

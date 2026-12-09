@@ -405,6 +405,20 @@ impl Store {
                     continue;
                 }
             }
+            // Rheinland-Pfalz: Klassenstufen 5 und 6 bilden die Orientierungsstufe; „Zwischen den
+            // Klassenstufen findet keine Versetzung statt“ (§ 18 Satz 6 ÜSchO). In Klasse 5 gibt
+            // es also keine Gefährdung der Versetzung (§ 77 ÜSchO).
+            if rp {
+                let grade: String = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect();
+                if grade == "5" {
+                    continue;
+                }
+            }
             // Thüringen: Versetzung aus den Klassenstufen 6 bis 10 (§ 51 Abs. 1 ThürSchulO; aus 5
             // rückt man auf), Klasse 10 ist die Einführungsphase (§ 81 Abs. 1). Vermerk der
             // Gefährdung im Halbjahreszeugnis (§ 60 Abs. 5 Satz 3), danach nur die schriftliche
@@ -1535,6 +1549,53 @@ mod tests {
                 "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)"
             )
         );
+    }
+
+    #[test]
+    fn rheinland_pfalz_orientierungsstufe_klasse_5_ohne_versetzung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("r.db"), &[18; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "RP",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        for label in ["5a Deutsch", "6a Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n1 = s
+                .gradebook(c.id, 1, 0, date!(2026 - 12 - 01))
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id;
+            let ka = s
+                .add_assessment(n1, "KA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
+                .unwrap();
+            s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        }
+        // „Zwischen den Klassenstufen findet keine Versetzung statt“ (§ 18 Satz 6 ÜSchO):
+        // nur Klasse 6 bekommt die Erinnerung
+        let d = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].course_label, "6a Deutsch");
     }
 
     #[test]

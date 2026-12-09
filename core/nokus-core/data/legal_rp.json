@@ -47,7 +47,14 @@
           "title": "§ 77 Abs. 1 ÜSchO",
           "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
           "text": "„Ist die Versetzung einer Schülerin oder eines Schülers nach den Leistungen im ersten Schulhalbjahr gefährdet, ist ein entsprechender Vermerk in das Halbjahreszeugnis aufzunehmen. Dies gilt nicht für Halbjahreszeugnisse der Klassenstufen 8 und 9 der Realschule plus und der Klassenstufen 9 und 10 des Gymnasiums; in diesen Fällen erhalten die Eltern eine gesonderte schriftliche Mitteilung.“",
-          "in_app": "Fristen: Eine nicht ausreichende Halbjahresnote erscheint als Hinweis zum Vermerk im Halbjahreszeugnis (Klassen 9 und 10: gesonderte schriftliche Mitteilung)."
+          "in_app": "Fristen: Eine nicht ausreichende Halbjahresnote erscheint als Hinweis zum Vermerk im Halbjahreszeugnis (Klassen 9 und 10: gesonderte schriftliche Mitteilung). In Klasse 5 erinnert NoKuS nicht, weil es dort keine Versetzung gibt (§ 18 ÜSchO)."
+        },
+        {
+          "id": "uescho-18",
+          "title": "§ 18 Satz 1 und 6 ÜSchO",
+          "source": "ÜSchO · zuletzt geändert durch Art. 1 der Verordnung vom 1. Juli 2025",
+          "text": "„Die Klassenstufen 5 und 6 der Realschule plus, des Gymnasiums und der Integrierten Gesamtschule bilden die Orientierungsstufe. … Zwischen den Klassenstufen findet keine Versetzung statt.“",
+          "in_app": "Klasse 5 bekommt keine Erinnerung an den Vermerk oder die Mitteilung; Klasse 6 schon."
         },
         {
           "id": "uescho-77-3",
