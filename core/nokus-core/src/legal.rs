@@ -338,6 +338,8 @@ mod tests {
             "apo-2-1",
             "apoah-10-1",
             "hmbsg-98-5",
+            "rl-privat-1",
+            "rl-privat-2-3",
             "schuldsv-4-1",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");

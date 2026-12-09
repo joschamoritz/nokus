@@ -239,7 +239,7 @@ impl Store {
         } else if bb {
             "1. Angaben zur Gestattung"
         } else if hh {
-            "1. Angaben zur Nutzung"
+            "1. Angaben zur Verpflichtungserklärung und Nutzung"
         } else {
             "1. Angaben zur Genehmigung"
         });
@@ -261,8 +261,9 @@ impl Store {
             s.paragraphs.push("Anlage zum Antrag auf schriftliche Genehmigung des Einsatzes eines privaten informationstechnischen Geräts durch die Schulleiterin oder den Schulleiter (§ 14 Abs. 1 SchulDSVO). Ein privates Gerät ist nur zulässig, wenn kein dienstlich bereitgestelltes Gerät zur Verfügung steht. Die Genehmigung ist auf Antrag zu erteilen, wenn die Lehrkraft die Zusicherungen nach § 14 Abs. 2 Nr. 1 SchulDSVO schriftlich abgibt (Abschnitt 6), Geräte und Programme genau bezeichnet (Abschnitt 6) und diese die Maßnahmen nach Art. 32 DSGVO gewährleisten (Abschnitt 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             s.paragraphs.push("NoKuS ist ein lokal installiertes digitales Notizbuch im Sinne von § 13 Abs. 3 SchulDSVO: Die Daten liegen verschlüsselt auf dem Gerät, ohne Auftragsverarbeitung und ohne Server. Die Genehmigung endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt wurde (§ 14 Abs. 3 SchulDSVO), und erlischt, sobald ein dienstliches Gerät bereitgestellt wird (§ 14 Abs. 7).".into());
         } else if hh {
-            s.paragraphs.push("Anlage zur Dokumentation der Nutzung eines privaten digitalen Endgeräts für die Verarbeitung personenbezogener Daten (§ 98 Abs. 5 HmbSG). Vorrangig „sollen“ die dienstlichen Endgeräte und Verfahren der Behörde genutzt werden. Private Endgeräte dürfen genutzt werden, „wenn sachliche Gründe vorliegen, den datenschutzrechtlichen Bestimmungen entsprochen wird und insbesondere die erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff ergriffen werden“ (Abschnitte 2, 6 und 8). Eine Genehmigung der Schulleitung sieht das Gesetz nicht vor. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
-            s.paragraphs.push("Einzelheiten der Verwendung privater Geräte durch Lehrkräfte regelt die Behörde durch Verwaltungsvorschrift (§ 3 Abs. 4 Schul-Datenschutzverordnung). Deren Wortlaut hat NoKuS nicht eingesehen. Frag die Schulleitung, welche Fassung gilt und ob es ein Formular gibt; beides geht dieser Anlage vor.".into());
+            s.paragraphs.push("Anlage zur Dokumentation der Nutzung eines privaten digitalen Endgeräts für die Verarbeitung personenbezogener Daten (§ 98 Abs. 5 HmbSG). Vorrangig „sollen“ die dienstlichen Endgeräte und Verfahren der Behörde genutzt werden. Private Endgeräte dürfen genutzt werden, „wenn sachliche Gründe vorliegen, den datenschutzrechtlichen Bestimmungen entsprochen wird und insbesondere die erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff ergriffen werden“ (Abschnitte 2, 6 und 8). Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
+            s.paragraphs.push("Einzelheiten regelt die Richtlinie zur Verwendung privater Datenverarbeitungsgeräte (z. B. Personalcomputer) für dienstliche Verarbeitung personenbezogener Daten durch Lehrkräfte außerhalb von Diensträumen vom 1. Juli 1997 (MBlSchul 1997 S. 65; Verwaltungsvorschrift nach § 3 Abs. 4 Schul-Datenschutzverordnung). Danach „gilt“ die Verwendung außerhalb von Diensträumen „als genehmigt“, wenn der Datenrahmen (Nr. 2) und die Auflagen zur Datensicherheit (Nr. 3) eingehalten sind und du die Verpflichtungserklärung abgegeben hast: Das Formular gibt es im Schulbüro; es ist ausgefüllt und unterschrieben „gegen Empfangsbestätigung dort abzugeben. Erst mit der Aushändigung der Empfangsbestätigung gilt die Verwendung eines privaten Datenverarbeitungsgerätes als genehmigt“ (Nr. 5). Diese Anlage ersetzt die Verpflichtungserklärung nicht.".into());
+            s.paragraphs.push("Achtung: „Die Verwendung privater Datenverarbeitungsgeräte von Bediensteten für die Verarbeitung personenbezogener Daten in Diensträumen ist grundsätzlich unzulässig“; im Einzelfall kann sie genehmigt werden, wenn Besonderheiten der Aufgabenstellung sie rechtfertigen (Nr. 6 der Richtlinie). Willst du NoKuS auf dem privaten Gerät auch in der Schule nutzen, etwa für Fehlzeiten im Unterricht, brauchst du dafür eine Einzelgenehmigung; frag die Schulleitung nach dem Weg. Die Richtlinie stammt von 1997 (vor der DSGVO) und steht laut Landesrecht Hamburg weiter in Kraft.".into());
         } else if be {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten auf einem Datenverarbeitungsgerät außerhalb der Schule durch die Schulleiterin oder den Schulleiter (§ 64 Abs. 2 Satz 5 SchulG). Grundsätzlich dürfen Bedienstete personenbezogene Daten „weder auf privateigene Datenverarbeitungsgeräte speichern noch diese Daten auf Datenverarbeitungsgeräten außerhalb der Schule verarbeiten“ (§ 64 Abs. 2 Satz 4 SchulG). Die Genehmigung setzt voraus, dass du dich schriftlich zur Beachtung der datenschutzrechtlichen Vorschriften verpflichtet hast; du unterliegst insoweit der Kontrolle der oder des Berliner Beauftragten für Datenschutz und Informationsfreiheit. Die Anlage enthält außerdem die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
             s.paragraphs.push("Achtung: Für ein privates Gerät „darf nur erteilt werden, solange und soweit“ dir „für einen nicht unerheblichen Zeitraum kein dienstliches digitales Endgerät … zur Verfügung steht“; für die Erteilung „ist das Einvernehmen mit der Schulaufsichtsbehörde herzustellen“ (§ 17 Abs. 5 SchuldatenV). Hast du ein dienstliches Gerät, darf die Verarbeitung nur darauf erfolgen (§ 17 Abs. 1 SchuldatenV).".into());
@@ -452,22 +453,31 @@ impl Store {
             // Geprüft am Wortlaut (09.12.2026): § 1 Abs. 1 Nr. 1 Schul-Datenschutzverordnung,
             // Buchst. a (Familienname, Vorname, Geschlecht) und b („Leistungs- und
             // Schullaufbahndaten … sowie über Fehlzeiten, … besuchte Klasse oder Jahrgangstufe,
-            // erteilter Unterricht“). Übriges zur Prüfung markiert.
-            s.heading = "4. Datenarten (§ 1 Abs. 1 Nr. 1 Schul-Datenschutzverordnung)".into();
-            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen im Rahmen von § 1 Abs. 1 Nr. 1 der Schul-Datenschutzverordnung:".into()];
+            // erteilter Unterricht“). Datenrahmen für private Geräte nach Nr. 2 der Richtlinie vom
+            // 1. Juli 1997 (u. a. „Name, Vorname“, „Geschlecht“, „Klasse, Kurs“, „Fächer“, „Art,
+            // Datum und Ergebnisse von Leistungskontrollen“, „Zeugnisnoten“,
+            // „Versäumnisse/Verspätungen“, „Vermerke zur Schullaufbahn“). Übriges zur Prüfung.
+            s.heading = "4. Datenarten (Nr. 2 Privatgeräte-Richtlinie, § 1 Abs. 1 Nr. 1 Schul-Datenschutzverordnung)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der Schülerinnen und Schüler, die du unterrichtest oder betreust, im Datenrahmen der Richtlinie zur Verwendung privater Datenverarbeitungsgeräte vom 1. Juli 1997 (Nr. 2: „Folgender Datenrahmen darf nicht überschritten werden“) und von § 1 Abs. 1 Nr. 1 der Schul-Datenschutzverordnung:".into()];
             for row in &mut s.rows {
-                row.1 = if row.0.starts_with("Name") || row.0.starts_with("Geschlecht") {
-                    "Nr. 1 Buchst. a".into()
+                row.1 = if row.0.starts_with("Name") {
+                    "Richtlinie Nr. 2 („Name, Vorname“); § 1 Abs. 1 Nr. 1 Buchst. a".into()
+                } else if row.0.starts_with("Geschlecht") {
+                    "Richtlinie Nr. 2 („Geschlecht“); § 1 Abs. 1 Nr. 1 Buchst. a".into()
                 } else if row.0.starts_with("Lerngruppe") {
-                    "Nr. 1 Buchst. b (besuchte Klasse oder Jahrgangsstufe); Sitzplatz mit der Schulleitung prüfen".into()
+                    "Richtlinie Nr. 2 („Klasse, Kurs“); Sitzplatz mit der Schulleitung prüfen"
+                        .into()
                 } else if row.0.starts_with("Fach") {
-                    "Nr. 1 Buchst. b (erteilter Unterricht)".into()
+                    "Richtlinie Nr. 2 („Fächer“)".into()
                 } else if row.0.starts_with("Leistungsbewertungen") {
-                    "Nr. 1 Buchst. b (Leistungsdaten)".into()
+                    "Richtlinie Nr. 2 („Art, Datum und Ergebnisse von Leistungskontrollen“, „Zeugnisnoten“)".into()
                 } else if row.0.starts_with("Fehlzeiten") {
-                    "Nr. 1 Buchst. b (Fehlzeiten)".into()
+                    "Richtlinie Nr. 2 („Versäumnisse/Verspätungen“)".into()
+                } else if row.0.starts_with("Vermerke") {
+                    "Richtlinie Nr. 2 („Vermerke zur Schullaufbahn“) – mit der Schulleitung prüfen"
+                        .into()
                 } else {
-                    "Zuordnung mit der Schulleitung prüfen (§ 1 Abs. 2: sonst nur mit Einwilligung)"
+                    "Nicht ausdrücklich im Datenrahmen der Richtlinie – mit der Schulleitung prüfen"
                         .into()
                 };
             }
@@ -709,7 +719,7 @@ impl Store {
         } else if bb {
             s.after.push("Brandenburg: Für jedes oben genannte private Gerät dokumentiert die Schulleitung die Gestattung (§ 5 Abs. 1 Satz 2 DSV). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else if hh {
-            s.after.push("Hamburg: Vorrangig sind dienstliche Endgeräte zu nutzen (§ 98 Abs. 5 Satz 1 HmbSG). Für jedes oben genannte private Gerät hältst du den sachlichen Grund (Abschnitt 2) und die Sicherheitsmaßnahmen (Abschnitt 8) fest. Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+            s.after.push("Hamburg: Vorrangig sind dienstliche Endgeräte zu nutzen (§ 98 Abs. 5 Satz 1 HmbSG). Für jedes oben genannte private Gerät hältst du den sachlichen Grund (Abschnitt 2) und die Sicherheitsmaßnahmen (Abschnitt 8) fest und gibst die Verpflichtungserklärung nach der Richtlinie vom 1. Juli 1997 ab. In Diensträumen ist ein privates Gerät nur mit Einzelgenehmigung zulässig (Nr. 6). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         } else if be {
             s.after.push("Berlin: Für jedes oben genannte private Gerät erteilt die Schulleiterin oder der Schulleiter die Genehmigung (§ 64 Abs. 2 Satz 5 SchulG), nur solange kein dienstliches Gerät zur Verfügung steht und im Einvernehmen mit der Schulaufsichtsbehörde (§ 17 Abs. 5 SchuldatenV). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
             s.after.push("Mit der Unterschrift unten verpflichtest du dich schriftlich zur Beachtung der datenschutzrechtlichen Vorschriften (§ 64 Abs. 2 Satz 5 SchulG). Gibt es an der Schule ein eigenes Formular für die Verpflichtung, gilt dieses.".into());
@@ -758,7 +768,7 @@ impl Store {
                 } else if bb {
                     s.paragraphs.push("Hinweis: Die DSV regelt Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen nach § 11 Abs. 2 DSV (Vertraulichkeit, Integrität, Verfügbarkeit) gelten auch hier. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Gestattung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if hh {
-                    s.paragraphs.push("Hinweis: Das Schulgesetz regelt Cloud-Dienste für private Geräte nicht eigens; verlangt sind die „erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff“ (§ 98 Abs. 5 Satz 2 HmbSG). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung nach der Verwaltungsvorschrift der Behörde; der Dienst ist in dieser Anlage genannt.".into());
+                    s.paragraphs.push("Achtung: Nach der Richtlinie vom 1. Juli 1997 sind „Datenübertragungen und der Austausch von Datenträgern … grundsätzlich unzulässig. Ausgenommen ist lediglich der Bereich der eigenen Schule“ (Nr. 3). Der Abgleich über einen Cloud-Ordner und zwischen gekoppelten Geräten ist eine solche Übertragung, auch verschlüsselt. Kläre ihn vorher mit der Schulleitung; ohne ihre Zustimmung nutze NoKuS auf einem Gerät ohne Abgleich.".into());
                 } else if be {
                     s.paragraphs.push("Achtung: „Die Verarbeitung personenbezogener Daten erfolgt lokal oder im Rahmen einer Auftragsverarbeitung gemäß Artikel 28 und 29 der Datenschutz-Grundverordnung.“ (§ 17 Abs. 2 SchuldatenV) Ob Ende-zu-Ende verschlüsselte Pakete, die der Anbieter nicht lesen kann, ohne Auftragsverarbeitung zulässig sind, regelt die Verordnung nicht ausdrücklich. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
                 } else if th {
@@ -870,6 +880,7 @@ impl Store {
             s.paragraphs.push("Die Maßnahmen sollen gewährleisten, dass nur Befugte die Daten zur Kenntnis nehmen können (Vertraulichkeit), die Daten unversehrt, vollständig und aktuell bleiben (Integrität) und zeitgerecht zur Verfügung stehen (Verfügbarkeit) (§ 11 Abs. 2 Satz 1 Nr. 1 bis 3 DSV). Sie „haben für den angestrebten Schutzzweck angemessen zu sein“ und richten sich nach dem Stand der Technik (§ 11 Abs. 2 Satz 2). NoKuS hat keine Felder für Geburtsdatum, Anschrift, Gesundheits- oder Förderdaten und speichert nur die eigenen Lerngruppen.".into());
         }
         if hh {
+            s.paragraphs.push("Auflagen der Richtlinie vom 1. Juli 1997 (Nr. 3): Die Daten „dürfen nur von der Lehrkraft verwendet und Dritten nicht zugänglich gemacht werden“; das Gerät ist „auf geeignete Weise vor unbefugtem Datenzugriff“ zu sichern, etwa durch „paßwortgeschützten Datenzugriff“ (in NoKuS: Gerätesperre und verschlüsselte Datenbank); „Es ist Vorsorge zu treffen, daß alle gespeicherten Daten auch bei Rechnerausfall zur Verfügung stehen“ (in NoKuS: verschlüsselte Sicherungsdatei). Auf Verlangen ist der Schulleitung und der oder dem zuständigen Datenschutzbeauftragten „ein Ausdruck oder eine Kopie aller gespeicherten Daten zur Verfügung zu stellen“ (Nr. 4.2); dafür gibt es den Export.".into());
             s.paragraphs.push("Diese Maßnahmen sind die „erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff“ (§ 98 Abs. 5 Satz 2 HmbSG). Für die Datensicherung bei der automatisierten Verarbeitung in der Schule ist die Schulleitung verantwortlich (§ 3 Abs. 2 Satz 2 Schul-Datenschutzverordnung). NoKuS hat keine Felder für Geburtsdatum, Anschrift, Gesundheits- oder Förderdaten und speichert nur die eigenen Lerngruppen.".into());
         }
         if be {
@@ -955,8 +966,10 @@ impl Store {
             }
             s
         } else if hh {
-            let mut s = section("9. Löschfristen (§ 4 Schul-Datenschutzverordnung)");
-            s.paragraphs.push("Personenbezogene Daten sind zu löschen, soweit sie „für die Erfüllung der schulischen Aufgaben nicht mehr erforderlich sind“ (§ 4 Abs. 1 Satz 1 Schul-Datenschutzverordnung). Eine feste Frist für die Unterlagen der Lehrkraft nennt Hamburg nicht; die Aufbewahrungsfristen in § 4 Abs. 2 (Klassenbücher, Klassenlisten und Kurshefte drei Jahre nach dem Verlassen der Schule) gelten für die Unterlagen der Schule. Die Daten werden deshalb ein Jahr nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen.".into());
+            let mut s = section(
+                "9. Löschfristen (Nr. 2 Privatgeräte-Richtlinie, § 4 Schul-Datenschutzverordnung)",
+            );
+            s.paragraphs.push("„Sobald der Lehrkraft die Unterrichtung bzw. Betreuung einer Klasse oder eines Kurses nicht mehr obliegt, sind jegliche Daten zu löschen.“ Im Übrigen sind die Daten „spätestens nach dem Ende des jeweils nächsten Schuljahres“ zu löschen, und zwar „physikalisch“ (Nr. 2 der Richtlinie vom 1. Juli 1997; ebenso § 4 Abs. 1 Satz 1 Schul-Datenschutzverordnung: löschen, soweit „nicht mehr erforderlich“). NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem die Person zuletzt einer eigenen Lerngruppe angehörte, also am Ende des nächsten Schuljahres; Sicherungsdateien und Exporte eingeschlossen. Gibst du eine Lerngruppe vorher ab, löschst du ihre Daten selbst.".into());
             if let Some(y) = &year {
                 s.paragraphs.push(format!(
                     "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
@@ -1065,7 +1078,7 @@ impl Store {
                 } else if bb {
                     "Gestattet und dokumentiert (Schulleitung, § 5 Abs. 1 DSV)".into()
                 } else if hh {
-                    "Zur Kenntnis genommen (Schulleitung, § 98 Abs. 5 HmbSG)".into()
+                    "Verpflichtungserklärung abgegeben, Empfangsbestätigung erhalten am (Schulbüro, Nr. 5 Privatgeräte-Richtlinie)".into()
                 } else if be {
                     "Genehmigt (Schulleitung, § 64 Abs. 2 Satz 5 SchulG; Einvernehmen der Schulaufsicht nach § 17 Abs. 5 SchuldatenV hergestellt)".into()
                 } else if th {
@@ -1098,7 +1111,7 @@ impl Store {
             } else if bb {
                 "Anlage zur Gestattung nach § 5 DSV (Brandenburg)".into()
             } else if hh {
-                "Anlage zur Dokumentation nach § 98 Abs. 5 HmbSG (Hamburg)".into()
+                "Anlage zur Verpflichtungserklärung nach der Privatgeräte-Richtlinie und § 98 Abs. 5 HmbSG (Hamburg)".into()
             } else if be {
                 "Anlage zur Genehmigung nach § 64 Abs. 2 SchulG und § 17 SchuldatenV (Berlin)".into()
             } else if th {
@@ -1527,6 +1540,11 @@ mod tests {
         assert!(d.sections[0].heading.contains("Nutzung"));
         assert!(text.contains("sachliche Gründe"));
         assert!(text.contains("§ 3 Abs. 4 Schul-Datenschutzverordnung"));
+        // Richtlinie vom 1. Juli 1997: Verpflichtungserklärung, Diensträume, Löschfrist
+        assert!(text.contains("Empfangsbestätigung"));
+        assert!(text.contains("in Diensträumen ist grundsätzlich unzulässig"));
+        assert!(text.contains("spätestens nach dem Ende des jeweils nächsten Schuljahres"));
+        assert!(d.sections[3].heading.contains("Privatgeräte-Richtlinie"));
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "HH"))));
         assert!(d.sections[3].heading.contains("§ 1 Abs. 1 Nr. 1"));
         assert!(d.sections[7].heading.contains("§ 98 Abs. 5 HmbSG"));

@@ -96,7 +96,9 @@ pub fn deadline_for(end: Date) -> Date {
 ///   für Schülerunterlagen und Bücher der Schule. Auslegung wie Brandenburg: plus ein Jahr.
 /// - Hamburg: löschen, soweit die Daten „für die Erfüllung der schulischen Aufgaben nicht mehr
 ///   erforderlich sind“ (§ 4 Abs. 1 Schul-Datenschutzverordnung); die Fristen in Abs. 2 gelten
-///   für Akten, Klassenbücher und Kurshefte der Schule. Auslegung wie Berlin: plus ein Jahr.
+///   für Akten, Klassenbücher und Kurshefte der Schule. Für private Geräte der Lehrkräfte: löschen,
+///   sobald die Unterrichtung nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten
+///   Schuljahres“ (Nr. 2 der Richtlinie vom 1. Juli 1997, MBlSchul 1997 S. 65): plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -168,8 +170,8 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
             "Personenbezogene Daten sind zu löschen, „sobald und soweit ihre Speicherung zur Erfüllung der schulischen Aufgaben nicht mehr erforderlich ist“ (§ 16 Abs. 1 SchuldatenV). Die Fristen in § 16 Abs. 2 und 3 (zum Beispiel Kursbücher zwei Jahre) gelten für die Unterlagen der Schule; deine Liste ist eine persönliche Aufzeichnung (§ 64 Abs. 9 Satz 2 SchulG). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "HH" => (
-            "§ 4 Abs. 1 Schul-Datenschutzverordnung",
-            "Personenbezogene Daten sind zu löschen, soweit sie „für die Erfüllung der schulischen Aufgaben nicht mehr erforderlich sind“ (§ 4 Abs. 1 Schul-Datenschutzverordnung). Die Aufbewahrungsfristen in § 4 Abs. 2 (zum Beispiel Klassenbücher, Klassenlisten und Kurshefte drei Jahre) gelten für die Unterlagen der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+            "Nr. 2 Privatgeräte-Richtlinie, § 4 Abs. 1 Schul-Datenschutzverordnung",
+            "Auf privaten Geräten sind die Daten zu löschen, sobald dir die Unterrichtung der Klasse oder des Kurses nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten Schuljahres“ (Nr. 2 der Richtlinie zur Verwendung privater Datenverarbeitungsgeräte vom 1. Juli 1997; ebenso § 4 Abs. 1 Schul-Datenschutzverordnung: löschen, soweit nicht mehr erforderlich). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist. Gibst du eine Lerngruppe früher ab, lösche ihre Daten selbst.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -529,10 +531,9 @@ mod tests {
             deadline_for_land(date!(2027 - 07 - 31), "HH"),
             date!(2028 - 07 - 31)
         );
-        assert_eq!(
-            rule_for_land("HH").0,
-            "§ 4 Abs. 1 Schul-Datenschutzverordnung"
-        );
+        assert!(rule_for_land("HH")
+            .0
+            .starts_with("Nr. 2 Privatgeräte-Richtlinie"));
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

@@ -1,13 +1,14 @@
 {
   "note": "Diese Regeln gelten für Gymnasien in Hamburg (Jahrgangsstufen 5 bis 10 in der Sekundarstufe I, Einführung in die Oberstufe in Jahrgangsstufe 10, Studienstufe in den Jahrgangsstufen 11 und 12). Stadtteilschulen und berufliche Gymnasien hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
-  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Beschlüsse der Zeugnis- und Lehrerkonferenz kennt NoKuS nicht. Die Verwaltungsvorschrift der Behörde zu privaten Geräten (§ 3 Abs. 4 Schul-Datenschutzverordnung) hat NoKuS nicht eingesehen. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Beschlüsse der Zeugnis- und Lehrerkonferenz kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
   "checked": "Wörtlich geprüft an den Gesamtausgaben im Landesrecht Hamburg (landesrecht-hamburg.de) am 09.12.2026.",
   "sources": [
     "HmbSG · Hamburgisches Schulgesetz vom 16. April 1997, zuletzt geändert durch Gesetz vom 27. Mai 2024 (HmbGVBl. S. 124)",
     "APO-GrundStGy · Ausbildungs- und Prüfungsordnung für die Grundschule und die Jahrgangsstufen 5 bis 10 der Stadtteilschule und des Gymnasiums vom 22. Juli 2011, zuletzt geändert durch Verordnung vom 1. Juli 2025 (HmbGVBl. S. 471)",
     "VO-BF · Verordnung über die besondere Förderung von Schülerinnen und Schülern gemäß § 45 des Hamburgischen Schulgesetzes vom 22. September 2011, zuletzt geändert durch Artikel 3 der Verordnung vom 26. Oktober 2022 (HmbGVBl. S. 561, 576)",
     "APO-AH · Ausbildungs- und Prüfungsordnung zum Erwerb der allgemeinen Hochschulreife vom 25. März 2008, zuletzt geändert durch Artikel 2 der Verordnung vom 17. Oktober 2024 (HmbGVBl. S. 519)",
-    "Schul-Datenschutzverordnung · Verordnung über die Verarbeitung personenbezogener Daten im Schulwesen vom 20. Juni 2006, zuletzt geändert durch Artikel 6 der Verordnung vom 23. September 2025 (HmbGVBl. S. 526, 527)"
+    "Schul-Datenschutzverordnung · Verordnung über die Verarbeitung personenbezogener Daten im Schulwesen vom 20. Juni 2006, zuletzt geändert durch Artikel 6 der Verordnung vom 23. September 2025 (HmbGVBl. S. 526, 527)",
+    "Richtlinie zur Verwendung privater Datenverarbeitungsgeräte (z. B. Personalcomputer) für dienstliche Verarbeitung personenbezogener Daten durch Lehrkräfte außerhalb von Diensträumen vom 1. Juli 1997 (MBlSchul 1997 S. 65), gültig ab 1. August 1997"
   ],
   "groups": [
     {
@@ -96,21 +97,35 @@
           "title": "§ 98 Abs. 5 HmbSG",
           "source": "HmbSG vom 16. April 1997",
           "text": "„Soweit personenbezogene Daten nach Absatz 1 Sätze 1 und 2 von Lehrkräften und sonstigem Personal der Schule in automatisierter Form verarbeitet werden, sollen vorrangig die durch die zuständige Behörde für diese Zwecke zur Verfügung gestellten dienstlichen digitalen Endgeräte und Verfahren zur Datenverarbeitung genutzt werden. Wenn sachliche Gründe vorliegen, den datenschutzrechtlichen Bestimmungen entsprochen wird und insbesondere die erforderlichen Datensicherheitsmaßnahmen zum Schutz der Daten vor unbefugtem Zugriff ergriffen werden, dürfen zur Erfüllung der gesetzlichen Aufgaben auch digitale private Endgeräte genutzt werden.“",
-          "in_app": "Eine Genehmigung der Schulleitung verlangt das Gesetz nicht. Vorrang hat das dienstliche Gerät; ein privates ist zulässig mit sachlichem Grund und den nötigen Sicherheitsmaßnahmen. Die Selbstdokumentation hält beides fest."
+          "in_app": "Vorrang hat das dienstliche Gerät; ein privates ist zulässig mit sachlichem Grund und den nötigen Sicherheitsmaßnahmen. Die Selbstdokumentation hält beides fest; die Verpflichtungserklärung nach der Richtlinie gibst du zusätzlich ab."
         },
         {
           "id": "schuldsv-3-4",
           "title": "§ 3 Abs. 4 Schul-Datenschutzverordnung",
           "source": "Schul-Datenschutzverordnung vom 20. Juni 2006",
           "text": "„Einzelheiten der Verwendung privater Datenverarbeitungsgeräte durch Lehrkräfte zur Erfüllung ihrer dienstlichen Aufgaben regelt die zuständige Behörde durch Verwaltungsvorschrift. Die bzw. der Hamburgische Beauftragte für Datenschutz und Informationsfreiheit ist zu beteiligen.“",
-          "in_app": "Den Wortlaut dieser Verwaltungsvorschrift hat NoKuS nicht eingesehen. Frag die Schulleitung, welche Fassung gilt; sie geht der Selbstdokumentation vor."
+          "in_app": "Die Verwaltungsvorschrift ist die Richtlinie vom 1. Juli 1997 (siehe unten). Sie stammt aus der Zeit vor der DSGVO und steht laut Landesrecht Hamburg weiter in Kraft."
+        },
+        {
+          "id": "rl-privat-1",
+          "title": "Nr. 1, 5 und 6 Richtlinie private Datenverarbeitungsgeräte",
+          "source": "Richtlinie zur Verwendung privater Datenverarbeitungsgeräte (z. B. Personalcomputer) für dienstliche Verarbeitung personenbezogener Daten durch Lehrkräfte außerhalb von Diensträumen vom 1. Juli 1997 (MBlSchul 1997 S. 65)",
+          "text": "„1. … Die Verwendung privater Datenverarbeitungsgeräte durch eine Lehrkraft außerhalb von Diensträumen gilt daher als genehmigt, soweit die in Abschnitt 2 vorgegebenen Begrenzungen und die in Abschnitt 3 genannten Auflagen eingehalten werden und die Verpflichtungserklärung nach Abschnitt 5 abgegeben worden ist. … 5. Das Formular der Verpflichtungserklärung (siehe Anlage) ist in den Schulbüros erhältlich. Es ist ausgefüllt, unterschrieben und gegen Empfangsbestätigung dort abzugeben. Erst mit der Aushändigung der Empfangsbestätigung gilt die Verwendung eines privaten Datenverarbeitungsgerätes als genehmigt. Auf Verlangen der Schulleitung oder einer anderen vorgesetzten Dienststelle ist die Nutzung des privaten Datenverarbeitungsgerätes für die dienstliche Verarbeitung personenbezogener Daten sofort einzustellen. … 6. Die Verwendung privater Datenverarbeitungsgeräte von Bediensteten für die Verarbeitung personenbezogener Daten in Diensträumen ist grundsätzlich unzulässig. Soweit sie durch Besonderheiten der Aufgabenstellung gerechtfertigt ist, kann sie im Einzelfall genehmigt werden.“",
+          "in_app": "Vor der ersten Nutzung gibst du im Schulbüro die Verpflichtungserklärung ab; die Selbstdokumentation ist eine Anlage dazu, kein Ersatz. Für die Nutzung in der Schule brauchst du eine Einzelgenehmigung."
+        },
+        {
+          "id": "rl-privat-2-3",
+          "title": "Nr. 2 und 3 Richtlinie private Datenverarbeitungsgeräte",
+          "source": "Richtlinie vom 1. Juli 1997 (MBlSchul 1997 S. 65)",
+          "text": "„2. … Es dürfen nur Daten von Schülerinnen und Schülern verarbeitet werden, die von der Lehrkraft unterrichtet bzw. betreut werden. Sobald der Lehrkraft die Unterrichtung bzw. Betreuung einer Klasse oder eines Kurses nicht mehr obliegt, sind jegliche Daten zu löschen. Im übrigen dürfen Daten in keinem Fall länger gespeichert bleiben, als es der Sache nach erforderlich ist. Die Lehrkräfte haben sicherzustellen, daß diese Daten vor dem Zugriff Dritter geschützt sind und spätestens nach dem Ende des jeweils nächsten Schuljahres gelöscht werden. … 3. … Datenübertragungen und der Austausch von Datenträgern sind grundsätzlich unzulässig. Ausgenommen ist lediglich der Bereich der eigenen Schule, soweit dort im Rahmen der Schulverwaltungsaufgaben Schülerdaten verarbeitet werden. … Es ist Vorsorge zu treffen, daß alle gespeicherten Daten auch bei Rechnerausfall zur Verfügung stehen.“",
+          "in_app": "Der Datenrahmen nach Nr. 2 umfasst unter anderem Name, Geschlecht, Klasse und Kurs, Fächer, Leistungskontrollen, Zeugnisnoten und Versäumnisse; NoKuS bleibt darin. Die Löschfrist (Ende des nächsten Schuljahres) setzt NoKuS um. Den Abgleich über die Cloud oder zwischen Geräten klärst du vorher mit der Schulleitung."
         },
         {
           "id": "schuldsv-4-1",
           "title": "§ 4 Abs. 1 und 2 Schul-Datenschutzverordnung",
           "source": "Schul-Datenschutzverordnung vom 20. Juni 2006",
           "text": "„(1) Personenbezogene Daten sind zu löschen, soweit ihre Speicherung unzulässig ist oder sie für die Erfüllung der schulischen Aufgaben nicht mehr erforderlich sind … Die in den Absätzen 2 und 3 bezeichneten Aufbewahrungsfristen bleiben unberührt. (2) Es sind aufzubewahren: … 3. nicht in Nummern 1 und 2 aufgeführte Zeugnisse und Zeugnisprotokolle, Prüfungsunterlagen, Schülerakten und Schülerbogen, Klassenbücher und Klassenlisten einschließlich Ergänzungs- und Kurshefte 3 Jahre. Die Aufbewahrungsfrist beginnt nach Ablauf des Kalenderjahres, in dem die Schülerin oder der Schüler die Schule verlassen hat.“",
-          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen. Die Fristen in Absatz 2 betreffen die Unterlagen der Schule."
+          "in_app": "NoKuS erinnert ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast, ans Löschen (wie Nr. 2 der Richtlinie). Die Fristen in Absatz 2 betreffen die Unterlagen der Schule."
         },
         {
           "id": "hmbsg-32-3",

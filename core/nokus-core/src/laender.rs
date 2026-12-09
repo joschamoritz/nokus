@@ -64,9 +64,8 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// BE: geprüft am 09.12.2026 an gesetze.berlin.de (Gesamtausgaben), Gymnasium Jg. 7–12 (SchulG,
 /// Sek I-VO, VO-GO, SchuldatenV) (`10 Recherche/Rechtsregeln Berlin.md`).
 /// HH: geprüft am 09.12.2026 an landesrecht-hamburg.de (Gesamtausgaben), Gymnasium Jg. 5–12
-/// (HmbSG, APO-GrundStGy, VO-BF, APO-AH, Schul-Datenschutzverordnung); die Verwaltungsvorschrift
-/// zu privaten Geräten (§ 3 Abs. 4 Schul-Datenschutzverordnung) ist nicht eingesehen
-/// (`10 Recherche/Rechtsregeln Hamburg.md`).
+/// (HmbSG, APO-GrundStGy, VO-BF, APO-AH, Schul-Datenschutzverordnung, Richtlinie zu privaten
+/// Datenverarbeitungsgeräten vom 01.07.1997) (`10 Recherche/Rechtsregeln Hamburg.md`).
 pub const LEGAL_CHECKED: [&str; 13] = [
     "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH",
 ];
