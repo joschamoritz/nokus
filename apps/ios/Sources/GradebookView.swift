@@ -1027,6 +1027,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "vv-lb-5-6", summary: "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein, auch in Jahrgangsstufe 10; der Anteil ist gesperrt. Fächer ohne Klassenarbeiten schreiben am Gymnasium erst in Jahrgangsstufe 10 Arbeiten.")
                             }
                         }
+                    } else if land == "BE" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "vogo-15-4", summary: "Die Klausuren zählen in der Regel zu einem Drittel (Grundkurs, eine Klausur) bzw. zur Hälfte (Leistungskurs, zwei Klausuren); der Rest ist der allgemeine Teil. Die Klausur im vierten Kurshalbjahr zählt immer ein Drittel.")
+                            } else {
+                                NormHint(land: land, normId: "seki-20-4", summary: "In Fächern mit Klassenarbeiten gehen die schriftlichen Leistungen etwa zur Hälfte ein; der Anteil ist nicht gesperrt. Geschichte schreibt in der Sek I keine Klassenarbeiten. Die Jahrgangsstufe 10 ist zugleich Einführungsphase und wird mit Noten bewertet.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

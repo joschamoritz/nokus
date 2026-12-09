@@ -147,6 +147,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Schleswig-Holstein steht der Hinweis auf die Gefährdung der Versetzung „gegebenenfalls“ im Halbjahreszeugnis (§ 7 Abs. 1 Nr. 3 ZVO), nur in den Jahrgangsstufen 6, 9, 10 und in der Einführungsphase (§ 3 Abs. 2 OAPVO). Im 2. Halbjahr und in der Qualifikationsphase gibt es keine Frist."
                          : LandNames.code(land) == "BB"
                          ? "NoKuS erinnert nur. In Brandenburg wird die Gefährdung in den Jahrgangsstufen bis 10 im Halbjahreszeugnis vermerkt. Zeichnet sie sich erst im 2. Halbjahr ab, benachrichtigt die Schule die Eltern schriftlich, in der Regel zehn Wochen vor der Zeugnisausgabe, und lädt zum Beratungsgespräch ein (VV-Leistungsbewertung Nr. 4 Abs. 3). In der Qualifikationsphase gibt es keine Frist."
+                         : LandNames.code(land) == "BE"
+                         ? "NoKuS erinnert nur. In Berlin gibt es keinen Zeugnisvermerk und keine feste Frist: Die Schule informiert „rechtzeitig“ über eine Versetzungsgefährdung (§ 3 Nr. 8 Sek I-VO, in der Einführungsphase § 18 Abs. 1 VO-GO) und legt Fördermaßnahmen schriftlich fest (§ 31 Abs. 8 Sek I-VO). In der Qualifikationsphase gibt es keine Versetzung und keine Frist."
                          : LandNames.code(land) == "TH"
                          ? "NoKuS erinnert nur. In Thüringen wird die Gefährdung im Halbjahreszeugnis vermerkt, in den Klassenstufen 6 bis 10 einschließlich der Einführungsphase (§ 60 Abs. 5 ThürSchulO). Danach unterrichtet die Schule die Eltern „möglichst frühzeitig“ schriftlich (§ 18 Abs. 1). In der Qualifikationsphase gibt es keine Versetzung und keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
@@ -197,6 +199,9 @@ struct DeadlinesSection: View {
         }
         if LandNames.code(land) == "BB" {
             return "vv-lb-4-3"
+        }
+        if LandNames.code(land) == "BE" {
+            return i.norm.contains("VO-GO") ? "vogo-18-1" : "seki-3-8"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

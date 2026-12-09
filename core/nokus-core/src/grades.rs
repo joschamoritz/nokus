@@ -814,6 +814,21 @@ impl Template {
                     m,
                 ]
             }
+            Template::OberstufeSchriftlich if crate::laender::code(land) == "BE" => {
+                // Berlin: Teilnote Klausuren „in der Regel bei einer Klausur je Halbjahr zu einem
+                // Drittel und bei zwei Klausuren je Halbjahr zur Hälfte“ (§ 15 Abs. 4 Satz 6
+                // VO-GO); Grundkurse schreiben eine, Leistungskurse zwei (§ 14 Abs. 3). „In der
+                // Regel“: nicht gesperrt. Der Rest heißt dort „allgemeiner Teil“ (§ 14 Abs. 8).
+                let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, false, 0);
+                let m = n(None, "Allgemeiner Teil", 200.0 / 3.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
+                    m,
+                ]
+            }
             Template::OberstufeSchriftlich => {
                 let k = n(None, "Klausuren", 50.0, Assessments, fixed, 0);
                 let m = n(None, "Sonstige Mitarbeit", 50.0, Group, fixed, 1);
@@ -1270,5 +1285,23 @@ mod tests {
         let bbq = Template::OberstufeSchriftlich.nodes_for("x", "BB");
         let k = bbq.iter().find(|n| n.label == "Klausuren").unwrap();
         assert!(k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
+        // Berlin: Sek I schriftlich „etwa zur Hälfte“ (§ 20 Abs. 4 Sek I-VO), nicht gesperrt;
+        // Q-Phase Klausuren in der Regel 1/3 (§ 15 Abs. 4 VO-GO), nicht gesperrt
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "BE"),
+            Template::DeutschSek1
+        );
+        let be = Template::DeutschSek1.nodes_for("x", "BE");
+        let s = be.iter().find(|n| n.label == "Schriftlich").unwrap();
+        assert_eq!(s.weight, 50.0);
+        assert!(be.iter().all(|n| !n.locked));
+        assert_eq!(
+            Template::suggest_for("11 Deutsch LK", "BE"),
+            Template::OberstufeSchriftlich
+        );
+        let beq = Template::OberstufeSchriftlich.nodes_for("x", "BE");
+        let k = beq.iter().find(|n| n.label == "Klausuren").unwrap();
+        assert!(!k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
+        assert!(beq.iter().any(|n| n.label == "Allgemeiner Teil"));
     }
 }

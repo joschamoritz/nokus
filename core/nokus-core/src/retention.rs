@@ -91,6 +91,9 @@ pub fn deadline_for(end: Date) -> Date {
 /// - Brandenburg: sonstige Daten „nach Abschluss des Zwecks, für den sie erhoben wurden“ löschen,
 ///   spätestens beim Verlassen der Schule (§ 12 Abs. 1 Satz 3 DSV); Notenbücher drei Jahre
 ///   (Nr. 3) betreffen die Schule. Auslegung wie Thüringen: Ende des Schuljahres plus ein Jahr.
+/// - Berlin: löschen, „sobald und soweit ihre Speicherung zur Erfüllung der schulischen Aufgaben
+///   nicht mehr erforderlich ist“ (§ 16 Abs. 1 SchuldatenV); die Fristen in Abs. 2 und 3 gelten
+///   für Schülerunterlagen und Bücher der Schule. Auslegung wie Brandenburg: plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -103,7 +106,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -156,6 +159,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "BB" => (
             "§ 12 Abs. 1 DSV",
             "Sonstige personenbezogene Daten sind nach Abschluss des Zwecks zu löschen, spätestens wenn die Person die Schule verlässt (§ 12 Abs. 1 Satz 3 DSV). Die drei Jahre für Notenbücher (§ 12 Abs. 1 Nr. 3 DSV) gelten für das Notenbuch der Schule, in das alle Fachlehrkräfte eintragen (§ 9 Abs. 3 DSV); deine Liste ist eine Notiz, die zu vernichten ist, wenn sie nicht mehr erforderlich ist (§ 11 Abs. 3 DSV). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "BE" => (
+            "§ 16 Abs. 1 SchuldatenV",
+            "Personenbezogene Daten sind zu löschen, „sobald und soweit ihre Speicherung zur Erfüllung der schulischen Aufgaben nicht mehr erforderlich ist“ (§ 16 Abs. 1 SchuldatenV). Die Fristen in § 16 Abs. 2 und 3 (zum Beispiel Kursbücher zwei Jahre) gelten für die Unterlagen der Schule; deine Liste ist eine persönliche Aufzeichnung (§ 64 Abs. 9 Satz 2 SchulG). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -504,6 +511,12 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("BB").0, "§ 12 Abs. 1 DSV");
+        // Berlin: sobald nicht mehr erforderlich (§ 16 Abs. 1 SchuldatenV), Auslegung wie BB
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "BE"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("BE").0, "§ 16 Abs. 1 SchuldatenV");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

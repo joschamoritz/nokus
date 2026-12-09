@@ -139,9 +139,28 @@ impl Store {
         let by = land == "BY";
         // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
         // Leistungen des Schuljahres
-        let whole_year =
-            by || land == "BW" || land == "SN" || land == "SH" || land == "TH" || land == "BB";
-        let (norm_title, norm_text) = if land == "BB" {
+        let whole_year = by
+            || land == "BW"
+            || land == "SN"
+            || land == "SH"
+            || land == "TH"
+            || land == "BB"
+            || land == "BE";
+        let (norm_title, norm_text) = if land == "BE" && ef {
+            // Berlin, Einführungsphase am Gymnasium (Jg. 10): Jahrgangsnote (§ 15 Abs. 4 Satz 3
+            // VO-GO), gleichlautend mit § 20 Abs. 5 Sek I-VO
+            (
+                "Berlin · § 15 Abs. 4 VO-GO".to_string(),
+                "„Am Ende der Einführungsphase werden der Zeugnisnote die Leistungen des gesamten Schuljahres unter besonderer Berücksichtigung der Lern-, Leistungs- und Kompetenzentwicklung zugrunde gelegt (Jahrgangsnote)“ (§ 15 Abs. 4 Satz 3 VO-GO). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Entwicklung berücksichtigst du beim Festsetzen der Note.".to_string(),
+            )
+        } else if land == "BE" {
+            // Berlin: Jahrgangsnote aus den Leistungen des gesamten Schuljahres (§ 20 Abs. 5
+            // Sek I-VO)
+            (
+                "Berlin · § 20 Abs. 5 Sek I-VO".to_string(),
+                "„Im zweiten Schulhalbjahr werden der Zeugnisnote die Leistungen des gesamten Schuljahres unter besonderer Berücksichtigung der Lern-, Leistungs- und Kompetenzentwicklung zugrunde gelegt (Jahrgangsnote).“ (§ 20 Abs. 5 Satz 2 Sek I-VO) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Entwicklung berücksichtigst du beim Festsetzen der Note.".to_string(),
+            )
+        } else if land == "BB" {
             // Brandenburg: Jahresnote aus den Leistungen des gesamten Schuljahres, das zweite
             // Halbjahr besonders berücksichtigt (§ 13 Abs. 6 Sek I-V); Jg. 10 ist Sek I
             (
@@ -770,6 +789,31 @@ mod tests {
         let o = s.year_overview(c.id, today).unwrap();
         assert!(o.applicable && !o.uses_share);
         assert!(o.norm_title.contains("§ 13 Abs. 6 Sek I-V"));
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn berlin_jahrgangsnote_sek_i_und_einfuehrungsphase() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("be.db"), &[14; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BE",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        let c = s.create_course(y.id, "8b Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 20 Abs. 5 Sek I-VO"));
+        let e = s.create_course(y.id, "10 Deutsch", "", "", "").unwrap();
+        let oe = s.year_overview(e.id, today).unwrap();
+        assert!(oe.applicable && oe.norm_title.contains("§ 15 Abs. 4 VO-GO"));
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }

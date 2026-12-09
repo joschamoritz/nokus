@@ -61,8 +61,10 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// BB: geprüft am 09.12.2026 an bravors.brandenburg.de, Gymnasium Jg. 7–12 (BbgSchulG, Sek I-V
 /// vom 06.08.2026, GOSTV, VV-Leistungsbewertung, VV-GOSTV, DSV)
 /// (`10 Recherche/Rechtsregeln Brandenburg.md`).
-pub const LEGAL_CHECKED: [&str; 11] = [
-    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB",
+/// BE: geprüft am 09.12.2026 an gesetze.berlin.de (Gesamtausgaben), Gymnasium Jg. 7–12 (SchulG,
+/// Sek I-VO, VO-GO, SchuldatenV) (`10 Recherche/Rechtsregeln Berlin.md`).
+pub const LEGAL_CHECKED: [&str; 12] = [
+    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE",
 ];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
@@ -460,6 +462,10 @@ pub fn stage(land: &str, label: &str) -> Stage {
             // § 1 Abs. 2 GOSTV)
             ("BB", "10") => return Stage::Einfuehrung,
             ("BB", "11" | "12") => return Stage::Qualifikation,
+            // Berlin (allgemein bildendes Gymnasium): Jahrgangsstufe 10 ist Abschluss der Sek I
+            // und zugleich Einführungsphase, 11 und 12 Qualifikationsphase (§ 28 Abs. 3 SchulG)
+            ("BE", "10") => return Stage::Einfuehrung,
+            ("BE", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -709,6 +715,11 @@ mod tests {
         assert_eq!(stage("BB", "12 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("BB"));
         assert!(legal_checked("TH"));
+        // Berlin: 10 Einführungsphase, 11/12 Qualifikationsphase (§ 28 Abs. 3 SchulG)
+        assert_eq!(stage("BE", "9b Deutsch"), Stage::SekI);
+        assert_eq!(stage("BE", "10a Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("BE", "11 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("BE"));
     }
 
     #[test]
