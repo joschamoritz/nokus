@@ -18,7 +18,7 @@
           "id": "zvo-2-1",
           "title": "§ 2 Abs. 1 ZVO",
           "source": "ZVO vom 18. Juni 2018",
-          "text": "Die Leistungen werden an den Lehrplänen und Fachanforderungen gemessen, „deren Beurteilungskriterien den Schülerinnen und Schülern verdeutlicht worden sind“.",
+          "text": "„Im Zeugnis werden Leistungen bewertet, die sich an den Anforderungen der Lehrpläne und der Bildungsstandards der Kultusministerkonferenz sowie an den Fachanforderungen orientieren und deren Beurteilungskriterien den Schülerinnen und Schülern verdeutlicht worden sind.“",
           "in_app": "Die Gewichte sind ein Vorschlag. NoKuS rechnet einen Vorschlag aus; die Note setzt du selbst. Erkläre deiner Lerngruppe zu Beginn, wie du bewertest."
         },
         {
@@ -150,9 +150,9 @@
         },
         {
           "id": "schuldsvo-13-4",
-          "title": "§ 13 Abs. 4 SchulDSVO",
+          "title": "§ 13 Abs. 3 und 4 SchulDSVO",
           "source": "SchulDSVO vom 18. Juni 2018",
-          "text": "Verarbeitet werden dürfen unter anderem „1. Name, Vorname, Geburtsdatum, Geschlecht und ein rechtmäßig erhobenes Lichtbild, … 5. persönliche Zwischenbewertungen von Unterrichtsbeiträgen und des allgemeinen Lernverhaltens sowie Zwischennoten für schriftliche Leistungsnachweise, 6. Angaben zum Sozialverhalten.“",
+          "text": "„In den digitalen Klassen- und Notizbüchern dürfen unter Nutzung einer Zwei-Faktor-Authentisierung folgende personenbezogene Daten der Schülerinnen und Schüler der jeweiligen Klasse oder Lerngruppe verarbeitet werden: 1. Name, Vorname, Geburtsdatum, Geschlecht und ein rechtmäßig erhobenes Lichtbild, … 5. persönliche Zwischenbewertungen von Unterrichtsbeiträgen und des allgemeinen Lernverhaltens sowie Zwischennoten für schriftliche Leistungsnachweise, 6. Angaben zum Sozialverhalten.“ (Abs. 4 Satz 1) „Abweichend von Absatz 2 können bei lokal installierten digitalen Notizbüchern die Daten im Sinne des § 30 Absatz 10 Satz 1 SchulG, sowie Daten im Umfang des Absatzes 4, ohne Zwei-Faktor-Authentisierung, verarbeitet werden, wenn es sich bei dem genutzten Gerät um ein Gerät nach § 11 Absatz 1 Satz 1 und 2 oder § 14 Absatz 1 handelt und wenn dem Schutzbedarf angemessene Sicherheitsmaßnahmen ergriffen werden.“ (Abs. 3 Satz 1)",
           "in_app": "NoKuS speichert Namen, Geschlecht (aus der Namensliste), Lerngruppen, Bewertungen und Noten. Fehlzeiten nennt § 13 Abs. 5 für digitale Klassen- und Kursbücher; ob sie in dein Notizbuch gehören, klärst du mit der Schulleitung."
         },
         {
@@ -166,7 +166,7 @@
           "id": "schuldsvo-14-2",
           "title": "§ 14 Abs. 2 und 3 SchulDSVO",
           "source": "SchulDSVO vom 18. Juni 2018",
-          "text": "Die Genehmigung ist auf Antrag zu erteilen, wenn die Lehrkraft schriftlich zusichert, die Daten „nur dienstlich und persönlich zu verarbeiten“, sie „ausschließlich auf genehmigten informationstechnischen Geräten zu verarbeiten“ und „hinreichende technische und organisatorische Maßnahmen im Sinne von Artikel 32 Absatz 1 und 2“ DSGVO durchzuführen, und wenn sie „die für die Verarbeitung zu verwendenden informationstechnischen Geräte und Programme genau bezeichnet“. „Die Wirksamkeit der Genehmigung nach Absatz 1 Satz 1 endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt worden ist.“",
+          "text": "„Die Genehmigung nach Absatz 1 Satz 1 ist der Lehrkraft auf Antrag zu erteilen, wenn 1. die Lehrkraft schriftlich zusichert, a) personenbezogene Daten im Sinne dieser Verordnung nur dienstlich und persönlich zu verarbeiten und sie keinem Dritten offen zu legen, b) die Daten ausschließlich auf genehmigten informationstechnischen Geräten zu verarbeiten, c) hinreichende technische und organisatorische Maßnahmen im Sinne von Artikel 32 Absatz 1 und 2 der Verordnung (EU) 2016/679 durchzuführen, … 2. die Lehrkraft schriftlich die für die Verarbeitung zu verwendenden informationstechnischen Geräte und Programme genau bezeichnet und sich verpflichtet, alle zukünftigen Änderungen hieran unverzüglich mitzuteilen; …“ (Abs. 2) „Die Wirksamkeit der Genehmigung nach Absatz 1 Satz 1 endet vier Jahre nach Ablauf des Schuljahres, in dem sie erteilt worden ist.“ (Abs. 3 Satz 1)",
           "in_app": "Die Selbstdokumentation nennt Geräte, Programm und Schutzmaßnahmen. Die Zusicherungen gibst du mit deiner Unterschrift ab."
         },
         {
@@ -180,7 +180,7 @@
           "id": "schuldsvo-15",
           "title": "§ 15 Abs. 1 bis 3 SchulDSVO",
           "source": "SchulDSVO vom 18. Juni 2018",
-          "text": "„Haben Lehrkräfte personenbezogene Daten der betroffenen Personen bei sich gespeichert, sind diese Daten zu löschen, sobald sie für die konkrete Aufgabenerfüllung nicht mehr erforderlich sind …“ „Die Aufbewahrung von Notizen im Sinne des § 30 Absatz 10 SchulG, die zur Dokumentation von Leistungsbewertungen in gerichtlichen Verfahren notwendig sein können, ist noch für zwei Jahre nach Ablauf des Schuljahres erforderlich, in dem die Leistung bewertet worden ist.“ Die Lehrkräfte schützen diese Daten durch geeignete Maßnahmen im Sinne von Artikel 32 DSGVO vor dem Zugriff unbefugter Dritter.",
+          "text": "„Haben Lehrkräfte personenbezogene Daten der betroffenen Personen bei sich gespeichert, sind diese Daten zu löschen, sobald sie für die konkrete Aufgabenerfüllung nicht mehr erforderlich sind …“ (Abs. 1) „Die Aufbewahrung von Notizen im Sinne des § 30 Absatz 10 SchulG, die zur Dokumentation von Leistungsbewertungen in gerichtlichen Verfahren notwendig sein können, ist noch für zwei Jahre nach Ablauf des Schuljahres erforderlich, in dem die Leistung bewertet worden ist.“ (Abs. 2 Satz 1) „Lehrkräfte haben durch geeignete technische und organisatorische Maßnahmen im Sinne des Artikel 32 der Verordnung (EU) 2016/679 sicherzustellen, dass Daten im Sinne der Absätze 1 und 2 vor dem Zugriff unbefugter Dritter geschützt werden.“ (Abs. 3)",
           "in_app": "Ans Löschen erinnert NoKuS zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast."
         }
       ]
