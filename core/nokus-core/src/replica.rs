@@ -1,17 +1,20 @@
-//! Abgleich zwischen zwei Geräten (Sync.md, Abschnitte 4 und 5).
+//! Abgleich zwischen Geräten (Sync.md, Abschnitte 4 und 5), paarweise je Kopplung.
 //!
 //! Ablauf je Richtung: `export_changes(partner)` erzeugt ein Paket mit allen Zeilen und
 //! Löschmarken, die der Partner noch nicht bestätigt hat; der Partner übernimmt es mit
 //! `apply_changes`. Transport und Verschlüsselung kommen in S3–S5 dazu.
 //!
-//! - **Bestätigung:** Jedes Paket nennt, bis zu welcher HLC der Absender die Änderungen des
-//!   Empfängers schon übernommen hat (`ack`). Erst dann gilt eine eigene Änderung als angekommen;
-//!   bis dahin wird sie in jedem Paket erneut mitgeschickt (wichtig für den Ordner-Weg).
+//! - **Bestätigung:** Jedes Paket nennt, bis zu welcher Änderungsnummer (`lseq`, je Gerät
+//!   fortlaufend) der Absender die Änderungen des Empfängers schon übernommen hat (`ack_seq`).
+//!   Erst dann gilt eine Änderung als angekommen; bis dahin wird sie in jedem Paket erneut
+//!   mitgeschickt (wichtig für den Ordner-Weg). Weil auch übernommene Änderungen eine neue
+//!   Nummer bekommen, reicht jedes Gerät Änderungen dritter Geräte weiter.
 //! - **Zusammenführen:** je Zeile gewinnt die neuere HLC. Ausnahme Noten (`GRADE_TABLES`): Haben
 //!   beide Geräte seit dem letzten Abgleich verschieden gesetzt, bleibt der eigene Wert stehen und
 //!   beide Werte kommen in die Liste „Bitte entscheiden“.
 //! - **Gelöscht gegen geändert:** Die Änderung gewinnt, die Löschung wird als Hinweis gezeigt.
-//! - Ausgelegt für **zwei** Geräte (ein iPad, ein PC): Zeilen, die vom Empfänger selbst stammen,
+//! - **Mehrere Geräte** (iPad, iPhone, PC): Jedes Gerät gleicht mit jedem gekoppelten Gerät
+//!   ab, auch in einer Kette (iPhone ↔ iPad ↔ PC). Zeilen, die vom Empfänger selbst stammen,
 //!   werden nicht zurückgeschickt.
 
 use std::collections::HashMap;
@@ -27,7 +30,7 @@ use crate::syncmeta::{self, SYNC_TABLES};
 use crate::CoreError;
 
 /// Version des Paketformats.
-pub const PACKAGE_FORMAT: u32 = 1;
+pub const PACKAGE_FORMAT: u32 = 2;
 
 /// Tabellen, in denen gleichzeitige Änderungen vorgelegt statt überschrieben werden.
 pub const GRADE_TABLES: &[&str] = &["score", "set_grade", "set_part_grade", "year_grade"];
@@ -39,10 +42,12 @@ pub struct Package {
     pub schema: u32,
     pub from: String,
     pub to: String,
-    /// Höchste HLC des Absenders beim Erstellen; der Empfänger bestätigt sie im nächsten Paket.
+    /// Höchste HLC des Absenders beim Erstellen (damit die Uhr des Empfängers nachzieht).
     pub upto: String,
-    /// Bis hierhin hat der Absender die Änderungen des Empfängers übernommen.
-    pub ack: String,
+    /// Höchste Änderungsnummer des Absenders; der Empfänger bestätigt sie im nächsten Paket.
+    pub upto_seq: i64,
+    /// Bis zu dieser Änderungsnummer des Empfängers hat der Absender alles übernommen.
+    pub ack_seq: i64,
     pub rows: Vec<RowChange>,
     pub tombstones: Vec<Tombstone>,
 }
@@ -52,6 +57,8 @@ pub struct RowChange {
     pub table: String,
     pub hlc: String,
     pub origin: String,
+    /// Änderungsnummer der Zeile beim Absender
+    pub seq: i64,
     pub data: Map<String, Value>,
     /// Nur bei Noten: Der Absender hat diese Zeile gegen einen Wert des Empfängers (mit dieser
     /// HLC) in „Bitte entscheiden“ stehen. Sie überschreibt dann nichts, sondern legt beim
@@ -173,7 +180,7 @@ fn key_cols(table: &str) -> Result<&'static [&'static str], CoreError> {
         .ok_or_else(|| CoreError::Data(format!("Unbekannte Tabelle „{table}“ im Abgleichpaket.")))
 }
 
-/// Datenspalten einer Tabelle (ohne `hlc`/`origin`).
+/// Datenspalten einer Tabelle (ohne `hlc`/`origin`/`lseq`).
 fn columns(conn: &Connection, table: &str) -> Result<Vec<String>, CoreError> {
     let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let cols = st
@@ -181,7 +188,7 @@ fn columns(conn: &Connection, table: &str) -> Result<Vec<String>, CoreError> {
         .collect::<Result<Vec<_>, _>>()?;
     Ok(cols
         .into_iter()
-        .filter(|c| c != "hlc" && c != "origin")
+        .filter(|c| c != "hlc" && c != "origin" && c != "lseq")
         .collect())
 }
 
@@ -231,8 +238,8 @@ fn pk_of(keys: &[&str], data: &Map<String, Value>) -> Result<(String, Vec<Value>
     Ok((json, vals))
 }
 
-/// Lokale Zeile: Daten und HLC.
-type LocalRow = (Map<String, Value>, String);
+/// Lokale Zeile: Daten, HLC und Änderungsnummer.
+type LocalRow = (Map<String, Value>, String, i64);
 
 fn read_row(
     conn: &Connection,
@@ -242,7 +249,7 @@ fn read_row(
     pk: &[Value],
 ) -> Result<Option<LocalRow>, CoreError> {
     let sql = format!(
-        "SELECT {}, hlc FROM {table} WHERE {}",
+        "SELECT {}, hlc, lseq FROM {table} WHERE {}",
         cols.join(", "),
         where_keys(keys, 1)
     );
@@ -252,7 +259,11 @@ fn read_row(
             for (i, c) in cols.iter().enumerate() {
                 m.insert(c.clone(), to_json(r.get::<_, SqlValue>(i)?));
             }
-            Ok((m, r.get::<_, String>(cols.len())?))
+            Ok((
+                m,
+                r.get::<_, String>(cols.len())?,
+                r.get::<_, i64>(cols.len() + 1)?,
+            ))
         })
         .optional()?)
 }
@@ -457,10 +468,11 @@ fn syncmeta_pk(keys: &[&str]) -> String {
     format!("json_array({})", keys.join(", "))
 }
 
-fn peer_marks(conn: &Connection, peer: &str) -> Result<(String, String), CoreError> {
+/// (bestätigte eigene Nummer, übernommene Nummer des Partners)
+fn peer_marks(conn: &Connection, peer: &str) -> Result<(i64, i64), CoreError> {
     Ok(conn
         .query_row(
-            "SELECT sent_upto, received_upto FROM sync_peer WHERE device = ?1",
+            "SELECT sent_seq, recv_seq FROM sync_peer WHERE device = ?1",
             [peer],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -480,6 +492,7 @@ impl Store {
         }
         let (sent, received) = peer_marks(conn, peer)?;
         let upto = syncmeta::max_hlc(conn)?.unwrap_or_default();
+        let upto_seq = syncmeta::current_seq(conn)?;
         let disputes: HashMap<(String, String), String> = {
             let mut st = conn.prepare(
                 "SELECT tbl, pk, remote_hlc FROM sync_conflict
@@ -494,12 +507,12 @@ impl Store {
         for (table, _) in SYNC_TABLES {
             let cols = columns(conn, table)?;
             let sql = format!(
-                "SELECT {}, hlc, origin FROM {table}
-                 WHERE hlc > ?1 AND hlc <= ?2 AND origin <> ?3 ORDER BY hlc",
+                "SELECT {}, hlc, origin, lseq FROM {table}
+                 WHERE lseq > ?1 AND lseq <= ?2 AND origin <> ?3 ORDER BY lseq",
                 cols.join(", ")
             );
             let mut st = conn.prepare(&sql)?;
-            let found = st.query_map(params![sent, upto, peer], |r| {
+            let found = st.query_map(params![sent, upto_seq, peer], |r| {
                 let mut data = Map::new();
                 for (i, c) in cols.iter().enumerate() {
                     data.insert(c.clone(), to_json(r.get::<_, SqlValue>(i)?));
@@ -508,6 +521,7 @@ impl Store {
                     table: (*table).to_string(),
                     hlc: r.get(cols.len())?,
                     origin: r.get(cols.len() + 1)?,
+                    seq: r.get(cols.len() + 2)?,
                     data,
                     disputed: None,
                 })
@@ -524,10 +538,10 @@ impl Store {
         }
         let mut st = conn.prepare(
             "SELECT tbl, pk, hlc, origin FROM tombstone
-             WHERE hlc > ?1 AND hlc <= ?2 AND origin <> ?3 ORDER BY hlc",
+             WHERE lseq > ?1 AND lseq <= ?2 AND origin <> ?3 ORDER BY lseq",
         )?;
         let tombstones = st
-            .query_map(params![sent, upto, peer], |r| {
+            .query_map(params![sent, upto_seq, peer], |r| {
                 Ok(Tombstone {
                     table: r.get(0)?,
                     pk: r.get(1)?,
@@ -542,7 +556,8 @@ impl Store {
             from: me,
             to: peer.to_string(),
             upto,
-            ack: received,
+            upto_seq,
+            ack_seq: received,
             rows,
             tombstones,
         })
@@ -590,10 +605,13 @@ impl Store {
             [&pkg.from],
         )?;
         let (sent_before, _) = peer_marks(&tx, &pkg.from)?;
+        // Der Partner kennt schon höhere eigene Nummern (z. B. nach dem Zurückholen des Stands
+        // vor dem Abgleich): Zähler nachziehen, sonst gälten neue Änderungen als bestätigt.
+        tx.execute("UPDATE sync_counter SET n = max(n, ?1)", [pkg.ack_seq])?;
         // Bestätigung zuerst: Was der Absender schon von hier hat, ist kein Konflikt.
         tx.execute(
-            "UPDATE sync_peer SET sent_upto = max(sent_upto, ?2) WHERE device = ?1",
-            params![pkg.from, pkg.ack],
+            "UPDATE sync_peer SET sent_seq = max(sent_seq, ?2) WHERE device = ?1",
+            params![pkg.from, pkg.ack_seq],
         )?;
         let (sent, received) = peer_marks(&tx, &pkg.from)?;
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
@@ -614,17 +632,17 @@ impl Store {
             match read_row(&tx, &rc.table, cols, keys, &pkv)? {
                 None if rc.disputed.is_some() => rep.older += 1,
                 None => {
-                    let tomb: Option<String> = tx
+                    let tomb: Option<(String, i64)> = tx
                         .query_row(
-                            "SELECT hlc FROM tombstone WHERE tbl = ?1 AND pk = ?2",
+                            "SELECT hlc, lseq FROM tombstone WHERE tbl = ?1 AND pk = ?2",
                             params![rc.table, pk],
-                            |r| r.get(0),
+                            |r| Ok((r.get(0)?, r.get(1)?)),
                         )
                         .optional()?;
                     match insert_row(&tx, rc) {
                         Ok(_) => {
                             rep.rows += 1;
-                            if let Some(th) = tomb.filter(|th| th.as_str() > sent_before.as_str()) {
+                            if let Some((th, _)) = tomb.filter(|(_, ts)| *ts > sent_before) {
                                 note(
                                     &tx,
                                     ConflictKind::DeletedHereChangedThere,
@@ -656,7 +674,7 @@ impl Store {
                         Err(e) => return Err(e.into()),
                     }
                 }
-                Some((local, lhlc)) => {
+                Some((local, lhlc, lseq)) => {
                     let same = rc.data.iter().all(|(k, v)| local.get(k) == Some(v));
                     if let Some(h) = &rc.disputed {
                         // Gegenstück eines Konflikts beim Absender: nie übernehmen. Steht hier noch
@@ -681,7 +699,7 @@ impl Store {
                     }
                     // gleichzeitig: hier geändert, ohne dass der Partner es bestätigt hat, und dort
                     // geändert, ohne dass es hier schon angekommen war – unabhängig davon, wer zuerst war
-                    let concurrent = lhlc.as_str() > sent.as_str() && rc.hlc > received;
+                    let concurrent = lseq > sent && rc.seq > received;
                     if !same && concurrent && GRADE_TABLES.contains(&rc.table.as_str()) {
                         note(
                             &tx,
@@ -747,8 +765,8 @@ impl Store {
             }
             let cols = &cache[&tb.table];
             match read_row(&tx, &tb.table, cols, keys, &pkv)? {
-                Some((local, lhlc)) => {
-                    if lhlc.as_str() > sent.as_str() {
+                Some((local, lhlc, lseq)) => {
+                    if lseq > sent {
                         // Hier seit dem letzten Abgleich geändert: Die Änderung gewinnt.
                         note(
                             &tx,
@@ -788,8 +806,8 @@ impl Store {
         remove_orphans(&tx, &mut rep)?;
         merge_timetables(&tx, &mut rep)?;
         tx.execute(
-            "UPDATE sync_peer SET received_upto = max(received_upto, ?2), last_sync = ?3 WHERE device = ?1",
-            params![pkg.from, pkg.upto, now()],
+            "UPDATE sync_peer SET recv_seq = max(recv_seq, ?2), last_sync = ?3 WHERE device = ?1",
+            params![pkg.from, pkg.upto_seq, now()],
         )?;
         tx.commit()?;
         Ok(rep)
@@ -869,6 +887,7 @@ impl Store {
                         table: c.table.clone(),
                         hlc,
                         origin,
+                        seq: 0,
                         data: remote,
                         disputed: None,
                     },
@@ -1144,7 +1163,7 @@ mod tests {
         // erneutes Einspielen alter Änderungen ändert nichts
         let snap = snapshot(&p.b);
         p.a.conn()
-            .execute("UPDATE sync_peer SET sent_upto = ''", [])
+            .execute("UPDATE sync_peer SET sent_seq = 0", [])
             .unwrap();
         let rep = send(&p.a, &mut p.b, &p.idb);
         assert_eq!(rep.rows, 0);
@@ -1437,6 +1456,7 @@ mod tests {
             table: "ops".into(),
             hlc: "1".into(),
             origin: "x".into(),
+            seq: 1,
             data: Map::new(),
             disputed: None,
         });
@@ -1457,5 +1477,217 @@ mod tests {
         m.insert("a".into(), Value::String("ä/\"x".into()));
         m.insert("b".into(), Value::from(2));
         assert_eq!(pk_of(&["a", "b"], &m).unwrap().0, sql);
+    }
+
+    // ------------------------------------------------------------ drei Geräte
+
+    /// iPad (a), PC (b), iPhone (c); Demo auf dem iPad, dann einmal jeder mit jedem.
+    struct Three {
+        _dir: tempfile::TempDir,
+        s: [Store; 3],
+        ids: [String; 3],
+    }
+
+    fn three() -> Three {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = [
+            Store::open(&dir.path().join("ipad.db"), &[1u8; 32]).unwrap(),
+            Store::open(&dir.path().join("pc.db"), &[2u8; 32]).unwrap(),
+            Store::open(&dir.path().join("iphone.db"), &[3u8; 32]).unwrap(),
+        ];
+        crate::demo::build_unmarked(&mut s[0], date!(2026 - 11 - 30)).unwrap();
+        let ids = [0, 1, 2].map(|i| s[i].device_id().unwrap());
+        // Kopplungen eintragen (Schlüssel spielen hier keine Rolle; nötig für das Aufräumen
+        // der Löschmarken, das sich nach den gekoppelten Geräten richtet)
+        for (i, st) in s.iter().enumerate() {
+            for (j, peer) in ids.iter().enumerate() {
+                if i != j {
+                    st.conn()
+                        .execute(
+                            "INSERT INTO sync_pairing(peer, label, key, created) VALUES (?1, 'Gerät', x'00', '')",
+                            [peer],
+                        )
+                        .unwrap();
+                }
+            }
+        }
+        let mut t = Three { _dir: dir, s, ids };
+        for (x, y) in [(0, 1), (0, 2), (1, 2)] {
+            sync3(&mut t, x, y);
+        }
+        t
+    }
+
+    /// Abgleich zwischen zwei der drei Geräte, hin und zurück, zweimal.
+    fn sync3(t: &mut Three, x: usize, y: usize) -> u32 {
+        let mut conflicts = 0;
+        for _ in 0..2 {
+            for (from, to) in [(x, y), (y, x)] {
+                let pkg = t.s[from].export_changes(&t.ids[to]).unwrap();
+                let pkg = Package::from_json(&pkg.to_json().unwrap()).unwrap();
+                conflicts += t.s[to].apply_changes(&pkg).unwrap().conflicts;
+            }
+        }
+        conflicts
+    }
+
+    fn all_equal(t: &Three) {
+        let a = snapshot(&t.s[0]);
+        assert_eq!(a, snapshot(&t.s[1]), "iPad und PC verschieden");
+        assert_eq!(a, snapshot(&t.s[2]), "iPad und iPhone verschieden");
+    }
+
+    const TOPIC: &str = "SELECT coalesce(topic, '') FROM lesson ORDER BY id LIMIT 1";
+    const SET_TOPIC: &str = "UPDATE lesson SET topic = ?1 WHERE id = (SELECT min(id) FROM lesson)";
+
+    #[test]
+    fn drei_geraete_bekommen_alles() {
+        let t = three();
+        all_equal(&t);
+        for i in 0..3 {
+            for j in 0..3 {
+                if i != j {
+                    assert!(t.s[i].export_changes(&t.ids[j]).unwrap().is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn kette_reicht_aenderungen_weiter() {
+        // iPhone ↔ iPad ↔ PC, iPhone und PC gleichen nie direkt ab
+        let mut t = three();
+        t.s[2].conn().execute(SET_TOPIC, ["vom iPhone"]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        // Das iPad ändert danach selbst und gleicht zuerst mit dem PC ab: Dessen Bestätigung
+        // liegt dann über der Version der iPhone-Änderung (früher ging sie dadurch verloren).
+        t.s[0]
+            .conn()
+            .execute(
+                "UPDATE course SET obsidian_name = 'iPad' WHERE rowid = (SELECT min(rowid) FROM course)",
+                [],
+            )
+            .unwrap();
+        sync3(&mut t, 0, 1);
+        sync3(&mut t, 0, 2);
+        sync3(&mut t, 0, 1);
+        assert_eq!(one(&t.s[1], TOPIC), "vom iPhone");
+        sync3(&mut t, 0, 2);
+        all_equal(&t);
+    }
+
+    #[test]
+    fn kette_in_beide_richtungen_und_loeschung() {
+        let mut t = three();
+        t.s[1].conn().execute(SET_TOPIC, ["vom PC"]).unwrap();
+        t.s[2]
+            .conn()
+            .execute("DELETE FROM person_note", [])
+            .unwrap();
+        t.s[2]
+            .conn()
+            .execute(
+                "DELETE FROM attendance WHERE rowid = (SELECT min(rowid) FROM attendance)",
+                [],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            sync3(&mut t, 1, 0);
+            sync3(&mut t, 2, 0);
+        }
+        all_equal(&t);
+        assert_eq!(one(&t.s[2], TOPIC), "vom PC");
+        // Löschmarken verschwinden erst, wenn jeder Partner sie bestätigt hat: Der PC hat noch
+        // nicht mit dem iPhone abgeglichen und behält sie.
+        let tomb = "SELECT count(*) FROM tombstone";
+        t.s[1].purge_tombstones().unwrap();
+        assert!(count(&t.s[1], tomb) > 0);
+        sync3(&mut t, 1, 2);
+        for (i, s) in t.s.iter().enumerate() {
+            s.purge_tombstones().unwrap();
+            assert_eq!(count(s, tomb), 0, "Gerät {i}");
+        }
+        all_equal(&t);
+    }
+
+    #[test]
+    fn nichts_wandert_im_kreis() {
+        let mut t = three();
+        t.s[0].conn().execute(SET_TOPIC, ["einmal"]).unwrap();
+        for _ in 0..3 {
+            sync3(&mut t, 0, 1);
+            sync3(&mut t, 1, 2);
+            sync3(&mut t, 2, 0);
+        }
+        all_equal(&t);
+        for i in 0..3 {
+            for j in 0..3 {
+                if i != j {
+                    assert!(
+                        t.s[i].export_changes(&t.ids[j]).unwrap().is_empty(),
+                        "{i} schickt {j} noch etwas"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn notenkonflikt_ueber_drei_geraete() {
+        let mut t = three();
+        let key = one(
+            &t.s[0],
+            "SELECT assessment || '|' || person FROM score ORDER BY assessment, person LIMIT 1",
+        );
+        let (asm, person) = key.split_once('|').unwrap();
+        let set = "UPDATE score SET raw = ?1 WHERE assessment = ?2 AND person = ?3";
+        let raw = "SELECT raw FROM score ORDER BY assessment, person LIMIT 1";
+        // iPhone und PC setzen gleichzeitig verschieden, das iPad bekommt beides
+        t.s[2].conn().execute(set, ["11", asm, person]).unwrap();
+        t.s[1].conn().execute(set, ["7", asm, person]).unwrap();
+        sync3(&mut t, 2, 0);
+        sync3(&mut t, 1, 0);
+        sync3(&mut t, 2, 0);
+        // Keine Note wird still überschrieben: iPhone und PC behalten ihren Wert. Vorgelegt wird
+        // dort, wo beide Werte aufeinandertreffen (iPad und PC).
+        assert_eq!(one(&t.s[2], raw), "11");
+        assert_eq!(one(&t.s[1], raw), "7");
+        assert_eq!(kinds(&t.s[1]), vec![ConflictKind::Grade]);
+        assert_eq!(kinds(&t.s[0]), vec![ConflictKind::Grade]);
+        // Am PC entschieden (iPhone-Wert übernehmen): kommt überall an, Konflikte verschwinden
+        let id = t.s[1].sync_conflicts().unwrap()[0].id;
+        t.s[1].resolve_conflict(id, false).unwrap();
+        for _ in 0..2 {
+            sync3(&mut t, 1, 0);
+            sync3(&mut t, 2, 0);
+        }
+        for (i, s) in t.s.iter().enumerate() {
+            assert_eq!(one(s, raw), "11", "Gerät {i}");
+            assert!(
+                s.sync_conflicts()
+                    .unwrap()
+                    .iter()
+                    .all(|c| c.kind != ConflictKind::Grade),
+                "Gerät {i} hat noch einen Notenkonflikt"
+            );
+        }
+        all_equal(&t);
+    }
+
+    #[test]
+    fn zurueckgeholter_stand_verliert_keine_neuen_aenderungen() {
+        let mut t = three();
+        // Zähler des PCs zurücksetzen, als wäre ein älterer Stand zurückgeholt worden
+        t.s[1]
+            .conn()
+            .execute("UPDATE sync_counter SET n = 1", [])
+            .unwrap();
+        sync3(&mut t, 1, 0);
+        t.s[1]
+            .conn()
+            .execute(SET_TOPIC, ["nach dem Zurückholen"])
+            .unwrap();
+        sync3(&mut t, 1, 0);
+        assert_eq!(one(&t.s[0], TOPIC), "nach dem Zurückholen");
     }
 }

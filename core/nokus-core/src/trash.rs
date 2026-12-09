@@ -35,7 +35,7 @@ struct Part {
 }
 
 /// Spalten nur für den Abgleich: werden beim Wiederherstellen neu gesetzt.
-const SYNC_COLS: &[&str] = &["hlc", "origin"];
+const SYNC_COLS: &[&str] = &["hlc", "origin", "lseq"];
 
 fn to_json(v: Value) -> serde_json::Value {
     match v {

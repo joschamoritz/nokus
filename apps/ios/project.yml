@@ -12,7 +12,7 @@ settings:
     MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"               # UniFFI-Code ist noch nicht Swift-6-streng
-    TARGETED_DEVICE_FAMILY: "2"          # nur iPad
+    TARGETED_DEVICE_FAMILY: "1,2"        # iPhone und iPad
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:
@@ -48,14 +48,33 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # iPhone nur im Hochformat: die Ansichten sind dafür eingerichtet
+        UISupportedInterfaceOrientations~iphone:
+          - UIInterfaceOrientationPortrait
         NSFaceIDUsageDescription: "NoKuS schützt Noten und Schülerdaten mit Face ID."
-        # Abgleich mit dem PC: QR-Code der Kopplung scannen, PC im WLAN finden (Bonjour)
-        NSCameraUsageDescription: "NoKuS nutzt die Kamera nur, um den QR-Code zum Koppeln mit deinem PC zu scannen."
+        # Abgleich: QR-Code der Kopplung scannen, PC im WLAN finden (Bonjour)
+        NSCameraUsageDescription: "NoKuS nutzt die Kamera nur, um den QR-Code zum Koppeln mit deinem PC oder einem anderen Gerät zu scannen."
         NSLocalNetworkUsageDescription: "NoKuS sucht deinen gekoppelten PC im selben WLAN, um Noten und Unterrichtsdaten verschlüsselt abzugleichen."
         NSBonjourServices:
           - _nokus._tcp
         # Prüfpunkt Exportkontrolle: Verschlüsselung nur zum Schutz der eigenen Daten auf dem Gerät.
         ITSAppUsesNonExemptEncryption: false
+        # iCloud zwischen iPad und iPhone (CloudKitSync.swift). Muss zum Container in den
+        # Berechtigungen unten passen; leer = aus (ohne Berechtigung würde CKContainer die App
+        # beenden). Container, Push und Profil „NoKuS Distribution“ sind im Developer-Konto
+        # eingerichtet, das Schema (Record Type „Paket“, Asset „paket“) ist in Production.
+        NoKuSCloudKitContainer: "iCloud.de.nokus.app"
+        # Stiller Push von CloudKit, wenn ein anderes Gerät etwas hochlädt
+        UIBackgroundModes:
+          - remote-notification
+    entitlements:
+      path: Sources/NoKuS.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.de.nokus.app
+        com.apple.developer.icloud-services:
+          - CloudKit
+        aps-environment: production
     # Dateischutz „complete“ setzt die App selbst auf ihren Datenordner (StorageLocation.swift);
     # das spart die Data-Protection-Berechtigung im Provisioning-Profil.
     settings:

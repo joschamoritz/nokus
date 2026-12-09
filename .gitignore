@@ -43,6 +43,7 @@ DerivedData/
 /apps/ios/Generated/
 /apps/ios/NoKuS.xcodeproj/
 /apps/ios/Sources/Info.plist
+/apps/ios/Sources/NoKuS.entitlements
 *.xcframework/
 
 # --- Tauri / Node -------------------------------------------------------

@@ -164,8 +164,11 @@ private struct TodayView: View {
     @State private var openLesson: String?
     @State private var monitor = PrivacyMonitor()
     @State private var prompt: LessonPrompt?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var privacyOn: Bool { model.privacyManual || monitor.screenShared }
+    /// iPhone (und schmales Fenster am iPad): nur die Tagesliste, das Wochenraster braucht Breite
+    private var compact: Bool { sizeClass == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,7 +183,7 @@ private struct TodayView: View {
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .background(Color(white: 0.15))
             }
-            if mode == "week" {
+            if mode == "week" && !compact {
                 WeekView(model: model, day: $day, privacy: privacyOn, open: { openLesson = $0 }, ask: { prompt = $0 })
             } else {
                 dayList
@@ -204,13 +207,15 @@ private struct TodayView: View {
         .onAppear(perform: takeLessonRequest)
         .onChange(of: model.openLessonRequest) { takeLessonRequest() }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Ansicht", selection: $mode) {
-                    Text("Tag").tag("day")
-                    Text("Woche").tag("week")
+            if !compact {
+                ToolbarItem(placement: .principal) {
+                    Picker("Ansicht", selection: $mode) {
+                        Text("Tag").tag("day")
+                        Text("Woche").tag("week")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 200)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 200)
             }
             ToolbarItem(placement: .topBarLeading) {
                 Button {

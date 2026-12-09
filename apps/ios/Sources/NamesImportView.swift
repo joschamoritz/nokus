@@ -74,7 +74,7 @@ struct NamesImportView: View {
                 } header: {
                     Text("Aus Screenshot")
                 } footer: {
-                    Text("Z. B. ein Bildschirmfoto der Kursliste aus WebUntis, SchILD oder Noten42. Die Texterkennung läuft nur auf diesem iPad. Das Bild wird nicht gespeichert – lösche den Screenshot danach aus den Fotos.")
+                    Text("Z. B. ein Bildschirmfoto der Kursliste aus WebUntis, SchILD oder Noten42. Die Texterkennung läuft nur auf diesem Gerät. Das Bild wird nicht gespeichert – lösche den Screenshot danach aus den Fotos.")
                 }
                 .onChange(of: photo) { _, item in
                     guard let item else { return }

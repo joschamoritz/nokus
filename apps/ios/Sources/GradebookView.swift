@@ -318,8 +318,12 @@ struct GradebookView: View {
         _model = State(initialValue: GradebookModel(app: app, course: course))
     }
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// iPhone im Hochformat: schmalere Namensspalte, Auswahlen als Menü statt Segmenten
+    private var compact: Bool { sizeClass == .compact }
+
     private let rowHeight: CGFloat = 46
-    private let nameWidth: CGFloat = 190
+    private var nameWidth: CGFloat { compact ? 136 : 190 }
     private let colWidth: CGFloat = 76
 
     var body: some View {
@@ -330,25 +334,22 @@ struct GradebookView: View {
                     Text("1. Halbjahr").tag(UInt8(1))
                     Text("2. Halbjahr").tag(UInt8(2))
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 240)
+                .fitPicker(compact: compact, width: 240)
                 if model.quartersAvailable && page == "book" {
                     Picker("Zeitraum", selection: Binding(get: { model.part }, set: { model.part = $0; model.reload() })) {
                         Text("Halbjahr").tag(UInt8(0))
                         Text("\(model.half == 1 ? 1 : 3). Quartal").tag(UInt8(1))
                         Text("\(model.half == 1 ? 2 : 4). Quartal").tag(UInt8(2))
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 360)
+                    .fitPicker(compact: compact, maxWidth: 360)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if model.isOberstufe && page == "book" {
                     Picker("Anzeige", selection: $asGrades) {
                         Text("Punkte").tag(false)
                         Text("Noten").tag(true)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 170)
+                    .fitPicker(compact: compact, width: 170)
                 }
             }
             .padding(.horizontal).padding(.vertical, 8)
@@ -389,7 +390,7 @@ struct GradebookView: View {
                     Text("Kursbuch").tag("course")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 260)
+                .frame(width: compact ? 170 : 260)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if page == "book" {
@@ -1446,5 +1447,17 @@ private struct CourseBookView: View {
         lessons = model.app.perform {
             try $0.courseLessons(courseId: model.course.id, start: b.start, end: b.end)
         } ?? []
+    }
+}
+
+extension View {
+    /// Segmente mit fester Breite auf dem iPad, auf dem iPhone ein kompaktes Menü
+    @ViewBuilder
+    func fitPicker(compact: Bool, width: CGFloat? = nil, maxWidth: CGFloat? = nil) -> some View {
+        if compact {
+            self.pickerStyle(.menu).fixedSize()
+        } else {
+            self.pickerStyle(.segmented).frame(width: width).frame(maxWidth: maxWidth)
+        }
     }
 }

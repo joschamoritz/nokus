@@ -83,7 +83,7 @@ struct SelfDocView: View {
         }
         let minutes = UserDefaults.standard.object(forKey: AppLock.minutesKey) as? Int ?? 5
         doc = model.perform {
-            try $0.selfDocumentation(device: "iPad", syncMode: mode.rawValue, cloudService: service,
+            try $0.selfDocumentation(device: Device.name, syncMode: mode.rawValue, cloudService: service,
                                      lockMinutes: UInt32(max(0, minutes)), today: ISODay.string(.now))
         }
         // Inhalt hat sich geändert: altes PDF verwerfen

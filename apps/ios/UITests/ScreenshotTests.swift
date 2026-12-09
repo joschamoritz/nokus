@@ -1,6 +1,7 @@
+import UIKit
 import XCTest
 
-/// Bildschirmfotos für den App Store (iPad 13", quer). Läuft nur über das Schema
+/// Bildschirmfotos für den App Store (iPad 13", quer; iPhone 6,9", hoch). Läuft nur über das Schema
 /// „NoKuSScreenshots“ im Workflow `screenshots.yml`, nicht bei den normalen Tests.
 /// Die App startet mit `-screenshots` im Simulator direkt im erfundenen Beispiel, ohne Sperre.
 final class ScreenshotTests: XCTestCase {
@@ -13,6 +14,10 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testStoreScreenshots() {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            phoneScreenshots()
+            return
+        }
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
         app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
@@ -68,6 +73,95 @@ final class ScreenshotTests: XCTestCase {
                 shot("03-Sitzplan")
             }
         }
+    }
+
+    /// iPhone (6,9", hoch): Die Seitenleiste ist eine eigene Seite; jede Ansicht wird von dort
+    /// geöffnet und danach mit „Zurück“ verlassen. Ohne Wochenraster (gibt es am iPhone nicht).
+    @MainActor
+    private func phoneScreenshots() {
+        XCUIDevice.shared.orientation = .portrait
+        app = XCUIApplication()
+        app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        // Je nach Startzustand erscheint zuerst die Seitenleiste oder schon die Tagesliste
+        let course9b = element("sidebar.course.9b Deutsch")
+        let lessonRow = app.buttons["lesson.row"].firstMatch
+        let deadline = Date.now.addingTimeInterval(90)
+        while !course9b.exists && !lessonRow.exists && Date.now < deadline {
+            Thread.sleep(forTimeInterval: 1)
+        }
+        guard course9b.exists || lessonRow.exists else {
+            shot("00-Fehler-Start")
+            XCTFail("Beispiel wurde nicht geladen")
+            return
+        }
+        pause()
+
+        // Stunden des Tages
+        if !lessonRow.exists { tap(element("sidebar.today"), "Stunden") }
+        if lessonRow.waitForExistence(timeout: 15) {
+            pause()
+            shot("01-Stunden")
+        }
+
+        // Notenbuch 9b, dann „So wurde gerechnet“
+        if openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
+            pause()
+            shot("04-Notenbuch")
+            if tap(app.buttons["gradebook.proposal"].firstMatch, "Vorschlag") {
+                pause()
+                shot("05-Rechenweg")
+                closeSheet()
+            }
+        }
+
+        // Oberstufe mit Punkten
+        if openFromSidebar("sidebar.course.Q1 Deutsch G3", "Q1") {
+            pause()
+            shot("06-Notenbuch-Oberstufe")
+        }
+
+        // Offen
+        if openFromSidebar("sidebar.open", "Offen") {
+            pause()
+            shot("07-Offen")
+        }
+
+        // Zuletzt: Stunde öffnen (Liste), dann Sitzplan
+        if openFromSidebar("sidebar.today", "Stunden"), tap(lessonRow, "Stunde") {
+            pause()
+            shot("02-Stunde")
+            if tap(app.buttons["Sitzplan"].firstMatch, "Sitzplan") {
+                pause()
+                shot("03-Sitzplan")
+            }
+        }
+    }
+
+    /// iPhone: zurück zur Seitenleiste (falls nötig) und dort einen Eintrag antippen.
+    @discardableResult
+    private func openFromSidebar(_ id: String, _ what: String) -> Bool {
+        let e = element(id)
+        if !(e.exists && e.isHittable) {
+            backToSidebar()
+        }
+        return tap(e, what)
+    }
+
+    private func backToSidebar() {
+        for label in ["NoKuS", "Zurück", "Back"] {
+            let b = app.navigationBars.buttons[label].firstMatch
+            if b.exists {
+                b.tap()
+                pause()
+                return
+            }
+        }
+        // Rückgriff: vom linken Rand wischen
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        pause()
     }
 
     // MARK: Hilfen

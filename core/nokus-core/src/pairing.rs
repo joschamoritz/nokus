@@ -41,13 +41,21 @@ pub struct PairingInfo {
     pub created: String,
     /// Sechsstelliger Prüfcode; steht auf beiden Geräten gleich, wenn die Kopplung stimmt.
     pub check_code: String,
+    /// Letzter Abgleich mit diesem Gerät (UTC), falls schon einer war
+    pub last_sync: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Hello {
     device: String,
     public: String,
+    /// Name des Geräts (z. B. „iPhone“), unter dem es beim anderen erscheint; leer = unbekannt
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    name: String,
 }
+
+/// Längster Gerätename im QR-Code (Zeichen).
+const NAME_MAX: usize = 40;
 
 fn invalid(msg: &str) -> CoreError {
     CoreError::Data(msg.to_string())
@@ -187,9 +195,65 @@ fn open(key: &[u8; 32], env: &Envelope) -> Result<Vec<u8>, CoreError> {
         })
 }
 
+/// Zeitpunkt aus `sync_peer.last_sync` (Textform von `OffsetDateTime`) als RFC 3339, damit
+/// die Oberflächen ihn lesen können; Unlesbares bleibt, wie es ist.
+fn rfc3339(stored: &str) -> String {
+    use time::format_description::well_known::Rfc3339;
+    let fmt = time::macros::format_description!(
+        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond] [offset_hour sign:mandatory]:[offset_minute]:[offset_second]"
+    );
+    OffsetDateTime::parse(stored, fmt)
+        .or_else(|_| OffsetDateTime::parse(stored, &Rfc3339))
+        .ok()
+        // auf Sekunden: Swifts ISO8601DateFormatter liest keine Nanosekunden
+        .and_then(|t| t.replace_nanosecond(0).ok())
+        .and_then(|t| t.format(&Rfc3339).ok())
+        .unwrap_or_else(|| stored.to_string())
+}
+
+/// Gerätename bereinigen: ohne Steuerzeichen, gekürzt; leer = keiner.
+fn clean_name(name: &str) -> Option<String> {
+    let n: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(NAME_MAX)
+        .collect();
+    let n = n.trim();
+    (!n.is_empty()).then(|| n.to_string())
+}
+
 impl Store {
+    /// Name dieses Geräts für andere Geräte (z. B. „iPhone“, „PC“); nur lokal gespeichert.
+    pub fn device_name(&self) -> Result<Option<String>, CoreError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'device_name'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Namen dieses Geräts setzen; er geht beim Koppeln an das andere Gerät.
+    pub fn set_device_name(&mut self, name: &str) -> Result<(), CoreError> {
+        match clean_name(name) {
+            Some(n) => self.conn().execute(
+                "INSERT INTO meta(key, value) VALUES ('device_name', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [n],
+            )?,
+            None => self
+                .conn()
+                .execute("DELETE FROM meta WHERE key = 'device_name'", [])?,
+        };
+        Ok(())
+    }
+
     /// Kopplung beginnen: Inhalt für den QR-Code. Ein früher angezeigter Code wird ungültig.
-    /// `label` ist der Name, unter dem das andere Gerät hier erscheinen soll (z. B. „iPad“).
+    /// `label` ist der Name, unter dem das andere Gerät hier erscheinen soll (z. B. „iPad“),
+    /// falls es seinen Namen nicht selbst mitschickt. Ist hier ein Gerätename gesetzt
+    /// (`set_device_name`), steht er im QR-Code (als Hex, damit der Code QR-tauglich bleibt).
     pub fn start_pairing(&mut self, label: &str) -> Result<String, CoreError> {
         self.refuse_in_demo("das Koppeln")?;
         let me = self.device_id()?;
@@ -209,12 +273,17 @@ impl Store {
                 now_secs().to_string()
             ],
         )?;
-        Ok(format!(
+        let mut qr = format!(
             "{QR_PREFIX}:1:{}:{}:{}",
             me.to_uppercase(),
             to_hex(public.as_bytes()).to_uppercase(),
             to_hex(&pair_secret).to_uppercase()
-        ))
+        );
+        if let Some(name) = self.device_name()? {
+            qr.push(':');
+            qr.push_str(&to_hex(name.as_bytes()).to_uppercase());
+        }
+        Ok(qr)
     }
 
     /// Angefangene Kopplung abbrechen.
@@ -225,7 +294,8 @@ impl Store {
     }
 
     /// QR-Code des anderen Geräts übernehmen. Ergebnis: die neue Kopplung und die
-    /// Hallo-Nachricht, die über den gewählten Weg zum anderen Gerät muss.
+    /// Hallo-Nachricht, die über den gewählten Weg zum anderen Gerät muss. `label` gilt nur,
+    /// wenn der QR-Code keinen Gerätenamen enthält.
     pub fn accept_pairing(
         &mut self,
         qr: &str,
@@ -235,8 +305,17 @@ impl Store {
         let me = self.device_id()?;
         let bad = || invalid("Das ist kein NoKuS-Kopplungscode.");
         let parts: Vec<&str> = qr.trim().split(':').collect();
-        let [prefix, version, shower, public, pair_secret] = parts[..] else {
-            return Err(bad());
+        let (prefix, version, shower, public, pair_secret, name) = match parts[..] {
+            [a, b, c, d, e] => (a, b, c, d, e, None),
+            [a, b, c, d, e, f] => (a, b, c, d, e, Some(f)),
+            _ => return Err(bad()),
+        };
+        let label = match name {
+            Some(hex) => {
+                clean_name(&String::from_utf8(from_hex(hex).ok_or_else(bad)?).map_err(|_| bad())?)
+                    .unwrap_or_else(|| label.to_string())
+            }
+            None => label.to_string(),
         };
         if !prefix.eq_ignore_ascii_case(QR_PREFIX) {
             return Err(bad());
@@ -264,10 +343,11 @@ impl Store {
         let hello = serde_json::to_vec(&Hello {
             device: me.clone(),
             public: to_hex(my_public.as_bytes()),
+            name: self.device_name()?.unwrap_or_default(),
         })
         .map_err(|e| CoreError::Data(e.to_string()))?;
         let envelope = seal(&pair_key(&pair_secret), KIND_HELLO, &me, &shower, &hello)?;
-        let info = self.save_pairing(&shower, label, &key)?;
+        let info = self.save_pairing(&shower, &label, &key)?;
         Ok((info, envelope))
     }
 
@@ -316,6 +396,7 @@ impl Store {
         let secret = StaticSecret::from(key32(&secret)?);
         let shared = secret.diffie_hellman(&their_public);
         let key = session_key(shared.as_bytes(), &pair_secret, &me, &h.device);
+        let label = clean_name(&h.name).unwrap_or(label);
         let info = self.save_pairing(&h.device, &label, &key)?;
         self.cancel_pairing()?;
         Ok(info)
@@ -339,14 +420,16 @@ impl Store {
             label: label.trim().to_string(),
             created,
             check_code: check_code(key),
+            last_sync: None,
         })
     }
 
     /// Gekoppelte Geräte.
     pub fn pairings(&self) -> Result<Vec<PairingInfo>, CoreError> {
-        let mut st = self
-            .conn()
-            .prepare("SELECT peer, label, key, created FROM sync_pairing ORDER BY created")?;
+        let mut st = self.conn().prepare(
+            "SELECT k.peer, k.label, k.key, k.created, p.last_sync FROM sync_pairing k
+                 LEFT JOIN sync_peer p ON p.device = k.peer ORDER BY k.created",
+        )?;
         let rows = st
             .query_map([], |r| {
                 let key: Vec<u8> = r.get(2)?;
@@ -355,6 +438,7 @@ impl Store {
                     label: r.get(1)?,
                     created: r.get(3)?,
                     check_code: check_code(&key),
+                    last_sync: r.get::<_, Option<String>>(4)?.map(|t| rfc3339(&t)),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -457,6 +541,43 @@ mod tests {
         let (_, hello) = t.ipad.accept_pairing(&qr, "Schul-PC").unwrap();
         t.pc.complete_pairing(&hello).unwrap();
         t
+    }
+
+    #[test]
+    fn letzter_abgleich_als_rfc3339() {
+        let now = OffsetDateTime::now_utc();
+        let out = rfc3339(&now.to_string());
+        assert!(
+            out.contains('T') && out.ends_with('Z') && !out.contains('.'),
+            "{out}"
+        );
+        assert_eq!(rfc3339("2026-12-08T10:00:00Z"), "2026-12-08T10:00:00Z");
+        assert_eq!(rfc3339("kaputt"), "kaputt");
+    }
+
+    #[test]
+    fn geraetenamen_kommen_beim_koppeln_mit() {
+        let mut t = two();
+        t.pc.set_device_name("PC").unwrap();
+        t.ipad
+            .set_device_name(
+                " iPhone
+",
+            )
+            .unwrap();
+        assert_eq!(t.ipad.device_name().unwrap().as_deref(), Some("iPhone"));
+        let qr = t.pc.start_pairing("anderes Gerät").unwrap();
+        assert!(qr
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == ':' || c == '-'));
+        let (on_phone, hello) = t.ipad.accept_pairing(&qr, "egal").unwrap();
+        let on_pc = t.pc.complete_pairing(&hello).unwrap();
+        assert_eq!(on_phone.label, "PC");
+        assert_eq!(on_pc.label, "iPhone");
+        assert_eq!(on_phone.check_code, on_pc.check_code);
+        // ohne Namen bleibt es beim angegebenen
+        t.pc.set_device_name("").unwrap();
+        assert_eq!(t.pc.device_name().unwrap(), None);
     }
 
     #[test]

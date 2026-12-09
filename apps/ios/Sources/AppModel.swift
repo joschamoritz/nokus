@@ -33,6 +33,8 @@ final class AppModel {
             let key = try KeyStore.dataKey(length: Int(keyLength()))
             let url = try StorageLocation.databaseURL()
             let store = try NokusStore.open(path: url.path, key: key)
+            // Name für andere Geräte beim Koppeln („iPad“ oder „iPhone“)
+            try? store.setDeviceName(name: Device.name)
             self.store = store
             reload()
         } catch {
@@ -96,7 +98,8 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: "subjectColors")
             UserDefaults.standard.removeObject(forKey: SyncMode.key)
             SyncFolder.clear()
-            PendingHello.data = nil
+            PendingHello.all = [:]
+            CloudKitSync.reset()
             try? FileManager.default.removeItem(at: SyncPaths.snapshot())
             subjectColors = [:]
         } catch {
@@ -218,7 +221,7 @@ final class AppModel {
         }
     }
 
-    // MARK: Abgleich mit dem PC (Zustand; Abläufe in SyncSettings.swift)
+    // MARK: Abgleich mit PC, iPad und iPhone (Zustand; Abläufe in SyncSettings.swift)
 
     /// Offene Einträge „Bitte entscheiden“ und Hinweise aus dem Abgleich
     var pcConflicts: [ConflictRecord] = []
@@ -226,6 +229,14 @@ final class AppModel {
     /// Ergebnis oder Fehler des letzten Abgleichs
     var pcSyncInfo: String?
     var pcSyncLast: Date?
+    /// Zählt hoch, wenn ein Abgleich etwas übernommen hat (offene Ansichten laden dann neu)
+    var syncGeneration = 0
+    /// Takt des automatischen Abgleichs, solange die App vorn ist
+    @ObservationIgnored var autoSyncTask: Task<Void, Never>?
+    /// Stand von Datenbank und Ordner nach dem letzten Abgleich (für den Takt)
+    @ObservationIgnored var syncSeenStamp: SyncStampRecord?
+    /// Letzter Versuch des Takts (auch erfolglos), damit Fehler nicht alle 5 Sekunden kommen
+    @ObservationIgnored var syncLastTry: Date?
 
     /// Stand vor dem letzten Abgleich zurückholen und den Abgleich ausschalten.
     func restorePcSyncSnapshot() -> Bool {

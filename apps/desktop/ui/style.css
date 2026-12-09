@@ -339,3 +339,6 @@ svg.chart .axis.small { font-size: 10px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: 0; }
 a.plink { color: inherit; text-decoration: none; }
 a.plink:hover { text-decoration: underline; }
+
+/* Gekoppelte Geräte: Name, Prüfcode, letzter Abgleich – Aufheben rechts */
+.row.pairing { justify-content: space-between; align-items: center; margin: 6px 0; }

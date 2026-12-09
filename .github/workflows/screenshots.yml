@@ -1,16 +1,24 @@
 name: Bildschirmfotos App Store
 
-# Nur auf Knopfdruck (macOS-Minuten zählen zehnfach). Startet die App im Simulator
-# „iPad Pro 13-inch“ im erfundenen Beispiel und legt die Bilder (2752 × 2064) als Artefakt ab.
+# Nur auf Knopfdruck (macOS-Minuten zählen zehnfach). Startet die App im erfundenen Beispiel im Simulator
+# „iPad Pro 13-inch“ (quer, 2752 × 2064) oder im größten „iPhone … Pro Max“ (6,9", hoch, 1320 × 2868)
+# und legt die Bilder als Artefakt ab.
 on:
   workflow_dispatch:
+    inputs:
+      geraet:
+        description: "Gerät"
+        type: choice
+        options: [iphone, ipad]
+        default: iphone
 
 permissions:
   contents: read
 
 jobs:
   screenshots:
-    runs-on: macos-26
+    # Image mit Xcode 27 (iOS-27-SDK): Pflicht für App Store Connect ab April 2027
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
@@ -29,11 +37,15 @@ jobs:
           brew install xcodegen
           cd apps/ios && xcodegen generate
 
-      - name: Simulator vorbereiten (iPad Pro 13-inch, Statusleiste 9:41)
+      - name: Simulator vorbereiten (${{ inputs.geraet }}, Statusleiste 9:41)
         run: |
-          xcrun simctl list devices available | grep -E "iPad Pro 13" || true
-          SIM=$(xcrun simctl list devices available | grep -m1 -E "iPad Pro 13-inch" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          test -n "$SIM" || { echo "Kein iPad Pro 13-inch im Simulator gefunden"; exit 1; }
+          if [ "${{ inputs.geraet }}" = "ipad" ]; then MUSTER="iPad Pro 13-inch"; else MUSTER="iPhone [0-9]+ Pro Max"; fi
+          xcrun simctl list devices available | grep -E "iPad Pro 13|iPhone [0-9]+ Pro Max" || true
+          # Das neueste passende Gerät (höchste Nummer)
+          LINE=$(xcrun simctl list devices available | grep -E "$MUSTER" | sort -V | tail -1)
+          SIM=$(echo "$LINE" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$SIM" || { echo "Kein Simulator für $MUSTER gefunden"; exit 1; }
+          echo "Simulator: $LINE"
           echo "SIM=$SIM" >> $GITHUB_ENV
           xcrun simctl boot "$SIM" || true
           xcrun simctl bootstatus "$SIM" -b
@@ -77,18 +89,21 @@ jobs:
                   shutil.copy(os.path.join(raw, a["exportedFileName"]), os.path.join(out, target))
                   print(target)
           PY
-          # XCUIScreen liefert Hochformat-Pixel mit gedrehtem Inhalt → für den Store ins Querformat drehen (2752 × 2064)
-          for f in $RUNNER_TEMP/shots/*.png; do
-            W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
-            H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
-            [ "$W" -lt "$H" ] && sips -r 270 "$f" > /dev/null
-          done
+          # iPad: XCUIScreen liefert Hochformat-Pixel mit gedrehtem Inhalt → ins Querformat drehen (2752 × 2064).
+          # iPhone bleibt hoch (1320 × 2868).
+          if [ "${{ inputs.geraet }}" = "ipad" ]; then
+            for f in $RUNNER_TEMP/shots/*.png; do
+              W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+              H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
+              if [ "$W" -lt "$H" ]; then sips -r 270 "$f" > /dev/null; fi
+            done
+          fi
           sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/shots/*.png | grep -v "^$" || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bildschirmfotos
+          name: bildschirmfotos-${{ inputs.geraet }}
           path: ${{ runner.temp }}/shots
 
       - name: Ergebnis

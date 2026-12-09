@@ -3740,6 +3740,8 @@ pub struct PairingRecord {
     pub label: String,
     pub created: String,
     pub check_code: String,
+    /// Letzter Abgleich mit diesem Gerät (UTC, RFC 3339), falls schon einer war
+    pub last_sync: Option<String>,
 }
 
 impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
@@ -3749,6 +3751,7 @@ impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
             label: p.label,
             created: p.created,
             check_code: p.check_code,
+            last_sync: p.last_sync,
         }
     }
 }
@@ -3758,6 +3761,14 @@ pub struct PairingAccepted {
     pub pairing: PairingRecord,
     /// Hallo-Nachricht: über den Ordner (`write_sync_hello`) oder beim ersten WLAN-Abgleich mitgeben
     pub hello: Vec<u8>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncStampRecord {
+    /// lokale Änderungsnummer
+    pub local: i64,
+    /// Fingerabdruck der Dateien an dieses Gerät im Ordner (leer ohne Ordner)
+    pub folder: String,
 }
 
 #[derive(Debug, Clone, Default, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -3815,7 +3826,17 @@ impl NokusStore {
         Ok(self.lock()?.device_id()?)
     }
 
-    /// Kopplung beginnen: Inhalt für den QR-Code (15 Minuten gültig).
+    /// Name dieses Geräts für andere Geräte (z. B. „iPhone“); geht beim Koppeln mit.
+    pub fn device_name(&self) -> Result<Option<String>, NokusError> {
+        Ok(self.lock()?.device_name()?)
+    }
+
+    pub fn set_device_name(&self, name: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_device_name(&name)?)
+    }
+
+    /// Kopplung beginnen: Inhalt für den QR-Code (15 Minuten gültig). `label`: Name des anderen
+    /// Geräts, falls es seinen Namen nicht mitschickt.
     pub fn start_pairing(&self, label: String) -> Result<String, NokusError> {
         Ok(self.lock()?.start_pairing(&label)?)
     }
@@ -3846,6 +3867,16 @@ impl NokusStore {
         Ok(self.lock()?.unpair(&peer)?)
     }
 
+    /// Billiger Stand für den Abgleich-Takt: Ändert sich `local` oder `folder`, lohnt ein Abgleich.
+    pub fn sync_stamp(&self, dir: Option<String>) -> Result<SyncStampRecord, NokusError> {
+        let dir = dir.map(PathBuf::from);
+        let st = self.lock()?.sync_stamp(dir.as_deref())?;
+        Ok(SyncStampRecord {
+            local: st.local,
+            folder: st.folder,
+        })
+    }
+
     /// Abgleich über den Ordner `dir`. `snapshot`: Pfad für die Sicherung vor dem Zusammenführen
     /// (neben der Datenbank, nicht im Cloud-Ordner).
     pub fn sync_folder(
@@ -3853,10 +3884,21 @@ impl NokusStore {
         dir: String,
         snapshot: Option<String>,
     ) -> Result<SyncResult, NokusError> {
+        self.sync_folder_only(dir, snapshot, None)
+    }
+
+    /// Wie `sync_folder`, aber Pakete nur mit den Geräten `only` (Kennungen aus `pairings`).
+    /// Für zwei Wege nebeneinander: iPad und iPhone über CloudKit, der PC über den Ordner.
+    pub fn sync_folder_only(
+        &self,
+        dir: String,
+        snapshot: Option<String>,
+        only: Option<Vec<String>>,
+    ) -> Result<SyncResult, NokusError> {
         let snap = snapshot.map(PathBuf::from);
-        let rep = self
-            .lock()?
-            .sync_folder(&PathBuf::from(dir), snap.as_deref())?;
+        let rep =
+            self.lock()?
+                .sync_folder_only(&PathBuf::from(dir), snap.as_deref(), only.as_deref())?;
         let mut out = SyncResult {
             written: rep.written,
             removed: rep.removed,

@@ -93,6 +93,8 @@ struct PairOut {
     peer: String,
     label: String,
     check_code: String,
+    /// Letzter Abgleich mit diesem Gerät (UTC), falls schon einer war
+    last_sync: Option<String>,
 }
 
 /// Abgleich-Einstellungen des PCs (Datei neben der Datenbank).
@@ -197,6 +199,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                     peer: p.peer,
                     label: p.label,
                     check_code: p.check_code,
+                    last_sync: p.last_sync,
                 })
                 .collect(),
             settings,
@@ -333,7 +336,11 @@ struct PairingStart {
 /// Kopplung beginnen: QR-Code (SVG) und Code als Text.
 #[tauri::command]
 fn start_pairing(app: State<App>) -> Result<PairingStart, String> {
-    let code = with(&app, |s| s.store.start_pairing("iPad").map_err(err))?;
+    // Der PC nennt sich im QR-Code „PC“; iPad und iPhone schicken ihren Namen mit dem Hallo.
+    let code = with(&app, |s| {
+        s.store.set_device_name("PC").map_err(err)?;
+        s.store.start_pairing("iPad/iPhone").map_err(err)
+    })?;
     let svg = qrcode::QrCode::new(code.as_bytes())
         .map_err(err)?
         .render::<qrcode::render::svg::Color>()
@@ -364,6 +371,16 @@ fn set_sync_settings(app: State<App>, settings: SyncSettings) -> Result<Overview
         }
     }
     overview(&app)
+}
+
+/// Billiger Stand für den Abgleich-Takt der Oberfläche: lokale Änderungsnummer und
+/// Fingerabdruck der Dateien an diesen PC im Ordner. Nur wenn sich einer ändert, wird abgeglichen.
+#[tauri::command]
+fn sync_stamp(app: State<App>) -> Result<serde_json::Value, String> {
+    let settings = load_settings(&app.paths);
+    let dir = settings.folder.map(PathBuf::from);
+    let st = with(&app, |s| s.store.sync_stamp(dir.as_deref()).map_err(err))?;
+    Ok(serde_json::json!({ "local": st.local, "folder": st.folder }))
 }
 
 /// Abgleich über den eingestellten Ordner (auch für die Hallo-Nachricht beim Koppeln).
@@ -1172,6 +1189,7 @@ fn main() {
             unpair,
             set_sync_settings,
             sync_folder,
+            sync_stamp,
             wlan,
             conflicts,
             resolve_conflict,

@@ -110,6 +110,19 @@ impl Store {
         dir: &Path,
         snapshot: Option<&Path>,
     ) -> Result<FolderReport, CoreError> {
+        self.sync_folder_only(dir, snapshot, None)
+    }
+
+    /// Wie [`Store::sync_folder`], aber Pakete nur mit den Geräten in `only` (Kennungen).
+    /// So kann ein Gerät mit einem Teil der Partner über einen anderen Weg abgleichen (z. B.
+    /// iPad und iPhone über CloudKit, der PC über den Cloud-Ordner). Jedes Gerätepaar darf nur
+    /// über einen Ordner laufen. Hallo-Nachrichten werden immer gelesen.
+    pub fn sync_folder_only(
+        &mut self,
+        dir: &Path,
+        snapshot: Option<&Path>,
+        only: Option<&[String]>,
+    ) -> Result<FolderReport, CoreError> {
         self.refuse_in_demo("der Abgleich")?;
         if !dir.is_dir() {
             return Err(CoreError::Data(
@@ -149,7 +162,12 @@ impl Store {
             }
         }
 
-        let pairings = self.pairings()?;
+        let all_pairings = self.pairings()?;
+        let pairings: Vec<PairingInfo> = all_pairings
+            .iter()
+            .filter(|p| only.is_none_or(|o| o.contains(&p.peer)))
+            .cloned()
+            .collect();
 
         // 2. Eingehende Pakete
         for p in &pairings {
@@ -193,16 +211,16 @@ impl Store {
         // 3. Eigene Pakete (nur wenn sich etwas geändert hat oder die Datei fehlt)
         for p in &pairings {
             let pkg = self.export_changes(&p.peer)?;
-            let (sent, last): (String, String) = self
+            let (sent, last): (i64, String) = self
                 .conn()
                 .query_row(
-                    "SELECT sent_upto, last_written FROM sync_peer WHERE device = ?1",
+                    "SELECT sent_seq, last_written FROM sync_peer WHERE device = ?1",
                     [&p.peer],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
                 .unwrap_or_default();
-            let sig = format!("{}|{}|{}", pkg.upto, pkg.ack, sent);
+            let sig = format!("{}|{}|{}", pkg.upto_seq, pkg.ack_seq, sent);
             let path = dir.join(file_name(&me, &p.peer, EXT_PACKAGE));
             if sig == last && path.exists() {
                 continue;
@@ -217,7 +235,9 @@ impl Store {
         }
 
         // 4. Aufräumen
-        rep.removed += self.clean_folder(dir, &me, &pairings)?;
+        // Pakete an Partner, die über einen anderen Weg laufen, bleiben hier liegen, bis die
+        // Kopplung aufgehoben wird: aufgeräumt wird gegen alle Kopplungen.
+        rep.removed += self.clean_folder(dir, &me, &all_pairings)?;
         self.purge_tombstones()?;
         Ok(rep)
     }
@@ -284,17 +304,15 @@ impl Store {
             .conn()
             .query_row("SELECT count(*) FROM sync_pairing", [], |r| r.get(0))?;
         let n = if peers > 0 {
-            let min: Option<String> = self.conn().query_row(
-                "SELECT min(p.sent_upto) FROM sync_pairing k LEFT JOIN sync_peer p ON p.device = k.peer",
+            // Ein Partner ohne Abgleich zählt als 0: dann bleibt jede Löschmarke stehen.
+            let min: i64 = self.conn().query_row(
+                "SELECT min(coalesce(p.sent_seq, 0)) FROM sync_pairing k
+                 LEFT JOIN sync_peer p ON p.device = k.peer",
                 [],
                 |r| r.get(0),
             )?;
-            match min {
-                Some(m) if !m.is_empty() => self
-                    .conn()
-                    .execute("DELETE FROM tombstone WHERE hlc <= ?1", [m])?,
-                _ => 0,
-            }
+            self.conn()
+                .execute("DELETE FROM tombstone WHERE lseq <= ?1", [min])?
         } else {
             let cutoff_ms =
                 (OffsetDateTime::now_utc().unix_timestamp() - TOMBSTONE_KEEP_DAYS * 86_400) * 1000;
@@ -304,6 +322,61 @@ impl Store {
             )?
         };
         Ok(n as u32)
+    }
+}
+
+/// Stand für den Abgleich-Takt: lokale Änderungsnummer und Fingerabdruck der Dateien im Ordner,
+/// die an dieses Gerät gehen. Billig abzufragen (kein Entschlüsseln); ändert sich einer der
+/// beiden Werte, lohnt ein Abgleich.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncStamp {
+    pub local: i64,
+    /// leer, wenn kein Ordner angegeben oder nicht erreichbar
+    pub folder: String,
+}
+
+/// Name ohne iCloud-Platzhalter-Hülle: `.a__b.nokus-sync.icloud` → `a__b.nokus-sync`
+fn unwrap_placeholder(name: &str) -> &str {
+    match name.strip_suffix(".icloud") {
+        Some(inner) => inner.strip_prefix('.').unwrap_or(inner),
+        None => name,
+    }
+}
+
+/// Fingerabdruck über Name, Größe und Änderungszeit aller Pakete und Hallo-Nachrichten an `me`
+/// (auch iCloud-Platzhalter, damit schon das Eintreffen auffällt). Eigene Dateien zählen nicht.
+pub fn folder_stamp(dir: &Path, me: &str) -> String {
+    let Ok(names) = list(dir) else {
+        return String::new();
+    };
+    let mut h = Sha256::new();
+    for n in names {
+        let Some((_, to, ext, _)) = parse_name(unwrap_placeholder(&n)) else {
+            continue;
+        };
+        if to != me || (ext != EXT_PACKAGE && ext != EXT_HELLO) {
+            continue;
+        }
+        let meta = std::fs::metadata(dir.join(&n)).ok();
+        let len = meta.as_ref().map_or(0, |m| m.len());
+        let modified = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        h.update(format!("{n}\0{len}\0{modified}\n").as_bytes());
+    }
+    to_hex(&h.finalize())
+}
+
+impl Store {
+    /// Siehe [`SyncStamp`]. `dir`: Abgleichordner, falls der Ordner-Weg eingestellt ist.
+    pub fn sync_stamp(&self, dir: Option<&Path>) -> Result<SyncStamp, CoreError> {
+        let local = crate::syncmeta::current_seq(self.conn())?;
+        let folder = match dir {
+            Some(d) => folder_stamp(d, &self.device_id()?),
+            None => String::new(),
+        };
+        Ok(SyncStamp { local, folder })
     }
 }
 
@@ -546,5 +619,171 @@ mod tests {
         assert!(pc.school_years().unwrap().is_empty());
         assert_eq!(pc.pairings().unwrap().len(), 1);
         drop((tmp, ipad));
+    }
+
+    #[test]
+    fn stempel_zeigt_nur_fremde_aenderungen() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            s.pc.sync_folder(&cloud, None).unwrap();
+        }
+        let start = s.ipad.sync_stamp(Some(&cloud)).unwrap();
+        assert!(!start.folder.is_empty());
+        assert_eq!(s.ipad.sync_stamp(Some(&cloud)).unwrap(), start);
+        // Eigener Abgleich ohne Neues ändert den Ordnerstempel nicht
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        assert_eq!(
+            s.ipad.sync_stamp(Some(&cloud)).unwrap().folder,
+            start.folder
+        );
+        // Eigene Änderung: lokale Nummer steigt
+        let set = "UPDATE lesson SET topic = 'neu' WHERE id = (SELECT min(id) FROM lesson)";
+        s.ipad.conn().execute(set, []).unwrap();
+        let after = s.ipad.sync_stamp(Some(&cloud)).unwrap();
+        assert!(after.local > start.local);
+        assert_eq!(after.folder, start.folder);
+        // Der PC schreibt ein neues Paket: Ordnerstempel am iPad ändert sich
+        s.pc.conn()
+            .execute(
+                "UPDATE lesson SET topic = 'vom PC' WHERE id = (SELECT max(id) FROM lesson)",
+                [],
+            )
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.pc.sync_folder(&cloud, None).unwrap();
+        assert_ne!(
+            s.ipad.sync_stamp(Some(&cloud)).unwrap().folder,
+            start.folder
+        );
+        // ohne Ordner nur die lokale Nummer
+        assert_eq!(s.ipad.sync_stamp(None).unwrap().folder, "");
+        assert_eq!(
+            unwrap_placeholder(".a__b.nokus-sync.icloud"),
+            "a__b.nokus-sync"
+        );
+    }
+
+    #[test]
+    fn zwei_wege_nebeneinander() {
+        // PC ↔ iPad über den Cloud-Ordner, iPad ↔ iPhone über einen zweiten Ordner (CloudKit-Spiegel)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let mirror = s.tmp.path().join("spiegel");
+        std::fs::create_dir_all(&mirror).unwrap();
+        let mut phone = Store::open(&s.tmp.path().join("iphone.db"), &[9u8; 32]).unwrap();
+        let qr = s.ipad.start_pairing("iPhone").unwrap();
+        let (_, hello) = phone.accept_pairing(&qr, "iPad").unwrap();
+        write_hello(&mirror, &hello).unwrap();
+        let pc_id = s.pc.device_id().unwrap();
+        let phone_id = phone.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        let only_pc = [pc_id.clone()];
+        let only_phone = [phone_id.clone()];
+        let r = s
+            .ipad
+            .sync_folder_only(&mirror, None, Some(&only_phone))
+            .unwrap();
+        assert!(r.paired.is_some());
+        crate::demo::build_unmarked(&mut s.pc, date!(2026 - 11 - 30)).unwrap();
+        for _ in 0..3 {
+            s.pc.sync_folder(&cloud, None).unwrap();
+            s.ipad
+                .sync_folder_only(&cloud, None, Some(&only_pc))
+                .unwrap();
+            s.ipad
+                .sync_folder_only(&mirror, None, Some(&only_phone))
+                .unwrap();
+            phone.sync_folder(&mirror, None).unwrap();
+        }
+        let n = "SELECT count(*) FROM lesson";
+        let count = |st: &Store| -> i64 { st.conn().query_row(n, [], |r| r.get(0)).unwrap() };
+        assert!(count(&s.pc) > 0);
+        assert_eq!(count(&phone), count(&s.pc));
+        // Jeder Weg trägt nur sein Gerätepaar
+        let names = files(&cloud).join(" ") + " | " + &files(&mirror).join(" ");
+        assert!(
+            !files(&cloud).iter().any(|f| f.contains(&phone_id)),
+            "{names}"
+        );
+        assert!(
+            !files(&mirror).iter().any(|f| f.contains(&pc_id)),
+            "{names}"
+        );
+        assert!(
+            files(&mirror).iter().any(|f| f.starts_with(&ipad_id)),
+            "{names}"
+        );
+        // Rückweg iPhone → iPad → PC
+        let set = "UPDATE lesson SET topic = 'vom iPhone' WHERE id = (SELECT min(id) FROM lesson)";
+        phone.conn().execute(set, []).unwrap();
+        phone.sync_folder(&mirror, None).unwrap();
+        s.ipad
+            .sync_folder_only(&mirror, None, Some(&only_phone))
+            .unwrap();
+        s.ipad
+            .sync_folder_only(&cloud, None, Some(&only_pc))
+            .unwrap();
+        s.pc.sync_folder(&cloud, None).unwrap();
+        let t: String =
+            s.pc.conn()
+                .query_row("SELECT topic FROM lesson ORDER BY id LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+        assert_eq!(t, "vom iPhone");
+    }
+
+    #[test]
+    fn drei_geraete_ueber_den_ordner() {
+        // PC zeigt QR für iPad und iPhone; iPad zeigt QR für das iPhone (ohne PC erreichbar)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let mut phone = Store::open(&s.tmp.path().join("iphone.db"), &[9u8; 32]).unwrap();
+        for (shower, name) in [(&mut s.pc, "PC"), (&mut s.ipad, "iPad")] {
+            shower.set_device_name(name).unwrap();
+            let qr = shower.start_pairing("Gerät").unwrap();
+            phone.set_device_name("iPhone").unwrap();
+            let (info, hello) = phone.accept_pairing(&qr, "Gerät").unwrap();
+            assert_eq!(info.label, name);
+            write_hello(&cloud, &hello).unwrap();
+            let rep = shower.sync_folder(&cloud, None).unwrap();
+            assert_eq!(rep.paired.unwrap().label, "iPhone");
+        }
+        assert_eq!(phone.pairings().unwrap().len(), 2);
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        let topic = "SELECT coalesce(topic, '') FROM lesson ORDER BY id LIMIT 1";
+        let set = "UPDATE lesson SET topic = 'vom iPhone' WHERE id = (SELECT min(id) FROM lesson)";
+        // Schule: PC aus, nur iPad und iPhone gleichen ab
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            phone.sync_folder(&cloud, None).unwrap();
+        }
+        phone.conn().execute(set, []).unwrap();
+        phone.sync_folder(&cloud, None).unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let t: String = s.ipad.conn().query_row(topic, [], |r| r.get(0)).unwrap();
+        assert_eq!(t, "vom iPhone");
+        // Abends: PC holt alles (direkt von beiden)
+        for _ in 0..2 {
+            for st in [&mut s.pc, &mut s.ipad, &mut phone] {
+                let r = st.sync_folder(&cloud, None).unwrap();
+                assert!(r.errors.is_empty(), "{:?}", r.errors);
+            }
+        }
+        let t: String = s.pc.conn().query_row(topic, [], |r| r.get(0)).unwrap();
+        assert_eq!(t, "vom iPhone");
+        // je Richtung und Gerätepaar eine Datei: 3 Paare × 2
+        assert_eq!(
+            files(&cloud)
+                .iter()
+                .filter(|f| f.ends_with(EXT_PACKAGE))
+                .count(),
+            6,
+            "{:?}",
+            files(&cloud)
+        );
     }
 }
