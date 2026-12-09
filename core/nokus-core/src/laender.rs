@@ -69,8 +69,11 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// HB: geprüft am 09.12.2026 an transparenz.bremen.de (Gesamtausgaben), Gymnasium Jg. 5–12
 /// (BremSchulG, GymVO, GyO-VO, Zeugnisverordnung, BremSchulDSG) (`10 Recherche/Rechtsregeln
 /// Bremen.md`).
-pub const LEGAL_CHECKED: [&str; 14] = [
-    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH", "HB",
+/// MV: geprüft am 09.12.2026 an landesrecht-mv.de (Gesamtausgaben), Gymnasium Jg. 7–12
+/// (SchulG M-V, VersVO und LeistBewVO vom Juni 2026, APVO M-V, SchulDSVO M-V)
+/// (`10 Recherche/Rechtsregeln Mecklenburg-Vorpommern.md`).
+pub const LEGAL_CHECKED: [&str; 15] = [
+    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH", "HB", "MV",
 ];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
@@ -482,6 +485,11 @@ pub fn stage(land: &str, label: &str) -> Stage {
             // ihr folgt die zweijährige Qualifikationsphase (§ 20 Abs. 4)
             ("HB", "10") => return Stage::Einfuehrung,
             ("HB", "11" | "12") => return Stage::Qualifikation,
+            // Mecklenburg-Vorpommern (Gymnasium Jg. 7–12): Jahrgangsstufe 10 ist Einführungsphase
+            // und letzter Jahrgang der Sek I zugleich, 11 und 12 Qualifikationsphase (§ 21 Abs. 1
+            // SchulG M-V, § 2 Abs. 1 APVO M-V)
+            ("MV", "10") => return Stage::Einfuehrung,
+            ("MV", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -663,7 +671,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("MV"));
+        assert!(!legal_checked("ST"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -677,7 +685,7 @@ mod tests {
         assert_eq!(stage("NI", "13 Geschichte"), Stage::Qualifikation);
         assert_eq!(stage("NI", "10c Deutsch"), Stage::SekI);
         assert_eq!(stage("NI", "Q1 Deutsch"), Stage::Qualifikation);
-        assert!(legal_checked("NI") && !legal_checked("MV"));
+        assert!(legal_checked("NI") && !legal_checked("ST"));
         // Bayern: 11 mit Noten wie Sek I, Punkte ab 12 (§§ 28, 29 GSO)
         assert_eq!(stage("BY", "11a Deutsch"), Stage::SekI);
         assert_eq!(stage("BY", "12 Deutsch"), Stage::Qualifikation);
@@ -744,6 +752,10 @@ mod tests {
         assert_eq!(stage("HB", "10 Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("HB", "11 Deutsch LK"), Stage::Qualifikation);
         assert!(legal_checked("HB"));
+        assert_eq!(stage("MV", "9a Deutsch"), Stage::SekI);
+        assert_eq!(stage("MV", "10a Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("MV", "12 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("MV"));
     }
 
     #[test]

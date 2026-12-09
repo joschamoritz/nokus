@@ -1,0 +1,153 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Mecklenburg-Vorpommern (Jahrgangsstufen 7 bis 12: Sekundarstufe I bis Jahrgangsstufe 9, Einführungsphase in Jahrgangsstufe 10, Qualifikationsphase in den Jahrgangsstufen 11 und 12). Die Orientierungsstufe (5 und 6) an Spezialgymnasien, Regionale Schulen, Gesamtschulen und Berufliche Gymnasien hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Beschlüsse deiner Lehrkräftekonferenz und das Verzeichnis der Verarbeitungstätigkeiten deiner Schule kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den Gesamtausgaben im Landesrecht Mecklenburg-Vorpommern (landesrecht-mv.de) am 09.12.2026.",
+  "sources": [
+    "SchulG M-V · Schulgesetz für das Land Mecklenburg-Vorpommern in der Fassung der Bekanntmachung vom 10. September 2010 (GVOBl. M-V S. 462), zuletzt geändert durch Artikel 55 des Gesetzes vom 8. Juli 2026 (GVOBl. M-V S. 719, 742)",
+    "VersVO · Versetzungsverordnung vom 18. Juni 2026 (Mittl.bl. BM M-V S. 362), gültig ab 1. August 2026, mit Berichtigung (Mittl.bl. BM M-V 2026 S. 407)",
+    "LeistBewVO M-V · Leistungsbewertungsverordnung vom 8. Juni 2026 (Mittl.bl. BM M-V S. 350), gültig ab 1. August 2026",
+    "APVO M-V · Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019 (Mittl.bl. BM M-V S. 2), zuletzt geändert durch Artikel 72 des Gesetzes vom 8. Juli 2026 (GVOBl. M-V S. 719, 748)",
+    "SchulDSVO M-V · Schuldatenschutzverordnung vom 23. April 2020 (GVOBl. M-V S. 302; Mittl.bl. BM M-V S. 163)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "leistbewvo-14-5",
+          "title": "§ 14 Abs. 5 LeistBewVO M-V",
+          "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
+          "text": "„In den Jahrgangsstufen 7 bis 9 gehen im Gymnasium und im gymnasialen Bildungsgang in den Fächern Deutsch, Mathematik und den Fremdsprachen des Pflichtunterrichts die Klassenarbeiten mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Entsprechendes gilt für die Fremdsprachen Griechisch und Latein im Wahlpflichtbereich der flexiblen Stunden. In den übrigen Fächern gehen Klassenarbeiten mit einem Anteil von einem Drittel in die Gesamtbewertung ein.“",
+          "in_app": "Die Vorlage Deutsch (Jg. 7–9) hat Klassenarbeiten und sonstige Leistungen fest 50 : 50, gesperrt. Die Vorlage Geschichte hat keine Klassenarbeit; schreibt deine Schule eine, stellst du ein Drittel ein."
+        },
+        {
+          "id": "leistbewvo-5-5",
+          "title": "§ 5 Abs. 5 LeistBewVO M-V",
+          "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
+          "text": "„Im Gymnasium und im gymnasialen Bildungsgang sind in den Fächern Deutsch, Mathematik sowie in den Fremdsprachen des Pflichtunterrichts mindestens drei Klassenarbeiten im Schuljahr zu schreiben. In den Fremdsprachen des Wahlpflichtbereichs im Gymnasium sowie im gymnasialen Bildungsgang können bis zu drei Klassenarbeiten im Schuljahr geschrieben werden. Auf Beschluss der Lehrkräftekonferenz kann im Gymnasium sowie im gymnasialen Bildungsgang in weiteren Fächern jeweils eine Klassenarbeit im Schuljahr geschrieben werden.“",
+          "in_app": "Die Zahl der Klassenarbeiten prüft NoKuS nicht."
+        },
+        {
+          "id": "leistbewvo-14-1",
+          "title": "§ 14 Abs. 1 und 2 LeistBewVO M-V",
+          "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
+          "text": "„(1) Das Halbjahreszeugnis enthält das Ergebnis der bis dahin erreichten Leistungsbewertung. Das Schuljahreszeugnis enthält die abschließende Leistungsbewertung aller Leistungen des Schuljahres. (2) In allen Fächern sind in jedem Schulhalbjahr mindestens drei Noten für sonstige Leistungen zu erteilen.“",
+          "in_app": "Die Jahresnote rechnet über beide Halbjahre im Notenbaum des 2. Halbjahres, ohne Regler für den Anteil."
+        },
+        {
+          "id": "leistbewvo-14-11",
+          "title": "§ 14 Abs. 11 LeistBewVO M-V",
+          "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
+          "text": "„Gesamtnoten werden auf Grundlage der dezimal ermittelten Notendurchschnitte gebildet. Beträgt die erste Stelle nach dem Komma null bis vier, wird abgerundet. Beträgt die erste Stelle nach dem Komma fünf bis neun, wird aufgerundet. Wenn die erste Stelle nach dem Komma fünf beträgt, kann durch die Lehrkraft unter Berücksichtigung der Lernentwicklung der jeweiligen Schülerin oder des jeweiligen Schülers abgerundet werden.“",
+          "in_app": "NoKuS zeigt den Durchschnitt; die Note setzt du selbst fest."
+        },
+        {
+          "id": "leistbewvo-2-2",
+          "title": "§ 2 Abs. 2 und 3 LeistBewVO M-V",
+          "source": "Leistungsbewertungsverordnung vom 8. Juni 2026",
+          "text": "„(2) … Zum 30. November sowie zum 30. April eines jeden Schuljahres werden die Erziehungsberechtigten über die Leistungen der Schülerin oder des Schülers in geeigneter Weise informiert. (3) Die Lehrkräfte sind verpflichtet, eine Schülerin oder einen Schüler bei deutlicher, über mehrere aufeinanderfolgende Leistungsnachweise hinweg fortbestehender Leistungsverschlechterung zu informieren und über Möglichkeiten der Leistungsverbesserung zu beraten sowie Fördermaßnahmen zu vereinbaren. Die Erziehungsberechtigten sind frühzeitig einzubeziehen. Bei einer Gefährdung der Versetzung gelten die Regelungen der Versetzungsverordnung.“",
+          "in_app": "Die Information zum 30. November und 30. April organisiert die Schule; NoKuS erinnert nur an die Unterrichtung bei gefährdeter Versetzung."
+        }
+      ]
+    },
+    {
+      "title": "Versetzung und Information",
+      "norms": [
+        {
+          "id": "versvo-3",
+          "title": "§ 3 Abs. 1 und 2 VersVO",
+          "source": "Versetzungsverordnung vom 18. Juni 2026",
+          "text": "„(1) Erscheint die Versetzung einer Schülerin oder eines Schülers gefährdet, so sind die Erziehungsberechtigten, unter Verwendung der Anlagen 1 oder 2, so rechtzeitig wie möglich davon zu unterrichten und zu den Möglichkeiten der schulischen und außerschulischen individuellen Förderung zu beraten. Die Versetzung einer Schülerin oder eines Schülers erscheint gefährdet, wenn zu einem Stichtag der Notendurchschnitt in einem oder mehreren Fächern 4,5 oder schlechter ist. Die Möglichkeit zur Gewährung eines Notenausgleiches gemäß §§ 7 und 11 ist hierbei zu berücksichtigen. (2) Die Information zur Versetzungsgefährdung erfolgt bei epochalem Unterricht im ersten Schulhalbjahr bis zum Ablauf des 30. November, ansonsten bis zum Ablauf des 30. April des laufenden Schuljahres. Die Mitteilung erfolgt schriftlich auf der Grundlage der Notenübersicht gemäß § 2 Absatz 2 Satz 2 der Leistungsbewertungsverordnung.“",
+          "in_app": "Im 2. Halbjahr erinnert NoKuS in den Jahrgangsstufen 7 bis 10 an jede Schülerin und jeden Schüler mit einem Durchschnitt von 4,5 oder schlechter, Frist 30. April, auch wenn schon das Halbjahreszeugnis mangelhaft war. Den Notenausgleich prüft NoKuS nicht; epochalen Unterricht kennt NoKuS nicht."
+        },
+        {
+          "id": "versvo-10-1",
+          "title": "§ 10 Abs. 1 VersVO",
+          "source": "Versetzungsverordnung vom 18. Juni 2026",
+          "text": "„Die Versetzung einer Schülerin oder eines Schülers in die Jahrgangsstufen 8 bis 11 erfolgt, wenn in höchstens einem Fach eine mangelhafte Leistung vorliegt und hierfür der Notenausgleich gemäß § 11 zur Anwendung kommt. In den Fächern Deutsch, Mathematik und der ersten Fremdsprache ist ein Notenausgleich ausgeschlossen. § 2 Absatz 1 bleibt von dieser Regelung unberührt.“",
+          "in_app": "Versetzt wird aus den Jahrgangsstufen 7 bis 10; in der Qualifikationsphase erinnert NoKuS nicht."
+        },
+        {
+          "id": "versvo-11",
+          "title": "§ 11 VersVO",
+          "source": "Versetzungsverordnung vom 18. Juni 2026",
+          "text": "„(1) Die Note „ungenügend“ kann nicht ausgeglichen werden. (2) Die Note „mangelhaft“ kann nur durch eine mindestens befriedigende Note in einem anderen Fach ausgeglichen werden. In den Fächern Deutsch, Mathematik und der ersten Fremdsprache ist ein Notenausgleich ausgeschlossen. (3) In demselben Fach kann in aufeinanderfolgenden Jahrgangsstufen ein Notenausgleich nicht gewährt werden.“",
+          "in_app": "Nur zur Information; NoKuS kennt nur deine Fächer."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "apvo-2-1",
+          "title": "§ 2 Abs. 1 APVO M-V",
+          "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
+          "text": "„Die gymnasiale Oberstufe der Gymnasien und Gesamtschulen gliedert sich gemäß § 21 Absatz 1 Satz 1 des Schulgesetzes in eine Einführungsphase in der Jahrgangsstufe 10 und eine Qualifikationsphase in den Jahrgangsstufen 11 und 12.“",
+          "in_app": "Lerngruppen der Jahrgangsstufe 10 gelten als Einführungsphase, 11 und 12 als Qualifikationsphase; fortgeführt wird 10 → 11 → 12."
+        },
+        {
+          "id": "apvo-15",
+          "title": "§ 15 APVO M-V",
+          "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
+          "text": "„(1) In der Einführungsphase erfolgt die Leistungsbewertung gemäß § 62 Absatz 4 des Schulgesetzes in sechs Notenstufen von „sehr gut“ bis „ungenügend“. Hierbei kann die Notenstufe einer Einzelbewertung durch die Angabe einer positiven (+) oder negativen (-) Tendenz präzisiert werden. … (2) In der Qualifikationsphase wird bei der Leistungsbewertung zunächst ebenfalls gemäß Absatz 1 verfahren. Die gemäß Satz 1 ermittelten Noten werden in Punkte gemäß § 62 Absatz 5 des Schulgesetzes umgerechnet.“",
+          "in_app": "Die Einführungsphase wird in NoKuS mit Noten und Tendenzen bewertet, die Qualifikationsphase mit Punkten."
+        },
+        {
+          "id": "apvo-21-4",
+          "title": "§ 21 Abs. 1 und 4 APVO M-V",
+          "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
+          "text": "„(1) … In den Unterrichtsfächern Mathematik, Deutsch und in den Fremdsprachen, einschließlich der neu beginnenden Fremdsprache, werden im Schuljahr zwei Klausuren geschrieben. Auf Beschluss der Lehrkräftekonferenz können in diesen Unterrichtsfächern im Schuljahr auch drei Klausuren geschrieben werden. In den weiteren Unterrichtsfächern werden eine oder zwei Klausuren geschrieben. … (4) Werden im Schuljahr in einem Unterrichtsfach mindestens drei Klausuren oder komplexe Leistungen eingebracht, gehen diese mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Bei zwei Klausuren oder komplexen Leistungen in einem Unterrichtsfach beträgt der Anteil 40 Prozent der Gesamtbewertung. Wird in einem Unterrichtsfach eine Klausur geschrieben, geht diese mit einem Anteil von einem Drittel in die Gesamtbewertung ein.“",
+          "in_app": "Vorlage Einführungsphase: Deutsch Klausuren 40 %, Geschichte ein Drittel, nicht gesperrt, weil der Anteil von der Zahl der Klausuren abhängt. Die Jahresnote rechnet über das ganze Schuljahr."
+        },
+        {
+          "id": "apvo-22-1",
+          "title": "§ 22 Abs. 1 APVO M-V",
+          "source": "Oberstufen- und Abiturprüfungsverordnung vom 19. Februar 2019",
+          "text": "„Die Klausuren und die komplexen Leistungen gemäß § 17 gehen in der Regel mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Soweit in einem Grundkurs nur eine Klausur geschrieben oder nur eine komplexe Leistung erbracht wird, geht diese in der Regel mit einem Anteil von 40 Prozent in die Gesamtbewertung ein.“",
+          "in_app": "Vorlage Qualifikationsphase: Klausuren 50 %, nicht gesperrt („in der Regel“); bei nur einer Klausur im Grundkurs stellst du 40 % ein."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "schuldsvo-7",
+          "title": "§ 7 SchulDSVO M-V",
+          "source": "Schuldatenschutzverordnung vom 23. April 2020",
+          "text": "„(1) Die Nutzung von privaten Datenverarbeitungsanlagen ist grundsätzlich nicht zulässig. Die Schulleitung als verantwortliche Stelle kann im Ausnahmefall die Erlaubnis erteilen, dass Lehrkräfte und sonstiges Schulpersonal personenbezogene Daten von Schülerinnen und Schülern, Erziehungsberechtigten, Lehrkräften und sonstigem Schulpersonal auf privaten Datenverarbeitungsanlagen verarbeiten dürfen. Die erteilte Erlaubnis ist zu begründen und zu dokumentieren. (2) Soweit die Verarbeitung personenbezogener Daten mit vom Schulträger zur Verfügung gestellten Datenverarbeitungsanlagen in der Schule möglich ist, steht dies der Nutzung von privaten Datenverarbeitungsanlagen entgegen. … Lehrkräfte dürfen auf ihren eigenen privaten Datenverarbeitungsanlagen nur personenbezogene Daten jener Schülerinnen und Schüler verarbeiten, die sie selbst unterrichten und fördern. (3) Die Schule zeigt die Verwendung von privaten Datenverarbeitungsanlagen durch die Lehrkräfte oder sonstigem Schulpersonal gegenüber der unteren Schulbehörde … an. Für private Datenverarbeitungsanlagen der Lehrkräfte und des sonstigen Schulpersonals ergeben sich die personenbezogenen Daten, die verarbeitet werden dürfen, aus der Anlage 2 zu dieser Verordnung. … (5) Lehrkräfte oder sonstiges Schulpersonal haben auf Anforderung der Schulleitung die private Datenverarbeitungsanlage zu Kontrollzwecken in der Schule zur Verfügung zu stellen.“",
+          "in_app": "Die Selbstdokumentation ist als Antrag auf die Erlaubnis der Schulleitung aufgebaut. Ohne Erlaubnis darfst du NoKuS auf einem privaten Gerät nicht nutzen."
+        },
+        {
+          "id": "schuldsvo-anl2",
+          "title": "Anlage 2 Nr. I SchulDSVO M-V",
+          "source": "Schuldatenschutzverordnung vom 23. April 2020",
+          "text": "„Datensätze die verarbeitet werden dürfen bei Genehmigung der Verarbeitung personenbezogener Schülerdaten auf privaten Datenverarbeitungsanlagen der Lehrkräfte: 1. Name einschließlich Geburtsname, 2. Vorname, 3. Geschlecht, 4. Geburtsdatum, 5. Klasse/Jahrgangsstufe, Kurs, 6. Schülernummer/Gesamtschülerverzeichnis, 7. Bildungsgang, Ausbildungsrichtung/Ausbildungsberuf, gegebenenfalls Schwerpunkt, 8. Fächer, in denen die Lehrkraft Schülerinnen und Schüler unterrichtet, 9. Ergebnisse und Teilergebnisse schriftlicher, mündlicher und praktischer Leistungsüberprüfungen, in den von der Lehrkraft erteilten Fächern sowie Art und Datum der Leistungserhebung beziehungsweise Bewertung und 10. Zeiten des Fernbleibens vom Unterricht in den Fächern, in denen die Lehrkraft die Schülerinnen und Schüler unterrichtet.“",
+          "in_app": "Namen, Geschlecht, Lerngruppe, Fach, Leistungen und Fehlzeiten deiner Fächer entsprechen Nr. 1 bis 10. Sitzplatz, Vermerke über Benachrichtigungen, Gesprächsnotizen und Dauerkürzel stehen nicht ausdrücklich in Anlage 2; die Selbstdokumentation markiert sie zur Prüfung mit der Schulleitung."
+        },
+        {
+          "id": "schuldsvo-6-6",
+          "title": "§ 6 Abs. 6 SchulDSVO M-V",
+          "source": "Schuldatenschutzverordnung vom 23. April 2020",
+          "text": "„Die personenbezogenen Daten sind unwiderruflich zu löschen, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist. Die Schulleitung hat jährlich zu prüfen, ob die erforderlichen Löschungen nach einem existierenden Löschkonzept vollzogen worden sind.“",
+          "in_app": "NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
+        },
+        {
+          "id": "schuldsvo-5-1",
+          "title": "§ 5 Abs. 1 SchulDSVO M-V",
+          "source": "Schuldatenschutzverordnung vom 23. April 2020",
+          "text": "„Für die Aufbewahrung schulischer Dateien und Akten, auch in elektronischer Form, gelten folgende Fristen: … 2. Schülerstammblätter, Zeugnislisten, Zeugnisdurchschriften (soweit es sich nicht um Abgangs- und Abschlusszeugnisse handelt), Klassenbücher, Notenbücher/Notenlisten, Nachweishefte, Akten über Schüler- und Nichtschülerprüfungen einschließlich der Prüfungsarbeiten: 15 Jahre und 3. alle übrigen Dateien und Akten: 5 Jahre.“",
+          "in_app": "Diese Fristen gelten für die Akten der Schule. Kläre mit deiner Schulleitung, ob deine Liste dazugehört."
+        },
+        {
+          "id": "schulgmv-70-6",
+          "title": "§ 70 Abs. 6 SchulG M-V",
+          "source": "Schulgesetz in der Fassung vom 10. September 2010",
+          "text": "„Lehrerinnen und Lehrer und sonstiges Schulpersonal sollen personenbezogene Daten von Schülerinnen und Schülern, Erziehungsberechtigten, Lehrerinnen und Lehrern und sonstigem Schulpersonal unter Nutzung der durch den Schulträger zur Verfügung gestellten Systeme verarbeiten.“",
+          "in_app": "Gibt es ein Dienstgerät oder ein System des Schulträgers, geht es dem privaten Gerät vor (ebenso § 7 Abs. 2 SchulDSVO M-V)."
+        }
+      ]
+    }
+  ]
+}

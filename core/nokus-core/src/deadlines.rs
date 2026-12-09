@@ -237,6 +237,12 @@ impl Store {
         // Schülerin oder Schüler und Erziehungsberechtigte „sind schriftlich zu informieren“
         // (§ 11 GymVO, § 17 GyO-VO). Kein Vermerk im Halbjahreszeugnis.
         let hb = land == "HB";
+        // Mecklenburg-Vorpommern (Gymnasium Jg. 7–12): Versetzung in die Jahrgangsstufen 8 bis 11
+        // (§ 9, § 10 Abs. 1 VersVO), Jg. 10 ist die Einführungsphase (§ 21 Abs. 1 SchulG M-V).
+        // Erscheint die Versetzung gefährdet (Notendurchschnitt 4,5 oder schlechter), sind die
+        // Erziehungsberechtigten schriftlich zu unterrichten, „ansonsten bis zum Ablauf des
+        // 30. April“ (§ 3 Abs. 1, 2 VersVO). Kein Vermerk im Halbjahreszeugnis.
+        let mv = land == "MV";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -287,7 +293,9 @@ impl Store {
                 // Hamburg: besondere Förderung in der Studienstufe bei weniger als 5 Punkten
                 // (§ 5 Abs. 2 VO-BF); daran erinnert NoKuS nicht, keine Quartalsrückmeldung.
                 // Bremen: in der Qualifikationsphase keine Versetzung (§ 42 Abs. 1 BremSchulG).
-                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh || hb {
+                // Mecklenburg-Vorpommern: Versetzung nur bis in die Jahrgangsstufe 11 (§ 10 Abs. 1
+                // VersVO), keine Quartalsrückmeldung in der APVO M-V.
+                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh || hb || mv {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -321,7 +329,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl || th || bb || be || hh || hb)
+                || ((by || bw || rp || sl || th || bb || be || hh || hb || mv)
                     && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
@@ -384,6 +392,20 @@ impl Store {
                     continue;
                 }
             }
+            // Mecklenburg-Vorpommern: nur im 2. Halbjahr (bis 30. April; die Frist 30. November gilt
+            // nur für epochalen Unterricht im 1. Halbjahr, den NoKuS nicht kennt) und nur in den
+            // Jahrgangsstufen 7 bis 10 des Gymnasiums
+            if mv {
+                let grade: String = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect();
+                if half == 1 || !matches!(grade.as_str(), "7" | "8" | "9" | "10") {
+                    continue;
+                }
+            }
             let first = if half == 2 {
                 Some(self.gradebook(c.id, 1, 0, today)?)
             } else {
@@ -435,7 +457,9 @@ impl Store {
                     // unabhängig vom Vermerk im Halbjahreszeugnis (§ 23 Abs. 2 Satz 3 VOGSV)
                     // Bremen: Information vor den Osterferien ohne Rücksicht auf das
                     // Halbjahreszeugnis (§ 11 Abs. 2 GymVO, § 17 Abs. 2 GyO-VO)
-                    if was_deficient && !he && !hb {
+                    // Mecklenburg-Vorpommern: maßgeblich ist der Notendurchschnitt zum Stichtag
+                    // (§ 3 Abs. 1 Satz 2 VersVO), nicht das Halbjahreszeugnis
+                    if was_deficient && !he && !hb && !mv {
                         continue;
                     }
                     if sl {
@@ -492,6 +516,12 @@ impl Store {
                                 "§ 11 Abs. 2 GymVO"
                             },
                         )
+                    } else if mv {
+                        // schriftlich auf der Grundlage der Notenübersicht, mit Beratung zur
+                        // Förderung (§ 3 Abs. 1, 2 VersVO)
+                        let april = Date::from_calendar_date(e2.year(), time::Month::April, 30)
+                            .expect("festes Datum");
+                        item(DeadlineKind::Mahnung, fh, april, "§ 3 Abs. 2 VersVO")
                     } else if hh {
                         // Lern- und Fördervereinbarung zu Beginn des nächsten Schulhalbjahres;
                         // bei erheblicher Verschlechterung kann die Förderung auch im laufenden
@@ -1591,6 +1621,84 @@ mod tests {
                     DeadlineKind::Mahnung,
                     date!(2027 - 03 - 22),
                     "§ 11 Abs. 2 GymVO"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn mecklenburg_vorpommern_unterrichtung_bis_30_april() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("mv.db"), &[21; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "MV",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        for label in ["6a Deutsch", "7a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            // Einführungsphase mit Noten (§ 15 Abs. 1 APVO M-V), Qualifikationsphase mit Punkten
+            let (scale, low) = if label.starts_with("11") {
+                (Scale::Points, "2")
+            } else {
+                (Scale::GradesTendency, "5")
+            };
+            for (half, day) in [(1, date!(2026 - 11 - 20)), (2, date!(2027 - 02 - 26))] {
+                let n = node(&mut s, c.id, half, day);
+                let a = s.add_assessment(n, "KA", day, scale).unwrap();
+                s.set_score(a, anna, low, ScoreStatus::Value).unwrap();
+            }
+            // schon im Halbjahreszeugnis mangelhaft: zählt trotzdem (Stichtag, § 3 Abs. 1 VersVO)
+            s.set_grade(c.id, 1, anna, Some(low)).unwrap();
+        }
+        // 1. Halbjahr: kein Vermerk im Halbjahreszeugnis
+        assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
+        // 2. Halbjahr: Jg. 7 und Einführungsphase bis 30.04.; 6 (Orientierungsstufe) und 11 nicht
+        let mut d = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        let got: Vec<(&str, DeadlineKind, Date, &str)> = d
+            .iter()
+            .map(|i| (i.course_label.as_str(), i.kind, i.deadline, i.norm.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "10 Deutsch",
+                    DeadlineKind::Mahnung,
+                    date!(2027 - 04 - 30),
+                    "§ 3 Abs. 2 VersVO"
+                ),
+                (
+                    "7a Deutsch",
+                    DeadlineKind::Mahnung,
+                    date!(2027 - 04 - 30),
+                    "§ 3 Abs. 2 VersVO"
                 ),
             ]
         );

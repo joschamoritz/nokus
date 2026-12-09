@@ -695,6 +695,55 @@ impl Template {
         self.nodes_for(seed, "NW")
     }
 
+    /// Baum der Vorlage je Land und Lerngruppe. Nur Mecklenburg-Vorpommern unterscheidet nach der
+    /// Stufe: In der Einführungsphase (Jg. 10, Noten) hängt der Anteil der Klausuren an ihrer
+    /// Zahl im Schuljahr: drei oder mehr 50 %, zwei 40 %, eine ein Drittel (§ 21 Abs. 4 APVO M-V).
+    /// Deutsch schreibt zwei Klausuren (Lehrkräftekonferenz: drei), die übrigen Fächer eine oder
+    /// zwei (§ 21 Abs. 1). Weil die Zahl die Schule festlegt, ist der Vorschlag nicht gesperrt.
+    pub fn nodes_for_label(self, seed: &str, land: &str, label: &str) -> Vec<Node> {
+        use crate::laender::{stage, Stage};
+        if crate::laender::code(land) != "MV" || stage(land, label) != Stage::Einfuehrung {
+            return self.nodes_for(seed, land);
+        }
+        let n = |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, pos: u32| Node {
+            id: crate::syncmeta::stable_id(&format!("node|{seed}|{label}")),
+            parent,
+            label: label.into(),
+            weight,
+            method: Method::Mean,
+            kind,
+            locked: false,
+            position: pos,
+        };
+        use NodeKind::*;
+        match self {
+            Template::DeutschSek1 => {
+                let k = n(None, "Klausuren", 40.0, Assessments, 0);
+                let m = n(None, "Sonstige Leistungen", 60.0, Group, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 60.0, Impressions, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, 1),
+                    n(mid, "Weitere", 15.0, Assessments, 2),
+                    m,
+                ]
+            }
+            Template::GeschichteSek1 => {
+                let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, 0);
+                let m = n(None, "Sonstige Leistungen", 200.0 / 3.0, Group, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 75.0, Impressions, 0),
+                    n(mid, "Mappe", 25.0, Assessments, 1),
+                    m,
+                ]
+            }
+            _ => self.nodes_for(seed, land),
+        }
+    }
+
     /// Baum der Vorlage je Land: Das Verhältnis Klausuren : Sonstige Mitarbeit 50 : 50 ist nur in
     /// NRW vorgeschrieben (§ 13 Abs. 1 APO-GOSt) und nur dort gesperrt. Niedersachsen fasst die
     /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO). In Bayern ist die
@@ -702,6 +751,8 @@ impl Template {
     /// (§ 29 Abs. 2 Satz 2 GSO), also ebenfalls fest 1 : 1. In Sachsen beschließt die
     /// Fachkonferenz die Gewichtung der beiden Teilbewertungen (§ 24 Abs. 6 SOGYA): nicht gesperrt.
     /// In Thüringen zählt die Klausur fest zu einem Drittel (§ 74 Abs. 11 ThürSchulO): gesperrt.
+    /// Mecklenburg-Vorpommern: Qualifikationsphase „in der Regel“ 50 % (§ 22 Abs. 1 APVO M-V),
+    /// also nicht gesperrt.
     pub fn nodes_for(self, seed: &str, land: &str) -> Vec<Node> {
         let fixed = matches!(crate::laender::code(land).as_str(), "NW" | "BY");
         let n = |parent: Option<Uuid>,
@@ -757,6 +808,22 @@ impl Template {
                 // Satz 2 erweitert die Regel nur auf die „sonstigen Fächer“ in Jg. 10.
                 let s = n(None, "Schriftlich", 25.0, Assessments, true, 0);
                 let m = n(None, "Sonstige Leistungen", 75.0, Group, true, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
+            Template::DeutschSek1 if crate::laender::code(land) == "MV" => {
+                // Mecklenburg-Vorpommern: In den Jahrgangsstufen 7 bis 9 des Gymnasiums gehen in
+                // Deutsch die Klassenarbeiten „mit einem Anteil von 50 Prozent in die
+                // Gesamtbewertung ein“ (§ 14 Abs. 5 Satz 1 LeistBewVO M-V): fest, also gesperrt.
+                // Die Einführungsphase (Jg. 10) regelt `nodes_for_label`.
+                let s = n(None, "Klassenarbeiten", 50.0, Assessments, true, 0);
+                let m = n(None, "Sonstige Leistungen", 50.0, Group, true, 1);
                 let mid = Some(m.id);
                 vec![
                     s,
@@ -1340,5 +1407,36 @@ mod tests {
             .nodes_for("x", "HB")
             .iter()
             .all(|n| !n.locked));
+        // Mecklenburg-Vorpommern: Jg. 7–9 Deutsch Klassenarbeiten 50 % fest (§ 14 Abs. 5
+        // LeistBewVO M-V); Einführungsphase mit Noten, Klausuren je nach Zahl 40 % bzw. 1/3,
+        // nicht gesperrt (§ 21 Abs. 4 APVO M-V); Q-Phase „in der Regel“ 50 % (§ 22 Abs. 1)
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "MV"),
+            Template::DeutschSek1
+        );
+        let mv = Template::DeutschSek1.nodes_for_label("x", "MV", "8b Deutsch");
+        let top: Vec<_> = mv.iter().filter(|n| n.parent.is_none()).collect();
+        assert!(top.iter().all(|n| n.locked && n.weight == 50.0));
+        assert!(top.iter().any(|n| n.label == "Klassenarbeiten"));
+        let mve = Template::DeutschSek1.nodes_for_label("x", "MV", "10a Deutsch");
+        let k = mve.iter().find(|n| n.label == "Klausuren").unwrap();
+        assert!(!k.locked && k.weight == 40.0);
+        let mvg = Template::GeschichteSek1.nodes_for_label("x", "MV", "10a Geschichte");
+        let k = mvg.iter().find(|n| n.label == "Klausuren").unwrap();
+        assert!(!k.locked && (k.weight - 100.0 / 3.0).abs() < 1e-9);
+        // Geschichte Jg. 7–9: Klassenarbeit nur nach Beschluss (§ 5 Abs. 5 Satz 3), Vorlage wie NRW
+        assert!(Template::GeschichteSek1
+            .nodes_for_label("x", "MV", "8b Geschichte")
+            .iter()
+            .all(|n| n.kind != NodeKind::Assessments || n.label != "Klausuren"));
+        assert!(Template::OberstufeSchriftlich
+            .nodes_for_label("x", "MV", "11 Deutsch LK")
+            .iter()
+            .all(|n| !n.locked));
+        // andere Länder: nodes_for_label = nodes_for
+        assert_eq!(
+            Template::DeutschSek1.nodes_for_label("x", "BB", "10a Deutsch"),
+            Template::DeutschSek1.nodes_for("x", "BB")
+        );
     }
 }

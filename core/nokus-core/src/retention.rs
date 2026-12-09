@@ -99,6 +99,10 @@ pub fn deadline_for(end: Date) -> Date {
 ///   für Akten, Klassenbücher und Kurshefte der Schule. Für private Geräte der Lehrkräfte: löschen,
 ///   sobald die Unterrichtung nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten
 ///   Schuljahres“ (Nr. 2 der Richtlinie vom 1. Juli 1997, MBlSchul 1997 S. 65): plus ein Jahr.
+/// - Mecklenburg-Vorpommern: „unwiderruflich zu löschen, wenn ihre Kenntnis für die
+///   Aufgabenerfüllung nicht mehr erforderlich ist“ (§ 6 Abs. 6 SchulDSVO M-V); die 15 Jahre für
+///   Notenbücher und Notenlisten (§ 5 Abs. 1 Nr. 2) gelten für die Akten der Schule. Auslegung:
+///   plus ein Jahr.
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
@@ -111,7 +115,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -176,6 +180,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "HB" => (
             "§ 4 Abs. 2 BremSchulDSG",
             "Auf privaten Geräten hast du sicherzustellen, dass die Daten „spätestens nach dem Ende des jeweils nächsten Schuljahres gelöscht werden“ (§ 4 Abs. 2 Satz 2 BremSchulDSG). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+        ),
+        "MV" => (
+            "§ 6 Abs. 6 SchulDSVO M-V",
+            "Personenbezogene Daten sind „unwiderruflich zu löschen, wenn ihre Kenntnis für die Aufgabenerfüllung nicht mehr erforderlich ist“ (§ 6 Abs. 6 SchulDSVO M-V). Die 15 Jahre für Notenbücher und Notenlisten (§ 5 Abs. 1 Nr. 2) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Liste zu den Notenlisten der Schule gehört. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -545,6 +553,13 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("HB").0, "§ 4 Abs. 2 BremSchulDSG");
+        // Mecklenburg-Vorpommern: löschen, wenn nicht mehr erforderlich (§ 6 Abs. 6 SchulDSVO
+        // M-V); Auslegung plus ein Jahr
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "MV"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("MV").0, "§ 6 Abs. 6 SchulDSVO M-V");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

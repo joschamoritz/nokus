@@ -1051,6 +1051,16 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "zeugnisvo-3-3", summary: "Grundlage sind Beobachtungen im Unterricht und mündliche, schriftliche und praktische Leistungskontrollen; ein festes Verhältnis gibt es nicht, die Grundsätze stehen im Gesamtkonzept der Schule (§ 4 Abs. 1 GymVO). Der Anteil ist nicht gesperrt.")
                             }
                         }
+                    } else if land == "MV" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "apvo-22-1", summary: "In der Qualifikationsphase gehen Klausuren in der Regel mit 50 Prozent ein, im Grundkurs mit nur einer Klausur in der Regel mit 40 Prozent. Der Anteil ist nicht gesperrt.")
+                            } else if model.course.label.hasPrefix("10") {
+                                NormHint(land: land, normId: "apvo-21-4", summary: "In der Einführungsphase hängt der Klausuranteil von der Zahl der Klausuren im Schuljahr ab: drei oder mehr 50 Prozent, zwei 40 Prozent, eine ein Drittel. Der Anteil ist nicht gesperrt.")
+                            } else {
+                                NormHint(land: land, normId: "leistbewvo-14-5", summary: "In den Jahrgangsstufen 7 bis 9 gehen Klassenarbeiten in Deutsch, Mathematik und den Fremdsprachen mit 50 Prozent ein, in den übrigen Fächern mit einem Drittel.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

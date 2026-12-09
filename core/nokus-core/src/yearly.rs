@@ -157,8 +157,24 @@ impl Store {
             || land == "BB"
             || land == "BE"
             || land == "HB"
+            || land == "MV"
             || hh_whole;
-        let (norm_title, norm_text) = if land == "HB" {
+        let (norm_title, norm_text) = if land == "MV" && ef {
+            // Mecklenburg-Vorpommern, Einführungsphase (Jg. 10, Noten): Anteil der Klausuren nach
+            // ihrer Zahl „im Schuljahr“ (§ 21 Abs. 4 APVO M-V), Gesamtnoten aus dem dezimalen
+            // Notendurchschnitt (§ 15 Abs. 1)
+            (
+                "Mecklenburg-Vorpommern · § 15 Abs. 1, § 21 Abs. 4 APVO M-V".to_string(),
+                "„Werden im Schuljahr in einem Unterrichtsfach mindestens drei Klausuren oder komplexe Leistungen eingebracht, gehen diese mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Bei zwei Klausuren oder komplexen Leistungen in einem Unterrichtsfach beträgt der Anteil 40 Prozent der Gesamtbewertung.“ (§ 21 Abs. 4 APVO M-V) „Gesamtnoten ergeben sich aus den dezimal ermittelten Notendurchschnitten.“ (§ 15 Abs. 1) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; den Anteil der Klausuren stellst du dort nach ihrer Zahl ein.".to_string(),
+            )
+        } else if land == "MV" {
+            // Mecklenburg-Vorpommern: Schuljahreszeugnis über alle Leistungen des Schuljahres
+            // (§ 14 Abs. 1 LeistBewVO M-V); Rundung nach § 14 Abs. 11
+            (
+                "Mecklenburg-Vorpommern · § 14 Abs. 1 und 11 LeistBewVO M-V".to_string(),
+                "„Das Halbjahreszeugnis enthält das Ergebnis der bis dahin erreichten Leistungsbewertung. Das Schuljahreszeugnis enthält die abschließende Leistungsbewertung aller Leistungen des Schuljahres.“ (§ 14 Abs. 1 LeistBewVO M-V) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. Gesamtnoten werden aus dem dezimalen Durchschnitt gebildet; bei einer Fünf nach dem Komma darfst du „unter Berücksichtigung der Lernentwicklung“ abrunden (§ 14 Abs. 11).".to_string(),
+            )
+        } else if land == "HB" {
             // Bremen: Zeugnis am Ende des Schuljahres über das abgelaufene Schuljahr (§ 8 Abs. 1
             // Zeugnisverordnung); Versetzung aufgrund der im gesamten Schuljahr erbrachten
             // Leistungen (§ 10 Abs. 1 GymVO). Die Einführungsphase hat halbjährliche Zeugnisse
@@ -899,6 +915,34 @@ mod tests {
             let e = s.create_course(y.id, label, "", "", "").unwrap();
             assert!(!s.year_overview(e.id, today).unwrap().applicable, "{label}");
         }
+    }
+
+    #[test]
+    fn mecklenburg_vorpommern_ganzes_schuljahr_bis_zur_einfuehrungsphase() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("mv.db"), &[17; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "MV",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        let c = s.create_course(y.id, "8b Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 14 Abs. 1 und 11 LeistBewVO M-V"));
+        // Einführungsphase mit Noten: Klausuranteil nach Zahl im Schuljahr (§ 21 Abs. 4 APVO M-V)
+        let e = s.create_course(y.id, "10 Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(e.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 21 Abs. 4 APVO M-V"));
+        // Qualifikationsphase mit Punkten: keine Jahresnote
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        assert!(!s.year_overview(q.id, today).unwrap().applicable);
     }
 
     #[test]

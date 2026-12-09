@@ -44,12 +44,14 @@ pub fn next_label(label: &str) -> String {
 /// Hamburg (§ 17 Abs. 1 HmbSG, Studienstufe 11/12): ebenso.
 /// Bremen (Gymnasium achtjährig, § 20 Abs. 3 und 4 BremSchulG: Einführungsphase 10,
 /// Qualifikationsphase 11/12): ebenso.
+/// Mecklenburg-Vorpommern (§ 21 Abs. 1 SchulG M-V: Einführungsphase 10, Qualifikationsphase
+/// 11/12): ebenso.
 pub fn next_label_for(label: &str, land: &str) -> String {
     let bw = crate::laender::code(land) == "BW";
     let he = crate::laender::code(land) == "HE";
     let sn = matches!(
         crate::laender::code(land).as_str(),
-        "SN" | "TH" | "BB" | "BE" | "HH" | "HB"
+        "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV"
     );
     let ni = matches!(
         crate::laender::code(land).as_str(),
@@ -331,6 +333,8 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch", "HH"), "12 Deutsch");
         assert_eq!(next_label_for("9a Deutsch", "HB"), "10a Deutsch");
         assert_eq!(next_label_for("10a Deutsch", "HB"), "11a Deutsch");
+        assert_eq!(next_label_for("10a Deutsch", "MV"), "11a Deutsch");
+        assert_eq!(next_label_for("12 Deutsch LK", "MV"), "12 Deutsch LK");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
     }

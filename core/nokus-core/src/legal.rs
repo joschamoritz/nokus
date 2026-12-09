@@ -69,6 +69,10 @@ const DATA_BE: &str = include_str!("../data/legal_be.json");
 /// wörtlich geprüft am 09.12.2026 (`10 Recherche/Rechtsregeln Hamburg.md`).
 const DATA_HH: &str = include_str!("../data/legal_hh.json");
 const DATA_HB: &str = include_str!("../data/legal_hb.json");
+/// Mecklenburg-Vorpommern (Gymnasium: SchulG M-V, VersVO, LeistBewVO M-V, APVO M-V,
+/// SchulDSVO M-V), wörtlich geprüft am 09.12.2026
+/// (`10 Recherche/Rechtsregeln Mecklenburg-Vorpommern.md`).
+const DATA_MV: &str = include_str!("../data/legal_mv.json");
 
 /// Alle Rechtsgrundlagen (NRW).
 pub fn legal_basis() -> LegalBasis {
@@ -92,6 +96,7 @@ pub fn legal_basis_for(land: &str) -> Option<LegalBasis> {
         "BE" => Some(serde_json::from_str(DATA_BE).expect("legal_be.json ist gültig (Test)")),
         "HH" => Some(serde_json::from_str(DATA_HH).expect("legal_hh.json ist gültig (Test)")),
         "HB" => Some(serde_json::from_str(DATA_HB).expect("legal_hb.json ist gültig (Test)")),
+        "MV" => Some(serde_json::from_str(DATA_MV).expect("legal_mv.json ist gültig (Test)")),
         _ => None,
     }
 }
@@ -356,6 +361,35 @@ mod tests {
     }
 
     #[test]
+    fn mecklenburg_vorpommern_gymnasium() {
+        let b = legal_basis_for("MV").unwrap();
+        assert!(b.note.contains("Gymnasien in Mecklenburg-Vorpommern"));
+        let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
+        // Kennungen, auf die die Apps verweisen
+        for id in [
+            "leistbewvo-14-5",
+            "leistbewvo-14-1",
+            "versvo-3",
+            "versvo-10-1",
+            "apvo-15",
+            "apvo-21-4",
+            "apvo-22-1",
+            "schuldsvo-7",
+            "schuldsvo-anl2",
+            "schuldsvo-6-6",
+        ] {
+            assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
+        }
+        assert!(norms
+            .iter()
+            .all(|n| !n.text.is_empty() && !n.source.is_empty() && !n.in_app.is_empty()));
+        let mut ids: Vec<&str> = norms.iter().map(|n| n.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), norms.len());
+    }
+
+    #[test]
     fn bremen_gymnasium() {
         let b = legal_basis_for("HB").unwrap();
         assert!(b.note.contains("Gymnasien in Bremen"));
@@ -453,7 +487,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), norms.len());
         assert_eq!(legal_basis_for("NRW"), Some(legal_basis()));
-        assert!(legal_basis_for("MV").is_none());
+        assert!(legal_basis_for("ST").is_none());
         // Jedes geprüfte Land hat seine Rechtsgrundlagen
         for l in crate::laender::LEGAL_CHECKED {
             assert!(legal_basis_for(l).is_some(), "{l}");
