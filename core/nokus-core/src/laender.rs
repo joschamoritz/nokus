@@ -875,6 +875,29 @@ mod tests {
                 );
             }
         }
+        // Alle hinterlegten Schuljahre: Weihnachtsferien vorhanden, keine Überschneidungen
+        for y in 2026..=2029 {
+            let (s, e) = (
+                Date::from_calendar_date(y, Month::August, 1).unwrap(),
+                Date::from_calendar_date(y + 1, Month::July, 31).unwrap(),
+            );
+            for (c, _) in LAENDER {
+                let h = holidays(c, s, e).unwrap_or_else(|| panic!("{c} {y} ohne Ferien"));
+                assert!(
+                    h.iter()
+                        .any(|x| x.start.month() == Month::December && x.start.year() == y),
+                    "{c} {y} Weihnachten"
+                );
+                for w in h.windows(2) {
+                    assert!(
+                        w[0].end < w[1].start,
+                        "{c} {y}: {} / {}",
+                        w[0].label,
+                        w[1].label
+                    );
+                }
+            }
+        }
         // TH 2029/30: Ministeriumsseite bildung.thueringen.de, abgerufen 09.12.2026
         let th29 = holidays("TH", date!(2029 - 08 - 01), date!(2030 - 07 - 31)).unwrap();
         assert!(th29.iter().any(|h| h.label == "Herbstferien"

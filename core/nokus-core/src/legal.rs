@@ -247,6 +247,7 @@ mod tests {
             "erlass-3-4-5",
             "gosvo-25-2",
             "gosvo-26-1",
+            "gosvo-26-2",
             "schulwdsg-5-1",
         ] {
             assert!(norms.iter().any(|n| n.id == id), "{id} fehlt");
@@ -459,6 +460,7 @@ mod tests {
         // Kennungen, auf die die Apps verweisen
         for id in [
             "seki-3-8",
+            "vogo-18-1",
             "seki-20-4",
             "vogo-15-4",
             "schulg-64-2",
@@ -507,6 +509,7 @@ mod tests {
         let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
         for id in [
             "eb-weschvo-2-7",
+            "absz-3-4",
             "eb-weschvo-2-8",
             "vogo-7-3",
             "pdvlk-1-1",

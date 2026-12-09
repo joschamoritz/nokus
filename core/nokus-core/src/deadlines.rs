@@ -587,11 +587,16 @@ impl Store {
                     } else if th {
                         // § 18 Abs. 1 ThürSchulO: „möglichst frühzeitig“ schriftlich, keine feste
                         // Frist; ein Versäumnis begründet kein Recht auf Versetzung (Satz 2)
+                        // in der Einführungsphase gilt die Versetzungsregel über § 81 Abs. 1
                         item(
                             DeadlineKind::Mahnung,
                             fh,
                             today,
-                            "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)",
+                            if ef {
+                                "§ 18 Abs. 1, § 81 Abs. 1 ThürSchulO (möglichst frühzeitig)"
+                            } else {
+                                "§ 18 Abs. 1 ThürSchulO (möglichst frühzeitig)"
+                            },
                         )
                     } else if by {
                         // Art. 75 Abs. 1 BayEUG: „möglichst frühzeitig“ in Textform – keine feste

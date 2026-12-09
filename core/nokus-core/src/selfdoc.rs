@@ -936,7 +936,7 @@ impl Store {
         } else if be {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 64 Abs. 2 Satz 5 SchulG)"
         } else if th {
-            "8. Technische und organisatorische Maßnahmen (Art. 24 und 32 DSGVO, § 136 Abs. 5 und 6 ThürSchulO)"
+            "8. Technische und organisatorische Maßnahmen (Art. 24 und 32 DSGVO, § 136 Abs. 6 ThürSchulO)"
         } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
         } else {

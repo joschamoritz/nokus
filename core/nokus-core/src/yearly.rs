@@ -167,7 +167,7 @@ impl Store {
             // Notendurchschnitt (§ 15 Abs. 1)
             (
                 "Mecklenburg-Vorpommern · § 15 Abs. 1, § 21 Abs. 4 APVO M-V".to_string(),
-                "„Werden im Schuljahr in einem Unterrichtsfach mindestens drei Klausuren oder komplexe Leistungen eingebracht, gehen diese mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Bei zwei Klausuren oder komplexen Leistungen in einem Unterrichtsfach beträgt der Anteil 40 Prozent der Gesamtbewertung.“ (§ 21 Abs. 4 APVO M-V) „Gesamtnoten ergeben sich aus den dezimal ermittelten Notendurchschnitten.“ (§ 15 Abs. 1) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; den Anteil der Klausuren stellst du dort nach ihrer Zahl ein.".to_string(),
+                "„Werden im Schuljahr in einem Unterrichtsfach mindestens drei Klausuren oder komplexe Leistungen eingebracht, gehen diese mit einem Anteil von 50 Prozent in die Gesamtbewertung ein. Bei zwei Klausuren oder komplexen Leistungen in einem Unterrichtsfach beträgt der Anteil 40 Prozent der Gesamtbewertung.“ Bei einer Klausur ist es ein Drittel (§ 21 Abs. 4 APVO M-V). Gesamtnoten werden aus den dezimalen Durchschnitten gebildet (§ 15 Abs. 1). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; den Anteil der Klausuren stellst du dort nach ihrer Zahl ein.".to_string(),
             )
         } else if land == "MV" {
             // Mecklenburg-Vorpommern: Schuljahreszeugnis über alle Leistungen des Schuljahres
@@ -237,7 +237,7 @@ impl Store {
             // Einführungsphase (Klasse 10), Punkte erst in der Qualifikationsphase (§ 74 Abs. 1)
             (
                 "Thüringen · § 48 Abs. 2 ThürSchulG, § 60 Abs. 3 ThürSchulO".to_string(),
-                "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres in den einzelnen Fächern und Lernbereichen erbrachten Leistungen werden nach folgenden sechs Notenstufen bewertet“ (§ 48 Abs. 2 ThürSchulG); „Zwischennoten werden nicht erteilt.“ Die Zeugnisnoten werden „aufgrund der Einzelnoten für schriftliche, mündliche und praktische Leistungsnachweise in pädagogischer Verantwortung festgesetzt“ (§ 60 Abs. 3 ThürSchulO). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; Art, Zahl und Gewichtung der Leistungsnachweise legt die Fachkonferenz fest (§ 58 Abs. 1 ThürSchulO).".to_string(),
+                "Bewertet werden „die gesamten während eines Schuljahres … erbrachten Leistungen“, und „Zwischennoten werden nicht erteilt.“ (§ 48 Abs. 2 ThürSchulG) Die Zeugnisnoten werden „aufgrund der Einzelnoten für schriftliche, mündliche und praktische Leistungsnachweise in pädagogischer Verantwortung festgesetzt“ (§ 60 Abs. 3 ThürSchulO). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; Art, Zahl und Gewichtung der Leistungsnachweise legt die Fachkonferenz fest (§ 58 Abs. 1 ThürSchulO).".to_string(),
             )
         } else if land == "SH" && ef {
             // Schleswig-Holstein, Einführungsphase: Ganzjahresnote (§ 11 Abs. 1 OAPVO)
@@ -253,11 +253,11 @@ impl Store {
                 "„Das Zeugnis am Ende des Schuljahres wird unter Berücksichtigung der Leistungen des gesamten Schuljahres erteilt, soweit nicht in den Schulart- oder Prüfungsverordnungen hierzu abweichende Regelungen getroffen werden.“ (§ 1 Abs. 2 ZVO) Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres. „Zwischennoten sind nicht zulässig.“ (§ 4 Abs. 2 ZVO) Ins Zeugnis gehört eine ganze Note.".to_string(),
             )
         } else if land == "SN" {
-            // Sachsen: Note über „die gesamten während eines Schuljahres“ erbrachten Leistungen;
+            // Sachsen: Note über „die gesamten während eines Schuljahres“ erbrachten Leistungen (§ 25 Abs. 1);
             // in Kl. 5–9 ist die Halbjahresinformation nur eine Mitteilung an die Eltern.
             (
                 "Sachsen · § 25 Abs. 1, § 32 Abs. 4 SOGYA".to_string(),
-                "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres in den einzelnen Fächern erbrachten Leistungen werden in den Klassenstufen 5 bis 10 mit folgenden Noten bewertet: …“ (§ 25 Abs. 1 SOGYA) Jahreszeugnisse „enthalten Noten über die Leistungen in den einzelnen Fächern … während des ganzen Schuljahres“ (§ 32 Abs. 4 SOGYA). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Gewichtung hat die Fachkonferenz beschlossen und du hast sie zu Beginn bekanntgegeben (§ 24 Abs. 6 SOGYA).".to_string(),
+                "„Die einzelnen schriftlichen, mündlichen und praktischen Leistungsnachweise sowie die gesamten während eines Schuljahres in den einzelnen Fächern erbrachten Leistungen werden in den Klassenstufen 5 bis 10 mit folgenden Noten bewertet: …“ (§ 25 Abs. 1 SOGYA) Jahreszeugnisse dokumentieren den „erreichten Entwicklungs- und Leistungsstand am Ende eines Schuljahres“ (§ 32 Abs. 4 SOGYA). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; die Gewichtung hat die Fachkonferenz beschlossen und du hast sie zu Beginn bekanntgegeben (§ 24 Abs. 6 SOGYA).".to_string(),
             )
         } else if land == "BW" {
             // Baden-Württemberg: Jahreszeugnis über die Leistungen „während des ganzen

@@ -10,7 +10,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20291022
 DTEND;VALUE=DATE:20291103
 SUMMARY:Herbstferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-2@nokus
@@ -18,7 +18,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20291222
 DTEND;VALUE=DATE:20300105
 SUMMARY:Weihnachtsferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-3@nokus
@@ -26,7 +26,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20300218
 DTEND;VALUE=DATE:20300302
 SUMMARY:Winterferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-4@nokus
@@ -34,7 +34,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20300419
 DTEND;VALUE=DATE:20300427
 SUMMARY:Osterferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-5@nokus
@@ -42,7 +42,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20300531
 DTEND;VALUE=DATE:20300601
 SUMMARY:Unterrichtsfreier Tag
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-6@nokus
@@ -50,7 +50,7 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20300608
 DTEND;VALUE=DATE:20300612
 SUMMARY:Pfingstferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 BEGIN:VEVENT
 UID:ferien-sn-2029-30-7@nokus
@@ -58,6 +58,6 @@ DTSTAMP:20261207T000000Z
 DTSTART;VALUE=DATE:20300713
 DTEND;VALUE=DATE:20300824
 SUMMARY:Sommerferien
-DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de) und VwV Bedarf und Schuljahresablauf 2026/2027
+DESCRIPTION:Quelle: Sächsisches Staatsministerium für Kultus\, Ferientermine (schule.sachsen.de)
 END:VEVENT
 END:VCALENDAR
