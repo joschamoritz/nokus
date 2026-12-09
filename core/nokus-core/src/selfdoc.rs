@@ -1086,11 +1086,13 @@ impl Store {
             }
             s
         } else if sn {
-            let mut s = section("9. Löschfristen (VwV Schuldatenschutz III.3, V.4 d)");
-            s.paragraphs.push("Personenbezogene Daten sind zu löschen, „sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt werden“ (VwV Schuldatenschutz III.3). Eine feste Frist für die Unterlagen der Lehrkraft nennt Sachsen nicht; die Aufbewahrungsfristen der VwV AusSchul (Notenbücher zehn Jahre) gelten für die Akten der Schule. Die Daten werden deshalb ein Jahr nach dem Ende des Schuljahres gelöscht, in dem die Person zuletzt einer eigenen Lerngruppe angehörte; Sicherungsdateien und Exporte eingeschlossen. Ob die Notenliste zu den Schulakten gehört, klärt die Schulleitung.".into());
+            let mut s = section(
+                "9. Löschfristen (VwV Schuldatenschutz III.3, V.4 d, Anlage 4 Nr. 2 Buchst. b)",
+            );
+            s.paragraphs.push("Personenbezogene Daten sind zu löschen, „sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt werden“ (VwV Schuldatenschutz III.3). Nach der Erklärung zum Datenschutz in der Schule (Anlage 4 Nr. 2 Buchst. b) werden die Daten auf privaten Geräten „grundsätzlich spätestens am letzten Tag des jeweiligen Schuljahres“ gelöscht; Sicherungsdateien und Exporte eingeschlossen. Die Frist läuft je Schuljahr: Die Lerngruppen eines Schuljahres werden mit allen Einträgen gelöscht, auch wenn die Lehrkraft die Personen im folgenden Schuljahr weiter unterrichtet. Über das Schuljahresende hinaus werden Daten nur verarbeitet, wenn zwingende Gründe es erfordern (zum Beispiel Wiederholung einer Prüfung). Die Aufbewahrungsfristen der VwV AusSchul (Notenbücher zehn Jahre) gelten für die Akten der Schule.".into());
             if let Some(y) = &year {
                 s.paragraphs.push(format!(
-                    "Für Personen, die nur in diesem Schuljahr unterrichtet werden, also spätestens am {}.",
+                    "Die Daten dieses Schuljahres werden also spätestens am {} gelöscht.",
                     de(crate::retention::deadline_for_land(y.end, "SN"))
                 ));
             }

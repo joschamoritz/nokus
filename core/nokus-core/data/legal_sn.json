@@ -138,7 +138,14 @@
           "title": "VwV Schuldatenschutz III.3 und V.4 d",
           "source": "VwV Schuldatenschutz vom 11. Juli 2018",
           "text": "„Personenbezogene Daten sind zu löschen, sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt werden.“ (III.3 Satz 1) „Bei einer Speicherung von personenbezogenen Daten auf mobilen Datenträgern sind die Daten durch eine Formatierung des Datenträgers zu löschen, sobald sie nicht mehr benötigt werden; …“ (V.4 d)",
-          "in_app": "Eine feste Frist für die Unterlagen der Lehrkraft gibt es nicht; die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
+          "in_app": "Die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. Für deine Daten auf privaten Geräten gilt die Frist aus Anlage 4 (nächster Eintrag)."
+        },
+        {
+          "id": "vwv-sds-anlage-4-2-b",
+          "title": "VwV Schuldatenschutz, Anlage 4 Nr. 2 Buchst. b",
+          "source": "VwV Schuldatenschutz vom 11. Juli 2018, Anlage 4 (Erklärung zum Datenschutz in der Schule)",
+          "text": "„Personenbezogene Daten von Schülern und Personensorgeberechtigten werde ich unverzüglich löschen, wenn ich sie zur Erfüllung meiner Aufgaben nicht mehr benötige. Die personenbezogenen Daten lösche ich grundsätzlich spätestens am letzten Tag des jeweiligen Schuljahres. Ich darf die genannten personenbezogenen Daten nur dann über das Schuljahresende hinaus verarbeiten, wenn zwingende Gründe dies erfordern (zum Beispiel Wiederholung einer Prüfung, Dehnung einer Klassenstufe).“",
+          "in_app": "Ans Löschen erinnert NoKuS am letzten Tag jedes Schuljahres, und zwar je Schuljahr: Die Lerngruppen dieses Schuljahres werden mit allen Einträgen fällig, auch wenn du die Personen im nächsten Schuljahr weiter unterrichtest. Brauchst du Daten aus zwingenden Gründen länger, sichere sie vorher und kläre das mit der Schulleitung."
         }
       ]
     }

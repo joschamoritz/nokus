@@ -77,10 +77,10 @@ pub fn deadline_for(end: Date) -> Date {
 ///   regelt die Aufbewahrung der Schulunterlagen (fünf Jahre nach dem Ausscheiden); für die
 ///   Notizen der Lehrkraft gilt die Erforderlichkeit (§ 5 Abs. 1 SchulwDSG). NoKuS rechnet wie
 ///   Hessen und Rheinland-Pfalz mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
-/// - Sachsen: löschen, „sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt
-///   werden“ (VwV Schuldatenschutz III.3), auf privaten mobilen Datenträgern ebenso (V.4 d).
-///   Die zehn Jahre für Notenbücher (VwV AusSchul, Anlage) gelten für die Akten der Schule.
-///   NoKuS rechnet wie im Saarland mit dem Ende des Schuljahres plus ein Jahr (Auslegung).
+/// - Sachsen: Auf privaten Geräten lösche die Lehrkraft die Daten „grundsätzlich spätestens am
+///   letzten Tag des jeweiligen Schuljahres“ (VwV Schuldatenschutz, Anlage 4 Nr. 2 Buchst. b;
+///   dazu III.3 und V.4 d). Frist ist das Ende des Schuljahres selbst, und zwar je Schuljahr der
+///   Daten, nicht je Person (siehe `per_year`; Nutzerentscheidung 09.12.2026).
 /// - Schleswig-Holstein: Notizen der Lehrkraft zur Leistungsbewertung sind „noch für zwei Jahre
 ///   nach Ablauf des Schuljahres“ aufzubewahren, in dem die Leistung bewertet wurde (§ 15 Abs. 2
 ///   SchulDSVO), danach zu löschen (§ 15 Abs. 1). Ende des Schuljahres plus zwei Jahre.
@@ -112,7 +112,7 @@ pub fn deadline_for(end: Date) -> Date {
 /// - sonst (NRW und noch nicht geprüfte Länder): 31.12. des Folgejahres (§ 9 Abs. 2 VO-DV I).
 pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
-        "NI" | "HH" => end,
+        "NI" | "HH" | "SN" => end,
         "BY" => {
             // der nächste 30. September nach dem Ende des Schuljahres; ist in NoKuS ein Ende im
             // September eingetragen, zählt der 30.09. desselben Jahres, solange er noch folgt
@@ -124,7 +124,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HB" | "MV" | "ST" => {
+        "BW" | "HE" | "RP" | "SL" | "TH" | "BB" | "BE" | "HB" | "MV" | "ST" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -163,8 +163,8 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
             "Gespeichert werden darf nur, was du noch brauchst (§ 5 Abs. 1 SchulwDSG). Eine eigene Frist für die Unterlagen der Lehrkraft gibt es im Saarland nicht; die fünf Jahre in § 9 SchulwDSG gelten für die Akten der Schule. Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Kläre mit deiner Schulleitung, ob deine Notenliste zu den Schulakten gehört. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "SN" => (
-            "VwV Schuldatenschutz III.3, V.4 d",
-            "Gelöscht wird, sobald du die Daten nicht mehr brauchst (VwV Schuldatenschutz III.3 und V.4 d). Eine feste Frist für die Unterlagen der Lehrkraft gibt es in Sachsen nicht; die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
+            "VwV Schuldatenschutz, Anlage 4 Nr. 2 b",
+            "Mit der Erklärung nach Anlage 4 verpflichtest du dich, die Daten auf privaten Geräten „grundsätzlich spätestens am letzten Tag des jeweiligen Schuljahres“ zu löschen; länger nur, wenn zwingende Gründe es erfordern, etwa die Wiederholung einer Prüfung (VwV Schuldatenschutz, Anlage 4 Nr. 2 Buchst. b). Die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. Die Frist gilt je Schuljahr: Am letzten Tag eines Schuljahres löscht NoKuS dessen Lerngruppen mit allen Einträgen, auch wenn du die Personen im nächsten Schuljahr weiter unterrichtest.",
         ),
         "SH" => (
             "§ 15 Abs. 1 und 2 SchulDSVO",
@@ -214,7 +214,7 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
 /// NoKuS die Lerngruppen eines fälligen Schuljahres samt Mitgliedschaften, auch wenn die Personen
 /// in einem späteren Schuljahr weiter bei dir sind.
 fn per_year(land: &str) -> bool {
-    crate::laender::code(land) == "HE"
+    matches!(crate::laender::code(land).as_str(), "HE" | "SN")
 }
 
 /// Person und (Ende, Kennung) ihres letzten Schuljahres.
@@ -584,12 +584,15 @@ mod tests {
             date!(2028 - 07 - 31)
         );
         assert_eq!(rule_for_land("SL").0, "§ 5 Abs. 1 SchulwDSG");
-        // Sachsen: Erforderlichkeit (VwV Schuldatenschutz III.3), Auslegung wie SL
+        // Sachsen: spätestens am letzten Tag des jeweiligen Schuljahres (Anlage 4 Nr. 2 b)
         assert_eq!(
             deadline_for_land(date!(2027 - 07 - 31), "SN"),
-            date!(2028 - 07 - 31)
+            date!(2027 - 07 - 31)
         );
-        assert_eq!(rule_for_land("SN").0, "VwV Schuldatenschutz III.3, V.4 d");
+        assert_eq!(
+            rule_for_land("SN").0,
+            "VwV Schuldatenschutz, Anlage 4 Nr. 2 b"
+        );
         // Schleswig-Holstein: zwei Jahre nach Ablauf des Schuljahres (§ 15 Abs. 2 SchulDSVO)
         assert_eq!(
             deadline_for_land(date!(2027 - 07 - 31), "SH"),
@@ -774,6 +777,46 @@ mod tests {
         assert_eq!(n(&s, "person"), 1);
         assert_eq!(s.courses(y.id).unwrap().len(), 1);
         assert_eq!(n(&s, "membership"), 1);
+    }
+
+    #[test]
+    fn sachsen_loescht_am_letzten_tag_je_schuljahr() {
+        let (_d, mut s) = demo();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'SN'", [])
+            .unwrap();
+        let old_year = s.school_years().unwrap()[0].clone();
+        let old_course = s.courses(old_year.id).unwrap()[0].id;
+        let keep = s.members(old_course, date!(2026 - 11 - 30)).unwrap()[0].person_id;
+        let y = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "SN",
+            )
+            .unwrap();
+        let c = s.create_course(y.id, "11a Deutsch", "", "", "").unwrap();
+        s.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, '2027-08-15', 'test')",
+                params![uuid::Uuid::now_v7().to_string(), keep.to_string(), c.id.to_string()],
+            )
+            .unwrap();
+        // am Tag vor dem Ende noch nicht fällig, am letzten Tag des Schuljahres schon
+        let before = s
+            .retention_overview(old_year.end - Duration::days(1))
+            .unwrap();
+        assert!(!before[0].due);
+        let g = s.retention_overview(old_year.end).unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].persons, g[0].due), (101, true));
+        assert_eq!((g[1].persons, g[1].due), (1, false));
+        let r = s.delete_due_data(old_year.end).unwrap();
+        // alle Lerngruppen des alten Schuljahres weg, auch mit der bleibenden Person
+        assert_eq!((r.persons, r.courses, r.school_years), (100, 5, 1));
+        assert_eq!(n(&s, "person"), 1);
+        assert_eq!(s.courses(y.id).unwrap().len(), 1);
     }
 
     #[test]
