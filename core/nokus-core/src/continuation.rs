@@ -93,6 +93,39 @@ pub fn next_label_for(label: &str, land: &str) -> String {
     words.join(" ")
 }
 
+/// Letztes Schuljahr vor dem Abitur außerhalb NRW (NRW bleibt unverändert): Hessen Q3/Q4,
+/// Bayern Q13, Baden-Württemberg J2, Jahrgangsstufe 13 in den G9-Ländern und
+/// Baden-Württemberg, Jahrgangsstufe 12 in den G8-Ländern. Solche Lerngruppen bietet die
+/// Fortführung nicht an (vorher erschien „12 → 12“).
+pub fn is_final_year(label: &str, land: &str) -> bool {
+    let code = crate::laender::code(land);
+    let g8 = matches!(
+        code.as_str(),
+        "SN" | "TH" | "BB" | "BE" | "HH" | "HB" | "MV" | "ST"
+    );
+    let g9 = matches!(
+        code.as_str(),
+        "NI" | "BY" | "HE" | "RP" | "SL" | "SH" | "BW"
+    );
+    let Some(first) = label.split_whitespace().next() else {
+        return false;
+    };
+    let up = first.to_ascii_uppercase();
+    match up.as_str() {
+        "Q3" | "Q4" => code == "HE",
+        "Q13" => code == "BY",
+        "J2" => code == "BW",
+        _ => {
+            let digits: String = up.chars().take_while(|c| c.is_ascii_digit()).collect();
+            match digits.parse::<u32>() {
+                Ok(13) => g9,
+                Ok(12) => g8,
+                _ => false,
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContinuationCandidate {
     pub course: Uuid,
@@ -124,6 +157,10 @@ impl Store {
         };
         let mut out = Vec::new();
         for c in self.courses(prev.id)? {
+            // Abiturjahrgang: kein Folgejahr
+            if is_final_year(&c.label, &prev.land) {
+                continue;
+            }
             let members = self.members(c.id, prev.end)?.len() as u32;
             let continued_to = match self.setting(&continued_key(c.id))? {
                 Some(id) => self
@@ -341,6 +378,25 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch eA", "ST"), "12 Deutsch eA");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
+        // Abiturjahrgänge: keine Fortführung (außer NRW, dort unverändert)
+        for (label, land) in [
+            ("12 Deutsch LK", "SN"),
+            ("12 Deutsch eA", "TH"),
+            ("13 Deutsch eA", "NI"),
+            ("Q13 Deutsch", "BY"),
+            ("J2 Deutsch", "BW"),
+            ("Q4 Deutsch LK", "HE"),
+        ] {
+            assert!(is_final_year(label, land), "{label} {land}");
+        }
+        for (label, land) in [
+            ("12 Deutsch", "NI"),
+            ("11 Deutsch", "SN"),
+            ("Q2 Deutsch", "NW"),
+            ("AG Theater", "SN"),
+        ] {
+            assert!(!is_final_year(label, land), "{label} {land}");
+        }
     }
 
     fn p(l: &str, f: &str) -> ImportPerson {

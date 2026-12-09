@@ -114,10 +114,13 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
     match crate::laender::code(land).as_str() {
         "NI" | "HH" => end,
         "BY" => {
-            let year = if end.month() as u8 >= 9 {
-                end.year() + 1
-            } else {
+            // der nächste 30. September nach dem Ende des Schuljahres; ist in NoKuS ein Ende im
+            // September eingetragen, zählt der 30.09. desselben Jahres, solange er noch folgt
+            // (vorher sprang die Frist dann ein ganzes Jahr weiter)
+            let year = if (end.month() as u8, end.day()) < (9, 30) {
                 end.year()
+            } else {
+                end.year() + 1
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
@@ -548,6 +551,15 @@ mod tests {
         assert_eq!(
             deadline_for_land(date!(2027 - 07 - 31), "BY"),
             date!(2027 - 09 - 30)
+        );
+        // Ende im September: der 30.09. desselben Jahres, ab dem 30.09. das Folgejahr
+        assert_eq!(
+            deadline_for_land(date!(2027 - 09 - 10), "BY"),
+            date!(2027 - 09 - 30)
+        );
+        assert_eq!(
+            deadline_for_land(date!(2027 - 09 - 30), "BY"),
+            date!(2028 - 09 - 30)
         );
         // Baden-Württemberg: Ende des nächsten Schuljahres
         assert_eq!(
