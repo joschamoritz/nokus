@@ -25,7 +25,7 @@
           "title": "§ 24 Abs. 6 SOGYA",
           "source": "SOGYA vom 30. Mai 2023",
           "text": "„In die Gesamtbewertung in einem Fach fließen folgende Teilbewertungen ein: 1. die Bewertung der in Klassenarbeiten oder Klausuren und Komplexen Leistungen erbrachten Leistungen und 2. die Bewertung der sonstigen Leistungen. Die Fachkonferenz beschließt zum Schuljahresbeginn die Gewichtung der beiden Teilbewertungen. Die Fachlehrkraft hat die Gewichtung der beiden Teilbewertungen und die Anzahl der Klassenarbeiten oder Klausuren und Komplexen Leistungen zu Beginn eines jeden Schuljahres den Schülerinnen und Schülern und bei minderjährigen Schülerinnen und Schülern auch deren Eltern nachweislich bekannt zu geben.“",
-          "in_app": "Die Vorlage teilt in „Schriftlich“ (Klassenarbeiten, Klausuren, Komplexe Leistungen) und „Sonstige“, vorgeschlagen 50 : 50 und nicht gesperrt. Trag die Gewichtung ein, die deine Fachkonferenz beschlossen hat."
+          "in_app": "Die Deutsch-Vorlage teilt in „Schriftlich“ (Klassenarbeiten, Klausuren, Komplexe Leistungen) und „Sonstige Mitarbeit“, vorgeschlagen 50 : 50 und nicht gesperrt. Die Geschichte-Vorlage hat nur „Sonstige Mitarbeit“; einen Teil für schriftliche Leistungen legst du bei Bedarf selbst an. Trag die Gewichtung ein, die deine Fachkonferenz beschlossen hat."
         },
         {
           "id": "sogya-25-1",
@@ -84,7 +84,7 @@
           "title": "§ 27 Abs. 3 SOGYA",
           "source": "SOGYA vom 30. Mai 2023",
           "text": "„Die Bewertung einer Komplexen Leistung in den Jahrgangsstufen 11 und 12 fließt in dem Kurshalbjahr in das Kurshalbjahreszeugnis ein, in dem sie bewertet wird. In einem Kurshalbjahr kann je Fach höchstens eine Komplexe Leistung in die Bewertung einfließen.“",
-          "in_app": "Eine Komplexe Leistung trägst du als Leistung unter „Schriftlich“ im Halbjahr ein, in dem du sie bewertest."
+          "in_app": "Eine Komplexe Leistung trägst du als Leistung unter „Klausuren“ im Halbjahr ein, in dem du sie bewertest."
         }
       ]
     },
@@ -124,7 +124,7 @@
           "title": "VwV Schuldatenschutz V.5 a",
           "source": "VwV Schuldatenschutz vom 11. Juli 2018",
           "text": "„Lehrern, welche die in Anlage 4 enthaltene Erklärung zum Datenschutz in der Schule unterzeichnen, ist die Verarbeitung personenbezogener Daten von Schülern und Personensorgeberechtigten mit ihren privaten Datenverarbeitungsgeräten und die Speicherung dieser Daten auf ihren privaten mobilen Datenträgern zur Wahrnehmung ihrer dienstlichen Aufgaben erlaubt.“",
-          "in_app": "Vor der Nutzung auf einem privaten Gerät unterschreibst du die Erklärung nach Anlage 4 und gibst sie der Schulleitung. Die Selbstauskunft von NoKuS ersetzt sie nicht."
+          "in_app": "Vor der Nutzung auf einem privaten Gerät unterschreibst du die Erklärung nach Anlage 4 und gibst sie der Schulleitung. Die Selbstdokumentation von NoKuS ersetzt sie nicht."
         },
         {
           "id": "vwv-sds-3-5-a",
@@ -138,7 +138,7 @@
           "title": "VwV Schuldatenschutz III.3 und V.4 d",
           "source": "VwV Schuldatenschutz vom 11. Juli 2018",
           "text": "„Personenbezogene Daten sind zu löschen, sobald sie zur Erfüllung der Aufgaben der Schule nicht mehr benötigt werden.“ (III.3 Satz 1) „Bei einer Speicherung von personenbezogenen Daten auf mobilen Datenträgern sind die Daten durch eine Formatierung des Datenträgers zu löschen, sobald sie nicht mehr benötigt werden; …“ (V.4 d)",
-          "in_app": "Eine feste Frist für die Unterlagen der Lehrkraft gibt es nicht; die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
+          "in_app": "Eine feste Frist für die Unterlagen der Lehrkraft gibt es nicht; die zehn Jahre für Notenbücher (VwV AusSchul) gelten für die Akten der Schule. Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
         }
       ]
     }

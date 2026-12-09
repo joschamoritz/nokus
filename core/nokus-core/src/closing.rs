@@ -436,7 +436,11 @@ impl Store {
                         last_name: dl.last_name,
                         first_name: dl.first_name,
                         kind: ClosingKind::Vermerk,
-                        detail: format!("Zeugnisvermerk prüfen (steht auf {})", dl.current),
+                        detail: format!(
+                            "{} (steht auf {})",
+                            crate::deadlines::vermerk_label(&dl.norm),
+                            dl.current
+                        ),
                         assessment: None,
                         seen: false,
                     });

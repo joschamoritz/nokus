@@ -47,7 +47,7 @@
           "title": "Erlass Leistungsnachweise Sek I, Nr. 2",
           "source": "Erlass „Leistungsnachweise in der Sekundarstufe I“ vom 4. Juni 2025 – III 3 –",
           "text": "„Bei der summativen Beurteilung der Leistungen der Schülerinnen und Schüler unterscheiden die Fachanforderungen zwei maßgebliche Beurteilungsbereiche: Leistungsnachweise und Unterrichtsbeiträge. … Schriftliche Leistungsüberprüfungen (Tests) sind nicht Bestandteil der Leistungsnachweise, wenn sie sich unmittelbar auf den Unterrichtszusammenhang beziehen und nicht länger als 20 Minuten dauern. Deren Ergebnisse werden im Rahmen der Unterrichtsbeiträge berücksichtigt.“",
-          "in_app": "Ein Verhältnis der beiden Bereiche legt der Erlass nicht fest; die Vorlage ist nicht gesperrt. Kurze Tests trägst du unter den Unterrichtsbeiträgen ein, nicht unter den Leistungsnachweisen."
+          "in_app": "Ein Verhältnis der beiden Bereiche legt der Erlass nicht fest. Die Vorlage der Sek I teilt in „Leistungsnachweise“ und „Unterrichtsbeiträge“, 50 : 50, nicht gesperrt. Kurze Tests trägst du unter den Unterrichtsbeiträgen ein, nicht unter den Leistungsnachweisen."
         },
         {
           "id": "erlass-ln-3g",
@@ -113,7 +113,7 @@
           "title": "§ 11 Abs. 3 OAPVO",
           "source": "OAPVO vom 23. Oktober 2020",
           "text": "„Dazu gehören die Leistungen in den Unterrichtsbeiträgen, die Leistungen in den Klassenarbeiten und die gleichwertigen sonstigen Feststellungen von Schülerleistungen gemäß Absatz 5 und 6, wobei die Unterrichtsbeiträge den Ausschlag geben. Die Lehrkräfte sind verpflichtet, die Schülerinnen und Schüler über Bewertung der Unterrichtsbeiträge und deren Kriterien zu informieren und ihnen rechtzeitig eine Verbesserung bis zum Abschluss des Schulhalbjahres zu ermöglichen.“",
-          "in_app": "Die Vorlagen sind nicht gesperrt. Gib den Unterrichtsbeiträgen in der Oberstufe mehr als die Hälfte des Gewichts."
+          "in_app": "Die Vorlagen schlagen deshalb in der Einführungsphase Leistungsnachweise 40 : Unterrichtsbeiträge 60 vor und in der Qualifikationsphase Klausuren 40 : Unterrichtsbeiträge 60. Sie sind nicht gesperrt."
         },
         {
           "id": "oapvo-3-3",
@@ -181,7 +181,7 @@
           "title": "§ 15 Abs. 1 bis 3 SchulDSVO",
           "source": "SchulDSVO vom 18. Juni 2018",
           "text": "„Haben Lehrkräfte personenbezogene Daten der betroffenen Personen bei sich gespeichert, sind diese Daten zu löschen, sobald sie für die konkrete Aufgabenerfüllung nicht mehr erforderlich sind …“ „Die Aufbewahrung von Notizen im Sinne des § 30 Absatz 10 SchulG, die zur Dokumentation von Leistungsbewertungen in gerichtlichen Verfahren notwendig sein können, ist noch für zwei Jahre nach Ablauf des Schuljahres erforderlich, in dem die Leistung bewertet worden ist.“ Die Lehrkräfte schützen diese Daten durch geeignete Maßnahmen im Sinne von Artikel 32 DSGVO vor dem Zugriff unbefugter Dritter.",
-          "in_app": "NoKuS löscht zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast."
+          "in_app": "Ans Löschen erinnert NoKuS zwei Jahre nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast."
         }
       ]
     }

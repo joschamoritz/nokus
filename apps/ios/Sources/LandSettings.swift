@@ -2,7 +2,7 @@ import SwiftUI
 
 // Bundesland je Schuljahr (20 Konzept/Personenprofil, Startansicht, Bundesländer.md): Feiertage
 // rechnet der Kern für alle Länder, Ferien sind je Land und Schuljahr hinterlegt, Fristen und
-// Rechtsgrundlagen nur für geprüfte Länder (derzeit NRW).
+// Rechtsgrundlagen nur für geprüfte Länder (`laender::LEGAL_CHECKED` im Kern, seit 09.12.2026 alle 16).
 
 extension AppModel {
     /// Alle Bundesländer mit Stand der hinterlegten Daten (ändert keinen Zustand).

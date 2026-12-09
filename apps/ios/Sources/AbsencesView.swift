@@ -156,7 +156,7 @@ struct DeadlinesSection: View {
                          : LandNames.code(land) == "MV"
                          ? "NoKuS erinnert nur. In Mecklenburg-Vorpommern gilt die Versetzung als gefährdet, wenn zu einem Stichtag der Notendurchschnitt in einem Fach 4,5 oder schlechter ist. Die Erziehungsberechtigten werden bis zum 30. April schriftlich unterrichtet und beraten, bei epochalem Unterricht im ersten Halbjahr bis zum 30. November (§ 3 VersVO). Den Notenausgleich prüft NoKuS nicht; in der Qualifikationsphase erinnert NoKuS nicht. Fehlzeiten in deinen Fächern darfst du auf einer erlaubten privaten Anlage führen (Anlage 2 Nr. I Nr. 10 SchulDSVO M-V)."
                          : LandNames.code(land) == "ST"
-                         ? "NoKuS erinnert nur. In Sachsen-Anhalt kommt bei gefährdeter Versetzung ein Hinweis ins Halbjahreszeugnis; tritt die Gefährdung später auf, benachrichtigt die Schule die Erziehungsberechtigten bis spätestens zehn Wochen vor Ausgabe der Jahreszeugnisse schriftlich (§ 13 VersetzVO, Schuljahrgänge 5 bis 9). In der Einführungsphase informierst du bei absehbar nicht ausreichender Note und beteiligst die Erziehungsberechtigten (Nr. 2.3 RdErl. Leistungsbewertung). In der Qualifikationsphase erinnert NoKuS nicht."
+                         ? "NoKuS erinnert nur. In Sachsen-Anhalt kommt bei gefährdeter Versetzung ein Hinweis ins Halbjahreszeugnis; tritt die Gefährdung später auf, benachrichtigt die Schule die Erziehungsberechtigten bis spätestens zehn Wochen vor Ausgabe der Jahreszeugnisse schriftlich (§ 13 VersetzVO, Schuljahrgänge 5 bis 9). In der Einführungsphase kommt der Hinweis ebenfalls ins Halbjahreszeugnis (Nr. 4.1.2 RdErl. Zeugnisse); im 2. Halbjahr informierst du bei absehbar nicht ausreichender Note und beteiligst die Erziehungsberechtigten (Nr. 2.3 RdErl. Leistungsbewertung). In der Qualifikationsphase erinnert NoKuS nicht."
                          : LandNames.code(land) == "TH"
                          ? "NoKuS erinnert nur. In Thüringen wird die Gefährdung im Halbjahreszeugnis vermerkt, in den Klassenstufen 6 bis 10 einschließlich der Einführungsphase (§ 60 Abs. 5 ThürSchulO). Danach unterrichtet die Schule die Eltern „möglichst frühzeitig“ schriftlich (§ 18 Abs. 1). In der Qualifikationsphase gibt es keine Versetzung und keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
@@ -232,7 +232,10 @@ struct DeadlinesSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Image(systemName: i.kind == "mahnung" ? "envelope.badge" : i.kind == "rueckmeldung" ? "bubble.left.and.text.bubble.right" : "doc.text.magnifyingglass")
                     .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
-                Text(i.kind == "mahnung" ? "Mahnung" : i.kind == "rueckmeldung" ? "Quartalsrückmeldung" : "Zeugnisvermerk prüfen").font(.headline)
+                Text(i.kind == "mahnung" ? "Mahnung" : i.kind == "rueckmeldung" ? "Quartalsrückmeldung"
+                     : i.norm.contains("gesonderte Mitteilung") ? "Gesonderte Mitteilung prüfen"
+                     : i.norm.contains("NVO") ? "Hinweis in der Halbjahresinformation prüfen"
+                     : "Zeugnisvermerk prüfen").font(.headline)
                 Text("· \(i.courseLabel) · \(i.lastName), \(i.firstName)")
             }
             Text(detail(i)).font(.subheadline).foregroundStyle(.secondary)

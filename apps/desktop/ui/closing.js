@@ -73,6 +73,16 @@ async function renderOpen() {
     el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")));
 }
 
+/// Beschriftung eines Vermerks wie `deadlines::vermerk_label` im Kern: RP Kl. 9/10 gesonderte
+/// Mitteilung (§ 77 Abs. 1 Satz 2 ÜSchO), BW Hinweis in der Halbjahresinformation (§ 4 Abs. 2 NVO).
+function vermerkLabel(i) {
+  if (i.kind !== "vermerk") return null;
+  const n = i.norm ?? "";
+  if (n.includes("gesonderte Mitteilung")) return "Gesonderte Mitteilung prüfen";
+  if (n.includes("NVO")) return "Hinweis in der Halbjahresinformation prüfen";
+  return null;
+}
+
 /// Fristen je Lerngruppe und Art mit „erledigt“.
 function deadlineBlocks(items, after) {
   const kind = { mahnung: "Mahnung", vermerk: "Zeugnisvermerk prüfen", rueckmeldung: "Quartalsrückmeldung" };
@@ -87,7 +97,7 @@ function deadlineBlocks(items, after) {
     const open = g.filter((i) => !i.done_on);
     const over = open.length && first.days_left < 0;
     return el("div", { class: "item" },
-      el("div", { class: "h" }, `${kind[first.kind] ?? first.kind} · ${first.course_label}`,
+      el("div", { class: "h" }, `${vermerkLabel(first) ?? kind[first.kind] ?? first.kind} · ${first.course_label}`,
         open.length === 0 ? el("span", { class: "badge done" }, "alle erledigt")
           : el("span", { class: `badge${over ? " over" : ""}` }, over ? `Frist ${dateDe(first.deadline)} überschritten` : `Frist ${dateDe(first.deadline)}`)),
       g.map((i) => el("div", { class: `row person${i.done_on ? " dim" : ""}` },
@@ -95,7 +105,7 @@ function deadlineBlocks(items, after) {
         i.done_on
           ? el("button", { class: "ghost", onclick: () => guarded(() => call("remove_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind }), after) }, `erledigt ${dateDe(i.done_on)} – zurücknehmen`)
           : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), after) }, "erledigt"))),
-      el("div", { class: "muted small" }, `NRW · ${first.norm} · NoKuS vermerkt nur, dass du gehandelt hast – den Brief schreibst du selbst.`));
+      el("div", { class: "muted small" }, `${first.norm} · NoKuS vermerkt nur, dass du gehandelt hast – den Brief schreibst du selbst.`));
   });
 }
 

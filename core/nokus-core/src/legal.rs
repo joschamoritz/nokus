@@ -1,6 +1,7 @@
-//! Rechtsgrundlagen (NRW) mit Wortlaut: eine Quelle für iPad und PC.
-//! Die Texte stehen in `data/legal_nrw.json` (wörtlich geprüft am 24./25.11.2026, siehe
-//! `20 Konzept/Rechtsquellen in der App.md`); bei jedem Schuljahreswechsel gegenlesen.
+//! Rechtsgrundlagen je Land mit Wortlaut: eine Quelle für iPad und PC.
+//! Die Texte stehen in `data/legal_<land>.json` (NRW wörtlich geprüft am 24./25.11.2026, siehe
+//! `20 Konzept/Rechtsquellen in der App.md`; die übrigen Länder in `10 Recherche/Rechtsregeln …`);
+//! bei jedem Schuljahreswechsel gegenlesen.
 
 use serde::{Deserialize, Serialize};
 

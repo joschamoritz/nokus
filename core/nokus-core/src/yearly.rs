@@ -1,4 +1,5 @@
-//! Jahresnote Sek I und EF (Notenbuch.md, Abschnitt 3, „Zeugnisnote am Schuljahresende“):
+//! Jahresnote Sek I und EF. Die Regeln je Land stehen bei `year_rule`; NRW (Notenbuch.md,
+//! Abschnitt 3, „Zeugnisnote am Schuljahresende“):
 //! Grundlage ist das 2. Halbjahr; die Gesamtentwicklung und die Zeugnisnote des 1. Halbjahres sind
 //! zu berücksichtigen (§ 22 Abs. 2 APO-S I, VV 21.1.2; EF: § 9 Abs. 2–3 APO-GOSt).
 //!

@@ -700,9 +700,15 @@ impl Template {
     /// Zahl im Schuljahr: drei oder mehr 50 %, zwei 40 %, eine ein Drittel (§ 21 Abs. 4 APVO M-V).
     /// Deutsch schreibt zwei Klausuren (Lehrkräftekonferenz: drei), die übrigen Fächer eine oder
     /// zwei (§ 21 Abs. 1). Weil die Zahl die Schule festlegt, ist der Vorschlag nicht gesperrt.
+    ///
+    /// Schleswig-Holstein: In der Oberstufe, also schon in der Einführungsphase (Jg. 11), „geben
+    /// die Unterrichtsbeiträge den Ausschlag“ (§ 11 Abs. 3 OAPVO); Vorschlag deshalb
+    /// Leistungsnachweise 40, Unterrichtsbeiträge 60, nicht gesperrt.
     pub fn nodes_for_label(self, seed: &str, land: &str, label: &str) -> Vec<Node> {
         use crate::laender::{stage, Stage};
-        if crate::laender::code(land) != "MV" || stage(land, label) != Stage::Einfuehrung {
+        let code = crate::laender::code(land);
+        let sh_ef = code == "SH" && self == Template::DeutschSek1;
+        if !(code == "MV" || sh_ef) || stage(land, label) != Stage::Einfuehrung {
             return self.nodes_for(seed, land);
         }
         let n = |parent: Option<Uuid>, label: &str, weight: f64, kind: NodeKind, pos: u32| Node {
@@ -716,6 +722,18 @@ impl Template {
             position: pos,
         };
         use NodeKind::*;
+        if sh_ef {
+            let k = n(None, "Leistungsnachweise", 40.0, Assessments, 0);
+            let m = n(None, "Unterrichtsbeiträge", 60.0, Group, 1);
+            let mid = Some(m.id);
+            return vec![
+                k,
+                n(mid, "Eindrücke", 60.0, Impressions, 0),
+                n(mid, "Abgaben/SÜ", 25.0, Assessments, 1),
+                n(mid, "Weitere", 15.0, Assessments, 2),
+                m,
+            ];
+        }
         match self {
             Template::DeutschSek1 => {
                 let k = n(None, "Klausuren", 40.0, Assessments, 0);
@@ -852,6 +870,21 @@ impl Template {
                     m,
                 ]
             }
+            Template::DeutschSek1 if crate::laender::code(land) == "SH" => {
+                // Schleswig-Holstein: zwei Bereiche, Leistungsnachweise und Unterrichtsbeiträge;
+                // ein festes Verhältnis gibt es in der Sek I nicht (Erlass Leistungsnachweise
+                // Nr. 2): 50 : 50, nicht gesperrt. Kurze Tests zählen zu den Unterrichtsbeiträgen.
+                let s = n(None, "Leistungsnachweise", 50.0, Assessments, false, 0);
+                let m = n(None, "Unterrichtsbeiträge", 50.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    s,
+                    n(mid, "Eindrücke", 60.0, Impressions, false, 0),
+                    n(mid, "Abgaben/SÜ", 25.0, Assessments, false, 1),
+                    n(mid, "Weitere", 15.0, Assessments, false, 2),
+                    m,
+                ]
+            }
             Template::DeutschSek1 => {
                 let s = n(None, "Schriftlich", 50.0, Assessments, false, 0);
                 let m = n(None, "Sonstige Mitarbeit", 50.0, Group, false, 1);
@@ -941,6 +974,19 @@ impl Template {
                 // Regel“: nicht gesperrt. Der Rest heißt dort „allgemeiner Teil“ (§ 14 Abs. 8).
                 let k = n(None, "Klausuren", 100.0 / 3.0, Assessments, false, 0);
                 let m = n(None, "Allgemeiner Teil", 200.0 / 3.0, Group, false, 1);
+                let mid = Some(m.id);
+                vec![
+                    k,
+                    n(mid, "Eindrücke", 70.0, Impressions, false, 0),
+                    n(mid, "Weitere", 30.0, Assessments, false, 1),
+                    m,
+                ]
+            }
+            Template::OberstufeSchriftlich if crate::laender::code(land) == "SH" => {
+                // Schleswig-Holstein: „die Unterrichtsbeiträge geben den Ausschlag“
+                // (§ 11 Abs. 3 OAPVO); Vorschlag 40 : 60, nicht gesperrt.
+                let k = n(None, "Klausuren", 40.0, Assessments, false, 0);
+                let m = n(None, "Unterrichtsbeiträge", 60.0, Group, false, 1);
                 let mid = Some(m.id);
                 vec![
                     k,
@@ -1370,6 +1416,37 @@ mod tests {
             .nodes_for("x", "SH")
             .iter()
             .all(|n| !n.locked));
+        // Sek I: Leistungsnachweise und Unterrichtsbeiträge (Erlass Nr. 2), 50 : 50; in der
+        // Oberstufe geben die Unterrichtsbeiträge den Ausschlag (§ 11 Abs. 3 OAPVO): 40 : 60
+        let top = |v: Vec<Node>| -> Vec<(String, f64)> {
+            v.into_iter()
+                .filter(|n| n.parent.is_none())
+                .map(|n| (n.label, n.weight))
+                .collect()
+        };
+        assert_eq!(
+            top(Template::DeutschSek1.nodes_for_label("x", "SH", "8a Deutsch")),
+            vec![
+                ("Leistungsnachweise".to_string(), 50.0),
+                ("Unterrichtsbeiträge".to_string(), 50.0)
+            ]
+        );
+        assert_eq!(
+            top(Template::DeutschSek1.nodes_for_label("x", "SH", "11 Deutsch")),
+            vec![
+                ("Leistungsnachweise".to_string(), 40.0),
+                ("Unterrichtsbeiträge".to_string(), 60.0)
+            ]
+        );
+        let q = Template::OberstufeSchriftlich.nodes_for_label("x", "SH", "12 Deutsch eA");
+        assert!(q.iter().all(|n| !n.locked));
+        assert_eq!(
+            top(q),
+            vec![
+                ("Klausuren".to_string(), 40.0),
+                ("Unterrichtsbeiträge".to_string(), 60.0)
+            ]
+        );
         // Thüringen (G8): Einführungsphase (10) mit Noten (Punkte erst in der
         // Qualifikationsphase, § 74 Abs. 1 ThürSchulO); Klausur 1/3, Sonstiges 2/3, gesperrt
         // (§ 74 Abs. 11)

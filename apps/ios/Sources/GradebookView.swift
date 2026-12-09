@@ -1024,7 +1024,9 @@ private struct ExplanationSheet: View {
                             if oberstufe {
                                 NormHint(land: land, normId: "gostv-11-1", summary: "Klausuren zählen zu einem Drittel; ein Anderer Leistungsnachweis oder eine mündliche Leistungsfeststellung ebenfalls zu je einem Drittel. Trage sie unter „Weitere“ ein.")
                             } else {
-                                NormHint(land: land, normId: "vv-lb-5-6", summary: "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein, auch in Jahrgangsstufe 10; der Anteil ist gesperrt. Fächer ohne Klassenarbeiten schreiben am Gymnasium erst in Jahrgangsstufe 10 Arbeiten.")
+                                NormHint(land: land, normId: "vv-lb-5-6", summary: model.book?.template == "deutsch_sek1"
+                                    ? "In der Sek I gehen schriftliche Arbeiten mit 25 Prozent ein, auch in Jahrgangsstufe 10; der Anteil ist gesperrt."
+                                    : "Fächer wie Geschichte schreiben am Gymnasium erst in Jahrgangsstufe 10 Arbeiten; sie gehen dann mit 25 Prozent ein. Einen Teil „Schriftlich“ legst du dafür selbst an.")
                             }
                         }
                     } else if land == "BE" {
@@ -1211,8 +1213,21 @@ struct NodeEditor: View {
                 if node.locked {
                     Section {
                         LabeledContent("Gewicht", value: GradeLabels.weight(node.weight))
-                        if LandNames.code(model.app.schoolYear?.land ?? "NW") == "BY" {
+                        let lockedLand = LandNames.code(model.app.schoolYear?.land ?? "NW")
+                        if lockedLand == "BY" {
                             NormHint(land: "BY", normId: "gso-29-2", summary: "Schulaufgabe und kleine Leistungsnachweise zählen je zur Hälfte. Das Verhältnis 50 : 50 ist deshalb fest.")
+                        } else if lockedLand == "MV" {
+                            NormHint(land: "MV", normId: "leistbewvo-14-5", summary: "In den Jahrgangsstufen 7 bis 9 gehen in Deutsch die Klassenarbeiten mit 50 Prozent ein. Der Anteil ist deshalb fest.")
+                        } else if lockedLand == "ST" {
+                            NormHint(land: "ST", normId: "rderl-lb-4-1-11", summary: "In der Qualifikationsphase geht jede Klausur mit 40 Prozent ein. Der Anteil ist deshalb fest.")
+                        } else if lockedLand == "TH" {
+                            NormHint(land: "TH", normId: "schulo-74-11", summary: "Die Klausur zählt zu einem Drittel, die sonstigen Leistungen zu zwei Dritteln. Der Anteil ist deshalb fest.")
+                        } else if lockedLand == "BB" {
+                            if model.isOberstufe {
+                                NormHint(land: "BB", normId: "gostv-11-1", summary: "Klausuren gehen zu einem Drittel in die Kursabschlussnote ein. Der Anteil ist deshalb fest.")
+                            } else {
+                                NormHint(land: "BB", normId: "vv-lb-5-6", summary: "Schriftliche Arbeiten gehen in der Sek I mit 25 Prozent ein. Der Anteil ist deshalb fest.")
+                            }
                         } else {
                             NormHint(normId: "gost-13-1", summary: "Klausuren und sonstige Mitarbeit sind gleichwertig. Das Verhältnis 50 : 50 ist deshalb fest.")
                         }

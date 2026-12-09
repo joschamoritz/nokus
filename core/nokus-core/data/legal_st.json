@@ -40,7 +40,7 @@
           "title": "Nr. 2.3 RdErl. Leistungsbewertung",
           "source": "RdErl. Leistungsbewertung und Beurteilung vom 26. 6. 2012, i. d. F. vom 8. 11. 2023",
           "text": "„Die Lehrkräfte sind verpflichtet, eine Schülerin oder einen Schüler bei deutlicher Veränderung sowie im Falle einer zu erwartenden nicht ausreichenden Zeugnisnote zu informieren und mit ihr oder ihm Möglichkeiten der Leistungsverbesserung zu beraten sowie Fördermaßnahmen zu vereinbaren. Die Erziehungsberechtigten minderjähriger Schülerinnen und Schüler sind zu beteiligen.“",
-          "in_app": "In der Einführungsphase erinnert NoKuS im 2. Halbjahr an diese Information, sobald eine nicht ausreichende Note absehbar ist; eine feste Frist nennt der Erlass nicht."
+          "in_app": "In der Einführungsphase erinnert NoKuS im 2. Halbjahr an diese Information, sobald eine nicht ausreichende Note absehbar ist und das Halbjahreszeugnis noch ausreichend war; eine feste Frist nennt der Erlass nicht."
         },
         {
           "id": "rderl-lb-7-3-2",
@@ -146,7 +146,7 @@
           "title": "§ 84a Abs. 6 SchulG LSA",
           "source": "Schulgesetz in der Fassung vom 9. August 2018",
           "text": "„Digitale Unterrichtsdokumentationen, wie Klassen- und Notenbücher, können geführt werden, wenn insbesondere sichergestellt ist, dass 1. diese Unterrichtsdokumentationen nur den die jeweiligen Klassen oder Lerngruppen unterrichtenden Personen, der Schulleitung und den durch die Gesamtkonferenz bestimmten Personen zugänglich sind, 2. der Zugang zu diesen Unterrichtsdokumentationen nur mit informationstechnischen Geräten im Sinne des Absatzes 5 erfolgt, 3. der Identitätsnachweis der Nutzerin oder des Nutzers mittels einer Kombination von mindestens zwei verschiedenen und unabhängigen Komponenten erfolgt (Zwei-Faktor-Authentisierung) und 4. die personenbezogenen Daten nicht auf den informationstechnischen Geräten im Sinne des Absatzes 5 oder außerhalb des digitalen Unterrichtsdokumentationssystems gespeichert werden; …“",
-          "in_app": "NoKuS speichert die Daten verschlüsselt auf dem Gerät selbst. Gelten deine Aufzeichnungen als digitales Notenbuch im Sinne von Absatz 6, ist das mit Nr. 4 nicht vereinbar. Kläre vor der Nutzung mit der Schulleitung, ob Absatz 6 auf deine eigenen Aufzeichnungen anzuwenden ist."
+          "in_app": "NoKuS speichert die Daten verschlüsselt auf dem Gerät selbst und meldet sich ohne Zwei-Faktor-Authentisierung an. Gelten deine Aufzeichnungen als digitales Notenbuch im Sinne von Absatz 6, ist das mit Nr. 3 und Nr. 4 nicht vereinbar. Kläre vor der Nutzung mit der Schulleitung, ob Absatz 6 auf deine eigenen Aufzeichnungen anzuwenden ist."
         },
         {
           "id": "schulg-84a-1",
@@ -160,7 +160,7 @@
           "title": "§ 84e Abs. 2 SchulG LSA",
           "source": "Schulgesetz in der Fassung vom 9. August 2018",
           "text": "„Die nach diesem Gesetz gespeicherten personenbezogenen Daten sind nach Abschluss der Aufgabe zu löschen, für die sie erhoben und gespeichert wurden.“",
-          "in_app": "NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
+          "in_app": "Ans Löschen erinnert NoKuS ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast (Auslegung)."
         },
         {
           "id": "rderl-ssb-9-1-1",

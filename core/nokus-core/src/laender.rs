@@ -698,7 +698,8 @@ mod tests {
         assert_eq!(stage("BY", "12 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("BY", "Q13 Geschichte"), Stage::Qualifikation);
         assert!(legal_checked("BY"));
-        // Baden-Württemberg (G8): 10 Einführungsphase mit Noten, J1/J2 = 11/12 mit Punkten
+        // Baden-Württemberg (G9, Nutzerentscheidung e35a764): 10 Sek I, 11 Einführungsphase mit
+        // Noten, J1/J2 bzw. 12/13 Qualifikationsphase mit Punkten
         assert_eq!(stage("BW", "10b Deutsch"), Stage::SekI);
         assert_eq!(stage("BW", "J1 Deutsch"), Stage::Qualifikation);
         assert_eq!(stage("BW", "j2 Geschichte"), Stage::Qualifikation);

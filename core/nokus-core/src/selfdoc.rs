@@ -367,7 +367,7 @@ impl Store {
         } else if sn {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen („Erfassungen von Lernständen, Bewertungen von Leistungen, Notizen von Lehrern“, VwV Schuldatenschutz II.3 a), Dokumentation von Fehlzeiten; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if bb {
-            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (Notenbuch, DSV Anlage 1 Nr. 3), Dokumentation von Unterrichtsversäumnissen (Anlage 1 Nr. 2.3) und Vermerke über die Gefährdung der Versetzung im Halbjahreszeugnis und die schriftliche Benachrichtigung der Eltern (VV-Leistungsbewertung Nr. 4 Abs. 3); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen als Notizen der Lehrkraft (§ 11 Abs. 3 DSV; die Noten werden ins Notenbuch der Schule nach Anlage 1 Nr. 3 übertragen), Dokumentation von Unterrichtsversäumnissen (Anlage 1 Nr. 2.3) und Vermerke über die Gefährdung der Versetzung im Halbjahreszeugnis und die schriftliche Benachrichtigung der Eltern (VV-Leistungsbewertung Nr. 4 Abs. 3); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if hh {
             s.paragraphs.push("Beurteilung von Lernentwicklung und Lernstand und Zeugnisvorbereitung in den eigenen Lerngruppen (§ 44 Abs. 1 HmbSG), Dokumentation von Fehlzeiten und Vermerke über Lern- und Fördervereinbarungen bei nicht ausreichenden Leistungen (§ 45 Abs. 2 HmbSG, § 4, § 6 VO-BF); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Sachlicher Grund für das private Gerät: ____________________________ (§ 98 Abs. 5 Satz 2 HmbSG).".into());
         } else if hb {
@@ -375,7 +375,7 @@ impl Store {
         } else if mv {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (Lernstands- und Leistungsdaten, § 70b SchulG M-V; § 14 LeistBewVO M-V), Dokumentation von Fehlzeiten und Vermerke über die Unterrichtung der Erziehungsberechtigten bei gefährdeter Versetzung (§ 3 VersVO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist für den Bildungs- und Erziehungsauftrag erforderlich (§ 70 Abs. 1 SchulG M-V). Begründung des Ausnahmefalls: ____________________________ (§ 7 Abs. 1 Satz 3 SchulDSVO M-V).".into());
         } else if st {
-            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (Nr. 8.1 RdErl. Leistungsbewertung), Dokumentation von Fehlzeiten und Vermerke über den Hinweis im Halbjahreszeugnis und die schriftliche Benachrichtigung bei gefährdeter Versetzung (§ 13 VersetzVO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung dient der Erfüllung des Erziehungs- und Bildungsauftrages der Schule (§ 84a Abs. 1 Satz 1 SchulG LSA).".into());
+            s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (Nr. 8.1 RdErl. Leistungsbewertung), Dokumentation von Fehlzeiten und Vermerke über den Hinweis im Halbjahreszeugnis und die schriftliche Benachrichtigung bei gefährdeter Versetzung (§ 13 VersetzVO, in der Einführungsphase Nr. 4.1.2 RdErl. Zeugnisse und Nr. 2.3 RdErl. Leistungsbewertung); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung dient der Erfüllung des Erziehungs- und Bildungsauftrages der Schule (§ 84a Abs. 1 Satz 1 SchulG LSA).".into());
         } else if be {
             s.paragraphs.push("Leistungsbeurteilung und Zeugnisvorbereitung in den eigenen Lerngruppen (§ 58 Abs. 5 SchulG, § 20 Sek I-VO, § 15 VO-GO), Dokumentation von Fehlzeiten und Vermerke über die rechtzeitige Information bei Versetzungsgefährdung (§ 3 Nr. 8 Sek I-VO, § 18 Abs. 1 VO-GO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Aufzeichnungen sind persönliche Aufzeichnungen der Lehrkraft (§ 64 Abs. 9 Satz 2 SchulG).".into());
         } else if th {
@@ -469,7 +469,7 @@ impl Store {
             // (Notenbuch: 3.2 Noten/Punkte). Nicht Aufgeführtes nur, soweit erforderlich (§ 1 Abs. 1
             // Satz 2 DSV): zur Prüfung markiert.
             s.heading = "4. Datenarten (§ 1 Abs. 1 DSV, Anlage 1 Nr. 2 und 3)".into();
-            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen. Die Datenarten entsprechen den Klassen- und Kursbüchern und dem Notenbuch (DSV Anlage 1 Nr. 2 und 3); nicht aufgeführte Daten nur, „soweit sie für die Erfüllung der Aufgaben der Schulen erforderlich sind“ (§ 1 Abs. 1 Satz 2 DSV):".into()];
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen. Die Datenarten orientieren sich an den Klassen- und Kursbüchern und dem Notenbuch der Schule (DSV Anlage 1 Nr. 2 und 3); nicht aufgeführte Daten nur, „soweit sie für die Erfüllung der Aufgaben der Schulen erforderlich sind“ (§ 1 Abs. 1 Satz 2 DSV):".into()];
             for row in &mut s.rows {
                 row.1 = if row.0.starts_with("Name") || row.0.starts_with("Lerngruppe") {
                     "Anlage 1 Nr. 2.6 (Liste der Schülerinnen und Schüler, Klassen-/Kursname)"
@@ -859,7 +859,12 @@ impl Store {
         let mut s = section("7. Abgleich zwischen den Geräten");
         match (input.sync_mode.as_str(), pairings.is_empty()) {
             (_, true) | ("off", _) => s.paragraphs.push("Kein Abgleich. Die Daten liegen nur auf diesem Gerät; Sicherungen erstellt die Lehrkraft als passwortverschlüsselte Datei.".into()),
-            ("wlan", _) => s.paragraphs.push("Abgleich direkt im lokalen WLAN zwischen den gekoppelten Geräten, ohne Cloud und ohne Server. Alle Daten sind Ende-zu-Ende verschlüsselt (Kopplung per QR-Code mit X25519, Pakete mit XChaCha20-Poly1305). Kein öffentliches WLAN.".into()),
+            ("wlan", _) => {
+                s.paragraphs.push("Abgleich direkt im lokalen WLAN zwischen den gekoppelten Geräten, ohne Cloud und ohne Server. Alle Daten sind Ende-zu-Ende verschlüsselt (Kopplung per QR-Code mit X25519, Pakete mit XChaCha20-Poly1305). Kein öffentliches WLAN.".into());
+                if hh {
+                    s.paragraphs.push("Achtung: Nach der Richtlinie vom 1. Juli 1997 sind „Datenübertragungen und der Austausch von Datenträgern … grundsätzlich unzulässig. Ausgenommen ist lediglich der Bereich der eigenen Schule“ (Nr. 3). Auch der Abgleich zwischen gekoppelten Geräten ist eine solche Übertragung, auch verschlüsselt. Kläre ihn vorher mit der Schulleitung; ohne ihre Zustimmung nutze NoKuS auf einem Gerät ohne Abgleich.".into());
+                }
+            }
             _ => {
                 let service = if input.cloud_service.is_empty() {
                     "____________".to_string()
@@ -888,7 +893,7 @@ impl Store {
                 } else if mv {
                     s.paragraphs.push("Hinweis: Die SchulDSVO M-V regelt Cloud-Dienste für private Anlagen nicht eigens; die Maßnahmen richten sich nach Art. 32 DSGVO, dem Standard-Datenschutzmodell und dem IT-Grundschutz (§ 7 Abs. 4). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Erlaubnis; der Dienst ist in dieser Anlage genannt.".into());
                 } else if st {
-                    s.paragraphs.push("Hinweis: Werden die Daten im Auftrag verarbeitet, „müssen die Voraussetzungen nach Artikel 28 und 29 der Verordnung (EU) 2016/679 vorliegen“ (§ 84a Abs. 6 Satz 2 SchulG LSA). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+                    s.paragraphs.push("Hinweis: Das Schulgesetz regelt Cloud-Dienste für die Aufzeichnungen der Lehrkräfte nicht eigens; für digitale Notenbücher verlangt § 84a Abs. 6 Satz 1 Nr. 4 SchulG LSA, dass die Daten nicht außerhalb des digitalen Unterrichtsdokumentationssystems gespeichert werden. Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if be {
                     s.paragraphs.push("Achtung: „Die Verarbeitung personenbezogener Daten erfolgt lokal oder im Rahmen einer Auftragsverarbeitung gemäß Artikel 28 und 29 der Datenschutz-Grundverordnung.“ (§ 17 Abs. 2 SchuldatenV) Ob Ende-zu-Ende verschlüsselte Pakete, die der Anbieter nicht lesen kann, ohne Auftragsverarbeitung zulässig sind, regelt die Verordnung nicht ausdrücklich. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
                 } else if th {
@@ -1686,6 +1691,27 @@ mod tests {
         assert!(d.sections[3].heading.contains("DSV"));
         assert!(d.sections[7].heading.contains("§ 11 Abs. 2 DSV"));
         assert!(d.sections[8].heading.contains("§ 12 Abs. 1 DSV"));
+    }
+
+    #[test]
+    fn hamburg_warnt_auch_beim_wlan_abgleich() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[14; 32]).unwrap();
+        // ohne Beispieldaten: im Beispiel ist das Koppeln gesperrt
+        s.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "HH",
+        )
+        .unwrap();
+        let mut pc = Store::open(&dir.path().join("p.db"), &[15; 32]).unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        s.accept_pairing(&qr, "PC").unwrap();
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        let text = serde_json::to_string(&d.sections[6]).unwrap();
+        assert!(text.contains("lokalen WLAN"));
+        assert!(text.contains("grundsätzlich unzulässig"));
     }
 
     #[test]

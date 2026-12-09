@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(next_label_for("10b Deutsch", "NRW"), "EF Deutsch");
         // Bayern (G9): 10 → 11 → 12 → 13, Q12 → Q13
         assert_eq!(next_label_for("10a Deutsch", "BY"), "11a Deutsch");
-        // Baden-Württemberg (G8): 10 → J1 → J2
+        // Baden-Württemberg (G9): 10 → 11 → J1 → J2
         assert_eq!(next_label_for("10b Deutsch", "BW"), "11b Deutsch");
         assert_eq!(next_label_for("11b Deutsch", "BW"), "J1 Deutsch");
         assert_eq!(next_label_for("J1 Deutsch", "BW"), "J2 Deutsch");

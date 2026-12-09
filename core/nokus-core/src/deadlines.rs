@@ -16,7 +16,7 @@ use serde::Serialize;
 use time::{Date, Duration};
 use uuid::Uuid;
 
-use crate::grades::{self, GradingKey, Scale, Template};
+use crate::grades::{self, GradingKey, Template};
 use crate::setup::{d, pd, record};
 use crate::store::Store;
 use crate::CoreError;
@@ -59,6 +59,19 @@ pub struct DeadlineItem {
     pub done_on: Option<Date>,
     /// Kurzangabe der Norm, z. B. „§ 50 Abs. 4 SchulG, § 7 Abs. 4 APO-S I“
     pub norm: String,
+}
+
+/// Beschriftung eines Vermerks: Rheinland-Pfalz Kl. 9/10 schickt eine gesonderte Mitteilung
+/// statt eines Zeugnisvermerks (§ 77 Abs. 1 Satz 2 ÜSchO), Baden-Württemberg setzt einen Hinweis
+/// in die Halbjahresinformation (§ 4 Abs. 2 NVO).
+pub fn vermerk_label(norm: &str) -> &'static str {
+    if norm.contains("gesonderte Mitteilung") {
+        "Gesonderte Mitteilung prüfen"
+    } else if norm.contains("NVO") {
+        "Hinweis in der Halbjahresinformation prüfen"
+    } else {
+        "Zeugnisvermerk prüfen"
+    }
 }
 
 fn is_deficient(v: f64) -> bool {
@@ -201,7 +214,7 @@ impl Store {
         school_year: Uuid,
         today: Date,
     ) -> Result<Vec<DeadlineItem>, CoreError> {
-        // Fristen beruhen auf Landesrecht: nur für geprüfte Länder (NRW, Niedersachsen)
+        // Fristen beruhen auf Landesrecht: nur für geprüfte Länder (`laender::LEGAL_CHECKED`)
         let land = crate::laender::code(&self.school_year_land(school_year)?);
         if !crate::laender::legal_checked(&land) {
             return Ok(Vec::new());
@@ -428,12 +441,24 @@ impl Store {
                     .set_grade
                     .as_deref()
                     .and_then(|g| grades::score_value(g, book.scale, &key));
-                let Some(v) = set_value.or(r.evaluation.value) else {
-                    continue;
+                // Mecklenburg-Vorpommern: gefährdet, „wenn zu einem Stichtag der
+                // Notendurchschnitt in einem oder mehreren Fächern 4,5 oder schlechter ist“
+                // (§ 3 Abs. 1 Satz 2 VersVO); maßgeblich ist der Durchschnitt, nicht die
+                // ganze Note (4,5 bis 4,66 wäre sonst noch eine 4)
+                let v = if mv {
+                    match r.evaluation.value.or(set_value) {
+                        Some(avg) if avg >= 4.5 - 1e-9 => avg,
+                        _ => continue,
+                    }
+                } else {
+                    let Some(v) = set_value.or(r.evaluation.value) else {
+                        continue;
+                    };
+                    if !is_deficient(v) {
+                        continue;
+                    }
+                    v
                 };
-                if !is_deficient(v) {
-                    continue;
-                }
                 let current = r
                     .set_grade
                     .clone()
@@ -461,9 +486,11 @@ impl Store {
                             .find(|x| x.person_id == r.person_id)
                             .and_then(|x| x.set_grade.clone())
                     });
+                    // Skala des 1. Halbjahres: in Punkte-Kursen ist „2“ mangelhaft, nicht „gut“
+                    let first_scale = first.as_ref().map_or(book.scale, |b| b.scale);
                     let was_deficient = fh
                         .as_deref()
-                        .and_then(|g| grades::score_value(g, Scale::GradesTendency, &key))
+                        .and_then(|g| grades::score_value(g, first_scale, &key))
                         .is_some_and(is_deficient);
                     // Hessen: Benachrichtigung „in allen Fällen einer Versetzungsgefährdung“,
                     // unabhängig vom Vermerk im Halbjahreszeugnis (§ 23 Abs. 2 Satz 3 VOGSV)
@@ -664,8 +691,24 @@ impl Store {
                     item(DeadlineKind::Vermerk, None, e1, "§ 80 Abs. 5 ÜSchO")
                 } else if rp {
                     // Gymnasium Klassenstufen 9 und 10: gesonderte schriftliche Mitteilung statt
-                    // Vermerk im Halbjahreszeugnis (§ 77 Abs. 1 Satz 2 ÜSchO)
-                    item(DeadlineKind::Vermerk, None, e1, "§ 77 Abs. 1 ÜSchO")
+                    // Vermerk im Halbjahreszeugnis (§ 77 Abs. 1 Satz 2 ÜSchO); die Norm sagt
+                    // der App, dass es keine Zeile im Zeugnis ist
+                    let grade: String = c
+                        .label
+                        .trim()
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_digit())
+                        .collect();
+                    if matches!(grade.as_str(), "9" | "10") {
+                        item(
+                            DeadlineKind::Vermerk,
+                            None,
+                            e1,
+                            "§ 77 Abs. 1 Satz 2 ÜSchO (gesonderte Mitteilung)",
+                        )
+                    } else {
+                        item(DeadlineKind::Vermerk, None, e1, "§ 77 Abs. 1 ÜSchO")
+                    }
                 } else if ni {
                     item(DeadlineKind::Vermerk, None, e1, "EB-WeSchVO Nr. 2.7")
                 } else {
@@ -683,7 +726,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grades::{NodeKind, ScoreStatus};
+    use crate::grades::{NodeKind, Scale, ScoreStatus};
     use crate::setup::ImportPerson;
     use time::macros::date;
 
@@ -910,11 +953,24 @@ mod tests {
             .add_assessment(n1, "SA 1", date!(2026 - 11 - 20), Scale::GradesTendency)
             .unwrap();
         s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        // Ben in Q12 mit 2 Punkten: trotzdem keine Frist
+        let ben = s.members(q.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+        let nq = node(&mut s, q.id, 1, date!(2026 - 12 - 01));
+        let kq = s
+            .add_assessment(nq, "Klausur 1", date!(2026 - 11 - 20), Scale::Points)
+            .unwrap();
+        s.set_score(kq, ben, "2", ScoreStatus::Value).unwrap();
         let d1 = s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap();
         assert_eq!(d1.len(), 1);
         assert_eq!(
-            (d1[0].kind, d1[0].deadline, d1[0].norm.as_str()),
             (
+                d1[0].person,
+                d1[0].kind,
+                d1[0].deadline,
+                d1[0].norm.as_str()
+            ),
+            (
+                anna,
                 DeadlineKind::Vermerk,
                 date!(2027 - 02 - 14),
                 "§ 40 Abs. 3 GSO"
@@ -1163,7 +1219,11 @@ mod tests {
         assert_eq!(d1.len(), 2);
         assert_eq!(
             (d1[0].person, d1[0].kind, d1[0].norm.as_str()),
-            (anna, DeadlineKind::Vermerk, "§ 77 Abs. 1 ÜSchO")
+            (
+                anna,
+                DeadlineKind::Vermerk,
+                "§ 77 Abs. 1 Satz 2 ÜSchO (gesonderte Mitteilung)"
+            )
         );
         assert_eq!(
             (d1[1].person, d1[1].norm.as_str()),
@@ -1635,6 +1695,8 @@ mod tests {
                 let a = s.add_assessment(n, "KA", day, scale).unwrap();
                 s.set_score(a, anna, low, ScoreStatus::Value).unwrap();
             }
+            // schon das Halbjahreszeugnis mangelhaft (§ 11 Abs. 2 GymVO, § 17 Abs. 2 GyO-VO)
+            s.set_grade(c.id, 1, anna, Some(low)).unwrap();
         }
         // 1. Halbjahr: kein Vermerk im Halbjahreszeugnis
         assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
@@ -1741,6 +1803,55 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn mecklenburg_vorpommern_durchschnitt_genau_4_5() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("mv45.db"), &[22; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "MV",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let day = date!(2027 - 02 - 26);
+        // 8a: 4 und 5 → Durchschnitt 4,5 (gefährdet); 9a: 4 und 4 → 4,0 (nicht gefährdet)
+        for (label, second) in [("8a Deutsch", "5"), ("9a Deutsch", "4")] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            let n = s
+                .gradebook(c.id, 2, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id;
+            for (i, g) in ["4", second].into_iter().enumerate() {
+                let a = s
+                    .add_assessment(n, &format!("KA {i}"), day, Scale::GradesTendency)
+                    .unwrap();
+                s.set_score(a, anna, g, ScoreStatus::Value).unwrap();
+            }
+        }
+        let d = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        let labels: Vec<&str> = d.iter().map(|i| i.course_label.as_str()).collect();
+        assert_eq!(labels, vec!["8a Deutsch"]);
     }
 
     #[test]
