@@ -202,6 +202,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
             "§ 9 Abs. 2 VO-DV I",
             "Gelöscht wird ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Als Zeitpunkt gilt das Ende des Schuljahres. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
+        crate::laender::OHNE_LAND => (
+            "Art. 5 Abs. 1 Buchst. e DSGVO",
+            "Ohne gewähltes Bundesland kennt NoKuS keine Löschfrist des Landes. Gespeichert wird nur, solange die Daten nötig sind. NoKuS erinnert vorläufig ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast. Kläre die Frist mit deiner Schulleitung.",
+        ),
         _ => (
             "§ 9 Abs. 2 VO-DV I (NRW)",
             "Die Löschfrist deines Landes ist in NoKuS noch nicht geprüft. NoKuS rechnet vorläufig nach der NRW-Regel: ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast (§ 9 Abs. 2 VO-DV I). Prüfe die Frist mit deiner Schulleitung.",

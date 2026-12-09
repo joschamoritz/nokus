@@ -14,6 +14,13 @@ struct CalendarView: View {
     @State private var freeLabel = ""
     @State private var pedagogical = true
     @State private var blocking = false
+    @State private var rangeStart = Date.now
+    @State private var rangeEnd = Date.now
+    @State private var rangeLabel = ""
+    @State private var rangeIsPublic = false
+
+    /// Schuljahr ohne Bundesland: nichts ist hinterlegt, alles kommt von Hand.
+    private var noLand: Bool { LandNames.code(model.schoolYear?.land ?? "NW") == LandNames.none }
 
     private var holidays: [CalendarEntryInfo] { entries.filter { $0.kind == "holiday" } }
     private var publicHolidays: [CalendarEntryInfo] { entries.filter { $0.kind == "public_holiday" } }
@@ -25,21 +32,44 @@ struct CalendarView: View {
     var body: some View {
         Form {
             Section {
-                if summary?.holidaysAvailable == false && holidays.isEmpty {
+                if noLand && holidays.isEmpty {
+                    Label("Ohne Bundesland trägst du Ferien und Feiertage selbst ein (unten) oder liest eine .ics-Datei ein.", systemImage: "square.and.pencil")
+                    Button("Ferien-Datei (.ics) wählen") { importing = true }
+                } else if summary?.holidaysAvailable == false && holidays.isEmpty {
                     Label("Für dieses Schuljahr ist die Ferienordnung noch nicht in NoKuS hinterlegt.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Theme.late)
                     Button("Ferien-Datei (.ics) wählen") { importing = true }
                 }
                 DisclosureGroup("\(holidays.count) Ferienabschnitte") {
                     ForEach(holidays, id: \.id) { row($0) }
+                        .onDelete { idx in for i in idx { remove(holidays[i]) } }
+                        .deleteDisabled(!noLand)
                 }
-                DisclosureGroup("\(publicHolidays.count) gesetzliche Feiertage") {
+                DisclosureGroup("\(publicHolidays.count) \(noLand ? "Feiertage" : "gesetzliche Feiertage")") {
                     ForEach(publicHolidays, id: \.id) { row($0) }
+                        .onDelete { idx in for i in idx { remove(publicHolidays[i]) } }
+                        .deleteDisabled(!noLand)
                 }
             } header: {
                 Text("Ferien und Feiertage · \(LandNames.name(model.schoolYear?.land ?? "NW", app: model))")
             } footer: {
-                Text("Ferien laut amtlicher Ferienregelung des Landes, Feiertage nach dem Feiertagsgesetz des Landes. Beides ist in NoKuS hinterlegt, es wird nichts aus dem Netz geladen. An diesen Tagen entstehen keine Stunden.")
+                Text(noLand
+                     ? "Ohne Bundesland ist nichts hinterlegt. An eingetragenen Ferien und Feiertagen entstehen keine Stunden."
+                     : "Ferien laut amtlicher Ferienregelung des Landes, Feiertage nach dem Feiertagsgesetz des Landes. Beides ist in NoKuS hinterlegt, es wird nichts aus dem Netz geladen. An diesen Tagen entstehen keine Stunden.")
+            }
+
+            Section {
+                DatePicker("Von", selection: $rangeStart, displayedComponents: .date)
+                DatePicker("Bis", selection: $rangeEnd, in: rangeStart..., displayedComponents: .date)
+                TextField(rangeIsPublic ? "Bezeichnung, z. B. Neujahr" : "Bezeichnung, z. B. Herbstferien", text: $rangeLabel)
+                Toggle("Feiertag", isOn: $rangeIsPublic)
+                Button("Eintragen") { addRange() }
+            } header: {
+                Text("Ferien und Feiertage von Hand")
+            } footer: {
+                Text(noLand
+                     ? "Eingetragenes steht oben bei Ferien und Feiertagen; zum Löschen dort nach links wischen."
+                     : "Für Ferien, die NoKuS nicht kennt. Lädst du die Termine des Landes neu, werden von Hand eingetragene Ferien ersetzt. Zum Löschen nach links wischen.")
             }
 
             if !suggestions.isEmpty {
@@ -154,6 +184,17 @@ struct CalendarView: View {
         guard let y = model.schoolYear else { return }
         model.perform { try $0.addFreeDay(schoolYearId: y.id, day: day, label: label, pedagogical: pedagogical) }
         if again { refresh() }
+    }
+
+    private func addRange() {
+        guard let y = model.schoolYear else { return }
+        let end = rangeEnd < rangeStart ? rangeStart : rangeEnd
+        model.perform {
+            try $0.addHolidayRange(schoolYearId: y.id, start: ISODay.string(rangeStart), end: ISODay.string(end),
+                                   label: rangeLabel, publicHoliday: rangeIsPublic)
+        }
+        rangeLabel = ""
+        refresh()
     }
 
     private func remove(_ e: CalendarEntryInfo) {

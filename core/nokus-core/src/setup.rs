@@ -412,6 +412,28 @@ impl Store {
         Ok(victims.len() as u32)
     }
 
+    /// Entfernt nur die amtlich geladenen Ferien und Feiertage eines Schuljahres (Quelle `nrw`,
+    /// `ftg-…`, `ferien-…`); selbst eingetragene und aus einer eigenen ics gelesene bleiben. Für
+    /// den Wechsel zu „ohne Bundesland“.
+    pub fn remove_official_exceptions(&mut self, school_year: Uuid) -> Result<u32, CoreError> {
+        let victims: Vec<String> = {
+            let mut st = self.conn().prepare(
+                "SELECT id FROM calendar_exception WHERE school_year = ?1
+                 AND (source = 'nrw' OR source LIKE 'ftg-%' OR source LIKE 'ferien-%')",
+            )?;
+            let rows = st.query_map([school_year.to_string()], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        for id in &victims {
+            tx.execute("DELETE FROM calendar_exception WHERE id = ?1", [id])?;
+            record::<()>(&tx, &device, "calendar_exception", &pu(id)?, None)?;
+        }
+        tx.commit()?;
+        Ok(victims.len() as u32)
+    }
+
     pub fn exceptions(&self, school_year: Uuid) -> Result<Vec<CalendarException>, CoreError> {
         let mut st = self.conn().prepare(
             "SELECT id, kind, start, end, label, course_ids FROM calendar_exception

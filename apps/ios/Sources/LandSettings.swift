@@ -18,8 +18,14 @@ enum LandNames {
         return app.laender.first { $0.code == c }?.name ?? c
     }
 
+    /// Kürzel für „ohne Bundesland“ (`laender::OHNE_LAND` im Kern).
+    static let none = "XX"
+
     /// Stand eines Landes in einem Satz: Feiertage, Ferien, Rechtsregeln.
     static func note(_ l: LandInfo) -> String {
+        if l.code == none {
+            return "NoKuS gibt nichts vor: keine Ferien, keine Feiertage, keine Fristen und keine Rechtstexte. Ferien und Feiertage trägst du unter „Ferien und freie Tage“ selbst ein oder liest eine .ics-Datei ein; die Gewichtungen sind frei. Welche Regeln gelten, klärst du mit deiner Schulleitung."
+        }
         let ferien = l.holidayYears.isEmpty
             ? "Für dieses Land sind noch keine Ferien hinterlegt – Ferien als .ics-Datei einlesen oder von Hand eintragen."
             : "Ferien hinterlegt für \(l.holidayYears.joined(separator: ", "))."
@@ -38,7 +44,7 @@ struct LandPicker: View {
     var body: some View {
         Picker("Bundesland", selection: $selection) {
             ForEach(laender, id: \.code) { l in
-                Text(l.legalChecked ? l.name : "\(l.name) (Fristen noch nicht geprüft)").tag(l.code)
+                Text(l.legalChecked || l.code == LandNames.none ? l.name : "\(l.name) (Fristen noch nicht geprüft)").tag(l.code)
             }
         }
     }
@@ -59,7 +65,7 @@ struct SchoolYearLandRow: View {
                 set: { if $0 != current { pending = $0 } }))
             .confirmationDialog("Bundesland ändern?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                                 titleVisibility: .visible) {
-                Button("Ändern und Ferien neu laden") {
+                Button(pending == LandNames.none ? "Ohne Bundesland weiter" : "Ändern und Ferien neu laden") {
                     if let p = pending {
                         result = model.perform { try $0.setSchoolYearLand(schoolYearId: y.id, land: p) }
                         model.reload()
@@ -68,12 +74,17 @@ struct SchoolYearLandRow: View {
                 }
                 Button("Abbrechen", role: .cancel) { pending = nil }
             } message: {
-                Text("Ferien und gesetzliche Feiertage werden für das neue Land geladen; eigene freie Tage bleiben.")
+                Text(pending == LandNames.none
+                     ? "Die geladenen Ferien und Feiertage werden entfernt; selbst eingetragene bleiben. Fristen und Rechtshinweise entfallen."
+                     : "Ferien und gesetzliche Feiertage werden für das neue Land geladen; eigene freie Tage bleiben.")
             }
             if let l = laender.first(where: { $0.code == current }) {
                 Text(LandNames.note(l)).font(.footnote).foregroundStyle(.secondary)
             }
-            if let r = result {
+            if result != nil, current == LandNames.none {
+                Text("Ohne Bundesland: geladene Ferien und Feiertage entfernt. Trag sie unter „Ferien und freie Tage“ selbst ein.")
+                    .font(.footnote)
+            } else if let r = result {
                 Text("\(r.landName): \(r.holidaysAvailable ? "\(r.holidays) Ferienabschnitte, " : "keine Ferien hinterlegt, ")\(r.publicHolidays) Feiertage geladen.")
                     .font(.footnote)
             }

@@ -135,7 +135,9 @@ struct LegalView: View {
                     }
                 } else {
                     Section {
-                        Text("Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")
+                        Text(LandNames.code(land) == LandNames.none
+                             ? "Für dieses Schuljahr ist kein Bundesland gewählt."
+                             : "Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")
                             .font(.callout.weight(.medium))
                         Text("NoKuS zeigt deshalb keine Fristen und keine Vorschriften an. Die Notenverwaltung funktioniert wie gewohnt; Gewichte und Noten legst du fest.")
                             .font(.footnote).foregroundStyle(.secondary)

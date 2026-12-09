@@ -627,7 +627,7 @@ async function renderLegal() {
   const b = await call("legal_basis", { land });
   if (!b) {
     $("#view").replaceChildren(backBar(), el("div", { class: "list" },
-      el("p", {}, el("strong", {}, "Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")),
+      el("p", {}, el("strong", {}, land.toUpperCase() === "XX" ? "Für dieses Schuljahr ist kein Bundesland gewählt." : "Für dieses Bundesland sind die Rechtsgrundlagen noch nicht geprüft.")),
       el("p", { class: "muted small" }, "NoKuS zeigt deshalb keine Fristen und keine Vorschriften an. Die Notenverwaltung funktioniert wie gewohnt; Gewichte und Noten legst du fest.")));
     return;
   }

@@ -44,7 +44,7 @@ function yearForm() {
     guarded(async () => {
       const sy = await call("create_school_year", { label: label.value, start: start.value, end: end.value, second_half_start: second.value, land: land.value });
       const c = await call("load_official_calendar", { school_year_id: sy.id });
-      toast(c.holidays_available ? `Schuljahr angelegt: ${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage.` : `Schuljahr angelegt, ${c.public_holidays} Feiertage. Ferien für dieses Jahr sind nicht hinterlegt.`);
+      toast(land.value === "XX" ? "Schuljahr ohne Bundesland angelegt. Ferien und Feiertage trägst du unter „Ferien und freie Tage“ selbst ein." : c.holidays_available ? `Schuljahr angelegt: ${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage.` : `Schuljahr angelegt, ${c.public_holidays} Feiertage. Ferien für dieses Jahr sind nicht hinterlegt.`);
     }, async () => { await refresh(); render(); });
   });
   return section("Schuljahr anlegen",
@@ -97,6 +97,17 @@ async function calendarBlock(y) {
     ev.preventDefault();
     guarded(() => call("add_free_day", { school_year_id: y, day: day.value, label: label.value, pedagogical: ped.checked }), render);
   });
+  // Ferien und Feiertage von Hand (ohne Bundesland oder wenn die Ferienordnung fehlt)
+  const rs = el("input", { type: "date", required: true });
+  const re = el("input", { type: "date", required: true });
+  const rl = el("input", { placeholder: "z. B. Herbstferien" });
+  const rp = el("input", { type: "checkbox" });
+  const range = el("form", { class: "row" }, rs, re, rl, el("label", { class: "check" }, rp, " Feiertag"),
+    el("button", { type: "submit" }, "Ferien/Feiertag eintragen"));
+  range.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    guarded(() => call("add_holiday_range", { school_year_id: y, start: rs.value, end: re.value || rs.value, label: rl.value, public_holiday: rp.checked }), render);
+  });
   return section("Ferien und freie Tage",
     el("table", { class: "plain" }, el("tbody", {}, entries.map((e) => el("tr", {},
       el("td", {}, e.start === e.end ? dateDe(e.start) : `${dateDe(e.start)} – ${dateDe(e.end)}`),
@@ -105,12 +116,13 @@ async function calendarBlock(y) {
     sugg.length ? el("p", { class: "small" }, "Vorschläge für bewegliche Ferientage: ",
       sugg.map((s) => el("button", { onclick: () => guarded(() => call("add_free_day", { school_year_id: y, day: s.day, label: s.label, pedagogical: false }), render) }, `${dateDe(s.day)} ${s.label}`))) : null,
     form,
+    range,
     el("button", { onclick: () => guarded(() => call("load_official_calendar", { school_year_id: y }), (c) => { toast(`${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage geladen.`); render(); }) }, "Ferien und Feiertage neu laden"));
 }
 
 /// Auswahl des Bundeslandes; Länder ohne geprüfte Rechtsregeln sind gekennzeichnet.
 function landSelect(value) {
-  const s = el("select", {}, (state.laender ?? []).map((l) => el("option", { value: l.code }, l.legal_checked ? l.name : `${l.name} (Fristen noch nicht geprüft)`)));
+  const s = el("select", {}, (state.laender ?? []).map((l) => el("option", { value: l.code }, l.legal_checked || l.code === "XX" ? l.name : `${l.name} (Fristen noch nicht geprüft)`)));
   s.value = value === "NRW" ? "NW" : value;
   return s;
 }
@@ -119,6 +131,7 @@ function landSelect(value) {
 function landNote(code) {
   const l = (state.laender ?? []).find((x) => x.code === (code === "NRW" ? "NW" : code));
   if (!l) return "";
+  if (l.code === "XX") return "NoKuS gibt nichts vor: keine Ferien, keine Feiertage, keine Fristen und keine Rechtstexte. Ferien und Feiertage trägst du unter „Ferien und freie Tage“ selbst ein oder liest eine .ics-Datei ein; die Gewichtungen sind frei. Welche Regeln gelten, klärst du mit deiner Schulleitung.";
   const ferien = l.holiday_years.length ? `Ferien hinterlegt für ${l.holiday_years.join(", ")}.` : "Für dieses Land sind noch keine Ferien hinterlegt – Ferien als .ics-Datei einlesen oder von Hand eintragen.";
   const recht = l.legal_checked ? "Fristen und Rechtsgrundlagen sind geprüft hinterlegt." : "Fristen (Mahnung, Zeugnisvermerk) und Rechtsgrundlagen sind für dieses Land noch nicht geprüft; NoKuS zeigt dafür keine Fristen an.";
   return `Gesetzliche Feiertage rechnet NoKuS selbst. ${ferien} ${recht}`;

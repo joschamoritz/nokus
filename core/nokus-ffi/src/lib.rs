@@ -573,6 +573,18 @@ impl NokusStore {
         let mut store = self.lock()?;
         let year = find_year(&store, y)?;
         let land = laender::code(&year.land);
+        // ohne Bundesland: nur die amtlich geladenen Termine entfernen, selbst eingetragene
+        // Ferien und Feiertage bleiben
+        if land == laender::OHNE_LAND {
+            store.remove_official_exceptions(y)?;
+            store.apply_schedule(&year, year.start)?;
+            return Ok(CalendarSummary {
+                holidays: 0,
+                public_holidays: 0,
+                holidays_available: false,
+                land_name: laender::name(&land).to_string(),
+            });
+        }
         let holidays = laender::holidays(&land, year.start, year.end);
         let public = laender::public_holidays(&land, year.start, year.end);
         let (src_h, src_p) = if land == "NW" {
@@ -715,6 +727,53 @@ impl NokusStore {
                     .collect(),
             })
             .collect())
+    }
+
+    /// Trägt Ferien (Zeitraum) oder einen Feiertag von Hand ein, etwa ohne Bundesland oder wenn
+    /// die Ferienordnung fehlt. Bleibt beim Neuladen der amtlichen Termine ohne Bundesland erhalten.
+    pub fn add_holiday_range(
+        &self,
+        school_year_id: String,
+        start: String,
+        end: String,
+        label: String,
+        public_holiday: bool,
+    ) -> Result<(), NokusError> {
+        let (s, e) = (date(&start)?, date(&end)?);
+        if e < s {
+            return Err(invalid("Das Ende liegt vor dem Beginn."));
+        }
+        let y = id(&school_year_id)?;
+        let mut store = self.lock()?;
+        let year = find_year(&store, y)?;
+        if e < year.start || s > year.end {
+            return Err(invalid("Der Zeitraum liegt nicht im Schuljahr."));
+        }
+        let label = label.trim();
+        let label = if label.is_empty() {
+            if public_holiday { "Feiertag" } else { "Ferien" }.to_string()
+        } else {
+            label.to_string()
+        };
+        let kind = if public_holiday {
+            ExceptionKind::PublicHoliday
+        } else {
+            ExceptionKind::Holiday
+        };
+        store.add_exceptions(
+            y,
+            &[nokus_core::calendar::CalendarException {
+                id: nokus_core::syncmeta::stable_id(&format!("manual|{y}|{kind:?}|{s}|{e}")),
+                kind,
+                start: s,
+                end: e,
+                label,
+                course_ids: vec![],
+            }],
+            "manual",
+        )?;
+        store.apply_schedule(&year, year.start)?;
+        Ok(())
     }
 
     /// Ergänzt einen beweglichen Ferientag oder pädagogischen Tag.
@@ -4048,6 +4107,54 @@ END:VCALENDAR\n";
         store.remove_calendar_entry(y.id.clone(), entry.id).unwrap();
         assert_eq!(store.lessons_on(fr.day.clone()).unwrap().len(), 1);
         assert_eq!(store.timetables(y.id.clone()).unwrap()[0].slots.len(), 1);
+
+        // Ohne Bundesland: amtliche Termine verschwinden, selbst eingetragene bleiben
+        let c = store
+            .set_school_year_land(y.id.clone(), "XX".into())
+            .unwrap();
+        assert_eq!((c.holidays, c.public_holidays), (0, 0));
+        assert!(store.calendar_entries(y.id.clone()).unwrap().is_empty());
+        assert_eq!(store.lessons_on("2027-01-01".into()).unwrap().len(), 1);
+        store
+            .add_holiday_range(
+                y.id.clone(),
+                "2026-12-21".into(),
+                "2027-01-02".into(),
+                "Weihnachtsferien".into(),
+                false,
+            )
+            .unwrap();
+        store
+            .add_holiday_range(
+                y.id.clone(),
+                "2027-05-07".into(),
+                "2027-05-07".into(),
+                "".into(),
+                true,
+            )
+            .unwrap();
+        assert!(store
+            .add_holiday_range(
+                y.id.clone(),
+                "2027-01-05".into(),
+                "2027-01-02".into(),
+                "".into(),
+                false
+            )
+            .is_err());
+        store.load_official_calendar(y.id.clone()).unwrap();
+        let e = store.calendar_entries(y.id.clone()).unwrap();
+        assert_eq!(e.len(), 2);
+        assert!(e
+            .iter()
+            .any(|x| x.kind == "public_holiday" && x.label == "Feiertag"));
+        assert!(store.lessons_on("2027-01-01".into()).unwrap().is_empty());
+        assert!(store.lessons_on("2027-05-07".into()).unwrap().is_empty());
+        // zurück nach NRW: amtliche Termine kommen wieder
+        let c = store
+            .set_school_year_land(y.id.clone(), "NW".into())
+            .unwrap();
+        assert!(c.holidays_available && c.public_holidays == 11);
 
         // Noten42: Vorschau und Übernahme in eine Lerngruppe (erfundene Namen)
         let data = nokus_core::noten42::fixture(&[

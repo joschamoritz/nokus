@@ -245,6 +245,10 @@ impl Store {
         let st = year
             .as_ref()
             .is_some_and(|y| crate::laender::code(&y.land) == "ST");
+        // Ohne Bundesland: keine Landesnorm; neutrale Fassung, alles mit der Schulleitung klären
+        let xx = year
+            .as_ref()
+            .is_some_and(|y| crate::laender::code(&y.land) == crate::laender::OHNE_LAND);
         let ipad = input.lock_minutes.is_some();
 
         let mut sections = Vec::new();
@@ -259,6 +263,8 @@ impl Store {
             "1. Angaben zur Gestattung"
         } else if hh || hb {
             "1. Angaben zur Verpflichtungserklärung und Nutzung"
+        } else if xx {
+            "1. Angaben zur Abstimmung mit der Schulleitung"
         } else {
             "1. Angaben zur Genehmigung"
         });
@@ -306,6 +312,8 @@ impl Store {
             if ipad {
                 s.paragraphs.push("Achtung: Nach PDVLKRdErl Nr. 1.1 ist „die Speicherung personenbezogener Daten auf dem Festspeicher privater mobiler Endgeräte (Smartphones und Tablets) … nicht zulässig“. NoKuS speichert am iPad lokal. Auf einem privaten iPad ist die Nutzung in Niedersachsen daher nicht genehmigungsfähig; diese Anlage passt nur für ein dienstliches iPad nach den Regeln der Schule oder für den PC.".into());
             }
+        } else if xx {
+            s.paragraphs.push("Anlage zur Abstimmung mit der Schulleitung über die Verarbeitung personenbezogener Daten von Schülerinnen und Schülern mit der App NoKuS. Für dieses Schuljahr ist kein Bundesland gewählt; NoKuS nennt deshalb keine Landesvorschriften. Welche Vorschriften für private oder dienstliche Geräte gelten und ob es ein Formular der Schule gibt, klärst du mit der Schulleitung. Die Anlage enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
         } else {
             s.paragraphs.push("Anlage zum Antrag auf Genehmigung der Verarbeitung personenbezogener Daten von Schülerinnen und Schülern auf privaten digitalen Geräten (§ 2 Abs. 2 VO-DV I). Sie enthält die Angaben eines Verzeichnisses der Verarbeitungstätigkeiten (Art. 30 DSGVO) für die App NoKuS.".into());
         }
@@ -335,7 +343,7 @@ impl Store {
                 } else if mv {
                     "die Schule, vertreten durch die Schulleitung (§ 7 Abs. 1 Satz 2 SchulDSVO M-V)"
                         .into()
-                } else if ni || by || bw || rp || sl || sn || th || be || hb || st {
+                } else if ni || by || bw || rp || sl || sn || th || be || hb || st || xx {
                     "die Schule, vertreten durch die Schulleitung".into()
                 } else {
                     "die Schule, vertreten durch die Schulleitung (§ 2 Abs. 2 Satz 8 VO-DV I)"
@@ -382,6 +390,8 @@ impl Store {
             s.paragraphs.push("Leistungsbewertung und Zeugnisvorbereitung in den eigenen Lerngruppen (§ 57 Abs. 1 ThürSchulG: soweit für die Aufgabe erforderlich), Dokumentation von Fehlzeiten und Vermerke über die Gefährdung der Versetzung im Halbjahreszeugnis (§ 60 Abs. 5 ThürSchulO) und über die schriftliche Unterrichtung der Eltern (§ 18 Abs. 1 ThürSchulO); Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
         } else if ni {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen bei gefährdeter Versetzung (EB-WeSchVO Nr. 2.7, 2.8) in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan).".into());
+        } else if xx {
+            s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Rechtsgrundlage nach dem Schulrecht deines Landes ergänzt du mit der Schulleitung.".into());
         } else {
             s.paragraphs.push("Leistungsbewertung, Dokumentation von Fehlzeiten und Vermerke über Benachrichtigungen nach § 50 Abs. 4 SchulG in den eigenen Lerngruppen; Unterrichtsorganisation (Stundenplan, Kursbuch, Sitzplan). Die Verarbeitung ist zur Aufgabenerfüllung der Lehrkraft erforderlich (§ 2 Abs. 2 Satz 2 VO-DV I).".into());
         }
@@ -584,6 +594,17 @@ impl Store {
                     || row.0.starts_with("Fach")
                 {
                     "erforderlich für die Zuordnung – mit der Schulleitung prüfen".into()
+                } else {
+                    "Erforderlichkeit mit der Schulleitung prüfen".into()
+                };
+            }
+        }
+        if xx {
+            s.heading = "4. Datenarten (Erforderlichkeit, Art. 5 Abs. 1 Buchst. c DSGVO)".into();
+            s.paragraphs = vec!["Gespeichert werden nur Daten der eigenen Lerngruppen, soweit sie für Leistungsbeurteilung und Unterricht erforderlich sind. Ohne gewähltes Bundesland ordnet NoKuS die Daten keinem Datenkatalog zu; die Zuordnung ist mit der Schulleitung abzustimmen:".into()];
+            for row in &mut s.rows {
+                row.1 = if row.0.starts_with("Leistungsbewertungen") {
+                    "Leistungsbeurteilung".into()
                 } else {
                     "Erforderlichkeit mit der Schulleitung prüfen".into()
                 };
@@ -839,6 +860,8 @@ impl Store {
             s.after.push("Mit der Unterschrift unten verpflichtest du dich schriftlich zur Beachtung der datenschutzrechtlichen Vorschriften (§ 64 Abs. 2 Satz 5 SchulG). Gibt es an der Schule ein eigenes Formular für die Verpflichtung, gilt dieses.".into());
         } else if th {
             s.after.push("Thüringen: Jedes oben genannte Gerät, das nicht vom Schulträger bereitgestellt ist, braucht vorher die schriftliche Genehmigung der Schulleitung (Verwaltungsvorschrift vom 5. Mai 2000, nach Darstellung des Landesbeauftragten für den Datenschutz). Für diese Geräte gewährleistest du die Maßnahmen aus Abschnitt 8 und weist sie auf Verlangen der Schulleitung, des Schulamts oder des Landesbeauftragten für den Datenschutz nach (§ 136 Abs. 6 ThürSchulO). Ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
+        } else if xx {
+            s.after.push("Ob ein privates Gerät zulässig ist und ob es dafür eine Genehmigung braucht, regelt das Recht deines Landes; kläre es mit der Schulleitung.".into());
         } else {
             s.after.push("Für ein privates Gerät ist die Genehmigung nötig; ein dienstliches Gerät mit eigenen Vorgaben der Schule ist hier nur zur Vollständigkeit genannt.".into());
         }
@@ -902,6 +925,8 @@ impl Store {
                     s.paragraphs.push("Hinweis: „Die Nutzung von Cloud-Computing-Diensten zur Notenverwaltung ist zulässig.“ (VwV Schuldatenschutz V.4 f) Welcher Dienst in Frage kommt, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else if ni {
                     s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
+                } else if xx {
+                    s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner für diese Daten zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
                 } else {
                     s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
                 }
@@ -939,6 +964,8 @@ impl Store {
             "8. Technische und organisatorische Maßnahmen (Art. 24 und 32 DSGVO, § 136 Abs. 6 ThürSchulO)"
         } else if ni {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, PDVLKRdErl Nr. 4.1)"
+        } else if xx {
+            "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO)"
         } else {
             "8. Technische und organisatorische Maßnahmen (Art. 32 DSGVO, § 5 VO-DV I)"
         });
@@ -1189,6 +1216,10 @@ impl Store {
                 ));
             }
             s
+        } else if xx {
+            let mut s = section("9. Löschfristen (Art. 5 Abs. 1 Buchst. e DSGVO)");
+            s.paragraphs.push("Ohne gewähltes Bundesland kennt NoKuS keine Löschfrist des Landes. Gespeichert wird nur, solange die Daten für die Aufgabe nötig sind. NoKuS erinnert vorläufig ein Jahr nach Ablauf des Kalenderjahres, in dem du die Person zuletzt unterrichtet hast; Sicherungsdateien und Exporte eingeschlossen. Die maßgebliche Frist klärst du mit der Schulleitung.".into());
+            s
         } else {
             let mut s = section("9. Löschfristen (§ 9 Abs. 2 VO-DV I)");
             let deadline = year.as_ref().map(|y| y.end.year() + 1);
@@ -1214,7 +1245,7 @@ impl Store {
             "Auskunft (Art. 15 DSGVO, § 3 BremSchulDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Für Schülerinnen und Schüler unter sechzehn Jahren üben die Erziehungsberechtigten das Recht aus (§ 3 Satz 2). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if be {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Vom Recht auf Einsichtnahme nach dem Schulgesetz sind „Zwischenbewertungen und persönliche Aufzeichnungen von Lehrkräften“ ausgenommen (§ 64 Abs. 9 Satz 2 SchulG). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
-        } else if by || bw || he || rp || sn || th || bb || mv || st {
+        } else if by || bw || he || rp || sn || th || bb || mv || st || xx {
             "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
             "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
@@ -1307,6 +1338,8 @@ impl Store {
             } else if st {
                 "Anlage zur Abstimmung mit der Schulleitung nach § 84a SchulG LSA (Sachsen-Anhalt)"
                     .into()
+            } else if xx {
+                "Anlage zur Abstimmung mit der Schulleitung (ohne Bundesland)".into()
             } else {
                 "Anlage zur Genehmigung nach § 2 Abs. 2 VO-DV I (Nordrhein-Westfalen)".into()
             },
@@ -1623,6 +1656,38 @@ mod tests {
         assert!(text.contains(&de(crate::retention::deadline_for_land(end, "SH"))));
         assert!(d.sections[3].heading.contains("§ 13 Abs. 4"));
         assert!(d.sections[8].heading.contains("§ 15"));
+    }
+
+    #[test]
+    fn ohne_bundesland_ohne_landesnormen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("d.db"), &[6; 32]).unwrap();
+        crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
+        s.conn()
+            .execute("UPDATE school_year SET land = 'XX'", [])
+            .unwrap();
+        let d = s.self_documentation(&input("icloud")).unwrap();
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(d.subtitle.contains("ohne Bundesland"));
+        for other in [
+            "VO-DV",
+            "SchulG",
+            "NRW",
+            "PDVLKRdErl",
+            "BaySchO",
+            "VwV",
+            "SchDSV",
+            "SchulDSVO",
+            "§ 120",
+            "§ 50",
+        ] {
+            assert!(
+                !text.contains(other),
+                "{other} in der Fassung ohne Bundesland"
+            );
+        }
+        assert!(text.contains("Schulleitung"));
+        assert!(d.sections[8].heading.contains("DSGVO"));
     }
 
     #[test]

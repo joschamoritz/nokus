@@ -394,8 +394,17 @@ pub fn code(land: &str) -> String {
     }
 }
 
+/// Kürzel für „ohne Bundesland“: keine Ferien, keine Feiertage, keine Fristen und keine
+/// Rechtstexte; Termine, Ferien und Gewichtungen trägt die Lehrkraft selbst ein
+/// (Nutzerwunsch 09.12.2026). Die Gewichtungsvorlagen sind nicht gesperrt.
+pub const OHNE_LAND: &str = "XX";
+pub const OHNE_LAND_NAME: &str = "Ohne Bundesland (alles selbst eintragen)";
+
 pub fn name(land: &str) -> &'static str {
     let c = code(land);
+    if c == OHNE_LAND {
+        return OHNE_LAND_NAME;
+    }
     LAENDER
         .iter()
         .find(|(k, _)| *k == c)
@@ -405,7 +414,7 @@ pub fn name(land: &str) -> &'static str {
 
 pub fn is_known(land: &str) -> bool {
     let c = code(land);
-    LAENDER.iter().any(|(k, _)| *k == c)
+    c == OHNE_LAND || LAENDER.iter().any(|(k, _)| *k == c)
 }
 
 pub fn legal_checked(land: &str) -> bool {
@@ -431,14 +440,23 @@ pub enum Stage {
 /// Hessen (Gymnasium G9, § 8 Abs. 1 OAVO): einjährige Einführungsphase („11“, „E“, „E1“, „E2“)
 /// und zweijährige Qualifikationsphase („12“, „13“, Halbjahre „Q1“ bis „Q4“).
 /// Rheinland-Pfalz (Gymnasium G9, § 80 Abs. 4 ÜSchO): Jahrgangsstufe 11 ist Einführungsphase
-/// (11/2 zählt zugleich zur Qualifikationsphase), 12 und 13 sind Qualifikationsphase.
+/// (11/2 zählt zugleich zur Qualifikationsphase), 12 und 13 sind Qualifikationsphase. Erkannt
+/// werden auch „MSS 11“/„MSS11“ (Mainzer Studienstufe) und Halbjahre wie „11/1“, „12/2“.
 /// Sachsen (Gymnasium G8, § 2 Abs. 2 SOGYA): keine Einführungsphase, „11“ und „12“ sind die
 /// Qualifikationsphase; Klasse 10 gehört zur Sek I.
 /// Schleswig-Holstein (Gymnasium G9, § 2 Abs. 1 GymVO, § 1 OAPVO): „11“ ist Einführungsphase,
 /// „12“ und „13“ sind Qualifikationsphase.
 pub fn stage(land: &str, label: &str) -> Stage {
     let up = label.trim().to_uppercase();
-    let first = up.split_whitespace().next().unwrap_or_default();
+    let mut words = up.split_whitespace();
+    let mut first = words.next().unwrap_or_default();
+    // Rheinland-Pfalz: Mainzer Studienstufe, „MSS 11“ oder „MSS11“ (auch „MSS 12/1“)
+    if code(land) == "RP" && first.starts_with("MSS") {
+        first = match &first[3..] {
+            "" => words.next().unwrap_or_default(),
+            r => r.trim_start_matches(['-', '_']),
+        };
+    }
     if code(land) == "BW" && (first == "J1" || first == "J2") {
         return Stage::Qualifikation;
     }
@@ -458,7 +476,11 @@ pub fn stage(land: &str, label: &str) -> Stage {
     }
     let digits: String = first.chars().take_while(|c| c.is_ascii_digit()).collect();
     let rest = &first[digits.len()..];
-    if rest.chars().all(|c| c.is_ascii_alphabetic()) {
+    // Halbjahr hinter der Jahrgangsstufe, z. B. „11/1“, „12/2“
+    let half = rest
+        .strip_prefix('/')
+        .is_some_and(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_digit()));
+    if half || rest.chars().all(|c| c.is_ascii_alphabetic()) {
         match (code(land).as_str(), digits.as_str()) {
             ("NI" | "HE" | "RP" | "SL" | "SH", "11") => return Stage::Einfuehrung,
             ("NI" | "BY" | "HE" | "RP" | "SL" | "SH", "12" | "13") => return Stage::Qualifikation,
@@ -524,6 +546,12 @@ pub fn laender() -> Vec<LandInfo> {
                 .map(|y| format!("{y}/{:02}", (y + 1) % 100))
                 .collect(),
         })
+        .chain(std::iter::once(LandInfo {
+            code: OHNE_LAND.into(),
+            name: OHNE_LAND_NAME.into(),
+            legal_checked: false,
+            holiday_years: Vec::new(),
+        }))
         .collect()
 }
 
@@ -564,6 +592,10 @@ pub fn holidays(land: &str, start: Date, end: Date) -> Option<Vec<CalendarExcept
     if c == "NW" {
         return nrw::holidays(start, end);
     }
+    // ohne Bundesland: keine vorgegebenen Ferien, die Lehrkraft trägt sie selbst ein
+    if c == OHNE_LAND {
+        return Some(Vec::new());
+    }
     let year = school_year_start(start);
     FERIEN.iter().find(|(l, y, _)| *l == c && *y == year)?;
     let mut out = Vec::new();
@@ -594,6 +626,10 @@ pub fn public_holidays(land: &str, start: Date, end: Date) -> Vec<CalendarExcept
     let c = code(land);
     let has = |list: &[&str]| list.contains(&c.as_str());
     let mut out = Vec::new();
+    // ohne Bundesland: auch keine Feiertage, die Lehrkraft trägt sie selbst ein
+    if c == OHNE_LAND {
+        return out;
+    }
     for year in start.year()..=end.year() {
         let e = easter(year);
         let mut days = vec![
@@ -679,7 +715,8 @@ mod tests {
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
         assert!(!legal_checked("XX"));
-        assert!(is_known("TH") && !is_known("XX"));
+        // „XX“ ist „ohne Bundesland“, also bekannt; ein unbekanntes Kürzel bleibt abgelehnt
+        assert!(is_known("TH") && is_known("XX") && !is_known("ZZ"));
     }
 
     #[test]
@@ -720,6 +757,16 @@ mod tests {
         assert_eq!(stage("RP", "10b Deutsch"), Stage::SekI);
         assert_eq!(stage("RP", "11 Deutsch GK"), Stage::Einfuehrung);
         assert_eq!(stage("RP", "13 Deutsch LK"), Stage::Qualifikation);
+        // Mainzer Studienstufe und Halbjahre
+        assert_eq!(stage("RP", "MSS 11 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("RP", "mss12 Deutsch LK"), Stage::Qualifikation);
+        assert_eq!(stage("RP", "MSS 13/2 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("RP", "11/1 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("RP", "12/2 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("RP", "MSS Deutsch"), Stage::SekI);
+        assert_eq!(stage("RP", "10/a Deutsch"), Stage::SekI);
+        // MSS nur in Rheinland-Pfalz
+        assert_eq!(stage("HE", "MSS 12 Deutsch"), Stage::SekI);
         assert!(legal_checked("RP"));
         // Saarland (G9): 11 Einführungsphase (§ 3 Abs. 4 GymZeugnO), 12/13 Hauptphase
         assert_eq!(stage("SL", "10a Deutsch"), Stage::SekI);
@@ -943,12 +990,30 @@ mod tests {
     fn ohne_ferien_kein_ergebnis() {
         assert!(holidays("NRW", date!(2026 - 08 - 01), date!(2027 - 07 - 31)).is_some());
         let l = laender();
-        assert_eq!(l.len(), 16);
+        // 16 Länder und „ohne Bundesland“ am Ende
+        assert_eq!(l.len(), 17);
         let nw = l.iter().find(|x| x.code == "NW").unwrap();
         assert!(nw.legal_checked && nw.holiday_years.contains(&"2026/27".to_string()));
         assert!(
             movable_day_suggestions("BY", date!(2026 - 08 - 01), date!(2027 - 07 - 31), &[])
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn ohne_bundesland_nichts_vorgegeben() {
+        let xx = laender().into_iter().last().unwrap();
+        assert_eq!(xx.code, OHNE_LAND);
+        assert!(!xx.legal_checked && xx.holiday_years.is_empty());
+        assert!(is_known("xx") && !legal_checked("XX"));
+        assert_eq!(name("XX"), OHNE_LAND_NAME);
+        let (s, e) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        assert_eq!(holidays("XX", s, e), Some(Vec::new()));
+        assert!(public_holidays("XX", s, e).is_empty());
+        assert!(movable_day_suggestions("XX", s, e, &[]).is_empty());
+        // Stufen nur aus den allgemeinen Namen (EF, Q1, Q2)
+        assert_eq!(stage("XX", "EF Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("XX", "Q2 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage("XX", "11 Deutsch"), Stage::SekI);
     }
 }

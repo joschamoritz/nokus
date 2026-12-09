@@ -714,6 +714,7 @@ fn call_on(
         calendar_entries(school_year_id: String),
         remove_calendar_entry(school_year_id: String, entry_id: String),
         add_free_day(school_year_id: String, day: String, label: String, pedagogical: bool),
+        add_holiday_range(school_year_id: String, start: String, end: String, label: String, public_holiday: bool),
         timetables(school_year_id: String),
         apply_timetable(school_year_id: String, valid_from: String, assignments: Vec<SlotAssignment>),
         courses(school_year_id: String),
