@@ -87,6 +87,18 @@ fn summer_start(land: &str, s2: Date, e2: Date) -> Date {
         .unwrap_or(e2 + Duration::days(1))
 }
 
+/// Erster Tag der Osterferien im 2. Halbjahr. Ohne hinterlegte Osterferien zwölf Wochen vor
+/// der Zeugnisausgabe.
+fn easter_start(land: &str, s2: Date, e2: Date) -> Date {
+    crate::laender::holidays(land, s2, e2)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h.label.contains("Oster") && h.start > s2 && h.start <= e2)
+        .map(|h| h.start)
+        .min()
+        .unwrap_or_else(|| report_day(land, s2, e2) - Duration::weeks(12))
+}
+
 /// Datum `n` Kalendermonate früher; gibt es den Tag im Zielmonat nicht, der letzte Tag des
 /// Zielmonats.
 fn minus_months(d: Date, n: u8) -> Date {
@@ -218,6 +230,13 @@ impl Store {
         // „mangelhaft“ oder schlechter besondere Förderung (§ 4 VO-BF) mit Lern- und
         // Fördervereinbarung, „in der Regel“ zu Beginn eines Schulhalbjahres (§ 6 Abs. 4 VO-BF).
         let hh = land == "HH";
+        // Bremen (Gymnasium): Versetzung nur am Ende der Jahrgangsstufe 9 in die Einführungsphase
+        // und am Ende der Einführungsphase in die Qualifikationsphase (§ 42 Abs. 1 BremSchulG).
+        // Vor den Osterferien berät die Klassenkonferenz; ist die Versetzung „wegen mangelhafter
+        // oder ungenügender Leistungen gefährdet“, begründet die Fachlehrkraft schriftlich, und
+        // Schülerin oder Schüler und Erziehungsberechtigte „sind schriftlich zu informieren“
+        // (§ 11 GymVO, § 17 GyO-VO). Kein Vermerk im Halbjahreszeugnis.
+        let hb = land == "HB";
         let courses = self.courses(school_year)?;
         let key = GradingKey::deutsch_sek1();
         let mut out = Vec::new();
@@ -236,7 +255,11 @@ impl Store {
             // Rheinland-Pfalz: in der Einführungsphase (Halbjahr 11/1, Punkte) Vermerk, wenn die
             // Zulassung zur Jahrgangsstufe 12 gefährdet ist (§ 80 Abs. 5 ÜSchO)
             let rp_entry = rp && stage == crate::laender::Stage::Einfuehrung && half == 1;
+            // Bremen: Einführungsphase mit Punkten (§ 21 Zeugnisverordnung), Versetzung in die
+            // Qualifikationsphase (§ 17 GyO-VO)
+            let hb_entry = hb && stage == crate::laender::Stage::Einfuehrung;
             if !rp_entry
+                && !hb_entry
                 && !matches!(
                     book.template,
                     Template::DeutschSek1 | Template::GeschichteSek1
@@ -263,7 +286,8 @@ impl Store {
                 // Quartalsrückmeldung in der VO-GO.
                 // Hamburg: besondere Förderung in der Studienstufe bei weniger als 5 Punkten
                 // (§ 5 Abs. 2 VO-BF); daran erinnert NoKuS nicht, keine Quartalsrückmeldung.
-                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh {
+                // Bremen: in der Qualifikationsphase keine Versetzung (§ 42 Abs. 1 BremSchulG).
+                if ni || by || bw || he || rp || sl || sh || th || bb || be || hh || hb {
                     continue;
                 }
                 // Qualifikationsphase: keine Mahnung, aber Quartalsrückmeldung (§ 13 Abs. 3 APO-GOSt)
@@ -297,7 +321,7 @@ impl Store {
                 continue;
             }
             if ((ni || he) && stage != crate::laender::Stage::SekI)
-                || ((by || bw || rp || sl || th || bb || be || hh)
+                || ((by || bw || rp || sl || th || bb || be || hh || hb)
                     && stage == crate::laender::Stage::Qualifikation)
                 || (rp && stage == crate::laender::Stage::Einfuehrung && half == 2)
             {
@@ -344,6 +368,19 @@ impl Store {
                     .take_while(|ch| ch.is_ascii_digit())
                     .collect();
                 if !matches!(grade.as_str(), "6" | "7" | "8" | "9" | "10") {
+                    continue;
+                }
+            }
+            // Bremen: nur im 2. Halbjahr (vor den Osterferien) und nur in Jahrgangsstufe 9 und in
+            // der Einführungsphase; aus 5 bis 8 rückt man ohne Versetzung auf
+            if hb {
+                let grade: String = c
+                    .label
+                    .trim()
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .collect();
+                if half == 1 || (!ef && grade != "9") {
                     continue;
                 }
             }
@@ -396,7 +433,9 @@ impl Store {
                         .is_some_and(is_deficient);
                     // Hessen: Benachrichtigung „in allen Fällen einer Versetzungsgefährdung“,
                     // unabhängig vom Vermerk im Halbjahreszeugnis (§ 23 Abs. 2 Satz 3 VOGSV)
-                    if was_deficient && !he {
+                    // Bremen: Information vor den Osterferien ohne Rücksicht auf das
+                    // Halbjahreszeugnis (§ 11 Abs. 2 GymVO, § 17 Abs. 2 GyO-VO)
+                    if was_deficient && !he && !hb {
                         continue;
                     }
                     if sl {
@@ -442,6 +481,17 @@ impl Store {
                         )
                     } else if be {
                         item(DeadlineKind::Mahnung, fh, today, be_norm(ef))
+                    } else if hb {
+                        item(
+                            DeadlineKind::Mahnung,
+                            fh,
+                            easter_start(&land, s2, e2),
+                            if ef {
+                                "§ 17 Abs. 2 GyO-VO"
+                            } else {
+                                "§ 11 Abs. 2 GymVO"
+                            },
+                        )
                     } else if hh {
                         // Lern- und Fördervereinbarung zu Beginn des nächsten Schulhalbjahres;
                         // bei erheblicher Verschlechterung kann die Förderung auch im laufenden
@@ -1466,6 +1516,83 @@ mod tests {
         assert_eq!(
             (d2[0].kind, d2[0].deadline),
             (DeadlineKind::Mahnung, date!(2027 - 03 - 01))
+        );
+    }
+
+    #[test]
+    fn bremen_information_vor_den_osterferien_nur_in_9_und_10() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("hb.db"), &[20; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HB",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let node = |s: &mut Store, course, half, day| {
+            s.gradebook(course, half, 0, day)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Assessments)
+                .unwrap()
+                .id
+        };
+        for label in ["8a Deutsch", "9a Deutsch", "10 Deutsch", "11 Deutsch"] {
+            let c = s.create_course(y.id, label, "", "", "").unwrap();
+            s.add_people(
+                c.id,
+                &[ImportPerson {
+                    last_name: "Anna".into(),
+                    first_name: "X".into(),
+                    gender: String::new(),
+                    source_ref: String::new(),
+                }],
+                date!(2026 - 09 - 01),
+            )
+            .unwrap();
+            let anna = s.members(c.id, date!(2026 - 12 - 01)).unwrap()[0].person_id;
+            // Ab der Einführungsphase Punkte (§ 21 Zeugnisverordnung): 2 Punkte = mangelhaft
+            let (scale, low) = if label.starts_with("8") || label.starts_with("9") {
+                (Scale::GradesTendency, "5")
+            } else {
+                (Scale::Points, "2")
+            };
+            for (half, day) in [(1, date!(2026 - 11 - 20)), (2, date!(2027 - 02 - 26))] {
+                let n = node(&mut s, c.id, half, day);
+                let a = s.add_assessment(n, "KA", day, scale).unwrap();
+                s.set_score(a, anna, low, ScoreStatus::Value).unwrap();
+            }
+        }
+        // 1. Halbjahr: kein Vermerk im Halbjahreszeugnis
+        assert!(s.deadlines(y.id, date!(2026 - 12 - 01)).unwrap().is_empty());
+        // 2. Halbjahr: Jg. 9 und Einführungsphase, auch wenn schon das Halbjahr mangelhaft
+        // war; Frist ist der Beginn der Osterferien (Mo 22.03.2027); 8 und 11 ohne Frist
+        let mut d = s.deadlines(y.id, date!(2027 - 03 - 01)).unwrap();
+        d.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        let got: Vec<(&str, DeadlineKind, Date, &str)> = d
+            .iter()
+            .map(|i| (i.course_label.as_str(), i.kind, i.deadline, i.norm.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "10 Deutsch",
+                    DeadlineKind::Mahnung,
+                    date!(2027 - 03 - 22),
+                    "§ 17 Abs. 2 GyO-VO"
+                ),
+                (
+                    "9a Deutsch",
+                    DeadlineKind::Mahnung,
+                    date!(2027 - 03 - 22),
+                    "§ 11 Abs. 2 GymVO"
+                ),
+            ]
         );
     }
 

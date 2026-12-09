@@ -66,8 +66,11 @@ pub const LAENDER: [(&str, &str); 16] = [
 /// HH: geprüft am 09.12.2026 an landesrecht-hamburg.de (Gesamtausgaben), Gymnasium Jg. 5–12
 /// (HmbSG, APO-GrundStGy, VO-BF, APO-AH, Schul-Datenschutzverordnung, Richtlinie zu privaten
 /// Datenverarbeitungsgeräten vom 01.07.1997) (`10 Recherche/Rechtsregeln Hamburg.md`).
-pub const LEGAL_CHECKED: [&str; 13] = [
-    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH",
+/// HB: geprüft am 09.12.2026 an transparenz.bremen.de (Gesamtausgaben), Gymnasium Jg. 5–12
+/// (BremSchulG, GymVO, GyO-VO, Zeugnisverordnung, BremSchulDSG) (`10 Recherche/Rechtsregeln
+/// Bremen.md`).
+pub const LEGAL_CHECKED: [&str; 14] = [
+    "NW", "NI", "BY", "BW", "HE", "RP", "SL", "SN", "SH", "TH", "BB", "BE", "HH", "HB",
 ];
 
 /// Ferien-ics anderer Länder: (Land, Beginn-Jahr des Schuljahres, Datei). NRW steht in `nrw.rs`.
@@ -474,6 +477,11 @@ pub fn stage(land: &str, label: &str) -> Stage {
             // wird in die Studienstufe versetzt (§ 32 APO-GrundStGy)
             ("HH", "10") => return Stage::Einfuehrung,
             ("HH", "11" | "12") => return Stage::Qualifikation,
+            // Bremen (Gymnasium, achtjährig): Sek I sind die Jahrgangsstufen 5 bis 9 (§ 17 Abs. 2
+            // BremSchulG); die Gymnasiale Oberstufe beginnt mit der einjährigen Einführungsphase,
+            // ihr folgt die zweijährige Qualifikationsphase (§ 20 Abs. 4)
+            ("HB", "10") => return Stage::Einfuehrung,
+            ("HB", "11" | "12") => return Stage::Qualifikation,
             _ => {}
         }
     }
@@ -655,7 +663,7 @@ mod tests {
         assert_eq!(code("nw"), "NW");
         assert_eq!(name("NRW"), "Nordrhein-Westfalen");
         assert!(legal_checked("NRW"));
-        assert!(!legal_checked("HB"));
+        assert!(!legal_checked("MV"));
         assert!(is_known("TH") && !is_known("XX"));
     }
 
@@ -669,7 +677,7 @@ mod tests {
         assert_eq!(stage("NI", "13 Geschichte"), Stage::Qualifikation);
         assert_eq!(stage("NI", "10c Deutsch"), Stage::SekI);
         assert_eq!(stage("NI", "Q1 Deutsch"), Stage::Qualifikation);
-        assert!(legal_checked("NI") && !legal_checked("HB"));
+        assert!(legal_checked("NI") && !legal_checked("MV"));
         // Bayern: 11 mit Noten wie Sek I, Punkte ab 12 (§§ 28, 29 GSO)
         assert_eq!(stage("BY", "11a Deutsch"), Stage::SekI);
         assert_eq!(stage("BY", "12 Deutsch"), Stage::Qualifikation);
@@ -732,6 +740,10 @@ mod tests {
         assert_eq!(stage("HH", "10a Deutsch"), Stage::Einfuehrung);
         assert_eq!(stage("HH", "12 Deutsch"), Stage::Qualifikation);
         assert!(legal_checked("HH"));
+        assert_eq!(stage("HB", "9a Deutsch"), Stage::SekI);
+        assert_eq!(stage("HB", "10 Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage("HB", "11 Deutsch LK"), Stage::Qualifikation);
+        assert!(legal_checked("HB"));
     }
 
     #[test]

@@ -111,7 +111,7 @@ pub fn deadline_for_land(end: Date, land: &str) -> Date {
             };
             Date::from_calendar_date(year, Month::September, 30).expect("gültiges Datum")
         }
-        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" => {
+        "BW" | "HE" | "RP" | "SL" | "SN" | "TH" | "BB" | "BE" | "HH" | "HB" => {
             Date::from_calendar_date(end.year() + 1, end.month(), end.day())
                 .unwrap_or_else(|_| end + Duration::days(365))
         }
@@ -172,6 +172,10 @@ pub fn rule_for_land(land: &str) -> (&'static str, &'static str) {
         "HH" => (
             "Nr. 2 Privatgeräte-Richtlinie, § 4 Abs. 1 Schul-Datenschutzverordnung",
             "Auf privaten Geräten sind die Daten zu löschen, sobald dir die Unterrichtung der Klasse oder des Kurses nicht mehr obliegt, „spätestens nach dem Ende des jeweils nächsten Schuljahres“ (Nr. 2 der Richtlinie zur Verwendung privater Datenverarbeitungsgeräte vom 1. Juli 1997; ebenso § 4 Abs. 1 Schul-Datenschutzverordnung: löschen, soweit nicht mehr erforderlich). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist. Gibst du eine Lerngruppe früher ab, lösche ihre Daten selbst.",
+        ),
+        "HB" => (
+            "§ 4 Abs. 2 BremSchulDSG",
+            "Auf privaten Geräten hast du sicherzustellen, dass die Daten „spätestens nach dem Ende des jeweils nächsten Schuljahres gelöscht werden“ (§ 4 Abs. 2 Satz 2 BremSchulDSG). NoKuS löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast. Wer im nächsten Schuljahr wieder bei dir ist, bekommt die spätere Frist.",
         ),
         "NW" => (
             "§ 9 Abs. 2 VO-DV I",
@@ -534,6 +538,13 @@ mod tests {
         assert!(rule_for_land("HH")
             .0
             .starts_with("Nr. 2 Privatgeräte-Richtlinie"));
+        // Bremen: spätestens nach dem Ende des jeweils nächsten Schuljahres (§ 4 Abs. 2
+        // BremSchulDSG)
+        assert_eq!(
+            deadline_for_land(date!(2027 - 07 - 31), "HB"),
+            date!(2028 - 07 - 31)
+        );
+        assert_eq!(rule_for_land("HB").0, "§ 4 Abs. 2 BremSchulDSG");
         let (_d, mut s) = demo();
         s.conn()
             .execute("UPDATE school_year SET land = 'NI'", [])

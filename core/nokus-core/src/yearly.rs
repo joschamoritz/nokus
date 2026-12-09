@@ -156,8 +156,18 @@ impl Store {
             || land == "TH"
             || land == "BB"
             || land == "BE"
+            || land == "HB"
             || hh_whole;
-        let (norm_title, norm_text) = if hh_whole {
+        let (norm_title, norm_text) = if land == "HB" {
+            // Bremen: Zeugnis am Ende des Schuljahres über das abgelaufene Schuljahr (§ 8 Abs. 1
+            // Zeugnisverordnung); Versetzung aufgrund der im gesamten Schuljahr erbrachten
+            // Leistungen (§ 10 Abs. 1 GymVO). Die Einführungsphase hat halbjährliche Zeugnisse
+            // mit Punkten (§ 21 Abs. 1) und erscheint hier nicht.
+            (
+                "Bremen · § 8 Abs. 1, § 3 Abs. 3 Zeugnisverordnung".to_string(),
+                "„Zum Ende eines jeden Schuljahres erhalten die Schülerinnen und Schüler und deren Erziehungsberechtigte ein Zeugnis … über den Leistungsstand und die Lernentwicklung im abgelaufenen Schuljahr“ (§ 8 Abs. 1 Zeugnisverordnung). Die Leistungsbeurteilung „bezieht sich auf die gesamte Lernentwicklung“ (§ 3 Abs. 3). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres; ein festes Verhältnis gibt es nicht, die Grundsätze legt das Gesamtkonzept der Schule fest (§ 4 Abs. 1 GymVO).".to_string(),
+            )
+        } else if hh_whole {
             (
                 "Hamburg · § 10 Abs. 1 APO-GrundStGy".to_string(),
                 "In den Jahrgangsstufen 9 und 10 ist „Beurteilungsgrundlage für das Zeugnis am Ende des zweiten Halbjahres … das gesamte Schuljahr“ (§ 10 Abs. 1 Satz 3 APO-GrundStGy); ebenso am Ende der Jahrgangsstufe 6 (§ 9 Abs. 1 Satz 5). Gerechnet wird über beide Halbjahre im Notenbaum des 2. Halbjahres.".to_string(),
@@ -864,6 +874,31 @@ mod tests {
         assert!(!o.applicable && o.norm_title.contains("§ 9 Abs. 1 und 2"));
         let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
         assert!(!s.year_overview(q.id, today).unwrap().applicable);
+    }
+
+    #[test]
+    fn bremen_ganzes_schuljahr_in_der_sek_i() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("hb.db"), &[16; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "HB",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2027 - 06 - 20);
+        let c = s.create_course(y.id, "7a Deutsch", "", "", "").unwrap();
+        let o = s.year_overview(c.id, today).unwrap();
+        assert!(o.applicable && !o.uses_share);
+        assert!(o.norm_title.contains("§ 8 Abs. 1"));
+        // Einführungsphase (Jg. 10) mit Punkten, Qualifikationsphase: keine Jahresnote
+        for label in ["10 Deutsch", "11 Deutsch"] {
+            let e = s.create_course(y.id, label, "", "", "").unwrap();
+            assert!(!s.year_overview(e.id, today).unwrap().applicable, "{label}");
+        }
     }
 
     #[test]

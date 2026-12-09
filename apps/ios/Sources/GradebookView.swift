@@ -1043,6 +1043,14 @@ private struct ExplanationSheet: View {
                                 NormHint(land: land, normId: "apo-2-1", summary: "Bewertet werden schriftliche, mündliche und praktische Einzelleistungen nach ihren Anteilen an der Gesamtleistung; ein festes Verhältnis gibt es nicht, der Anteil ist nicht gesperrt. Die Jahrgangsstufe 10 ist Einführung in die Oberstufe und wird mit Noten bewertet.")
                             }
                         }
+                    } else if land == "HB" {
+                        Section {
+                            if oberstufe {
+                                NormHint(land: land, normId: "gyovo-12", summary: "Herangezogen werden Klausuren, weitere schriftliche, mündliche und praktische Leistungen; ein festes Verhältnis gibt es nicht. Ab der Einführungsphase (Jahrgangsstufe 10) wird in Punkten bewertet, jedes Halbjahr gesondert.")
+                            } else {
+                                NormHint(land: land, normId: "zeugnisvo-3-3", summary: "Grundlage sind Beobachtungen im Unterricht und mündliche, schriftliche und praktische Leistungskontrollen; ein festes Verhältnis gibt es nicht, die Grundsätze stehen im Gesamtkonzept der Schule (§ 4 Abs. 1 GymVO). Der Anteil ist nicht gesperrt.")
+                            }
+                        }
                     } else if land == "NW" {
                         Section {
                             if oberstufe {

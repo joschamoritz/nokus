@@ -151,6 +151,8 @@ struct DeadlinesSection: View {
                          ? "NoKuS erinnert nur. In Berlin gibt es keinen Zeugnisvermerk und keine feste Frist: Die Schule informiert „rechtzeitig“ über eine Versetzungsgefährdung (§ 3 Nr. 8 Sek I-VO, in der Einführungsphase § 18 Abs. 1 VO-GO) und legt Fördermaßnahmen schriftlich fest (§ 31 Abs. 8 Sek I-VO). In der Qualifikationsphase gibt es keine Versetzung und keine Frist."
                          : LandNames.code(land) == "HH"
                          ? "NoKuS erinnert nur. In Hamburg rücken die Jahrgangsstufen 5 bis 10 auf, eine Versetzung gibt es erst aus der 10 in die Studienstufe. Bei „mangelhaft“ oder schlechter schließt die Schule eine Lern- und Fördervereinbarung, in der Regel zu Beginn eines Schulhalbjahres; bei erheblicher Verschlechterung kann die Förderung auch im laufenden Halbjahr einsetzen (§ 4, § 6 Abs. 4 VO-BF). In der Studienstufe erinnert NoKuS nicht."
+                         : LandNames.code(land) == "HB"
+                         ? "NoKuS erinnert nur. Am Gymnasium in Bremen wird nur am Ende der Jahrgangsstufe 9 und der Einführungsphase versetzt. Ist die Versetzung wegen mangelhafter oder ungenügender Leistungen gefährdet, begründest du das vor den Osterferien schriftlich, und Schülerin oder Schüler und Eltern werden schriftlich informiert (§ 11 GymVO, § 17 GyO-VO). Einen Zeugnisvermerk gibt es nicht; in der Qualifikationsphase erinnert NoKuS nicht."
                          : LandNames.code(land) == "TH"
                          ? "NoKuS erinnert nur. In Thüringen wird die Gefährdung im Halbjahreszeugnis vermerkt, in den Klassenstufen 6 bis 10 einschließlich der Einführungsphase (§ 60 Abs. 5 ThürSchulO). Danach unterrichtet die Schule die Eltern „möglichst frühzeitig“ schriftlich (§ 18 Abs. 1). In der Qualifikationsphase gibt es keine Versetzung und keine Frist."
                          : "NoKuS erinnert nur. Ob eine Benachrichtigung nötig ist, entscheidest du.")
@@ -207,6 +209,9 @@ struct DeadlinesSection: View {
         }
         if LandNames.code(land) == "HH" {
             return "vobf-4-6"
+        }
+        if LandNames.code(land) == "HB" {
+            return i.norm.contains("GyO-VO") ? "gyovo-17" : "gymvo-11"
         }
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }

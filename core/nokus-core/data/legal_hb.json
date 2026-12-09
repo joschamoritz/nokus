@@ -1,0 +1,146 @@
+{
+  "note": "Diese Regeln gelten für Gymnasien in Bremen (achtjähriger Bildungsgang: Jahrgangsstufen 5 bis 9 in der Sekundarstufe I, Einführungsphase in Jahrgangsstufe 10, Qualifikationsphase in den Jahrgangsstufen 11 und 12). Oberschulen und berufliche Gymnasien hat NoKuS noch nicht geprüft. Andere Bundesländer haben eigene Vorschriften.",
+  "disclaimer": "NoKuS zitiert und verweist, es berät nicht rechtlich. Gewichte und Noten sind deine pädagogischen Entscheidungen. Gesetze und Verordnungen sind amtliche Werke (§ 5 Abs. 1 UrhG) und dürfen wörtlich wiedergegeben werden. Das Gesamtkonzept deiner Schule und Beschlüsse der Zeugniskonferenz kennt NoKuS nicht. Prüfe die Rechtsgrundlagen zu jedem Schuljahreswechsel.",
+  "checked": "Wörtlich geprüft an den Gesamtausgaben im Transparenzportal Bremen (transparenz.bremen.de) am 09.12.2026.",
+  "sources": [
+    "BremSchulG · Bremisches Schulgesetz in der Fassung der Bekanntmachung vom 28. Juni 2005, zuletzt geändert durch Artikel 1 des Gesetzes vom 1. April 2025 (Brem.GBl. S. 326)",
+    "GymVO · Verordnung über die Sekundarstufe I des Gymnasiums vom 26. Juni 2009 (Brem.GBl. S. 256), zuletzt geändert durch Artikel 3 der Verordnung vom 19. Dezember 2014",
+    "Zeugnisverordnung · Verordnung für Zeugnisse und Lernentwicklungsberichte an öffentlichen Schulen vom 20. Juni 2013 (Brem.GBl. S. 368), zuletzt geändert durch Verordnung vom 16. März 2022 (Brem.GBl. S. 266)",
+    "GyO-VO · Verordnung über die Gymnasiale Oberstufe vom 1. August 2005 (Brem.GBl. S. 332), zuletzt geändert durch Artikel 2 der Verordnung vom 25. April 2019 (Brem.GBl. S. 218, 320)",
+    "BremSchulDSG · Bremisches Schuldatenschutzgesetz vom 27. Februar 2007 (Brem.GBl. S. 182), zuletzt geändert durch Artikel 2 des Gesetzes vom 1. April 2025 (Brem.GBl. S. 342)"
+  ],
+  "groups": [
+    {
+      "title": "Leistungsbewertung",
+      "norms": [
+        {
+          "id": "zeugnisvo-3-3",
+          "title": "§ 3 Abs. 3 Zeugnisverordnung",
+          "source": "Zeugnisverordnung vom 20. Juni 2013",
+          "text": "„Die Leistungsbeurteilung in den Unterrichtsfächern erfolgt auf der Grundlage von Beobachtungen im Unterricht und von mündlichen, schriftlichen und gegebenenfalls praktischen Leistungskontrollen. Sie bezieht sich auf die gesamte Lernentwicklung des Schülers und der Schülerin und umfasst sowohl die fachlichen Fähigkeiten und Kenntnisse als auch die Arbeitsweisen, die Bestandteil der fachlichen Leistungen sind.“",
+          "in_app": "Ein festes Verhältnis von schriftlichen und anderen Leistungen schreibt Bremen nicht vor. In Bremen sind alle Gewichte frei; die Vorlage ist nur ein Vorschlag."
+        },
+        {
+          "id": "gymvo-4-1",
+          "title": "§ 4 Abs. 1 GymVO",
+          "source": "GymVO vom 26. Juni 2009",
+          "text": "„Die Schule hat ein Gesamtkonzept von Unterricht, das das individuelle Fördern und Fordern von Schülerinnen und Schülern ermöglicht und Festlegungen über die Leistungsbeurteilung, -dokumentation und -rückmeldung trifft.“",
+          "in_app": "Die Grundsätze der Leistungsbeurteilung stehen im Gesamtkonzept deiner Schule. Übertrage sie in die Gewichte deines Notenbaums."
+        },
+        {
+          "id": "zeugnisvo-8-1",
+          "title": "§ 8 Abs. 1 und 2 Zeugnisverordnung",
+          "source": "Zeugnisverordnung vom 20. Juni 2013",
+          "text": "„(1) Zum Ende eines jeden Schuljahres erhalten die Schülerinnen und Schüler und deren Erziehungsberechtigte ein Zeugnis oder nach Maßgabe des § 7 einen Lernentwicklungsbericht über den Leistungsstand und die Lernentwicklung im abgelaufenen Schuljahr, soweit nicht in den besonderen Bestimmungen etwas anderes geregelt ist. (2) Zum Schulhalbjahr erhalten die Schülerinnen und Schüler und deren Erziehungsberechtigten … ein Zwischenzeugnis oder einen Lernentwicklungsbericht über den bisherigen Leistungsstand und die bisherige Lernentwicklung der Schülerinnen und Schüler im Schuljahr.“",
+          "in_app": "Die Jahresnote rechnet in der Sekundarstufe I über beide Halbjahre im Notenbaum des 2. Halbjahres, ohne Regler für den Anteil."
+        },
+        {
+          "id": "zeugnisvo-5-1",
+          "title": "§ 5 Abs. 1, § 6 Abs. 1 Zeugnisverordnung",
+          "source": "Zeugnisverordnung vom 20. Juni 2013",
+          "text": "„Die Noten in den Unterrichtsfächern sind nach folgendem Bewertungsmaßstab festzusetzen: 1 = sehr gut … 6 = ungenügend“ (§ 5 Abs. 1). „Die Noten sind in das Zeugnisformular in arabischen Ziffern einzutragen. Zwischennoten und Zusätze sowie Korrekturen sind nicht zulässig.“ (§ 6 Abs. 1)",
+          "in_app": "Tendenzen wie 2+ sind Rechenhilfe; ins Zeugnis gehört eine ganze Note."
+        }
+      ]
+    },
+    {
+      "title": "Versetzung und Information",
+      "norms": [
+        {
+          "id": "bremschulg-42-1",
+          "title": "§ 42 Abs. 1 und 2 BremSchulG",
+          "source": "BremSchulG in der Fassung vom 28. Juni 2005",
+          "text": "„(1) Am Ende der Sekundarstufe I der zum Abitur führenden Bildungsgänge wird über die Zuweisung einer Schülerin oder eines Schülers in die Gymnasiale Oberstufe entschieden. In der Gymnasialen Oberstufe … wird am Ende der Eingangsphase … über die Zuweisung in die Qualifikationsphase … entschieden. … (2) Die Zuweisung in die Gymnasiale Oberstufe, in die Qualifikationsphase der Gymnasialen Oberstufe oder in den nächsten Ausbildungsabschnitt erfolgt, wenn eine erfolgreiche Teilnahme am Unterricht der jeweils nächsten Stufe oder des nächsten Ausbildungsabschnitts zu erwarten ist (Versetzung).“",
+          "in_app": "Versetzt wird am Gymnasium nur am Ende der Jahrgangsstufe 9 und am Ende der Einführungsphase. Fristen zeigt NoKuS deshalb nur in diesen beiden Stufen."
+        },
+        {
+          "id": "gymvo-10-1",
+          "title": "§ 10 Abs. 1 GymVO",
+          "source": "GymVO vom 26. Juni 2009",
+          "text": "„Die Entscheidung über die Zuweisung ist eine pädagogische Maßnahme. Die Lehrerinnen und Lehrer urteilen dabei nicht allein aufgrund der Lernentwicklung in ihrem Fach, sondern unter Berücksichtigung der gesamten Lernentwicklung der Schülerin oder des Schülers. Grundlage für diese Entscheidung sind die im gesamten Schuljahr erbrachten Leistungen; darüber hinaus sind auch die Umstände, die auf die Lernentwicklung Einfluss genommen haben, zu berücksichtigen.“",
+          "in_app": "Die Note der Jahrgangsstufe 9 rechnet über das ganze Schuljahr."
+        },
+        {
+          "id": "gymvo-11",
+          "title": "§ 11 GymVO",
+          "source": "GymVO vom 26. Juni 2009",
+          "text": "„(1) Vor den Osterferien berät die Klassenkonferenz die Lernentwicklung der einzelnen Schülerinnen und Schüler der 9. Jahrgangsstufe. (2) Die Fachlehrerin oder der Fachlehrer muss schriftlich begründen, wenn die Versetzung in die Einführungsphase wegen mangelhafter oder ungenügender Leistungen gefährdet ist. Dabei muss die Fachlehrerin oder der Fachlehrer die konkreten Leistungen der einzelnen Schülerin oder des Schülers im Hinblick auf die im Bildungsplan vorgesehenen Teilbereiche spezifizieren. Die betroffene Schülerin oder der betroffene Schüler sowie die Erziehungsberechtigten sind schriftlich zu informieren.“",
+          "in_app": "Das Fristen-Radar erinnert in Jahrgangsstufe 9 bei mangelhaft oder ungenügend im 2. Halbjahr; Frist ist der Beginn der Osterferien. Ob informiert werden muss, entscheidest du."
+        },
+        {
+          "id": "gymvo-9-2",
+          "title": "§ 9 Abs. 2 GymVO",
+          "source": "GymVO vom 26. Juni 2009",
+          "text": "„Lässt die Leistungsentwicklung einer Schülerin oder eines Schülers erkennen, dass sie oder er nicht erfolgreich im Unterricht der einzelnen Fächer mitarbeiten kann, ist sie oder er zu fördern. Die Fördermaßnahmen sind mit den Erziehungsberechtigten zu beraten und zu dokumentieren.“",
+          "in_app": "Gilt in allen Jahrgangsstufen 5 bis 9 und hat keine Frist; NoKuS erinnert daran nicht eigens."
+        }
+      ]
+    },
+    {
+      "title": "Gymnasiale Oberstufe",
+      "norms": [
+        {
+          "id": "bremschulg-20-4",
+          "title": "§ 17 Abs. 2, § 20 Abs. 3 und 4 BremSchulG",
+          "source": "BremSchulG in der Fassung vom 28. Juni 2005",
+          "text": "„Die Sekundarstufe I umfasst die Jahrgangsstufen 5 bis 10, im achtjährigen zum Abitur führenden Bildungsgang die Jahrgangsstufen 5 bis 9.“ (§ 17 Abs. 2) „Das Gymnasium führt in einem achtjährigen Bildungsgang zum Abitur.“ (§ 20 Abs. 3) „Die Gymnasiale Oberstufe beginnt mit der einjährigen Einführungsphase. Ihr folgt die zweijährige Qualifikationsphase.“ (§ 20 Abs. 4)",
+          "in_app": "NoKuS ordnet am Gymnasium die Jahrgangsstufe 10 der Einführungsphase zu, 11 und 12 der Qualifikationsphase."
+        },
+        {
+          "id": "zeugnisvo-21-1",
+          "title": "§ 21 Abs. 1 Zeugnisverordnung",
+          "source": "Zeugnisverordnung vom 20. Juni 2013",
+          "text": "„In den Schularten der Sekundarstufe II … erhalten die Schülerinnen und Schüler halbjährlich ein Zeugnis. Dieses Zeugnis enthält die Zusammenstellung der Unterrichtsfächer, wird Unterricht in Kursen organisiert, die der belegten Kurse sowie die in Punkten ausgewiesene Bewertung der in den Fächern oder Kursen erbrachten Leistungen.“",
+          "in_app": "Ab der Einführungsphase bewertet NoKuS in Punkten; jedes Halbjahr ist ein eigenes Zeugnis, eine Jahresnote gibt es nicht."
+        },
+        {
+          "id": "gyovo-12",
+          "title": "§ 12 Abs. 1 bis 3 GyO-VO",
+          "source": "GyO-VO vom 1. August 2005",
+          "text": "„(1) Zur Ermittlung und Bewertung von Leistungen werden Klausuren und weitere schriftliche Arbeiten, mündliche Leistungen, Hausarbeiten, Präsentationen von Projekten und je nach Fach praktische Tätigkeiten sowie weitere Leistungen aus der laufenden Unterrichtsarbeit herangezogen. (2) Für die Einführungsphase gilt: 1. In den Fächern Deutsch, Mathematik und Erste Fremdsprache werden je Halbjahr mindestens zwei Klausuren geschrieben. … 2. In den übrigen Fächern wird je Halbjahr mindestens eine Klausur geschrieben. (3) Für die Qualifikationsphase gilt: 1. In jedem Kurs wird in jedem Halbjahr mindestens eine Klausur geschrieben.“",
+          "in_app": "Ein festes Verhältnis von Klausuren und anderen Leistungen nennt die GyO-VO nicht. Die Gewichte im Notenbaum sind frei."
+        },
+        {
+          "id": "gyovo-17",
+          "title": "§ 17 GyO-VO",
+          "source": "GyO-VO vom 1. August 2005",
+          "text": "„(1) Vor den Osterferien berät die Klassenkonferenz die Lernentwicklung der einzelnen Schülerinnen und Schüler der Einführungsphase. (2) Die Fachlehrerin oder der Fachlehrer muss schriftlich begründen, wenn die Versetzung in die Qualifikationsphase wegen mangelhafter oder ungenügender Leistungen gefährdet ist. … Die betroffene Schülerin oder der betroffene Schüler sowie die Erziehungsberechtigten sind schriftlich zu informieren.“",
+          "in_app": "Das Fristen-Radar erinnert in der Einführungsphase bei weniger als 4 Punkten im 2. Halbjahr; Frist ist der Beginn der Osterferien. In der Qualifikationsphase erscheint nichts."
+        }
+      ]
+    },
+    {
+      "title": "Datenschutz",
+      "norms": [
+        {
+          "id": "bremschuldsg-4-2",
+          "title": "§ 4 Abs. 2 BremSchulDSG",
+          "source": "BremSchulDSG vom 27. Februar 2007",
+          "text": "„Lehrkräfte, sozialpädagogische Fachkräfte und Betreuungskräfte, die sich schriftlich zur Beachtung der datenschutzrechtlichen Vorschriften verpflichtet und sich mit der Überwachung durch den behördlichen Datenschutzbeauftragten und den Landesbeauftragten für den Datenschutz einverstanden erklärt haben, dürfen zur Erfüllung ihrer Aufgaben private Datenverarbeitungsgeräte zur Verarbeitung personenbezogener Daten von Schülerinnen und Schülern verwenden. Sie haben sicherzustellen, dass diese Daten vor dem Zugriff Dritter geschützt sind und spätestens nach dem Ende des jeweils nächsten Schuljahres gelöscht werden.“",
+          "in_app": "Vor der Nutzung auf deinem privaten Gerät gibst du die schriftliche Verpflichtung ab. NoKuS verschlüsselt die Daten und löscht ein Jahr nach dem Ende des Schuljahres, in dem du die Person zuletzt unterrichtet hast."
+        },
+        {
+          "id": "bremschuldsg-4-3",
+          "title": "§ 4 Abs. 3 BremSchulDSG",
+          "source": "BremSchulDSG vom 27. Februar 2007",
+          "text": "„Lehrkräfte, sozialpädagogische Fachkräfte und Betreuungskräfte dürfen persönliche Notizen führen und die den täglichen Schulbetrieb begleitenden Vermerke im Klassenbuch oder in ähnlichen Unterlagen anfertigen, soweit es für ihre Aufgabenerfüllung erforderlich ist. Dies umfasst auch die Verarbeitung in elektronischer Form.“",
+          "in_app": "Notizen zu Personen führst du nur, soweit du sie für deine Aufgabe brauchst."
+        },
+        {
+          "id": "bremschuldsg-2-1",
+          "title": "§ 2 Abs. 1 BremSchulDSG",
+          "source": "BremSchulDSG vom 27. Februar 2007",
+          "text": "„Die in § 1 Absatz 1 und 2 genannten Institutionen dürfen personenbezogene Daten über den dort genannten Personenkreis verarbeiten, soweit es zur Erfüllung des Bildungs- und Erziehungsauftrages oder der damit im Zusammenhang stehenden gesetzlichen Vorgaben erforderlich ist. Daten über Religionszugehörigkeit, Staatsangehörigkeit, Geburtsort, Jahr des Zuzugs nach Deutschland, Muttersprache, Verkehrssprache oder Gesundheit der betroffenen Personen dürfen verarbeitet werden, wenn dies zur Erfüllung des Bildungs- und Erziehungsauftrages oder der damit im Zusammenhang stehenden gesetzlichen Vorgaben zwingend erforderlich ist.“",
+          "in_app": "NoKuS speichert Namen, Leistungen, Fehlzeiten und deine Notizen. Gesundheitsangaben gehören nur hinein, wenn sie zwingend erforderlich sind, etwa ein Attest als Grund einer Fehlzeit."
+        },
+        {
+          "id": "bremschuldsg-3",
+          "title": "§ 3 BremSchulDSG",
+          "source": "BremSchulDSG vom 27. Februar 2007",
+          "text": "„Schülerinnen und Schüler und deren Erziehungsberechtigte haben ein Recht auf Einsicht in die sie betreffenden gespeicherten Daten und Unterlagen, wenn diese in nicht-automatisierten Akten und Dateisystemen gespeichert sind; hinsichtlich der in automatisierten Dateisystemen gespeicherten Daten besteht ein Auskunftsrecht. Für Schülerinnen und Schüler, die das sechzehnte Lebensjahr noch nicht vollendet haben, wird das Recht durch die Erziehungsberechtigten ausgeübt.“",
+          "in_app": "Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF; damit gibst du Auskunft (§ 3 BremSchulDSG, Art. 15 DSGVO)."
+        }
+      ]
+    }
+  ]
+}

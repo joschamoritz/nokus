@@ -660,6 +660,8 @@ impl Template {
     /// Einführungsphase (Jg. 11), mit Punkten bewertet (§ 7 Abs. 2 VO-GO); in Hessen ebenso
     /// (§ 9 Abs. 1 OAVO: Punktsystem „in der gymnasialen Oberstufe“) und in Rheinland-Pfalz
     /// (§ 53 Abs. 3 ÜSchO: Noten der gymnasialen Oberstufe „werden in Punkte umgerechnet“).
+    /// Bremen: In der Sekundarstufe II gibt es halbjährlich Zeugnisse mit Punkten (§ 21 Abs. 1
+    /// Zeugnisverordnung), also schon in der Einführungsphase (Jg. 10 am Gymnasium).
     /// Schleswig-Holstein gibt in der Einführungsphase Noten und Punkte zugleich an, die Tendenz
     /// bestimmt den Punktwert (§ 11 Abs. 2 OAPVO): Noten mit Tendenz wie in der Sek I genügen.
     pub fn suggest_for(label: &str, land: &str) -> Self {
@@ -668,7 +670,10 @@ impl Template {
         let q = match stage(land, label) {
             Stage::Qualifikation => true,
             Stage::Einfuehrung => {
-                matches!(crate::laender::code(land).as_str(), "NI" | "HE" | "RP")
+                matches!(
+                    crate::laender::code(land).as_str(),
+                    "NI" | "HE" | "RP" | "HB"
+                )
             }
             Stage::SekI => false,
         };
@@ -1315,6 +1320,24 @@ mod tests {
             .all(|n| !n.locked));
         assert!(Template::OberstufeSchriftlich
             .nodes_for("x", "HH")
+            .iter()
+            .all(|n| !n.locked));
+        // Bremen: Einführungsphase mit Punkten (§ 21 Zeugnisverordnung), kein festes Verhältnis
+        // (§ 3 Abs. 3 Zeugnisverordnung, § 12 Abs. 1 GyO-VO)
+        assert_eq!(
+            Template::suggest_for("10a Deutsch", "HB"),
+            Template::OberstufeSchriftlich
+        );
+        assert_eq!(
+            Template::suggest_for("9a Deutsch", "HB"),
+            Template::DeutschSek1
+        );
+        assert!(Template::DeutschSek1
+            .nodes_for("x", "HB")
+            .iter()
+            .all(|n| !n.locked));
+        assert!(Template::OberstufeSchriftlich
+            .nodes_for("x", "HB")
             .iter()
             .all(|n| !n.locked));
     }
