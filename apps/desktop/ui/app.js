@@ -592,11 +592,26 @@ function editAssessment(a, d, color = null) {
   counts.checked = a.counts;
   let pick = color;
   const errP = el("p", { class: "error" });
+  // Oberstufe, Bereich „Klausuren“: Spalte im Noten42-Export wählen
+  const node = state.book?.nodes.find((n) => n.id === a.node);
+  const isKlausur = state.bookScale === "Points" && node && !node.parent && node.label === "Klausuren";
+  const n42 = el("select", {}, [["0", "nach Datum"], ["1", "K1"], ["2", "K2"], ["3", "keine (z. B. Nachschreibklausur)"]].map(([v, t]) => el("option", { value: v }, t)));
+  const n42Hint = el("span", { class: "muted small" });
+  let n42Was = "0";
+  if (isKlausur) {
+    call("klausur_slots", { course_id: state.course.id, half: state.half }).then((list) => {
+      const s = list.find((x) => x.assessment_id === a.id);
+      if (!s) return;
+      n42.value = n42Was = String(s.chosen);
+      n42Hint.textContent = s.slot ? `zurzeit K${s.slot}` : "wird zurzeit nicht geschrieben";
+    }).catch(() => {});
+  }
   const form = el("form", { method: "dialog" },
     el("h3", {}, "Leistung bearbeiten"),
     el("label", {}, "Bezeichnung", label),
     el("label", {}, "Datum", on),
     el("label", { class: "check" }, counts, " zählt für die Note"),
+    isKlausur ? el("label", {}, "Spalte in Noten42", n42, n42Hint) : null,
     el("div", { class: "field" }, el("span", {}, "Farbe der Spalte"),
       swatchRow(color, (c) => { pick = c; }, "keine eigene – Farbe des Bereichs")),
     errP,
@@ -618,6 +633,7 @@ function editAssessment(a, d, color = null) {
     try {
       await invoke("update_assessment", { assessment: a.id, label: label.value, on: on.value, counts: counts.checked });
       if (pick !== color) await call("set_assessment_color", { assessment_id: a.id, color: pick });
+      if (isKlausur && n42.value !== n42Was) await call("set_assessment_n42", { assessment_id: a.id, slot: Number(n42.value) });
       $("#dlg").close();
       render();
     } catch (e) {
@@ -791,20 +807,24 @@ async function renderBook() {
   // Ausgegraute Zeilen gelöschter Personen an ihrer alten Stelle (wie `retention::merge_gaps`)
   const slots = mergeGaps(b.rows.length, b.gaps ?? []);
   const posOf = new Map(slots.flatMap((s, p) => (s === null ? [] : [[s, p]])));
+  const klausurNode = top.find((n) => n.label === "Klausuren")?.id;
   const rows = b.rows.map((r, i) => {
     const imp = r.impression_result;
-    const cell = ({ a }) => {
+    const cell = ({ a, d }) => {
       const s = r.scores[a.id];
       const [raw, status] = s ?? ["", "Value"];
       const pg = r.percent_grades?.[a.id];
       const txt = !s ? "" : status === "MakeupPending" ? "nachschr." : status === "Exempt" ? "befreit"
         : a.scale === "Percent" ? `${raw} %${pg ? " · " + minus(pg) : ""}` : a.scale === "Points" ? pts(raw) : minus(raw);
-      const td = el("td", { class: `val${a.counts ? "" : " dim"}${tinted(colColor.get(a.id))}`, ...tint(colColor.get(a.id)) }, txt);
+      // Nicht fällig: vor dem ersten Tag, nach dem Austritt, bei „mündlich“ die Klausuren
+      const nd = (r.joined && d < r.joined) ? "vor dem ersten Tag – nicht fällig" : (r.left && d > r.left) ? "nach dem Austritt – nicht fällig"
+        : (r.oral && a.node === klausurNode) ? "mündlich – Klausur entfällt" : "";
+      const td = el("td", { class: `val${a.counts ? "" : " dim"}${nd ? " nd" : ""}${tinted(colColor.get(a.id))}`, ...tint(colColor.get(a.id)), ...(nd ? { "data-nd": nd } : {}) }, txt);
       const current = status === "MakeupPending" ? "n" : status === "Exempt" ? "b" : raw;
       editable(td, current, (v) => {
         const st = v.toLowerCase() === "n" ? "MakeupPending" : v.toLowerCase() === "b" ? "Exempt" : "Value";
         return invoke("set_score", { assessment: a.id, person: r.person_id, raw: st === "Value" ? v : "", status: st });
-      }, "Doppelklick: Wert eintragen (n = nachschreiben, b = befreit, leer = löschen)");
+      }, nd ? `${nd} · Doppelklick: trotzdem eintragen` : "Doppelklick: Wert eintragen (n = nachschreiben, b = befreit, leer = löschen)");
       return td;
     };
     const cells = groups.flatMap((gr) => {
@@ -823,8 +843,11 @@ async function renderBook() {
       ...allCols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop, r.set_grade ?? ""]);
-    const tr = el("tr", {},
-      el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null),
+    const tr = el("tr", { class: r.ungraded ? "ungraded" : "" },
+      el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null,
+        r.joined ? el("span", { class: "muted small", title: "im Halbjahr dazugekommen" }, ` ab ${dateDe(r.joined)}`) : null,
+        r.ungraded ? el("span", { class: "tag", title: "In diesem Halbjahr nicht benotet – fehlt in Prüfliste und Noten42" }, "nicht benotet") : null,
+        r.oral ? el("span", { class: "tag", title: "mündlich – ohne Klausuren" }, "mündlich") : null),
       hasImp && el("td", { class: "val", title: imp ? `${imp.count} Eindrücke` : "" }, imp ? gradeStack(big(imp.value), `${disp(imp.value)} · ${imp.count}×`) : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
@@ -876,9 +899,28 @@ async function showExplanation(b, r) {
     el("p", {}, "Vorschlag: ", el("strong", { class: "mono" }, prop)),
     el("p", {}, "Gesetzte Note: ", el("strong", { class: "mono" }, minus(r.set_grade ?? "–"))),
     el("p", { class: "note" }, "Die Note setzt die Lehrkraft. NoKuS speichert nur die gesetzte Note, nie den Vorschlag."),
+    flagSwitches(b, r),
     el("button", { class: "primary", onclick: () => openProfile(r.person_id) }, "Profil öffnen"),
     el("button", { onclick: () => showReport(r.person_id) }, "Auskunft anzeigen (§ 120 Abs. 9 SchulG)"),
+    el("button", { onclick: () => holdDialog(r.person_id, `${r.first_name} ${r.last_name}`) }, "Löschung zurückstellen …"),
     el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
+}
+
+/// Vermerke für dieses Halbjahr: „nicht benotet“, in der Oberstufe auch „mündlich“.
+function flagSwitches(b, r) {
+  const sw = (kind, label, hint, on) => {
+    const box = el("input", { type: "checkbox" });
+    box.checked = on;
+    box.addEventListener("change", () => guarded(
+      () => call("set_grade_flag", { course_id: state.course.id, half: state.half, person_id: r.person_id, kind, on: box.checked }),
+      () => { closeDetail(); renderBook(); }));
+    return el("label", { class: "check", title: hint }, box, ` ${label}`);
+  };
+  const oberstufe = b.scale === "Points" && b.nodes.some((n) => !n.parent && n.label === "Klausuren");
+  return el("div", { class: "field" },
+    el("span", { class: "muted small" }, `Im ${state.half}. Halbjahr`),
+    sw("ungraded", "nicht benotet (Gast, Austausch)", "Fällt aus Prüfliste und Noten42-Export, bleibt in Anwesenheit und Sitzplan", r.ungraded),
+    oberstufe ? sw("oral", "mündlich (ohne Klausuren)", "Klausuren entfallen; der Vorschlag rechnet nur mit der Sonstigen Mitarbeit", r.oral) : null);
 }
 
 function closeDetail() { $("#detail").classList.add("hidden"); }

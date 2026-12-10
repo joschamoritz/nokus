@@ -17,6 +17,7 @@ pub mod continuation;
 pub mod deadlines;
 pub mod demo;
 pub mod error;
+pub mod flags;
 pub mod folder;
 pub mod gradebook;
 pub mod grades;

@@ -802,7 +802,11 @@ impl Store {
                 "Zu dieser Zeit hat die Lerngruppe schon eine Stunde.".into(),
             ));
         }
-        let periods = if periods.is_empty() { vec![1] } else { periods.to_vec() };
+        let periods = if periods.is_empty() {
+            vec![1]
+        } else {
+            periods.to_vec()
+        };
         tx.execute(
             "INSERT INTO lesson(id, course, date, start, end, periods, slot, room, status, status_note,
                                 manually_changed)
@@ -894,7 +898,8 @@ impl Store {
         };
         if from_plan {
             return Err(CoreError::Data(
-                "Die Stunde stammt aus dem Stundenplan. Setze sie auf „entfällt“ oder verlege sie.".into(),
+                "Die Stunde stammt aus dem Stundenplan. Setze sie auf „entfällt“ oder verlege sie."
+                    .into(),
             ));
         }
         if self.lesson_has_entries(lesson)? {
@@ -959,10 +964,26 @@ mod tests {
         let y = s.school_years().unwrap().remove(0);
         // Nachholstunde am Mittwoch, bleibt beim nächsten Planlauf stehen
         let extra = s
-            .add_lesson(c, date!(2026 - 11 - 25), time!(13:50), time!(15:20), &[7, 8], "A12", Some("Nachholstunde"))
+            .add_lesson(
+                c,
+                date!(2026 - 11 - 25),
+                time!(13:50),
+                time!(15:20),
+                &[7, 8],
+                "A12",
+                Some("Nachholstunde"),
+            )
             .unwrap();
         assert!(s
-            .add_lesson(c, date!(2026 - 11 - 25), time!(13:50), time!(14:35), &[7], "", None)
+            .add_lesson(
+                c,
+                date!(2026 - 11 - 25),
+                time!(13:50),
+                time!(14:35),
+                &[7],
+                "",
+                None
+            )
             .is_err());
         s.apply_schedule(&y, y.start).unwrap();
         assert_eq!(s.lessons_on(date!(2026 - 11 - 25)).unwrap().len(), 1);
@@ -1011,7 +1032,8 @@ mod tests {
             pattern: WeekPattern::All,
             room: "A12".into(),
         };
-        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test").unwrap();
+        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test")
+            .unwrap();
         s.apply_schedule(&y, date!(2026 - 11 - 16)).unwrap();
         for day in [date!(2026 - 11 - 20), date!(2026 - 11 - 27)] {
             let ls = s.lessons_on(day).unwrap();
@@ -1044,10 +1066,14 @@ mod tests {
             pattern: WeekPattern::All,
             room: "C3".into(),
         };
-        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test").unwrap();
+        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test")
+            .unwrap();
         s.apply_schedule(&y, date!(2026 - 11 - 16)).unwrap();
         let l = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].clone();
-        assert_eq!((l.end, l.periods.clone(), l.room.as_str()), (time!(12:15), vec![3, 4, 5], "C3"));
+        assert_eq!(
+            (l.end, l.periods.clone(), l.room.as_str()),
+            (time!(12:15), vec![3, 4, 5], "C3")
+        );
     }
 
     #[test]

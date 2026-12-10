@@ -58,6 +58,9 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     ("check_mark", &["checklist", "person"]),
     // ab Migration 24
     ("member_gap", &["id"]),
+    // ab Migration 25
+    ("grade_flag", &["course", "half", "person", "kind"]),
+    ("retention_hold", &["person"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
@@ -72,6 +75,8 @@ const V18_TABLES: usize = V17_TABLES + 1;
 const V19_TABLES: usize = V18_TABLES + 1;
 /// Tabellen bis Migration 21 (checklist, check_mark); Migration 23 stellt genau diese um.
 const V21_TABLES: usize = V19_TABLES + 2;
+/// Tabellen bis Migration 24 (member_gap).
+const V24_TABLES: usize = V21_TABLES + 1;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -348,7 +353,34 @@ pub fn migration_24_sql() -> String {
          );
          CREATE INDEX member_gap_course ON member_gap(course);\n",
     );
-    for (t, cols) in &SYNC_TABLES[V21_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V21_TABLES..V24_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 25: Notenfragen vom 10.12.2026.
+/// - `grade_flag`: je Lerngruppe, Halbjahr und Person `ungraded` („in diesem Halbjahr nicht
+///   benotet“) oder `oral` („mündlich“: ohne Klausuren).
+/// - `retention_hold`: Löschung einer Person zurückgestellt bis `until`, mit Grund.
+/// - `assessment.n42`: Noten42-Spalte einer Klausur, 0 = nach Datum, 1 = K1, 2 = K2, 3 = keine.
+pub fn migration_25_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE grade_flag (
+            course TEXT NOT NULL, half INTEGER NOT NULL, person TEXT NOT NULL, kind TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            lseq INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (course, half, person, kind)
+         );
+         CREATE TABLE retention_hold (
+            person TEXT PRIMARY KEY, until TEXT NOT NULL, reason TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            lseq INTEGER NOT NULL DEFAULT 0
+         );
+         ALTER TABLE assessment ADD COLUMN n42 INTEGER NOT NULL DEFAULT 0;
+",
+    );
+    for (t, cols) in &SYNC_TABLES[V24_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

@@ -320,8 +320,13 @@ impl Store {
     pub fn retention_overview(&self, today: Date) -> Result<Vec<RetentionGroup>, CoreError> {
         let years = self.school_years()?;
         let own = self.retention_months()?;
+        // Zurückgestellte Löschungen zählen nicht mit (stehen eigens in `retention_holds`)
+        let held = self.held_persons(today)?;
         let mut groups: Vec<RetentionGroup> = Vec::new();
-        for (_, last) in self.last_years()? {
+        for (person, last) in self.last_years()? {
+            if held.contains(&person) {
+                continue;
+            }
             let (label, land, end, year_id) = match &last {
                 Some((end, year)) => {
                     let e = pd(end)?;
@@ -420,9 +425,11 @@ impl Store {
                 .map(|(_, _, l)| l.as_str())
                 .unwrap_or("")
         };
+        let held = self.held_persons(today)?;
         let due: Vec<String> = self
             .last_years()?
             .into_iter()
+            .filter(|(p, _)| !held.contains(p))
             .filter(|(_, last)| match last {
                 Some((end, year)) => pd(end)
                     .map(|e| deadline_with(e, land_of(year), own) <= today)
@@ -520,6 +527,8 @@ impl Store {
              DELETE FROM closing_mark WHERE person IN (SELECT id FROM del_p);
              DELETE FROM person_note WHERE person IN (SELECT id FROM del_p);
              DELETE FROM check_mark WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM grade_flag WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM retention_hold WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
              DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
              DELETE FROM trash WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(trash.payload, del_p.id) > 0);
@@ -530,9 +539,12 @@ impl Store {
         // des fälligen Schuljahres, auch mit Mitgliedern, die später weiter bei dir sind
         for y in &due_years {
             if per_year(land_of(y)) {
+                // Lerngruppen mit einer zurückgestellten Person bleiben bis zum Ende der Frist
                 tx.execute(
-                    "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1",
-                    [y],
+                    "INSERT OR IGNORE INTO del_c(id) SELECT c.id FROM course c WHERE c.school_year = ?1
+                       AND NOT EXISTS (SELECT 1 FROM membership m JOIN retention_hold h ON h.person = m.person
+                                        WHERE m.course = c.id AND h.until > ?2)",
+                    params![y, crate::setup::d(&today)],
                 )?;
             } else {
                 tx.execute(
@@ -568,6 +580,7 @@ impl Store {
              DELETE FROM year_grade WHERE course IN (SELECT id FROM del_c);
              DELETE FROM feedback_given WHERE course IN (SELECT id FROM del_c);
              DELETE FROM closing_mark WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM grade_flag WHERE course IN (SELECT id FROM del_c);
              DELETE FROM period WHERE course IN (SELECT id FROM del_c);
              DELETE FROM member_gap WHERE course IN (SELECT id FROM del_c);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_c);
@@ -865,6 +878,50 @@ mod tests {
         assert_eq!(r, DeletionReport::default());
         assert_eq!(n(&s, "person"), 101);
         assert!(s.deletion_log().unwrap().is_empty());
+    }
+
+    #[test]
+    fn loeschung_je_person_zurueckstellen() {
+        let (_d, mut s) = demo();
+        let today = date!(2028 - 12 - 31);
+        let anna: String = s
+            .conn()
+            .query_row(
+                "SELECT id FROM person ORDER BY last_name LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let anna = Uuid::parse_str(&anna).unwrap();
+        // Grund ist Pflicht, Datum in der Zukunft
+        assert!(s
+            .set_retention_hold(anna, Some(date!(2029 - 06 - 30)), " ", today)
+            .is_err());
+        assert!(s
+            .set_retention_hold(anna, Some(today), "Widerspruch", today)
+            .is_err());
+        s.set_retention_hold(
+            anna,
+            Some(date!(2029 - 06 - 30)),
+            "Widerspruch gegen die Note",
+            today,
+        )
+        .unwrap();
+        let g = s.retention_overview(today).unwrap();
+        assert_eq!(g.iter().map(|g| g.persons).sum::<u32>(), 100);
+        let r = s.delete_due_data(today).unwrap();
+        assert_eq!(r.persons, 100);
+        assert_eq!(n(&s, "person"), 1);
+        // Lerngruppen mit der Person bleiben, ihre Einträge auch
+        assert!(n(&s, "membership") > 0);
+        let h = s.retention_holds(today).unwrap();
+        assert_eq!((h.len(), h[0].expired), (1, false));
+        // Nach dem Datum gilt die Frist wieder
+        let later = date!(2029 - 06 - 30);
+        assert!(s.retention_holds(later).unwrap()[0].expired);
+        s.delete_due_data(later).unwrap();
+        assert_eq!(n(&s, "person"), 0);
+        assert_eq!(n(&s, "retention_hold"), 0);
     }
 
     #[test]

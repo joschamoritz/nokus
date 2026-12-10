@@ -114,7 +114,11 @@ fn weekday_from(n: u8) -> Weekday {
 /// auf eine andere Stunde. Kopieren und Löschen statt Umschreiben: So entstehen Löschmarken für
 /// die alten Zeilen, und die anderen Geräte vollziehen den Umzug beim Abgleich nach. Was in der
 /// Zielstunde schon steht, bleibt.
-pub(crate) fn move_lesson_entries(tx: &Transaction<'_>, old: Uuid, new: Uuid) -> Result<(), CoreError> {
+pub(crate) fn move_lesson_entries(
+    tx: &Transaction<'_>,
+    old: Uuid,
+    new: Uuid,
+) -> Result<(), CoreError> {
     for table in ["attendance", "impression", "quick_mark", "lesson_mark"] {
         let cols: Vec<String> = {
             let mut st = tx.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -127,7 +131,13 @@ pub(crate) fn move_lesson_entries(tx: &Transaction<'_>, old: Uuid, new: Uuid) ->
         };
         let select: Vec<String> = cols
             .iter()
-            .map(|c| if c == "lesson" { "?2".to_string() } else { c.clone() })
+            .map(|c| {
+                if c == "lesson" {
+                    "?2".to_string()
+                } else {
+                    c.clone()
+                }
+            })
             .collect();
         tx.execute(
             &format!(
@@ -422,14 +432,20 @@ impl Store {
     ) -> Result<SchoolYear, CoreError> {
         let label = label.trim();
         if label.is_empty() {
-            return Err(CoreError::Data("Bitte einen Namen für das Schuljahr angeben.".into()));
+            return Err(CoreError::Data(
+                "Bitte einen Namen für das Schuljahr angeben.".into(),
+            ));
         }
         if end <= start {
-            return Err(CoreError::Data("Das Schuljahresende liegt vor dem Beginn.".into()));
+            return Err(CoreError::Data(
+                "Das Schuljahresende liegt vor dem Beginn.".into(),
+            ));
         }
         let years = self.school_years()?;
         if years.iter().any(|y| y.id != year && y.label == label) {
-            return Err(CoreError::Data(format!("Ein Schuljahr „{label}“ gibt es schon.")));
+            return Err(CoreError::Data(format!(
+                "Ein Schuljahr „{label}“ gibt es schon."
+            )));
         }
         let mut y = years
             .into_iter()
@@ -485,18 +501,22 @@ impl Store {
     }
 
     /// Notenschlüssel für Prozentwerte der Lerngruppe: der eigene Schlüssel aus den Einstellungen
-    /// ([`GRADING_KEY_SETTING`]), sonst nach Land und Stufe ([`crate::grades::GradingKey::for_land`]).
+    /// ([`GRADING_KEY_SETTING`]) für die Sek I, sonst nach Land und Stufe
+    /// ([`crate::grades::GradingKey::for_land`]). Die Oberstufe rechnet immer mit dem Schlüssel
+    /// des Landes: Der eigene Schlüssel ist der der Fachkonferenz für Klassenarbeiten.
     pub fn grading_key(&self, course: Uuid) -> Result<crate::grades::GradingKey, CoreError> {
-        if let Some(text) = self.setting(GRADING_KEY_SETTING)? {
-            if let Ok(key) = crate::grades::GradingKey::parse(&text) {
-                return Ok(key);
-            }
-        }
         let (land, label): (String, String) = self.conn().query_row(
             "SELECT sy.land, c.label FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
             [course.to_string()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        if crate::laender::stage(&land, &label) == crate::laender::Stage::SekI {
+            if let Some(text) = self.setting(GRADING_KEY_SETTING)? {
+                if let Ok(key) = crate::grades::GradingKey::parse(&text) {
+                    return Ok(key);
+                }
+            }
+        }
         Ok(crate::grades::GradingKey::for_land(&land, &label))
     }
 
@@ -701,7 +721,9 @@ impl Store {
     pub fn rename_course(&mut self, course: Uuid, label: &str) -> Result<(), CoreError> {
         let label = label.trim();
         if label.is_empty() {
-            return Err(CoreError::Data("Die Lerngruppe braucht einen Namen.".into()));
+            return Err(CoreError::Data(
+                "Die Lerngruppe braucht einen Namen.".into(),
+            ));
         }
         let taken: i64 = self.conn().query_row(
             "SELECT count(*) FROM course WHERE school_year = (SELECT school_year FROM course WHERE id = ?1)
@@ -710,7 +732,9 @@ impl Store {
             |r| r.get(0),
         )?;
         if taken > 0 {
-            return Err(CoreError::Data(format!("Eine Lerngruppe „{label}“ gibt es in diesem Schuljahr schon.")));
+            return Err(CoreError::Data(format!(
+                "Eine Lerngruppe „{label}“ gibt es in diesem Schuljahr schon."
+            )));
         }
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
@@ -739,6 +763,7 @@ impl Store {
             "SELECT count(*) FROM warning WHERE course = ?1",
             "SELECT count(*) FROM feedback_given WHERE course = ?1",
             "SELECT count(*) FROM closing_mark WHERE course = ?1",
+            "SELECT count(*) FROM grade_flag WHERE course = ?1",
             "SELECT count(*) FROM person_note WHERE course = ?1",
             "SELECT count(*) FROM checklist WHERE course = ?1",
             "SELECT count(*) FROM lesson WHERE course = ?1 AND trim(topic) <> ''",
@@ -1176,8 +1201,8 @@ impl Store {
                 )?;
                 // Gleicher Beginn, aber neues Ende, andere Stundenzahl oder anderer Raum (z. B.
                 // aus der Einzel- wird eine Doppelstunde): übernehmen, sonst zählen Fehlstunden falsch
-                let periods =
-                    serde_json::to_string(&p.periods).map_err(|e| CoreError::Data(e.to_string()))?;
+                let periods = serde_json::to_string(&p.periods)
+                    .map_err(|e| CoreError::Data(e.to_string()))?;
                 tx.execute(
                     "UPDATE lesson SET end = ?2, periods = ?3, room = ?4, slot = ?5 WHERE id = ?1
                      AND (end IS NOT ?2 OR periods IS NOT ?3 OR room IS NOT ?4 OR slot IS NOT ?5)",
@@ -1524,13 +1549,30 @@ mod tests {
         use crate::grades::{NodeKind, Scale};
         let (_d, mut s) = open();
         let y = s
-            .create_school_year("2026/27", date!(2026 - 08 - 26), date!(2027 - 07 - 02), "NRW")
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 26),
+                date!(2027 - 07 - 02),
+                "NRW",
+            )
             .unwrap();
         s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
-        let c = s.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap().id;
-        let d = s.create_course(y.id, "9b Geschichte", "GE", "9", "").unwrap().id;
-        s.add_people(c, &[person("Muster", "Mia", ""), person("Beispiel", "Ben", "")], date!(2026 - 08 - 26)).unwrap();
-        s.add_people(d, &[person("Muster", "Mia", "")], date!(2026 - 08 - 26)).unwrap();
+        let c = s
+            .create_course(y.id, "9b Deutsch", "D", "9", "")
+            .unwrap()
+            .id;
+        let d = s
+            .create_course(y.id, "9b Geschichte", "GE", "9", "")
+            .unwrap()
+            .id;
+        s.add_people(
+            c,
+            &[person("Muster", "Mia", ""), person("Beispiel", "Ben", "")],
+            date!(2026 - 08 - 26),
+        )
+        .unwrap();
+        s.add_people(d, &[person("Muster", "Mia", "")], date!(2026 - 08 - 26))
+            .unwrap();
         let book = s.gradebook(c, 1, 0, date!(2026 - 10 - 01)).unwrap();
 
         // Umbenennen: frei wählbar, aber nicht doppelt
@@ -1538,20 +1580,37 @@ mod tests {
         s.rename_course(c, "9b Deutsch (Förder)").unwrap();
 
         // Mit Leistung: nicht löschbar
-        let node = book.nodes.iter().find(|n| n.kind == NodeKind::Assessments).unwrap().id;
-        let a = s.add_assessment(node, "KA 1", date!(2026 - 10 - 01), Scale::GradesTendency).unwrap();
+        let node = book
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let a = s
+            .add_assessment(node, "KA 1", date!(2026 - 10 - 01), Scale::GradesTendency)
+            .unwrap();
         assert!(s.delete_course(c).is_err());
         s.delete_assessment(a).unwrap();
 
         // Leer: weg, samt Ben; Mia bleibt für Geschichte
         s.delete_course(c).unwrap();
-        let labels: Vec<String> = s.courses(y.id).unwrap().into_iter().map(|c| c.label).collect();
+        let labels: Vec<String> = s
+            .courses(y.id)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.label)
+            .collect();
         assert_eq!(labels, vec!["9b Geschichte".to_string()]);
-        let people: i64 = s.conn().query_row("SELECT count(*) FROM person", [], |r| r.get(0)).unwrap();
+        let people: i64 = s
+            .conn()
+            .query_row("SELECT count(*) FROM person", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(people, 1);
         let broken: i64 = s
             .conn()
-            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(broken, 0);
     }
@@ -1569,38 +1628,72 @@ mod tests {
     fn noten42_person_in_zwei_kursen_und_kennung_nachtragen() {
         let (_d, mut s) = open();
         let y = s
-            .create_school_year("2026/27", date!(2026 - 08 - 26), date!(2027 - 07 - 02), "NRW")
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 26),
+                date!(2027 - 07 - 02),
+                "NRW",
+            )
             .unwrap();
         let d = s.create_course(y.id, "Q2 D", "D", "Q2", "").unwrap().id;
         let g = s.create_course(y.id, "Q2 GE", "GE", "Q2", "").unwrap().id;
         let from = date!(2026 - 08 - 26);
         // dieselbe Person aus zwei Noten42-Dateien: kein UNIQUE-Fehler, eine Person
-        s.add_people(d, &[person("Muster", "Anna", "noten42:7")], from).unwrap();
-        assert_eq!(s.add_people(g, &[person("Muster", "Anna", "noten42:7")], from).unwrap(), 1);
+        s.add_people(d, &[person("Muster", "Anna", "noten42:7")], from)
+            .unwrap();
+        assert_eq!(
+            s.add_people(g, &[person("Muster", "Anna", "noten42:7")], from)
+                .unwrap(),
+            1
+        );
         let (pd_, pg) = (s.members(d, from).unwrap(), s.members(g, from).unwrap());
         assert_eq!(pd_[0].person_id, pg[0].person_id);
         // per Textliste angelegt, später Noten42: keine Dublette, Kennung wird nachgetragen
         let t = s.create_course(y.id, "Q2 PL", "PL", "Q2", "").unwrap().id;
-        s.add_people(t, &[person("Beispiel", "Ben", "")], from).unwrap();
-        assert_eq!(s.add_people(t, &[person("beispiel", "Ben", "noten42:9")], from).unwrap(), 0);
+        s.add_people(t, &[person("Beispiel", "Ben", "")], from)
+            .unwrap();
+        assert_eq!(
+            s.add_people(t, &[person("beispiel", "Ben", "noten42:9")], from)
+                .unwrap(),
+            0
+        );
         let r: String = s
             .conn()
-            .query_row("SELECT source_ref FROM person WHERE last_name = 'Beispiel'", [], |r| r.get(0))
+            .query_row(
+                "SELECT source_ref FROM person WHERE last_name = 'Beispiel'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(r, "noten42:9");
         // Klassenliste in den Ferien in eine fortgeführte Gruppe (Mitglied erst ab Schuljahresbeginn)
-        s.add_people(t, &[person("Später", "Sina", "")], date!(2026 - 09 - 01)).unwrap();
-        assert_eq!(s.add_people(t, &[person("Später", "Sina", "")], from).unwrap(), 0);
+        s.add_people(t, &[person("Später", "Sina", "")], date!(2026 - 09 - 01))
+            .unwrap();
+        assert_eq!(
+            s.add_people(t, &[person("Später", "Sina", "")], from)
+                .unwrap(),
+            0
+        );
     }
 
     #[test]
     fn ferien_im_sommer_in_beiden_schuljahren() {
         let (_d, mut s) = open();
         let a = s
-            .create_school_year("2026/27", date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NRW")
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
             .unwrap();
         let b = s
-            .create_school_year("2027/28", date!(2027 - 07 - 01), date!(2028 - 07 - 31), "NRW")
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 07 - 01),
+                date!(2028 - 07 - 31),
+                "NRW",
+            )
             .unwrap();
         let sommer = CalendarException {
             id: crate::syncmeta::stable_id("holiday|2027-07-12|2027-08-24"),
@@ -1610,7 +1703,8 @@ mod tests {
             label: "Sommerferien".into(),
             course_ids: vec![],
         };
-        s.add_exceptions(a.id, std::slice::from_ref(&sommer), "nrw").unwrap();
+        s.add_exceptions(a.id, std::slice::from_ref(&sommer), "nrw")
+            .unwrap();
         s.add_exceptions(b.id, &[sommer], "nrw").unwrap();
         assert_eq!(s.exceptions(a.id).unwrap().len(), 1);
         assert_eq!(s.exceptions(b.id).unwrap().len(), 1);
@@ -1621,21 +1715,46 @@ mod tests {
         use crate::grades::{NodeKind, Scale};
         let (_d, mut s) = open();
         let y = s
-            .create_school_year("2026/27", date!(2026 - 08 - 26), date!(2027 - 07 - 02), "NRW")
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 26),
+                date!(2027 - 07 - 02),
+                "NRW",
+            )
             .unwrap();
         s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
-        let c = s.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap().id;
+        let c = s
+            .create_course(y.id, "9b Deutsch", "D", "9", "")
+            .unwrap()
+            .id;
         // Gewicht im 1. Halbjahr ändern, danach erst das 2. Halbjahr öffnen
         let b1 = s.gradebook(c, 1, 0, date!(2026 - 10 - 01)).unwrap();
-        let n1 = b1.nodes.iter().find(|n| n.kind == NodeKind::Assessments).unwrap().clone();
+        let n1 = b1
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .clone();
         s.set_node_weight(n1.id, 40.0).unwrap();
-        let w1 = s.gradebook(c, 1, 0, date!(2026 - 10 - 01)).unwrap().nodes
-            .iter().find(|n| n.id == n1.id).unwrap().weight;
+        let w1 = s
+            .gradebook(c, 1, 0, date!(2026 - 10 - 01))
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.id == n1.id)
+            .unwrap()
+            .weight;
         let b2 = s.gradebook(c, 2, 0, date!(2027 - 02 - 10)).unwrap();
-        let n2 = b2.nodes.iter().find(|n| n.label == n1.label && n.kind == n1.kind).unwrap();
+        let n2 = b2
+            .nodes
+            .iter()
+            .find(|n| n.label == n1.label && n.kind == n1.kind)
+            .unwrap();
         assert_eq!(n2.weight, w1);
         // Arbeit vom 26.01. im 2. Halbjahr eingetragen: landet im 1. Halbjahr
-        let a = s.add_assessment(n2.id, "KA 3", date!(2027 - 01 - 26), Scale::GradesTendency).unwrap();
+        let a = s
+            .add_assessment(n2.id, "KA 3", date!(2027 - 01 - 26), Scale::GradesTendency)
+            .unwrap();
         let b1 = s.gradebook(c, 1, 0, date!(2027 - 02 - 10)).unwrap();
         assert!(b1.assessments.iter().any(|(x, _)| x.id == a));
         let b2 = s.gradebook(c, 2, 0, date!(2027 - 02 - 10)).unwrap();
@@ -1646,14 +1765,27 @@ mod tests {
     fn austritt_vor_halbjahresende_bleibt_im_notenbuch() {
         let (_d, mut s) = open();
         let y = s
-            .create_school_year("2026/27", date!(2026 - 08 - 26), date!(2027 - 07 - 02), "NRW")
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 26),
+                date!(2027 - 07 - 02),
+                "NRW",
+            )
             .unwrap();
         s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
-        let c = s.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap().id;
-        s.add_people(c, &[person("A", "Anna", ""), person("B", "Ben", "")], y.start)
-            .unwrap();
+        let c = s
+            .create_course(y.id, "9b Deutsch", "D", "9", "")
+            .unwrap()
+            .id;
+        s.add_people(
+            c,
+            &[person("A", "Anna", ""), person("B", "Ben", "")],
+            y.start,
+        )
+        .unwrap();
         let ben = s.members(c, y.start).unwrap()[1].person_id;
-        s.end_membership(c, ben, Some(date!(2027 - 01 - 28))).unwrap();
+        s.end_membership(c, ben, Some(date!(2027 - 01 - 28)))
+            .unwrap();
         // im 1. Halbjahr: Ben bleibt bis zum Notenschluss in der Liste, als ausgetreten markiert
         let book = s.gradebook(c, 1, 0, date!(2027 - 01 - 30)).unwrap();
         assert_eq!(book.rows.len(), 2);

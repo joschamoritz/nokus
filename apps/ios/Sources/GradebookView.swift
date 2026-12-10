@@ -129,6 +129,34 @@ final class GradebookModel {
         reload()
     }
 
+    /// Vermerk für dieses Halbjahr: "ungraded" (nicht benotet) oder "oral" (mündlich)
+    func setFlag(person: String, kind: String, on: Bool) {
+        app.perform { try $0.setGradeFlag(courseId: course.id, half: half, personId: person, kind: kind, on: on) }
+        reload()
+    }
+
+    /// Bereich „Klausuren“ auf oberster Ebene (Oberstufe)
+    var klausurNodeId: String? { topNodes.first { $0.label == "Klausuren" }?.id }
+
+    /// Leistung ist für diese Person nicht fällig: vor dem ersten Tag, nach dem Austritt, bei
+    /// „mündlich“ die Klausuren. Rückgabe: Grund, sonst nil.
+    func notDue(_ r: GradeRowInfo, _ a: AssessmentInfo) -> String? {
+        if let j = r.joined, a.date < j { return "vor dem ersten Tag" }
+        if let l = r.left, a.date > l { return "nach dem Austritt" }
+        if r.oral, a.nodeId == klausurNodeId { return "mündlich" }
+        return nil
+    }
+
+    /// Klausuren mit ihrer Noten42-Spalte
+    func klausurSlots() -> [KlausurSlotInfo] {
+        app.perform { try $0.klausurSlots(courseId: course.id, half: half) } ?? []
+    }
+
+    func setN42(_ a: AssessmentInfo, slot: UInt8) {
+        app.perform { try $0.setAssessmentN42(assessmentId: a.id, slot: slot) }
+        reload()
+    }
+
     func addAssessment(node: String, label: String, day: Date, scale: String) -> String? {
         let id = app.perform { try $0.addAssessment(nodeId: node, label: label, day: ISODay.string(day), scale: scale) }
         reload()
@@ -603,6 +631,7 @@ struct GradebookView: View {
                                         .frame(width: 22, alignment: .trailing)
                                     Text("\(r.lastName), \(r.firstName)")
                                         .font(.body).lineLimit(1)
+                                        .foregroundStyle(r.ungraded ? Theme.text3 : Color.primary)
                                     // Im Halbjahr ausgetreten: bleibt bis Notenschluss, erkennbar markiert
                                     if let left = r.left {
                                         Text("bis \(ISODay.short(left))")
@@ -611,6 +640,8 @@ struct GradebookView: View {
                                             .lineLimit(1)
                                             .accessibilityLabel(Text("ausgetreten am \(ISODay.short(left))"))
                                     }
+                                    if r.ungraded { FlagCapsule(text: "nicht benotet") }
+                                    if r.oral { FlagCapsule(text: "mündlich") }
                                 }
                                 .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
                                     .padding(.horizontal, 8)
@@ -719,15 +750,17 @@ struct GradebookView: View {
                                         } else {
                                             ForEach(g.assessments, id: \.id) { a in
                                                 let s = model.score(r, a)
+                                                let nd = model.notDue(r, a)
                                                 Button { entry = EntryTarget(assessment: a, personIndex: idx) } label: {
                                                     Text(GradeLabels.cell(s, scale: a.scale, asGrades: grades))
                                                         .font(s?.status == "value" ? .body.monospacedDigit().weight(.medium) : .caption)
-                                                        .foregroundStyle(s?.status == "value" ? Color.primary : Theme.text3)
+                                                        .foregroundStyle(s?.status == "value" && nd == nil ? Color.primary : Theme.text3)
                                                         .lineLimit(1).minimumScaleFactor(0.8)
                                                         .frame(width: colWidth * k, height: rowHeight)
-                                                        .background(tint(a.shownColor >= 0 ? Int(a.shownColor) : nil, counts: a.counts))
+                                                        .background(nd != nil ? AnyShapeStyle(Theme.sunk) : AnyShapeStyle(tint(a.shownColor >= 0 ? Int(a.shownColor) : nil, counts: a.counts)))
                                                 }
                                                 .foregroundStyle(.primary)
+                                                .accessibilityHint(nd.map { Text("\($0) – nicht fällig") } ?? Text(""))
                                             }
                                         }
                                     }
@@ -1000,7 +1033,24 @@ private struct ExplanationSheet: View {
                         Text("Die Note setzt du. NoKuS speichert nur die gesetzte Note, nie den Vorschlag.")
                     }
                     Section {
+                        Toggle("Nicht benotet (Gast, Austausch)", isOn: Binding(
+                            get: { r.ungraded },
+                            set: { model.setFlag(person: personId, kind: "ungraded", on: $0) }))
+                        if model.book?.scale == "points", model.klausurNodeId != nil {
+                            Toggle("Mündlich (ohne Klausuren)", isOn: Binding(
+                                get: { r.oral },
+                                set: { model.setFlag(person: personId, kind: "oral", on: $0) }))
+                        }
+                    } header: {
+                        Text("Im \(model.half). Halbjahr")
+                    } footer: {
+                        Text("Nicht benotet: fehlt in Prüfliste und Noten42, bleibt in Anwesenheit und Sitzplan. Mündlich: Klausuren entfallen, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit.")
+                    }
+                    Section {
                         PersonReportButton(app: model.app, courseId: model.course.id, personId: personId)
+                        NavigationLink("Löschung zurückstellen …") {
+                            RetentionHoldEditor(app: model.app, personId: personId, name: "\(r.firstName) \(r.lastName)")
+                        }
                     } footer: {
                         Text("Alles, was NoKuS zu dieser Person in der Lerngruppe gespeichert hat – für Auskunftsanfragen von Eltern oder Schülerinnen und Schülern.")
                     }
@@ -1178,7 +1228,7 @@ private struct AddAssessmentSheet: View {
                 if scale == "percent" {
                     Text(LandNames.code(model.app.schoolYear?.land ?? "NW") == "ST"
                          ? "Prozent werden nach dem Bewertungsschlüssel des Landes umgerechnet: in den Schuljahrgängen 5 bis 10 ganze Noten, 1 ab 93 %, 2 ab 75 %, 3 ab 60 %, 4 ab 40 %, 5 ab 20 % (Nr. 6.3 RdErl. Leistungsbewertung); in der Qualifikationsphase Punkte, 15 ab 95 %, 5 ab 45 %, 1 ab 20 % (Nr. 6.5)."
-                         : "Prozent werden über den Notenschlüssel der Fachkonferenz Deutsch Sek I umgerechnet (Bestehensgrenze 45 %).")
+                         : "Prozent werden in der Sek I über den Notenschlüssel der Fachkonferenz umgerechnet (Bestehensgrenze 45 %), in der Oberstufe über den Abiturschlüssel (5 Punkte ab 45 %, 4 ab 39 %).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -1209,7 +1259,15 @@ private struct AssessmentEditor: View {
     @State private var counts = true
     @State private var color: Int?
     @State private var confirmDelete = false
+    @State private var n42: UInt8 = 0
+    @State private var n42Was: UInt8 = 0
+    @State private var n42Now: UInt8?
     @Environment(\.dismiss) private var dismiss
+
+    /// Oberstufe, Bereich „Klausuren“: Spalte im Noten42-Export wählbar
+    private var isKlausur: Bool {
+        model.book?.scale == "points" && assessment.nodeId == model.klausurNodeId
+    }
 
     var body: some View {
         NavigationStack {
@@ -1218,6 +1276,19 @@ private struct AssessmentEditor: View {
                 DatePicker("Datum", selection: $day, displayedComponents: .date)
                 Toggle("Zählt", isOn: $counts)
                 LabeledContent("Skala", value: GradeLabels.scale(assessment.scale))
+                if isKlausur {
+                    Section {
+                        Picker("Spalte in Noten42", selection: $n42) {
+                            Text("nach Datum").tag(UInt8(0))
+                            Text("K1").tag(UInt8(1))
+                            Text("K2").tag(UInt8(2))
+                            Text("keine").tag(UInt8(3))
+                        }
+                    } footer: {
+                        Text(n42Now.map { "Zurzeit K\($0). " } ?? "Wird zurzeit nicht geschrieben. ")
+                            + Text("„keine“ z. B. für eine eigene Nachschreibklausur – trag die Werte dann besser in der Originalklausur ein.")
+                    }
+                }
                 Section {
                     PaletteRow(selection: $color)
                 } header: {
@@ -1239,6 +1310,7 @@ private struct AssessmentEditor: View {
                         model.updateAssessment(assessment, label: label, day: day, counts: counts)
                         let before = assessment.color >= 0 ? Int(assessment.color) : nil
                         if color != before { model.setAssessmentColor(assessment, color) }
+                        if isKlausur, n42 != n42Was { model.setN42(assessment, slot: n42) }
                         dismiss()
                     }
                 }
@@ -1256,6 +1328,11 @@ private struct AssessmentEditor: View {
                 day = ISODay.date(assessment.date) ?? .now
                 counts = assessment.counts
                 color = assessment.color >= 0 ? Int(assessment.color) : nil
+                if isKlausur, let s = model.klausurSlots().first(where: { $0.assessmentId == assessment.id }) {
+                    n42 = s.chosen
+                    n42Was = s.chosen
+                    n42Now = s.slot
+                }
             }
         }
     }
@@ -1518,5 +1595,19 @@ extension View {
         } else {
             self.pickerStyle(.segmented).frame(width: width).frame(maxWidth: maxWidth)
         }
+    }
+}
+
+/// Kleine neutrale Kapsel am Namen („nicht benotet“, „mündlich“), DESIGN.md: Vermerk am Namen.
+struct FlagCapsule: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(Capsule().stroke(Theme.line))
+            .lineLimit(1)
     }
 }

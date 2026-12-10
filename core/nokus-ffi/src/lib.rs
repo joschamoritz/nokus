@@ -555,7 +555,11 @@ impl NokusStore {
         today: String,
     ) -> Result<NextSchoolYear, NokusError> {
         let t = date(&today)?;
-        let y = if t.month() as u8 >= 7 { t.year() } else { t.year() - 1 };
+        let y = if t.month() as u8 >= 7 {
+            t.year()
+        } else {
+            t.year() - 1
+        };
         let (first, last) = laender::school_days(&land, y);
         let day = |y: i32, m: time::Month, d: u8| {
             time::Date::from_calendar_date(y, m, d).expect("gültiges Datum")
@@ -1271,7 +1275,12 @@ impl NokusStore {
     ) -> Result<String, NokusError> {
         Ok(self
             .lock()?
-            .move_lesson(id(&lesson_id)?, date(&day)?, time_of(&start)?, time_of(&end)?)?
+            .move_lesson(
+                id(&lesson_id)?,
+                date(&day)?,
+                time_of(&start)?,
+                time_of(&end)?,
+            )?
             .to_string())
     }
 
@@ -1453,6 +1462,37 @@ pub struct GradeRowInfo {
     /// Im Halbjahr ausgetreten (letzter Tag): bleibt bis zum Notenschluss in der Liste
     #[serde(default)]
     pub left: Option<String>,
+    /// Im Halbjahr dazugekommen (erster Tag): frühere Leistungen sind nicht fällig
+    #[serde(default)]
+    pub joined: Option<String>,
+    /// In diesem Halbjahr nicht benotet (Gast, Austausch)
+    #[serde(default)]
+    pub ungraded: bool,
+    /// mündlich: ohne Klausuren
+    #[serde(default)]
+    pub oral: bool,
+}
+
+/// Klausur mit ihrer Noten42-Spalte.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct KlausurSlotInfo {
+    pub assessment_id: String,
+    pub label: String,
+    /// gewählt: 0 = nach Datum, 1 = K1, 2 = K2, 3 = keine
+    pub chosen: u8,
+    /// tatsächlich: 1 = K1, 2 = K2, None = wird nicht geschrieben
+    pub slot: Option<u8>,
+}
+
+/// Zurückgestellte Löschung.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct RetentionHoldInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    pub until: String,
+    pub reason: String,
+    pub expired: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1636,6 +1676,9 @@ impl NokusStore {
                     uncertain: r.evaluation.uncertain,
                     explanation: r.evaluation.explanation,
                     left: r.left.map(|d| d.to_string()),
+                    joined: r.joined.map(|d| d.to_string()),
+                    ungraded: r.ungraded,
+                    oral: r.oral,
                     set_grade: r.set_grade,
                     feedback_given: feedback.get(&r.person_id).map(|d| d.to_string()),
                     part_grades: parts
@@ -2118,6 +2161,47 @@ pub struct Noten42ExportInfo {
 #[uniffi::export]
 impl NokusStore {
     /// Teilnote setzen: `part` "somi_q1", "somi_q2", "somi" oder "klausur" (KG); `None` entfernt sie.
+    /// Notenvermerk je Person und Halbjahr: `kind` = "ungraded" (nicht benotet) oder "oral"
+    /// (mündlich, ohne Klausuren).
+    pub fn set_grade_flag(
+        &self,
+        course_id: String,
+        half: u8,
+        person_id: String,
+        kind: String,
+        on: bool,
+    ) -> Result<(), NokusError> {
+        let flag = nokus_core::flags::GradeFlag::parse(&kind)
+            .ok_or_else(|| invalid("Unbekannter Vermerk."))?;
+        Ok(self
+            .lock()?
+            .set_grade_flag(id(&course_id)?, half, id(&person_id)?, flag, on)?)
+    }
+
+    /// Klausuren im Bereich „Klausuren“ mit ihrer Noten42-Spalte (nach Datum).
+    pub fn klausur_slots(
+        &self,
+        course_id: String,
+        half: u8,
+    ) -> Result<Vec<KlausurSlotInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .klausur_slots(id(&course_id)?, half)?
+            .into_iter()
+            .map(|(a, label, _, chosen, slot)| KlausurSlotInfo {
+                assessment_id: a.to_string(),
+                label,
+                chosen,
+                slot,
+            })
+            .collect())
+    }
+
+    /// Noten42-Spalte einer Klausur: 0 = nach Datum, 1 = K1, 2 = K2, 3 = keine.
+    pub fn set_assessment_n42(&self, assessment_id: String, slot: u8) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_assessment_n42(id(&assessment_id)?, slot)?)
+    }
+
     pub fn set_part_grade(
         &self,
         course_id: String,
@@ -3615,6 +3699,37 @@ pub struct DeletionLogInfo {
 
 #[uniffi::export]
 impl NokusStore {
+    /// Löschung einer Person zurückstellen bis `until` mit Grund; `until` = None hebt es auf.
+    pub fn set_retention_hold(
+        &self,
+        person_id: String,
+        until: Option<String>,
+        reason: String,
+        today: String,
+    ) -> Result<(), NokusError> {
+        let until = until.as_deref().map(date).transpose()?;
+        Ok(self
+            .lock()?
+            .set_retention_hold(id(&person_id)?, until, &reason, date(&today)?)?)
+    }
+
+    /// Zurückgestellte Löschungen (früheste zuerst); `expired`: Datum erreicht, Frist gilt wieder.
+    pub fn retention_holds(&self, today: String) -> Result<Vec<RetentionHoldInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .retention_holds(date(&today)?)?
+            .into_iter()
+            .map(|h| RetentionHoldInfo {
+                person_id: h.person_id.to_string(),
+                last_name: h.last_name,
+                first_name: h.first_name,
+                until: h.until.to_string(),
+                reason: h.reason,
+                expired: h.expired,
+            })
+            .collect())
+    }
+
     /// Löschfristen je Schuljahr (früheste zuerst).
     pub fn retention_overview(&self, today: String) -> Result<Vec<RetentionGroupInfo>, NokusError> {
         Ok(self

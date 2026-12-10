@@ -223,6 +223,8 @@ const MIGRATIONS: &[&str] = &[
     "-- sync23",
     // 24: ausgegraute Zeilen gelöschter Personen in alten Listen (SQL aus syncmeta.rs)
     "-- sync24",
+    // 25: nicht benotet / mündlich je Person, Löschung zurückstellen, K1/K2 je Klausur
+    "-- sync25",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -328,6 +330,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_23_sql())?;
             } else if *sql == "-- sync24" {
                 tx.execute_batch(&syncmeta::migration_24_sql())?;
+            } else if *sql == "-- sync25" {
+                tx.execute_batch(&syncmeta::migration_25_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

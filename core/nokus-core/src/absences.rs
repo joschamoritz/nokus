@@ -250,8 +250,12 @@ mod tests {
         let other = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].id;
         assert!(s.set_excused(other, anna, Excused::Yes).is_err());
         // Stunde fällt nachträglich aus: das Fehlen darin zählt nicht mehr
-        s.set_lesson_status(lessons[2], crate::schedule::LessonStatus::Cancelled, Some("Exkursion"))
-            .unwrap();
+        s.set_lesson_status(
+            lessons[2],
+            crate::schedule::LessonStatus::Cancelled,
+            Some("Exkursion"),
+        )
+        .unwrap();
         let t = &s.absence_totals(c.id, a, b).unwrap()[&anna];
         assert_eq!((t.total, t.open), (4, 0));
         assert_eq!(s.absence_entries(c.id, anna, a, b).unwrap().len(), 2);

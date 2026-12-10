@@ -176,7 +176,7 @@ async function gradingKeyBlock() {
   const area = el("textarea", { rows: 18, style: "font-variant-numeric: tabular-nums; width: 14em" });
   area.value = k.text;
   return section(k.custom ? "Eigener Schlüssel" : `Vorgabe: ${k.label}`,
-    el("p", { class: "small" }, "Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent, auch bereits eingetragene, und wird mit dem iPad abgeglichen."),
+    el("p", { class: "small" }, "Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent der Sek I, auch bereits eingetragene, und wird mit dem iPad abgeglichen. Oberstufenkurse (EF, Q1, Q2) rechnen immer mit dem Abiturschlüssel: 5 Punkte ab 45 %, 4 ab 39 %, 15 ab 95 %."),
     area,
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => guarded(() => call("set_grading_key", { text: area.value }), () => { toast("Notenschlüssel gespeichert."); render(); }) }, "Als eigenen Schlüssel speichern"),

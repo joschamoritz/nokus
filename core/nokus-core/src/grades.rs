@@ -5,6 +5,8 @@
 //! 2− = 2,33, 3+ = 2,67; Punkte: (17 − P) / 3). Die Note setzt immer die Lehrkraft,
 //! hier entsteht nur der Vorschlag.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -123,14 +125,51 @@ impl GradingKey {
         }
     }
 
-    /// Schlüssel für Prozentwerte nach Land und Lerngruppe. Nur Sachsen-Anhalt gibt einen
-    /// Schlüssel vor; sonst gilt der Schlüssel der Fachkonferenz (NRW unverändert).
+    /// Abiturschlüssel (Zuordnung im Zentralabitur NRW): 15 Punkte ab 95 %, je 5 % eine Stufe
+    /// bis 05 ab 45 %, dann 04 ab 39 %, 03 ab 33 %, 02 ab 27 %, 01 ab 20 %, darunter 00.
+    /// Als Notenwert (17 − P) / 3, damit er auch für Lerngruppen mit Noten (EF) rechnet.
+    pub fn abitur() -> Self {
+        let t: [(f64, u8); 16] = [
+            (95.0, 15),
+            (90.0, 14),
+            (85.0, 13),
+            (80.0, 12),
+            (75.0, 11),
+            (70.0, 10),
+            (65.0, 9),
+            (60.0, 8),
+            (55.0, 7),
+            (50.0, 6),
+            (45.0, 5),
+            (39.0, 4),
+            (33.0, 3),
+            (27.0, 2),
+            (20.0, 1),
+            (0.0, 0),
+        ];
+        GradingKey {
+            label: "Abiturschlüssel (Oberstufe)".into(),
+            thresholds: t
+                .iter()
+                .map(|(p, pts)| (*p, (17.0 - *pts as f64) / 3.0))
+                .collect(),
+        }
+    }
+
+    /// Schlüssel für Prozentwerte nach Land und Lerngruppe. Sachsen-Anhalt gibt seine Schlüssel
+    /// vor (Nr. 6.3/6.5). Sonst rechnen Oberstufenkurse (Einführungs- und Qualifikationsphase)
+    /// mit dem Abiturschlüssel (Entscheidung 10.12.2026), Sek I mit dem der Fachkonferenz.
     pub fn for_land(land: &str, course_label: &str) -> Self {
+        use crate::laender::Stage;
+        let stage = crate::laender::stage(land, course_label);
         if crate::laender::code(land) == "ST" {
-            if crate::laender::stage("ST", course_label) == crate::laender::Stage::Qualifikation {
+            if stage == Stage::Qualifikation {
                 return Self::sachsen_anhalt_q();
             }
             return Self::sachsen_anhalt_sek1();
+        }
+        if stage != Stage::SekI {
+            return Self::abitur();
         }
         Self::deutsch_sek1()
     }
@@ -460,6 +499,20 @@ pub fn evaluate(
     impressions: Option<&ImpressionResult>,
     key: &GradingKey,
 ) -> Evaluation {
+    evaluate_fixed(nodes, assessments, score, impressions, key, &HashMap::new())
+}
+
+/// Wie [`evaluate`], aber Bereiche mit einer von Hand gesetzten Teilnote (`fixed`: Bereich →
+/// (gesetzter Rohwert, Notenwert)) rechnen mit dieser Note statt mit ihren Einzelwerten
+/// (Entscheidung 10.12.2026: die gesetzte Teilnote zählt im Vorschlag).
+pub fn evaluate_fixed(
+    nodes: &[Node],
+    assessments: &[Assessment],
+    score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
+    impressions: Option<&ImpressionResult>,
+    key: &GradingKey,
+    fixed: &HashMap<Uuid, (String, f64)>,
+) -> Evaluation {
     let mut results = Vec::new();
     let mut lines = Vec::new();
     let (value, uncertain) = eval_level(
@@ -469,6 +522,7 @@ pub fn evaluate(
         score,
         impressions,
         key,
+        fixed,
         0,
         &mut results,
         &mut lines,
@@ -489,6 +543,7 @@ fn eval_level(
     score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
     impressions: Option<&ImpressionResult>,
     key: &GradingKey,
+    fixed: &HashMap<Uuid, (String, f64)>,
     depth: usize,
     results: &mut Vec<NodeResult>,
     lines: &mut Vec<String>,
@@ -501,6 +556,21 @@ fn eval_level(
     let mut no_impressions = false;
 
     for n in &children {
+        if let Some((raw, v)) = fixed.get(&n.id) {
+            lines.push(format!(
+                "{indent}{} ({}): von Hand gesetzt {raw} → {}",
+                n.label,
+                fmt_weight(n.weight),
+                fmt2(*v)
+            ));
+            results.push(NodeResult {
+                node: n.id,
+                value: Some(*v),
+                uncertain: false,
+            });
+            parts.push((n, *v));
+            continue;
+        }
         let (v, unc) = match n.kind {
             NodeKind::Group => {
                 lines.push(format!("{indent}{} ({})", n.label, fmt_weight(n.weight)));
@@ -511,6 +581,7 @@ fn eval_level(
                     score,
                     impressions,
                     key,
+                    fixed,
                     depth + 1,
                     results,
                     lines,
@@ -1326,13 +1397,43 @@ mod tests {
         ] {
             assert_eq!(points(p), pts, "{p} %");
         }
-        // andere Länder: Schlüssel der Fachkonferenz, unverändert
+        // andere Länder: Sek I mit dem Schlüssel der Fachkonferenz, Oberstufe mit dem Abiturschlüssel
         assert_eq!(
             GradingKey::for_land("NW", "8a Deutsch"),
             GradingKey::deutsch_sek1()
         );
         assert_eq!(
             GradingKey::for_land("MV", "11 Deutsch"),
+            GradingKey::abitur()
+        );
+    }
+
+    #[test]
+    fn oberstufe_rechnet_mit_dem_abiturschluessel() {
+        for label in ["Q1 Deutsch", "Q2 GE-ZK", "EF Deutsch"] {
+            let k = GradingKey::for_land("NW", label);
+            let points = |p: f64| (17.0 - 3.0 * k.grade_for(p)).round() as i64;
+            for (p, pts) in [
+                (95.0, 15),
+                (94.9, 14),
+                (46.0, 5),
+                (45.0, 5),
+                (44.9, 4),
+                (39.0, 4),
+                (38.9, 3),
+                (20.0, 1),
+                (19.9, 0),
+            ] {
+                assert_eq!(points(p), pts, "{label} {p} %");
+            }
+        }
+        // Niedersachsen: 12 ist Qualifikationsphase
+        assert_eq!(
+            GradingKey::for_land("NI", "12 Deutsch"),
+            GradingKey::abitur()
+        );
+        assert_eq!(
+            GradingKey::for_land("NW", "9b Deutsch"),
             GradingKey::deutsch_sek1()
         );
     }

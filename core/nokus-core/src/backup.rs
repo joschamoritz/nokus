@@ -68,7 +68,11 @@ impl Store {
     pub fn last_backup(&self) -> Result<Option<time::Date>, CoreError> {
         let v: Option<String> = self
             .conn()
-            .query_row("SELECT value FROM meta WHERE key = 'last_backup'", [], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'last_backup'",
+                [],
+                |r| r.get(0),
+            )
             .optional()?;
         Ok(v.and_then(|v| crate::setup::pd(&v).ok()))
     }

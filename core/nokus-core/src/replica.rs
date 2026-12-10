@@ -516,7 +516,9 @@ fn restore_marks(conn: &Connection) -> Result<(i64, String), CoreError> {
             .optional()?)
     };
     Ok((
-        get("restored_seq")?.and_then(|v| v.parse().ok()).unwrap_or(0),
+        get("restored_seq")?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
         get("restored_hlc")?.unwrap_or_default(),
     ))
 }
@@ -986,7 +988,11 @@ impl Store {
         merge_timetables(&tx, &mut rep)?;
         // Lücke (Paket beginnt nach dem, was hier angekommen ist): nicht weiter bestätigen, dann
         // schickt der Absender ab der alten Bestätigung nach
-        let upto = if pkg.base_seq > received { received } else { pkg.upto_seq };
+        let upto = if pkg.base_seq > received {
+            received
+        } else {
+            pkg.upto_seq
+        };
         tx.execute(
             "UPDATE sync_peer SET recv_seq = max(recv_seq, ?2), last_sync = ?3 WHERE device = ?1",
             params![pkg.from, upto, now()],
@@ -1243,6 +1249,8 @@ fn table_label(t: &str) -> &'static str {
         "person_note" => "Gesprächsnotiz",
         "checklist" => "Häkchen-Liste",
         "check_mark" => "Häkchen",
+        "grade_flag" => "Notenvermerk",
+        "retention_hold" => "Löschung zurückgestellt",
         _ => "Eintrag",
     }
 }
@@ -1353,9 +1361,15 @@ mod tests {
             .unwrap();
         sync(&mut p);
         for s in [&p.a, &p.b] {
-            assert_eq!(count(s, &format!("SELECT count(*) FROM lesson WHERE id = '{l}'")), 1);
             assert_eq!(
-                count(s, &format!("SELECT count(*) FROM attendance WHERE lesson = '{l}'")),
+                count(s, &format!("SELECT count(*) FROM lesson WHERE id = '{l}'")),
+                1
+            );
+            assert_eq!(
+                count(
+                    s,
+                    &format!("SELECT count(*) FROM attendance WHERE lesson = '{l}'")
+                ),
                 1
             );
         }
@@ -1467,11 +1481,20 @@ mod tests {
     #[test]
     fn alte_sicherung_einspielen_und_neu_koppeln() {
         let mut p = pair();
-        p.a.create_school_year("2026/27", date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NW")
-            .unwrap();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
         let y = p.a.school_years().unwrap().remove(0);
-        let c = p.a.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap().id;
-        p.a.create_course(y.id, "8a Geschichte", "GE", "8", "").unwrap();
+        let c =
+            p.a.create_course(y.id, "9b Deutsch", "D", "9", "")
+                .unwrap()
+                .id;
+        p.a.create_course(y.id, "8a Geschichte", "GE", "8", "")
+            .unwrap();
         sync(&mut p);
         // Sicherung am PC, danach löscht das iPad eine Lerngruppe
         let bak = p._dir.path().join("sicherung.nokus");
@@ -1480,7 +1503,10 @@ mod tests {
         sync(&mut p);
         // PC wird aus der alten Sicherung wiederhergestellt: neues Gerät, neu gekoppelt
         let db = p._dir.path().join("pc.db");
-        let b = std::mem::replace(&mut p.b, Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap());
+        let b = std::mem::replace(
+            &mut p.b,
+            Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap(),
+        );
         drop(b);
         crate::backup::restore_backup(&bak, "geheim-123", &db, &[2u8; 32]).unwrap();
         p.b = Store::open(&db, &[2u8; 32]).unwrap();
@@ -1493,7 +1519,8 @@ mod tests {
         assert_eq!(count(&p.a, "SELECT count(*) FROM sync_conflict"), 0);
         assert_eq!(count(&p.b, "SELECT count(*) FROM sync_conflict"), 0);
         // Danach geht es normal weiter: neue Lerngruppe am PC kommt am iPad an
-        p.b.create_course(y.id, "Q1 Deutsch", "D", "Q1", "").unwrap();
+        p.b.create_course(y.id, "Q1 Deutsch", "D", "Q1", "")
+            .unwrap();
         sync(&mut p);
         assert_eq!(count(&p.a, "SELECT count(*) FROM course"), 2);
         assert_eq!(snapshot(&p.a), snapshot(&p.b));
@@ -1502,8 +1529,13 @@ mod tests {
     #[test]
     fn nach_dem_zurueckholen_kommt_alles_wieder() {
         let mut p = pair();
-        p.a.create_school_year("2026/27", date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NW")
-            .unwrap();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
         sync(&mut p);
         // PC sichert seinen Stand, übernimmt dann eine Änderung des iPads und bestätigt sie
         let snap = p._dir.path().join("vor-abgleich.db");
@@ -1514,7 +1546,10 @@ mod tests {
         assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 1);
         // Zurückholen: Die Lerngruppe ist am PC wieder weg
         let db = p._dir.path().join("pc.db");
-        let b = std::mem::replace(&mut p.b, Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap());
+        let b = std::mem::replace(
+            &mut p.b,
+            Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap(),
+        );
         drop(b);
         crate::folder::restore_snapshot(&db, &snap, &[2u8; 32]).unwrap();
         p.b = Store::open(&db, &[2u8; 32]).unwrap();

@@ -342,8 +342,35 @@ async function selfDocFields(doc) {
 
 // ------------------------------------------------------------ Löschfristen (§ 9 Abs. 2 VO-DV I)
 
+/// Löschung einer Person zurückstellen (z. B. Widerspruch gegen eine Note): Datum und Grund.
+async function holdDialog(personId, name) {
+  const holds = await call("retention_holds", { today: isoToday() }).catch(() => []);
+  const cur = holds.find((h) => h.person_id === personId);
+  const until = el("input", { type: "date", value: cur?.until ?? "", required: true });
+  const reason = el("input", { value: cur?.reason ?? "", placeholder: "z. B. Widerspruch gegen die Zeugnisnote", required: true });
+  const errP = el("p", { class: "error" });
+  const save = async (u) => {
+    try {
+      await call("set_retention_hold", { person_id: personId, until: u, reason: reason.value, today: isoToday() });
+      $("#dlg").close();
+      toast(u ? `Löschung zurückgestellt bis ${dateDe(u)}.` : "Zurückstellung aufgehoben.");
+      render();
+    } catch (x) { errP.textContent = String(x); }
+  };
+  openDialog(
+    el("h3", {}, `Löschung zurückstellen · ${name}`),
+    el("p", { class: "small" }, "Solange ein Verfahren läuft (z. B. Widerspruch gegen eine Note), bleiben die Daten dieser Person über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“."),
+    el("label", {}, "Bis", until),
+    el("label", {}, "Grund", reason),
+    errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => save(until.value || null) }, "Zurückstellen"),
+      cur ? el("button", { class: "danger", onclick: () => save(null) }, "Aufheben") : null,
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
+}
+
 async function renderRetention() {
-  const [groups, log, pseudonyms] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log"), call("pseudonyms_on", {})]);
+  const [groups, log, pseudonyms, holds] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log"), call("pseudonyms_on", {}), call("retention_holds", { today: isoToday() })]);
   // Regel nach dem Land des aktuellen Schuljahres (jede Frist rechnet der Kern nach ihrem eigenen Schuljahr)
   const sy = (await call("school_years").catch(() => [])).find((x) => x.id === yearId());
   const rule = await call("retention_rule", { land: sy?.land ?? "NRW" });
@@ -371,6 +398,13 @@ async function renderRetention() {
         el("span", { class: `badge${g.due ? " over" : g.soon ? " soonb" : ""}` }, g.due ? "fällig" : g.soon ? "bald fällig" : `Frist ${dateDe(g.deadline)}`)))
         : el("p", { class: "muted" }, "Keine Personen gespeichert."),
       el("p", { class: "muted small" }, rule.text)),
+    holds.length ? section("Zurückgestellt",
+      holds.map((h) => el("div", { class: "row person" },
+        el("span", {}, el("strong", {}, `${h.last_name}, ${h.first_name}`),
+          el("span", { class: "muted small" }, ` · bis ${dateDe(h.until)} · ${h.reason}`)),
+        h.expired ? el("span", { class: "badge over" }, "Datum erreicht") : null,
+        el("button", { onclick: () => holdDialog(h.person_id, `${h.first_name} ${h.last_name}`) }, "Ändern …"))),
+      el("p", { class: "muted small" }, "Zurückstellen geht im Notenbuch: Zeile anklicken, dann „Löschung zurückstellen …“.")) : null,
     ownBlock,
     due ? section("Löschen",
       el("button", { class: "danger", onclick: async () => {

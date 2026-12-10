@@ -119,7 +119,7 @@ Notenbuch je Lerngruppe und Halbjahr. `template` (`deutsch_sek1`, `geschichte_se
 Knoten im Notenbaum (z. B. „Schriftlich“, „SoMi“). `parent`, `label`, `weight` (Gewicht), `method` (`mean` = Mittelwert, `mean_drop_worst` = Mittelwert ohne schlechtesten Wert), `kind` (`group`, `impressions` = aus den Eindrücken, `assessments` = aus Leistungen), `locked`, `position`, `color` (Farbe als Vorgabe für die Spalten darin: Index der Palette 0–7, -1 = keine; nur Darstellung).
 
 #### `assessment`
-Leistung (Klassenarbeit, Test, Referat …). `node`, `label`, `date`, `scale`, `counts` (1 = zählt), `position`, `color` (eigene Spaltenfarbe, Index 0–7, -1 = die des Bereichs; nur Darstellung).
+Leistung (Klassenarbeit, Test, Referat …). `node`, `label`, `date`, `scale`, `counts` (1 = zählt), `position`, `color` (eigene Spaltenfarbe, Index 0–7, -1 = die des Bereichs; nur Darstellung), `n42` (seit Format 25: Spalte im Noten42-Export, 0 = nach Datum, 1 = K1, 2 = K2, 3 = keine).
 
 #### `score`
 Ergebnis einer Person. `raw`: Eingabe in der Skala der Leistung; `status`: `value` (Wert gilt), `makeup_pending` (wird nachgeschrieben), `exempt` (befreit).
@@ -128,7 +128,10 @@ Ergebnis einer Person. `raw`: Eingabe in der Skala der Leistung; `status`: `valu
 Von der Lehrkraft gesetzte Halbjahresnote. `value` in der Skala der Lerngruppe; `set_at`.
 
 #### `set_part_grade`
-Gesetzte Teilnote (Oberstufe). `part`: `somi_q1`, `somi_q2` (Sonstige Mitarbeit je Quartal), `somi` (Halbjahr); `value` in Punkten.
+Gesetzte Teilnote (Oberstufe). `part`: `somi_q1`, `somi_q2` (Sonstige Mitarbeit je Quartal), `somi` (Halbjahr), `klausur` (Klausurnote KG); `value` in Punkten. Seit 10.12.2026 rechnet der Vorschlag für die Kursnote mit der gesetzten Teilnote statt mit den Einzelwerten dieses Bereichs.
+
+#### `grade_flag`
+Seit Format 25. Vermerk je Lerngruppe (`course`), Halbjahr (`half`) und Person: `kind` = `ungraded` (in diesem Halbjahr nicht benotet, z. B. Gast; fällt aus Prüfliste und Noten42-Export) oder `oral` (mündlich: Klausuren entfallen, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit).
 
 #### `year_share`
 Anteil des 2. Halbjahres an der Jahresnote (Sek I, EF), `share` zwischen 0,5 und 0,67; `set_on`.
@@ -156,6 +159,9 @@ Häkchen-Liste (`id`) einer Lerngruppe (`course`), z. B. „Einverständnis zur�
 
 #### `check_mark`
 Häkchen einer Person (`person`) in einer Liste (`checklist`) mit dem Tag (`done_on`). Fehlt die Zeile, ist das Häkchen nicht gesetzt. Personendaten: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe.
+
+#### `retention_hold`
+Seit Format 25. Löschung einer Person (`person`) nach der Frist zurückgestellt bis `until` (Datum), mit Grund (`reason`, Pflicht), z. B. Widerspruch gegen eine Note. Danach erscheint die Person wieder unter „Offen“. Gelöscht mit der Person.
 
 #### `member_gap`
 Seit Format 24. Ausgegraute Zeile in der Liste einer Lerngruppe (`course`) an der Stelle (`position`, ab 0), an der eine nach der Löschfrist gelöschte Person stand. Enthält nichts, das auf die Person zurückführt; `id` ist aus Lerngruppe und Stelle gebildet. Die Stelle zählt in der Liste zum Ende des Schuljahres (Personen nach Nachname, Vorname, dazwischen die ausgegrauten Zeilen). Gelöscht mit der Lerngruppe.

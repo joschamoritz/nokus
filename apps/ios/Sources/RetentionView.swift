@@ -7,6 +7,7 @@ struct RetentionView: View {
     let model: AppModel
     @State private var groups: [RetentionGroupInfo] = []
     @State private var log: [DeletionLogInfo] = []
+    @State private var holds: [RetentionHoldInfo] = []
     @State private var confirm = false
     @State private var result: String?
     @State private var ownOn = false
@@ -47,6 +48,34 @@ struct RetentionView: View {
             } footer: {
                 // Regel nach dem Land des Schuljahres (Text aus dem Kern, wie am PC)
                 Text(retentionRule(land: model.schoolYear?.land ?? "NRW").text)
+            }
+            if !holds.isEmpty {
+                Section {
+                    ForEach(holds, id: \.personId) { h in
+                        NavigationLink {
+                            RetentionHoldEditor(app: model, personId: h.personId, name: "\(h.firstName) \(h.lastName)")
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text("\(h.lastName), \(h.firstName)").font(.headline)
+                                    if h.expired {
+                                        Spacer()
+                                        Text("Datum erreicht").font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 8).padding(.vertical, 2)
+                                            .background(Theme.negSoft, in: Capsule())
+                                            .foregroundStyle(Theme.neg)
+                                    }
+                                }
+                                Text("bis \(ISODay.short(h.until)) · \(h.reason)")
+                                    .font(.subheadline).foregroundStyle(Theme.text2)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Zurückgestellt")
+                } footer: {
+                    Text("Zurückstellen geht im Notenbuch: Vorschlag antippen, dann „Löschung zurückstellen …“.")
+                }
             }
             Section {
                 Toggle("Eigene Frist", isOn: $ownOn)
@@ -95,6 +124,7 @@ struct RetentionView: View {
         let today = ISODay.string(.now)
         groups = model.perform { try $0.retentionOverview(today: today) } ?? []
         log = model.perform { try $0.deletionLog() } ?? []
+        holds = model.perform { try $0.retentionHolds(today: today) } ?? []
         if !loaded {
             if let m = model.perform({ try $0.retentionMonths() }) ?? nil {
                 ownMonths = Int(m)
@@ -120,5 +150,58 @@ struct RetentionView: View {
         result = "Gelöscht: \(r.persons) Personen, \(r.courses) Lerngruppen, \(r.schoolYears) Schuljahre."
         model.reload()
         refresh()
+    }
+}
+
+/// Löschung einer Person zurückstellen (z. B. Widerspruch gegen eine Note): Datum und Grund
+/// sind Pflicht. Danach gilt die Frist wieder.
+struct RetentionHoldEditor: View {
+    let app: AppModel
+    let personId: String
+    let name: String
+    @State private var until = Calendar.current.date(byAdding: .month, value: 6, to: .now) ?? .now
+    @State private var reason = ""
+    @State private var existing = false
+    @State private var loaded = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section {
+                DatePicker("Bis", selection: $until, in: Date.now..., displayedComponents: .date)
+                TextField("Grund, z. B. Widerspruch gegen die Zeugnisnote", text: $reason)
+            } footer: {
+                Text("Solange ein Verfahren läuft, bleiben die Daten von \(name) über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“.")
+            }
+            Section {
+                Button("Zurückstellen") {
+                    let ok = app.perform {
+                        try $0.setRetentionHold(personId: personId, until: ISODay.string(until),
+                                                reason: reason, today: ISODay.string(.now))
+                    } != nil
+                    if ok { dismiss() }
+                }
+                .disabled(reason.trimmingCharacters(in: .whitespaces).isEmpty)
+                if existing {
+                    Button("Zurückstellung aufheben", role: .destructive) {
+                        let ok = app.perform {
+                            try $0.setRetentionHold(personId: personId, until: nil, reason: "", today: ISODay.string(.now))
+                        } != nil
+                        if ok { dismiss() }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Löschung zurückstellen")
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            let holds = app.perform { try $0.retentionHolds(today: ISODay.string(.now)) } ?? []
+            if let h = holds.first(where: { $0.personId == personId }) {
+                existing = true
+                reason = h.reason
+                if let d = ISODay.date(h.until) { until = d }
+            }
+        }
     }
 }

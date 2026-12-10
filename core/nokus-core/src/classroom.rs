@@ -180,7 +180,9 @@ impl Store {
             )
             .optional()?;
         let Some(to) = to else {
-            return Err(CoreError::Data("Person ist nicht in der Lerngruppe.".into()));
+            return Err(CoreError::Data(
+                "Person ist nicht in der Lerngruppe.".into(),
+            ));
         };
         if to.is_some_and(|t| t < d(&first_day)) {
             return Err(CoreError::Data(

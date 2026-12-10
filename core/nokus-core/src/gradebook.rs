@@ -36,6 +36,10 @@ pub struct GradeRow {
     pub left: Option<Date>,
     /// Im Halbjahr dazugekommen (erster Tag) – frühere Leistungen sind für sie nicht fällig
     pub joined: Option<Date>,
+    /// In diesem Halbjahr nicht benotet (Gast, Austausch)
+    pub ungraded: bool,
+    /// mündlich: ohne Klausuren, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit
+    pub oral: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -188,10 +192,11 @@ impl Store {
         let course = pu(&course)?;
         let date = pd(&date)?;
         let periods = self.periods_for(course)?;
-        let Some(target) = [1u8, 2]
-            .into_iter()
-            .find(|h| periods.range(*h, 0).is_some_and(|(s, e)| date >= s && date <= e))
-        else {
+        let Some(target) = [1u8, 2].into_iter().find(|h| {
+            periods
+                .range(*h, 0)
+                .is_some_and(|(s, e)| date >= s && date <= e)
+        }) else {
             return Ok(None);
         };
         if target == half {
@@ -708,6 +713,37 @@ impl Store {
             }
         }
 
+        // Von Hand gesetzte Teilnoten (Oberstufe) zählen im Vorschlag statt der Einzelwerte
+        let part_set = self.part_grades(course, half)?;
+        let (klausur_node, somi_node) = part_nodes(&nodes);
+        let flags = self.grade_flags(course, half)?;
+        // Für „mündlich“: derselbe Baum ohne den Bereich Klausuren (Gewicht verteilt sich um)
+        let oral_nodes: Vec<grades::Node> = nodes
+            .iter()
+            .filter(|n| Some(n.id) != klausur_node)
+            .cloned()
+            .collect();
+        let somi_part = match part {
+            1 => "somi_q1",
+            2 => "somi_q2",
+            _ => "somi",
+        };
+        let fixed_for = |person: Uuid| -> HashMap<Uuid, (String, f64)> {
+            let mut m = HashMap::new();
+            for (node, p) in [(klausur_node, "klausur"), (somi_node, somi_part)] {
+                // Die Klausurnote KG gilt nur für das ganze Halbjahr
+                if p == "klausur" && part != 0 {
+                    continue;
+                }
+                if let (Some(node), Some(raw)) = (node, part_set.get(&(person, p.to_string()))) {
+                    if let Some(v) = grades::score_value(raw, scale, &key) {
+                        m.insert(node, (raw.clone(), v));
+                    }
+                }
+            }
+            m
+        };
+
         // Alle, die im Halbjahr (bis heute) Mitglied waren: Wer vor Notenschluss austritt,
         // braucht trotzdem eine Note; wer erst ab nächster Woche kommt, noch nicht.
         let upto = today.clamp(start, end);
@@ -730,18 +766,32 @@ impl Store {
                         .map(|v| (*a, grades::tendency_label(v)))
                 })
                 .collect();
-            let evaluation = evaluate(
-                &nodes,
+            let my_flags = flags.get(&m.person_id);
+            let oral = my_flags.is_some_and(|f| f.contains(&crate::flags::GradeFlag::Oral))
+                && klausur_node.is_some();
+            let ungraded = my_flags.is_some_and(|f| f.contains(&crate::flags::GradeFlag::Ungraded));
+            let mut evaluation = grades::evaluate_fixed(
+                if oral { &oral_nodes } else { &nodes },
                 &plain,
                 &|a| own.get(&a).cloned(),
                 imp.as_ref(),
                 &key,
+                &fixed_for(m.person_id),
             );
-            let proposal = evaluation.value.map(|v| match scale {
-                Scale::Points if by => grades::propose_points_by(v),
-                Scale::Points => grades::propose_points(v),
-                _ => grades::propose_tendency(v),
-            });
+            if oral {
+                evaluation.explanation.insert(
+                    0,
+                    "mündlich: Klausuren entfallen, nur Sonstige Mitarbeit".into(),
+                );
+            }
+            let proposal = (!ungraded)
+                .then_some(())
+                .and(evaluation.value)
+                .map(|v| match scale {
+                    Scale::Points if by => grades::propose_points_by(v),
+                    Scale::Points => grades::propose_points(v),
+                    _ => grades::propose_tendency(v),
+                });
             rows.push(GradeRow {
                 person_id: m.person_id,
                 last_name: m.last_name,
@@ -755,6 +805,8 @@ impl Store {
                 set_grade: set.remove(&m.person_id),
                 left,
                 joined,
+                ungraded,
+                oral,
             });
         }
         let colors = self.book_colors(&nodes, &assessments)?;
@@ -955,6 +1007,16 @@ pub struct AssessmentStats {
     pub makeup: u32,
     pub exempt: u32,
     pub missing: u32,
+}
+
+/// Bereiche, für die Teilnoten gesetzt werden: (Klausuren, Sonstige Mitarbeit). Klausuren ist
+/// der oberste Bereich „Klausuren“; Sonstige Mitarbeit der einzige andere oberste Bereich.
+pub(crate) fn part_nodes(nodes: &[grades::Node]) -> (Option<Uuid>, Option<Uuid>) {
+    let top: Vec<&grades::Node> = nodes.iter().filter(|n| n.parent.is_none()).collect();
+    let klausur = top.iter().find(|n| n.label == "Klausuren").map(|n| n.id);
+    let rest: Vec<&&grades::Node> = top.iter().filter(|n| Some(n.id) != klausur).collect();
+    let somi = (rest.len() == 1).then(|| rest[0].id);
+    (klausur, somi)
 }
 
 #[cfg(test)]

@@ -52,6 +52,8 @@ pub enum ClosingKind {
     FewImpressions,
     /// prüfen: gesetzte Note weicht um mindestens eine ganze Note vom Vorschlag ab
     Deviation,
+    /// Oberstufe: Teilnote (SoMi-Halbjahresnote oder Klausurnote KG) nicht gesetzt
+    PartMissing,
 }
 
 impl ClosingKind {
@@ -67,6 +69,7 @@ impl ClosingKind {
             ClosingKind::YearGradeMissing => "year_grade_missing",
             ClosingKind::FewImpressions => "few_impressions",
             ClosingKind::Deviation => "deviation",
+            ClosingKind::PartMissing => "part_missing",
         }
     }
 
@@ -82,6 +85,7 @@ impl ClosingKind {
             ClosingKind::YearGradeMissing,
             ClosingKind::FewImpressions,
             ClosingKind::Deviation,
+            ClosingKind::PartMissing,
         ]
         .into_iter()
         .find(|k| k.as_str() == s)
@@ -323,7 +327,39 @@ impl Store {
             .iter()
             .filter(|(a, dt)| a.counts && *dt <= today)
             .collect();
+        // Oberstufe: Teilnoten für Noten42 (SoMi-Halbjahresnote, bei Klausuren auch KG)
+        let (klausur_node, somi_node) = crate::gradebook::part_nodes(&book.nodes);
+        let oberstufe = book.template == crate::grades::Template::OberstufeSchriftlich;
+        let parts = if oberstufe {
+            self.part_grades(course, half)?
+        } else {
+            Default::default()
+        };
         for r in &book.rows {
+            // In diesem Halbjahr nicht benotet: nichts zu prüfen
+            if r.ungraded {
+                continue;
+            }
+            if oberstufe {
+                let mut missing = Vec::new();
+                if somi_node.is_some() && !parts.contains_key(&(r.person_id, "somi".to_string())) {
+                    missing.push("SoMi (Halbjahr)");
+                }
+                if !r.oral
+                    && klausur_node.is_some()
+                    && !parts.contains_key(&(r.person_id, "klausur".to_string()))
+                {
+                    missing.push("Klausurnote (KG)");
+                }
+                if !missing.is_empty() {
+                    items.push(item(
+                        r,
+                        ClosingKind::PartMissing,
+                        format!("Teilnote nicht gesetzt: {}", missing.join(", ")),
+                        None,
+                    ));
+                }
+            }
             // 1 Note nicht gesetzt (mit Vorschlag, Grenzfall, unsicher)
             if r.set_grade.is_none() {
                 let mut detail = String::from("Note nicht gesetzt");
@@ -346,6 +382,10 @@ impl Store {
             // Nur Leistungen aus der Zeit, in der die Person in der Lerngruppe war
             for (a, dt) in &due {
                 if r.joined.is_some_and(|j| *dt < j) || r.left.is_some_and(|l| *dt > l) {
+                    continue;
+                }
+                // mündlich: Klausuren entfallen
+                if r.oral && Some(a.node) == klausur_node {
                     continue;
                 }
                 match r.scores.get(&a.id) {
@@ -377,9 +417,11 @@ impl Store {
                         None,
                     ));
                 }
-            } else if book.nodes.iter().any(|n| {
-                n.kind == crate::grades::NodeKind::Impressions && n.weight > 0.0
-            }) {
+            } else if book
+                .nodes
+                .iter()
+                .any(|n| n.kind == crate::grades::NodeKind::Impressions && n.weight > 0.0)
+            {
                 // gar keine Eindrücke: der Vorschlag beruht dann nur auf den übrigen Bereichen
                 items.push(item(
                     r,
@@ -410,7 +452,13 @@ impl Store {
 
         // 6 Fehlstunden offen
         let totals = self.absence_totals(course, hs, he)?;
-        for r in &book.rows {
+        let ungraded: HashSet<Uuid> = book
+            .rows
+            .iter()
+            .filter(|r| r.ungraded)
+            .map(|r| r.person_id)
+            .collect();
+        for r in book.rows.iter().filter(|r| !r.ungraded) {
             if let Some(t) = totals.get(&r.person_id) {
                 if t.open > 0 {
                     let n = t.open;
@@ -441,6 +489,7 @@ impl Store {
             let year = crate::setup::pu(&year)?;
             for dl in self.deadlines(year, today)? {
                 if dl.course == course
+                    && !ungraded.contains(&dl.person)
                     && dl.half == 1
                     && dl.kind == DeadlineKind::Vermerk
                     && dl.done_on.is_none()
@@ -466,7 +515,11 @@ impl Store {
         if half == 2 {
             let yo = self.year_overview(course, today)?;
             if yo.applicable {
-                for r in yo.rows.iter().filter(|r| r.year_grade.is_none()) {
+                for r in yo
+                    .rows
+                    .iter()
+                    .filter(|r| r.year_grade.is_none() && !ungraded.contains(&r.person))
+                {
                     let prop = r
                         .proposal
                         .as_ref()

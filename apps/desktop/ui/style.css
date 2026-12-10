@@ -344,3 +344,9 @@ a.plink:hover { text-decoration: underline; }
 
 /* Gekoppelte Geräte: Name, Prüfcode, letzter Abgleich – Aufheben rechts */
 .row.pairing { justify-content: space-between; align-items: center; margin: 6px 0; }
+
+/* Notenbuch: nicht fällige Zellen (vor dem ersten Tag, nach dem Austritt, „mündlich“) und
+   Personen, die in diesem Halbjahr nicht benotet werden */
+table.book td.val.nd { background: var(--sunk); color: var(--text3); }
+table.book tr.ungraded td { color: var(--text3); }
+table.book td.name .tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; color: var(--text2); }

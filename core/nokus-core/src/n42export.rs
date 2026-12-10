@@ -21,6 +21,9 @@ use crate::setup::{d, pu, record};
 use crate::store::Store;
 use crate::CoreError;
 
+/// Klausur mit Noten42-Spalte: (Kennung, Name, Skala, gewählt, tatsächlich K1/K2 oder keine).
+pub type KlausurSlot = (Uuid, String, Scale, u8, Option<u8>);
+
 /// Teilnoten, die gesetzt werden können.
 pub const PARTS: [&str; 4] = ["somi_q1", "somi_q2", "somi", "klausur"];
 
@@ -76,50 +79,89 @@ impl Store {
         ))
     }
 
-    /// Eingetragene Punkte der ersten beiden zählenden Klausuren (Bereich „Klausuren“ auf oberster
-    /// Ebene, nach Datum): Person → [K1, K2]. Nachschreiben und Befreiung zählen als leer.
+    /// Klausuren im Bereich „Klausuren“ (oberste Ebene, zählend, nach Datum) mit ihrer
+    /// Noten42-Spalte: gewählt (1 = K1, 2 = K2, 3 = keine) oder nach Datum (0). Rückgabe je
+    /// Klausur: (Kennung, Name, Skala, gewählt, tatsächlich K1/K2 oder keine).
+    pub fn klausur_slots(&self, course: Uuid, half: u8) -> Result<Vec<KlausurSlot>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT a.id, a.label, a.scale, a.n42 FROM assessment a JOIN grade_node g ON g.id = a.node
+             WHERE g.course = ?1 AND g.half = ?2 AND g.parent IS NULL AND g.label = 'Klausuren'
+               AND a.counts = 1
+             ORDER BY a.date, a.position",
+        )?;
+        let list: Vec<(String, String, String, u8)> = st
+            .query_map(params![course.to_string(), half], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        // Gewählte Spalten zuerst, dann die übrigen nach Datum in die freien
+        let mut taken = [false; 2];
+        for (_, _, _, n) in &list {
+            if (1..=2).contains(n) {
+                taken[(*n - 1) as usize] = true;
+            }
+        }
+        let mut out = Vec::new();
+        for (id, label, scale, n) in list {
+            let slot = match n {
+                1 | 2 => Some(n),
+                3 => None,
+                _ => match taken.iter().position(|t| !t) {
+                    Some(i) => {
+                        taken[i] = true;
+                        Some(i as u8 + 1)
+                    }
+                    None => None,
+                },
+            };
+            out.push((
+                pu(&id)?,
+                label,
+                Scale::parse(&scale).unwrap_or(Scale::Points),
+                n,
+                slot,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Eingetragene Punkte der Klausuren für K1 und K2 (siehe [`Store::klausur_slots`]):
+    /// Person → [K1, K2]. Nachschreiben und Befreiung zählen als leer; Prozente über den
+    /// Notenschlüssel der Lerngruppe (Oberstufe: Abiturschlüssel).
     fn klausur_points(
         &self,
         course: Uuid,
         half: u8,
         notes: &mut Vec<String>,
     ) -> Result<HashMap<Uuid, [Option<u8>; 2]>, CoreError> {
-        let mut st = self.conn().prepare(
-            "SELECT a.id, a.label, a.scale FROM assessment a JOIN grade_node g ON g.id = a.node
-             WHERE g.course = ?1 AND g.half = ?2 AND g.parent IS NULL AND g.label = 'Klausuren'
-               AND a.counts = 1
-             ORDER BY a.date, a.position",
-        )?;
-        let list: Vec<(String, String, String)> = st
-            .query_map(params![course.to_string(), half], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<Result<_, _>>()?;
-        if list.len() > 2 {
+        let slots = self.klausur_slots(course, half)?;
+        let unused: Vec<&str> = slots
+            .iter()
+            .filter(|s| s.4.is_none() && s.3 == 0)
+            .map(|s| s.1.as_str())
+            .collect();
+        if !unused.is_empty() {
             notes.push(format!(
-                "Im Bereich „Klausuren“ stehen {} Klausuren; K1 und K2 sind die ersten beiden nach Datum.",
-                list.len()
+                "Nicht geschrieben (K1 und K2 sind belegt): {}. Die Spalte lässt sich je Klausur wählen.",
+                unused.join(", ")
             ));
         }
+        let key = self.grading_key(course)?;
         let mut out: HashMap<Uuid, [Option<u8>; 2]> = HashMap::new();
-        for (i, (id, label, scale)) in list.iter().take(2).enumerate() {
-            let scale = Scale::parse(scale).unwrap_or(Scale::Points);
-            if scale == Scale::Percent {
-                notes.push(format!(
-                    "„{label}“ ist in Prozent erfasst; K{} wird nicht geschrieben.",
-                    i + 1
-                ));
-                continue;
-            }
+        for (id, _, scale, _, slot) in &slots {
+            let Some(slot) = slot else { continue };
+            let i = (*slot - 1) as usize;
             let mut st = self.conn().prepare(
                 "SELECT person, raw FROM score WHERE assessment = ?1 AND status = 'value'",
             )?;
-            let rows = st.query_map([id], |r| {
+            let rows = st.query_map([id.to_string()], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })?;
             for row in rows {
                 let (p, raw) = row?;
-                if let Some(pts) = to_points(&raw, scale) {
+                let pts = grades::score_value(&raw, *scale, &key)
+                    .map(|v| (17.0 - 3.0 * v).round().clamp(0.0, 15.0) as u8);
+                if let Some(pts) = pts {
                     out.entry(pu(&p)?).or_default()[i] = Some(pts);
                 }
             }
@@ -270,6 +312,9 @@ impl Store {
         };
         let parts = self.part_grades(course, half)?;
         let klausuren = self.klausur_points(course, half, &mut notes)?;
+        let flags = self.grade_flags(course, half)?;
+        let has =
+            |p: Uuid, f: crate::flags::GradeFlag| flags.get(&p).is_some_and(|s| s.contains(&f));
         let set: HashMap<Uuid, String> = {
             let mut st = self
                 .conn()
@@ -293,13 +338,19 @@ impl Store {
         let norm = |s: &str| s.trim().to_lowercase();
         let in_file = |id: u32| parsed.students.iter().find(|s| s.internal_id == id);
         for m in self.members_between(course, hs, upto)? {
+            // In diesem Halbjahr nicht benotet: nichts schreiben
+            if has(m.person_id, crate::flags::GradeFlag::Ungraded) {
+                continue;
+            }
+            let oral = has(m.person_id, crate::flags::GradeFlag::Oral);
             let source: String = self.conn().query_row(
                 "SELECT source_ref FROM person WHERE id = ?1",
                 [m.person_id.to_string()],
                 |r| r.get(0),
             )?;
             let same_name = |s: &noten42::N42Student| {
-                norm(&s.last_name) == norm(&m.last_name) && norm(&s.first_name) == norm(&m.first_name)
+                norm(&s.last_name) == norm(&m.last_name)
+                    && norm(&s.first_name) == norm(&m.first_name)
             };
             // Kennung nur, wenn der Name in der Datei dazu passt (die Kennung muss nicht über
             // Dateien hinweg gleich sein); sonst über den Namen, wenn er genau einmal vorkommt
@@ -322,14 +373,19 @@ impl Store {
                     .then(|| set.get(&m.person_id).and_then(|v| to_points(v, scale)))
                     .flatten()
             });
-            let [k1, k2] = klausuren.get(&m.person_id).copied().unwrap_or_default();
+            // mündlich: ohne Klausuren
+            let [k1, k2] = if oral {
+                [None, None]
+            } else {
+                klausuren.get(&m.person_id).copied().unwrap_or_default()
+            };
             let v = N42Values {
                 so1: part("somi_q1"),
                 so2: part("somi_q2"),
                 sog,
                 k1,
                 k2,
-                kg: part("klausur"),
+                kg: if oral { None } else { part("klausur") },
                 fehl1: fehl1
                     .as_ref()
                     .map(|f| f.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
@@ -526,8 +582,10 @@ mod tests {
         let ka1 = s
             .add_assessment(klaus, "Klausur 1", date!(2026 - 10 - 01), Scale::Points)
             .unwrap();
-        s.add_assessment(klaus, "Klausur 3", date!(2027 - 01 - 10), Scale::Points)
+        let ka3 = s
+            .add_assessment(klaus, "Klausur 3", date!(2027 - 01 - 10), Scale::Points)
             .unwrap();
+        s.set_score(ka3, anna, "13", ScoreStatus::Value).unwrap();
         s.set_score(ka1, anna, "11", ScoreStatus::Value).unwrap();
         s.set_score(ka2, anna, "8", ScoreStatus::Value).unwrap();
         s.set_score(ka1, clara, "", ScoreStatus::MakeupPending)
@@ -545,6 +603,36 @@ mod tests {
         assert_eq!((a.k1, a.k2, a.kg), (Some(11), Some(8), Some(10)));
         let cl = noten42::read_values(&e.data, "D-GK3", 103).unwrap();
         assert_eq!((cl.k1, cl.k2, cl.kg), (None, Some(0), None));
-        assert!(e.notes.iter().any(|n| n.contains("3 Klausuren")));
+        assert!(e.notes.iter().any(|n| n.contains("Klausur 3")));
+
+        // Klausur 2 war eine Nachschreibklausur: keine Spalte; Klausur 3 rückt nach Datum auf K2
+        s.set_assessment_n42(ka2, 3).unwrap();
+        let slots = s.klausur_slots(c.id, 1).unwrap();
+        let slot_of = |id: Uuid| slots.iter().find(|x| x.0 == id).unwrap().4;
+        assert_eq!(
+            (slot_of(ka1), slot_of(ka2), slot_of(ka3)),
+            (Some(1), None, Some(2))
+        );
+        // Klausur 3 ausdrücklich K1: Klausur 1 rückt auf K2
+        s.set_assessment_n42(ka3, 1).unwrap();
+        let slots = s.klausur_slots(c.id, 1).unwrap();
+        let slot_of = |id: Uuid| slots.iter().find(|x| x.0 == id).unwrap().4;
+        assert_eq!((slot_of(ka1), slot_of(ka3)), (Some(2), Some(1)));
+        let e = s.noten42_export(c.id, 1, &file, "D-GK3").unwrap();
+        let a = noten42::read_values(&e.data, "D-GK3", 101).unwrap();
+        assert_eq!((a.k1, a.k2), (Some(13), Some(11)));
+
+        // mündlich: keine Klausurwerte; nicht benotet: nichts geschrieben
+        s.set_grade_flag(c.id, 1, anna, crate::flags::GradeFlag::Oral, true)
+            .unwrap();
+        s.set_grade_flag(c.id, 1, clara, crate::flags::GradeFlag::Ungraded, true)
+            .unwrap();
+        let e = s.noten42_export(c.id, 1, &file, "D-GK3").unwrap();
+        let a = noten42::read_values(&e.data, "D-GK3", 101).unwrap();
+        assert_eq!((a.k1, a.k2, a.kg), (None, None, None));
+        assert_eq!(
+            noten42::read_values(&e.data, "D-GK3", 103),
+            noten42::read_values(&file, "D-GK3", 103)
+        );
     }
 }

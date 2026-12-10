@@ -118,7 +118,7 @@ struct GradingKeyView: View {
             } header: {
                 Text(info?.custom == true ? "Eigener Schlüssel" : "Vorgabe: \(info?.label ?? "")")
             } footer: {
-                Text("Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent, auch bereits eingetragene.")
+                Text("Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent der Sek I, auch bereits eingetragene. Oberstufenkurse (EF, Q1, Q2) rechnen immer mit dem Abiturschlüssel: 5 Punkte ab 45 %, 4 ab 39 %, 15 ab 95 %.")
             }
             Section {
                 Button("Als eigenen Schlüssel speichern") {
