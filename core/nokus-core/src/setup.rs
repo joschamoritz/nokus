@@ -163,7 +163,7 @@ pub(crate) fn move_lesson_entries(
 
 /// Schreibt einen Eintrag ins Änderungsprotokoll.
 pub(crate) fn record<T: Serialize>(
-    tx: &Transaction<'_>,
+    tx: &rusqlite::Connection,
     device: &str,
     entity: &str,
     id: &Uuid,
@@ -1767,7 +1767,20 @@ mod tests {
             .find(|n| n.kind == NodeKind::Assessments)
             .unwrap()
             .clone();
+        // Bloßes Ansehen (Export, Jahresnote) legt das 2. Halbjahr nicht an
+        s.gradebook_peek(c, 2, 0, date!(2026 - 10 - 01)).unwrap();
+        let n: i64 = s
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM grade_book WHERE course = ?1 AND half = 2",
+                [c.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0);
         s.set_node_weight(n1.id, 40.0).unwrap();
+        s.set_node_method(n1.id, crate::grades::Method::MeanDropWorst)
+            .unwrap();
         let w1 = s
             .gradebook(c, 1, 0, date!(2026 - 10 - 01))
             .unwrap()
@@ -1783,6 +1796,7 @@ mod tests {
             .find(|n| n.label == n1.label && n.kind == n1.kind)
             .unwrap();
         assert_eq!(n2.weight, w1);
+        assert_eq!(n2.method, crate::grades::Method::MeanDropWorst);
         // Arbeit vom 26.01. im 2. Halbjahr eingetragen: landet im 1. Halbjahr
         let a = s
             .add_assessment(n2.id, "KA 3", date!(2027 - 01 - 26), Scale::GradesTendency)

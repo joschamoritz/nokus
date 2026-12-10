@@ -66,7 +66,7 @@ fn parse_name(name: &str) -> Option<(String, String, String, bool)> {
     Some((from.to_string(), to.to_string(), ext.to_string(), copy))
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha_hex(bytes: &[u8]) -> String {
     to_hex(&Sha256::digest(bytes))
 }
 

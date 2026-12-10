@@ -79,6 +79,154 @@ impl Store {
         ))
     }
 
+    /// Werte je Person für Noten42, ohne Datei: `students` aus der Datei ordnet die Kennungen zu
+    /// (leer: keine Zuordnung, z. B. für die Prüfung „seit dem Füllen geändert“).
+    #[allow(clippy::type_complexity)]
+    fn n42_build(
+        &self,
+        course: Uuid,
+        half: u8,
+        students: &[noten42::N42Student],
+        notes: &mut Vec<String>,
+    ) -> Result<(Vec<N42Row>, Vec<String>, BTreeMap<u32, N42Values>), CoreError> {
+        let (template, scale) = self.book_meta(course, half)?;
+        let periods = self.periods_for(course)?;
+        let (hs, he) = periods
+            .range(half, 0)
+            .ok_or_else(|| data_err("Halbjahresgrenzen fehlen."))?;
+        // Ohne erfasste Anwesenheit im Halbjahr bleiben die Fehlstunden in Noten42 unverändert:
+        // Sonst überschriebe NoKuS dort geführte Zahlen mit 0
+        let tracked: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM attendance a JOIN lesson l ON l.id = a.lesson
+                 WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 LIMIT 1",
+                params![course.to_string(), d(&hs), d(&he)],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !tracked {
+            notes.push("In NoKuS ist für dieses Halbjahr keine Anwesenheit erfasst: Fehl und Fehl1 bleiben in Noten42 unverändert.".into());
+        }
+        let fehl = self.absences(course, hs, he)?;
+        let fehl1 = match periods.range(half, 1) {
+            _ if !tracked => None,
+            Some((qs, qe)) => Some(self.absences(course, qs, qe)?),
+            None => {
+                notes.push("Ohne Quartalsgrenze werden die Fehlstunden des 1. Quartals (Fehl1) nicht geschrieben.".into());
+                None
+            }
+        };
+        let parts = self.part_grades(course, half)?;
+        let klausuren = self.klausur_points(course, half, notes)?;
+        let flags = self.grade_flags(course, half)?;
+        let has =
+            |p: Uuid, f: crate::flags::GradeFlag| flags.get(&p).is_some_and(|s| s.contains(&f));
+        let set: HashMap<Uuid, String> = {
+            let mut st = self
+                .conn()
+                .prepare("SELECT person, value FROM set_grade WHERE course = ?1 AND half = ?2")?;
+            let rows = st.query_map(params![course.to_string(), half], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            let mut m = HashMap::new();
+            for row in rows {
+                let (p, v) = row?;
+                m.insert(pu(&p)?, v);
+            }
+            m
+        };
+
+        let mut rows = Vec::new();
+        let mut without_id = Vec::new();
+        let mut values: BTreeMap<u32, N42Values> = BTreeMap::new();
+        // Alle, die im Halbjahr Mitglied waren – auch wer kurz vor Notenschluss ausgetreten ist
+        let upto = he.min(crate::ical::today_berlin()).max(hs);
+        let norm = |s: &str| s.trim().to_lowercase();
+        let in_file = |id: u32| students.iter().find(|s| s.internal_id == id);
+        for m in self.members_between(course, hs, upto)? {
+            // In diesem Halbjahr nicht benotet: nichts schreiben
+            if has(m.person_id, crate::flags::GradeFlag::Ungraded) {
+                continue;
+            }
+            let oral = has(m.person_id, crate::flags::GradeFlag::Oral);
+            let source: String = self.conn().query_row(
+                "SELECT source_ref FROM person WHERE id = ?1",
+                [m.person_id.to_string()],
+                |r| r.get(0),
+            )?;
+            let same_name = |s: &noten42::N42Student| {
+                norm(&s.last_name) == norm(&m.last_name)
+                    && norm(&s.first_name) == norm(&m.first_name)
+            };
+            // Kennung nur, wenn der Name in der Datei dazu passt (die Kennung muss nicht über
+            // Dateien hinweg gleich sein); sonst über den Namen, wenn er genau einmal vorkommt
+            let by_id = source
+                .strip_prefix("noten42:")
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|id| in_file(*id).is_some_and(same_name));
+            let internal_id = by_id.or_else(|| {
+                let hits: Vec<_> = students.iter().filter(|s| same_name(s)).collect();
+                (hits.len() == 1).then(|| hits[0].internal_id)
+            });
+            let part = |p: &str| {
+                parts
+                    .get(&(m.person_id, p.to_string()))
+                    .and_then(|v| to_points(v, scale))
+            };
+            // Zusatzkurs: die SoMi-Note ist die Kursabschlussnote (§ 13 Abs. 1 APO-GOSt)
+            let sog = part("somi").or_else(|| {
+                (template == Template::OberstufeMuendlich)
+                    .then(|| set.get(&m.person_id).and_then(|v| to_points(v, scale)))
+                    .flatten()
+            });
+            // mündlich: ohne Klausuren
+            let [k1, k2] = if oral {
+                [None, None]
+            } else {
+                klausuren.get(&m.person_id).copied().unwrap_or_default()
+            };
+            let v = N42Values {
+                so1: part("somi_q1"),
+                so2: part("somi_q2"),
+                sog,
+                k1,
+                k2,
+                kg: if oral { None } else { part("klausur") },
+                fehl1: fehl1
+                    .as_ref()
+                    .map(|f| f.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
+                fehl: tracked.then(|| fehl.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
+            };
+            match internal_id {
+                Some(id) => {
+                    values.insert(id, v.clone());
+                }
+                None => without_id.push(format!("{}, {}", m.last_name, m.first_name)),
+            }
+            rows.push(N42Row {
+                person_id: m.person_id,
+                last_name: m.last_name,
+                first_name: m.first_name,
+                internal_id,
+                values: v,
+            });
+        }
+        Ok((rows, without_id, values))
+    }
+
+    /// Fingerabdruck der Werte, die Noten42 bekäme (Personenkennung und Werte, keine Namen).
+    pub(crate) fn noten42_signature(&self, course: Uuid, half: u8) -> Result<String, CoreError> {
+        let (rows, _, _) = self.n42_build(course, half, &[], &mut Vec::new())?;
+        let mut parts: Vec<String> = rows
+            .iter()
+            .map(|r| format!("{}:{:?}", r.person_id, r.values))
+            .collect();
+        parts.sort();
+        Ok(crate::folder::sha_hex(parts.join("|").as_bytes()))
+    }
+
     /// Klausuren im Bereich „Klausuren“ (oberste Ebene, zählend, nach Datum) mit ihrer
     /// Noten42-Spalte: gewählt (1 = K1, 2 = K2, 3 = keine) oder nach Datum (0). Rückgabe je
     /// Klausur: (Kennung, Name, Skala, gewählt, tatsächlich K1/K2 oder keine).
@@ -297,114 +445,8 @@ impl Store {
                 ));
             }
         }
-        let (template, scale) = self.book_meta(course, half)?;
-        let periods = self.periods_for(course)?;
-        let (hs, he) = periods
-            .range(half, 0)
-            .ok_or_else(|| data_err("Halbjahresgrenzen fehlen."))?;
-        let fehl = self.absences(course, hs, he)?;
-        let fehl1 = match periods.range(half, 1) {
-            Some((qs, qe)) => Some(self.absences(course, qs, qe)?),
-            None => {
-                notes.push("Ohne Quartalsgrenze werden die Fehlstunden des 1. Quartals (Fehl1) nicht geschrieben.".into());
-                None
-            }
-        };
-        let parts = self.part_grades(course, half)?;
-        let klausuren = self.klausur_points(course, half, &mut notes)?;
-        let flags = self.grade_flags(course, half)?;
-        let has =
-            |p: Uuid, f: crate::flags::GradeFlag| flags.get(&p).is_some_and(|s| s.contains(&f));
-        let set: HashMap<Uuid, String> = {
-            let mut st = self
-                .conn()
-                .prepare("SELECT person, value FROM set_grade WHERE course = ?1 AND half = ?2")?;
-            let rows = st.query_map(params![course.to_string(), half], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?;
-            let mut m = HashMap::new();
-            for row in rows {
-                let (p, v) = row?;
-                m.insert(pu(&p)?, v);
-            }
-            m
-        };
-
-        let mut rows = Vec::new();
-        let mut without_id = Vec::new();
-        let mut values: BTreeMap<u32, N42Values> = BTreeMap::new();
-        // Alle, die im Halbjahr Mitglied waren – auch wer kurz vor Notenschluss ausgetreten ist
-        let upto = he.min(crate::ical::today_berlin()).max(hs);
-        let norm = |s: &str| s.trim().to_lowercase();
-        let in_file = |id: u32| parsed.students.iter().find(|s| s.internal_id == id);
-        for m in self.members_between(course, hs, upto)? {
-            // In diesem Halbjahr nicht benotet: nichts schreiben
-            if has(m.person_id, crate::flags::GradeFlag::Ungraded) {
-                continue;
-            }
-            let oral = has(m.person_id, crate::flags::GradeFlag::Oral);
-            let source: String = self.conn().query_row(
-                "SELECT source_ref FROM person WHERE id = ?1",
-                [m.person_id.to_string()],
-                |r| r.get(0),
-            )?;
-            let same_name = |s: &noten42::N42Student| {
-                norm(&s.last_name) == norm(&m.last_name)
-                    && norm(&s.first_name) == norm(&m.first_name)
-            };
-            // Kennung nur, wenn der Name in der Datei dazu passt (die Kennung muss nicht über
-            // Dateien hinweg gleich sein); sonst über den Namen, wenn er genau einmal vorkommt
-            let by_id = source
-                .strip_prefix("noten42:")
-                .and_then(|s| s.parse::<u32>().ok())
-                .filter(|id| in_file(*id).is_some_and(same_name));
-            let internal_id = by_id.or_else(|| {
-                let hits: Vec<_> = parsed.students.iter().filter(|s| same_name(s)).collect();
-                (hits.len() == 1).then(|| hits[0].internal_id)
-            });
-            let part = |p: &str| {
-                parts
-                    .get(&(m.person_id, p.to_string()))
-                    .and_then(|v| to_points(v, scale))
-            };
-            // Zusatzkurs: die SoMi-Note ist die Kursabschlussnote (§ 13 Abs. 1 APO-GOSt)
-            let sog = part("somi").or_else(|| {
-                (template == Template::OberstufeMuendlich)
-                    .then(|| set.get(&m.person_id).and_then(|v| to_points(v, scale)))
-                    .flatten()
-            });
-            // mündlich: ohne Klausuren
-            let [k1, k2] = if oral {
-                [None, None]
-            } else {
-                klausuren.get(&m.person_id).copied().unwrap_or_default()
-            };
-            let v = N42Values {
-                so1: part("somi_q1"),
-                so2: part("somi_q2"),
-                sog,
-                k1,
-                k2,
-                kg: if oral { None } else { part("klausur") },
-                fehl1: fehl1
-                    .as_ref()
-                    .map(|f| f.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
-                fehl: Some(fehl.get(&m.person_id).copied().unwrap_or(0).min(255) as u8),
-            };
-            match internal_id {
-                Some(id) => {
-                    values.insert(id, v.clone());
-                }
-                None => without_id.push(format!("{}, {}", m.last_name, m.first_name)),
-            }
-            rows.push(N42Row {
-                person_id: m.person_id,
-                last_name: m.last_name,
-                first_name: m.first_name,
-                internal_id,
-                values: v,
-            });
-        }
+        let (rows, without_id, values) =
+            self.n42_build(course, half, &parsed.students, &mut notes)?;
         let (data, report) =
             noten42::fill(file, file_course, &values).map_err(|e| data_err(e.to_string()))?;
         Ok(N42Export {
@@ -523,6 +565,13 @@ mod tests {
             noten42::read_values(&file, "GE-ZK2", 102)
         );
         assert!(s.noten42_export(c.id, 1, &file, "D-GK9").is_err());
+        // 2. Halbjahr ohne erfasste Anwesenheit: Fehlstunden in Noten42 bleiben unverändert
+        s.gradebook(c.id, 2, 0, date!(2027 - 02 - 10)).unwrap();
+        let e2 = s.noten42_export(c.id, 2, &file, "GE-ZK2").unwrap();
+        let before = noten42::read_values(&file, "GE-ZK2", 101).unwrap();
+        let after = noten42::read_values(&e2.data, "GE-ZK2", 101).unwrap();
+        assert_eq!((after.fehl1, after.fehl), (before.fehl1, before.fehl));
+        assert!(e2.notes.iter().any(|n| n.contains("keine Anwesenheit")));
     }
 
     /// Schriftlicher GK: K1/K2 aus den ersten beiden Klausuren nach Datum, KG nur gesetzt.

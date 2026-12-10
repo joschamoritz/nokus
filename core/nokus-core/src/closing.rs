@@ -106,6 +106,8 @@ impl ClosingKind {
 
 /// Merker-Art für das letzte Füllen von Noten42 (Zeile ohne Person).
 const MARK_NOTEN42: &str = "noten42_filled";
+/// Fingerabdruck der beim Füllen geschriebenen Werte (Teilnoten, Klausurpunkte, Fehlstunden)
+const MARK_NOTEN42_SIG: &str = "noten42_sig";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ClosingItem {
@@ -267,6 +269,12 @@ impl Store {
     /// Nach dem Speichern einer gefüllten Noten42-Kopie aufrufen: merkt den Zeitpunkt.
     pub fn mark_noten42_filled(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
         self.refuse_in_demo("das Füllen einer Noten42-Datei")?;
+        let sig = self.noten42_signature(course, half)?;
+        self.conn().execute(
+            "INSERT INTO closing_mark(course, half, person, kind, value) VALUES (?1, ?2, '', ?3, ?4)
+             ON CONFLICT(course, half, person, kind) DO UPDATE SET value = excluded.value",
+            params![course.to_string(), half, MARK_NOTEN42_SIG, sig],
+        )?;
         self.conn().execute(
             "INSERT INTO closing_mark(course, half, person, kind, value) VALUES (?1, ?2, '', ?3, ?4)
              ON CONFLICT(course, half, person, kind) DO UPDATE SET value = excluded.value",
@@ -342,6 +350,7 @@ impl Store {
         } else {
             Default::default()
         };
+        let quarters = oberstufe && self.periods_for(course)?.range(half, 1).is_some();
         for r in &book.rows {
             // In diesem Halbjahr nicht benotet: nichts zu prüfen
             if r.ungraded {
@@ -349,6 +358,15 @@ impl Store {
             }
             if oberstufe {
                 let mut missing = Vec::new();
+                // Mit Quartalsgrenze: SoMi je Quartal (Noten42 So1/So2)
+                if somi_node.is_some() && quarters {
+                    if !parts.contains_key(&(r.person_id, "somi_q1".to_string())) {
+                        missing.push("SoMi 1. Quartal");
+                    }
+                    if !parts.contains_key(&(r.person_id, "somi_q2".to_string())) {
+                        missing.push("SoMi 2. Quartal");
+                    }
+                }
                 if somi_node.is_some() && !parts.contains_key(&(r.person_id, "somi".to_string())) {
                     missing.push("SoMi (Halbjahr)");
                 }
@@ -576,12 +594,26 @@ impl Store {
                     "Noten42 noch nicht gefüllt".into(),
                 )),
                 Some(ts) => {
-                    let changed: u32 = self.conn().query_row(
+                    let sig: Option<String> = self
+                        .conn()
+                        .query_row(
+                            "SELECT value FROM closing_mark WHERE course = ?1 AND half = ?2 AND person = '' AND kind = ?3",
+                            params![course.to_string(), half, MARK_NOTEN42_SIG],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    // Mit Fingerabdruck: Vergleich der Werte selbst (auch Klausurpunkte, Fehlstunden,
+                    // Vermerke, K-Spalte, gelöschte Noten); ältere Merker nur über Zeitstempel
+                    let changed: u32 = if let Some(sig) = sig {
+                        u32::from(self.noten42_signature(course, half)? != sig)
+                    } else {
+                        self.conn().query_row(
                         "SELECT (SELECT count(*) FROM set_grade WHERE course = ?1 AND half = ?2 AND set_at > ?3)
                               + (SELECT count(*) FROM set_part_grade WHERE course = ?1 AND half = ?2 AND set_at > ?3)",
                         params![course.to_string(), half, ts],
                         |r| r.get(0),
-                    )?;
+                    )?
+                    };
                     if changed > 0 {
                         // Zeitpunkt wie `set_at`: „2027-01-12 10:00:00.1 +00:00:00“
                         let when = ts
@@ -941,8 +973,16 @@ mod tests {
         s.set_grade(q.id, 1, dora, Some("10")).unwrap();
         s.mark_noten42_filled(q.id, 1).unwrap();
         assert!(kinds(&mut s).is_empty());
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Die Kursnote steht nicht in Noten42: keine Aufforderung zum Neufüllen
         s.set_grade(q.id, 1, dora, Some("11")).unwrap();
+        assert!(kinds(&mut s).is_empty());
+        // Eine Teilnote schon
+        s.set_part_grade(q.id, 1, "somi", dora, Some("11")).unwrap();
+        assert_eq!(kinds(&mut s), vec![ClosingKind::Noten42Changed]);
+        s.mark_noten42_filled(q.id, 1).unwrap();
+        assert!(kinds(&mut s).is_empty());
+        // Gelöscht ebenso
+        s.set_part_grade(q.id, 1, "somi", dora, None).unwrap();
         assert_eq!(kinds(&mut s), vec![ClosingKind::Noten42Changed]);
     }
 }

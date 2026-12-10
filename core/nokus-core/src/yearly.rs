@@ -332,7 +332,7 @@ impl Store {
                 "„Die Entscheidung der Versetzungskonferenz beruht auf den Leistungen … im zweiten Schulhalbjahr. Die Gesamtentwicklung während des ganzen Schuljahres und die Zeugnisnote im ersten Schulhalbjahr sind zu berücksichtigen.“".to_string(),
             )
         };
-        let b2 = self.gradebook(course, 2, 0, today)?;
+        let b2 = self.gradebook_peek(course, 2, 0, today)?;
         let applicable = matches!(
             b2.template,
             Template::DeutschSek1 | Template::GeschichteSek1

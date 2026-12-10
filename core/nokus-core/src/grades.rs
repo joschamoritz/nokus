@@ -291,9 +291,13 @@ pub fn score_value(raw: &str, scale: Scale, key: &GradingKey) -> Option<f64> {
     }
 }
 
-/// Notenwert → Anzeige mit Tendenz („2−“), auf die nächste Drittelstufe.
+/// Notenwert → Anzeige mit Tendenz („2−“), auf die nächste Drittelstufe. Eine „6+“ gibt es
+/// nicht: Werte zwischen 5− und 6 gehen zur näheren der beiden (Mitte 5,67 → 6).
 pub fn tendency_label(v: f64) -> String {
-    let steps = (v * 3.0).round() as i64; // Drittel
+    let mut steps = (v * 3.0).round() as i64; // Drittel
+    if steps == 17 {
+        steps = if v < 17.0 / 3.0 - 1e-9 { 16 } else { 18 };
+    }
     let base = (steps + 1).div_euclid(3); // 2− (7/3) → 2, 3+ (8/3) → 3
     match steps - base * 3 {
         -1 => format!("{base}+"),
@@ -730,9 +734,14 @@ pub struct Proposal {
 /// Sek I/EF: nächste Drittelstufe; Grenzfall, wenn der Wert höchstens 0,05 neben der Mitte liegt.
 pub fn propose_tendency(v: f64) -> Proposal {
     let v = v.clamp(2.0 / 3.0, 6.0);
-    let lower = (v * 3.0).floor() / 3.0;
-    let upper = lower + THIRD;
-    let mid = lower + THIRD / 2.0;
+    let mut lower = (v * 3.0).floor() / 3.0;
+    let mut upper = lower + THIRD;
+    // Nach 5− folgt die 6 (keine „6+“): eine Stufe von 5,33 bis 6, Mitte 5,67
+    if v > 16.0 / 3.0 + 1e-9 {
+        lower = 16.0 / 3.0;
+        upper = 6.0;
+    }
+    let mid = (lower + upper) / 2.0;
     let nearest = if v < mid { lower } else { upper };
     let alternative = ((v - mid).abs() <= 0.05 && upper <= 6.0)
         .then(|| tendency_label(if nearest == lower { upper } else { lower }));
@@ -1450,6 +1459,14 @@ mod tests {
         assert_eq!(tendency_label(8.0 / 3.0), "3+");
         assert_eq!(tendency_label(4.0), "4");
         assert_eq!(tendency_label(2.0 / 3.0), "1+");
+        // keine „6+“
+        assert_eq!(tendency_label(17.0 / 3.0), "6");
+        assert_eq!(tendency_label(5.6), "5−");
+        assert_eq!(propose_tendency(5.5).label, "5−");
+        assert_eq!(propose_tendency(5.7).label, "6");
+        assert_eq!(propose_tendency(5.66).alternative.as_deref(), Some("6"));
+        assert_eq!(propose_tendency(5.83).label, "6");
+        assert!(parse_tendency(&propose_tendency(5.67).label).is_some());
     }
 
     #[test]

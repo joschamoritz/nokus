@@ -367,7 +367,7 @@ impl Store {
         half: u8,
         today: Date,
     ) -> Result<Option<Vec<Vec<String>>>, CoreError> {
-        let Ok(book) = self.gradebook(course, half, 0, today) else {
+        let Ok(book) = self.gradebook_peek(course, half, 0, today) else {
             return Ok(None);
         };
         if book.rows.is_empty() {

@@ -180,9 +180,14 @@ impl Store {
                       WHERE course = ?1 AND half = 2",
                     [&c],
                 )?;
+                // Rechenart ebenso (z. B. „schlechteste zählt nicht“)
                 self.conn().execute(
                     "UPDATE grade_node SET weight = (
                         SELECT g1.weight FROM grade_node g1
+                         WHERE g1.course = grade_node.course AND g1.half = 1
+                           AND g1.label = grade_node.label AND g1.kind = grade_node.kind LIMIT 1),
+                        method = (
+                        SELECT g1.method FROM grade_node g1
                          WHERE g1.course = grade_node.course AND g1.half = 1
                            AND g1.label = grade_node.label AND g1.kind = grade_node.kind LIMIT 1)
                       WHERE course = ?1 AND half = 2 AND EXISTS (
@@ -266,7 +271,8 @@ impl Store {
             |r| r.get(0),
         )?;
         let device = self.device_id()?;
-        let tx = self.conn_mut().transaction()?;
+        // Sicherungspunkt statt Transaktion: läuft auch innerhalb von `gradebook_peek`
+        let tx = self.conn_mut().savepoint()?;
         tx.execute(
             "DELETE FROM grade_node WHERE course = ?1 AND half = ?2",
             params![course.to_string(), half],
@@ -748,6 +754,35 @@ impl Store {
             Ok((pu(&p)?, pu(&c)?, l, pd(&t)?))
         })
         .collect()
+    }
+
+    /// Notenbuch lesen, ohne es anzulegen: Fehlt es (z. B. 2. Halbjahr im Oktober beim Export
+    /// oder bei der Jahresnote), wird es nur zur Ansicht gebaut und wieder verworfen. Sonst
+    /// übernähme das 2. Halbjahr Gewichte und Rechenart vom Oktober statt vom Halbjahreswechsel.
+    pub fn gradebook_peek(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        part: u8,
+        today: Date,
+    ) -> Result<GradeBook, CoreError> {
+        let exists: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM grade_book WHERE course = ?1 AND half = ?2",
+                params![course.to_string(), half],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if exists {
+            return self.gradebook(course, half, part, today);
+        }
+        self.conn().execute_batch("SAVEPOINT nokus_peek")?;
+        let res = self.gradebook(course, half, part, today);
+        self.conn()
+            .execute_batch("ROLLBACK TO nokus_peek; RELEASE nokus_peek")?;
+        res
     }
 
     fn gradebook_inner(

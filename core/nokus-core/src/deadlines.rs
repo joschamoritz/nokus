@@ -537,7 +537,13 @@ impl Store {
                         _ => continue,
                     }
                 } else {
-                    let Some(v) = set_value.or(r.evaluation.value) else {
+                    // Ohne gesetzte Note zählt der Vorschlag, wie er angezeigt wird: Ein
+                    // Durchschnitt von 4,55 ergibt „5+“ und ist damit mangelhaft
+                    let proposed = r
+                        .proposal
+                        .as_ref()
+                        .and_then(|p| grades::score_value(&p.label, book.scale, &key));
+                    let Some(v) = set_value.or(proposed).or(r.evaluation.value) else {
                         continue;
                     };
                     if !is_deficient(v) {
@@ -948,6 +954,19 @@ mod tests {
             s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap()[0].done_on,
             None
         );
+
+        // Ben: 3 und 6 → Durchschnitt 4,5, Vorschlag „5+“ → Mahnung wie beim Vorschlag
+        let ka4 = s
+            .add_assessment(node2, "KA 4", date!(2027 - 03 - 05), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka4, ben, "6", ScoreStatus::Value).unwrap();
+        let d4 = s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap();
+        let b = d4
+            .iter()
+            .find(|i| i.person == ben)
+            .expect("Mahnung für Ben");
+        assert_eq!(b.kind, DeadlineKind::Mahnung);
+        assert_eq!(b.current, "5+");
     }
 
     #[test]
