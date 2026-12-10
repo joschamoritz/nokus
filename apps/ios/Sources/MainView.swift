@@ -245,6 +245,7 @@ private struct TodayView: View {
     @State private var monitor = PrivacyMonitor()
     @State private var prompt: LessonPrompt?
     @State private var addingLesson = false
+    @State private var extraLesson: DeviationInfo?
     @State private var backingUp = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -338,7 +339,8 @@ private struct TodayView: View {
                     ForEach(model.deviations, id: \.key) { d in
                         DeviationRow(deviation: d,
                                      accept: { model.accept(d) },
-                                     dismiss: { model.dismiss(d) })
+                                     dismiss: { model.dismiss(d) },
+                                     create: { extraLesson = d })
                     }
                 } header: {
                     Text("Änderungen laut WebUntis")
@@ -450,6 +452,13 @@ private struct TodayView: View {
         }
         .sheet(isPresented: $addingLesson) {
             LessonTimeSheet(model: model, lesson: nil, day: day)
+        }
+        // WebUntis-Zusatztermin als Stunde anlegen, danach ausblenden (wie am PC)
+        .sheet(isPresented: Binding(get: { extraLesson != nil }, set: { if !$0 { extraLesson = nil } })) {
+            if let x = extraLesson {
+                LessonTimeSheet(model: model, lesson: nil, day: ISODay.date(x.date) ?? day,
+                                extra: x, onSaved: { model.dismiss(x) })
+            }
         }
         .sheet(isPresented: $backingUp) {
             PasswordExportSheet(model: model, kind: .backup)
@@ -646,6 +655,7 @@ private struct DeviationRow: View {
     let deviation: DeviationInfo
     let accept: () -> Void
     let dismiss: () -> Void
+    var create: (() -> Void)? = nil
 
     private var icon: String {
         switch deviation.kind {
@@ -679,6 +689,11 @@ private struct DeviationRow: View {
                     case "room":
                         Button("Raum übernehmen", action: accept).buttonStyle(.borderedProminent)
                         Button("Ignorieren", action: dismiss).buttonStyle(.bordered)
+                    case "extra":
+                        if let create {
+                            Button("Als Stunde anlegen …", action: create).buttonStyle(.borderedProminent)
+                        }
+                        Button("Ausblenden", action: dismiss).buttonStyle(.bordered)
                     default:
                         Button("Gesehen", action: dismiss).buttonStyle(.bordered)
                     }

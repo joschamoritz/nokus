@@ -1,5 +1,30 @@
 import Observation
+import SwiftUI
 import UIKit
+
+/// Verdeckt Namenslisten bei Sichtschutz (manuell oder geteilter Bildschirm) wie das Notenbuch.
+struct PrivacyGuard<Content: View>: View {
+    let app: AppModel
+    let what: String
+    @ViewBuilder let content: () -> Content
+    @State private var monitor = PrivacyMonitor()
+
+    var body: some View {
+        if app.privacyManual || monitor.screenShared {
+            ContentUnavailableView {
+                Label("Sichtschutz an", systemImage: "eye.slash")
+            } description: {
+                Text(monitor.screenShared ? "Der Bildschirm wird geteilt. \(what) bleibt verborgen." : "\(what) ist verborgen.")
+            } actions: {
+                if app.privacyManual && !monitor.screenShared {
+                    Button("Sichtschutz beenden") { app.privacyManual = false }.buttonStyle(.borderedProminent)
+                }
+            }
+        } else {
+            content()
+        }
+    }
+}
 
 /// Erkennt, ob der Bildschirm gespiegelt oder aufgezeichnet wird (AirPlay, Kabel, Bildschirmaufnahme).
 /// Dann schaltet der Sichtschutz automatisch ein (DESIGN.md, Sichtschutz).

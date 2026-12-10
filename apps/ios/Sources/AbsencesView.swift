@@ -22,6 +22,7 @@ struct AbsencesSheet: View {
 
     var body: some View {
         NavigationStack {
+            PrivacyGuard(app: app, what: "Die Fehlzeitenliste") {
             List {
                 Section {
                     ForEach(rows, id: \.personId) { r in
@@ -48,6 +49,7 @@ struct AbsencesSheet: View {
                 } footer: {
                     Text("Gezählt werden Einzelstunden (eine Doppelstunde = 2). Gründe oder Atteste speichert NoKuS bewusst nicht (Anlage 3 VO-DV I).")
                 }
+            }
             }
             .navigationTitle("Fehlzeiten · \(title)")
             .navigationBarTitleDisplayMode(.inline)

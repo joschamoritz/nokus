@@ -902,19 +902,29 @@ impl Store {
         let now = OffsetDateTime::now_utc().to_string();
         let tx = self.conn_mut().transaction()?;
         let mut added = 0;
+        // Jede vorhandene Person deckt höchstens einen Listeneintrag ab: Steht ein Name in der
+        // Liste zweimal, in der Lerngruppe aber nur einmal, kommt die zweite Person dazu
+        // (zwei SuS mit gleichem Namen). Erneutes Einlesen derselben Liste bleibt ohne Dubletten.
+        let mut used: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for n in people {
             let (last, first) = (n.last_name.trim(), n.first_name.trim());
             if last.is_empty() {
                 continue;
             }
             let has_ref = !n.source_ref.is_empty();
-            if has_ref && existing.iter().any(|e| e.3 == n.source_ref) {
+            if let Some(e) = existing.iter().find(|e| has_ref && e.3 == n.source_ref) {
+                used.insert(e.0.as_str());
                 continue;
             }
-            if let Some(e) = existing
-                .iter()
-                .find(|e| same(&e.1, last) && same(&e.2, first))
-            {
+            // Bei Kennung zählt nur eine Person ohne Kennung als „dieselbe“: Zwei Noten42-
+            // Personen mit gleichem Namen und verschiedener Kennung sind zwei Personen.
+            if let Some(e) = existing.iter().find(|e| {
+                !used.contains(e.0.as_str())
+                    && same(&e.1, last)
+                    && same(&e.2, first)
+                    && (!has_ref || e.3.is_empty())
+            }) {
+                used.insert(e.0.as_str());
                 // Schon da (z. B. aus einer Textliste oder fortgeführt): die Noten42-Kennung
                 // nachtragen, damit der Export die Person findet
                 if has_ref && e.3.is_empty() {
@@ -1083,7 +1093,7 @@ impl Store {
     ) -> Result<Vec<TimetableVersion>, CoreError> {
         let mut vs = self
             .conn()
-            .prepare("SELECT id, valid_from FROM timetable_version WHERE school_year = ?1 ORDER BY valid_from")?;
+            .prepare("SELECT id, valid_from FROM timetable_version WHERE school_year = ?1 ORDER BY valid_from, id")?;
         let versions: Vec<(String, String)> = vs
             .query_map([school_year.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
@@ -1458,6 +1468,11 @@ mod tests {
         let m = s.members(c.id, date!(2026 - 11 - 26)).unwrap();
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].last_name, "Beispiel");
+        // Zwei SuS mit gleichem Namen: steht der Name zweimal in der Liste, kommt die zweite dazu
+        let twice = parse_name_list("Muster, Anna\nMuster, Anna\n", NameOrder::LastFirst);
+        assert_eq!(s.add_members(c.id, &twice, y.start).unwrap(), 1);
+        assert_eq!(s.add_members(c.id, &twice, y.start).unwrap(), 0);
+        assert_eq!(s.members(c.id, date!(2026 - 11 - 26)).unwrap().len(), 3);
 
         let bell = BellSchedule::asgsg();
         let slot = Slot {

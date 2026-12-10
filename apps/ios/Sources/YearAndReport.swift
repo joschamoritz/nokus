@@ -14,6 +14,7 @@ struct YearGradeSheet: View {
 
     var body: some View {
         NavigationStack {
+            PrivacyGuard(app: app, what: "Die Jahresnotenliste") {
             Form {
                 if let o = overview {
                     if !o.applicable {
@@ -70,6 +71,7 @@ struct YearGradeSheet: View {
                     }
                 }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
             }
             .navigationTitle("Jahresnote · \(course.label)")
             .navigationBarTitleDisplayMode(.inline)

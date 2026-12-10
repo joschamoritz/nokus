@@ -65,12 +65,14 @@ impl PlannedLesson {
     }
 }
 
-/// Gültige Version an einem Tag: die mit dem spätesten `valid_from` ≤ Datum.
+/// Gültige Version an einem Tag: die mit dem spätesten `valid_from` ≤ Datum. Bei gleichem
+/// `valid_from` gilt die zuletzt eingelesene (Kennung ist UUIDv7, zeitlich geordnet) – auf
+/// allen Geräten gleich, auch nach dem Abgleich.
 pub fn version_at(versions: &[TimetableVersion], date: Date) -> Option<&TimetableVersion> {
     versions
         .iter()
         .filter(|v| v.valid_from <= date)
-        .max_by_key(|v| v.valid_from)
+        .max_by_key(|v| (v.valid_from, v.id))
 }
 
 /// Erzeugt alle Stunden von `from` bis `to` (einschließlich), sortiert nach Datum und Beginn.
@@ -350,6 +352,25 @@ mod tests {
         assert!(!nach
             .iter()
             .any(|l| l.course_id == f.d9b && l.date.weekday() == Weekday::Wednesday));
+    }
+
+    #[test]
+    fn gleiches_gilt_ab_die_spaetere_version_gilt() {
+        let f = fixture();
+        let mut erste = f.alt.clone();
+        erste.id = Uuid::now_v7();
+        // UUIDv7 ordnet nach Millisekunden; zwei Einlesevorgänge liegen weiter auseinander
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let mut zweite = f.neu.clone();
+        zweite.valid_from = f.alt.valid_from;
+        zweite.id = Uuid::now_v7();
+        // Reihenfolge der Liste spielt keine Rolle: es gilt die zuletzt eingelesene
+        for v in [
+            [erste.clone(), zweite.clone()],
+            [zweite.clone(), erste.clone()],
+        ] {
+            assert_eq!(version_at(&v, f.alt.valid_from).unwrap().id, zweite.id);
+        }
     }
 
     #[test]

@@ -365,7 +365,7 @@ pub fn parse_name_list(text: &str, order: NameOrder) -> Vec<NameCandidate> {
             .iter()
             .any(|c| c.last_name == last && c.first_name == first)
         {
-            notes.push("Doppelt in der Liste.".into());
+            notes.push("Doppelt in der Liste – wird als zweite Person aufgenommen.".into());
         }
         out.push(NameCandidate {
             last_name: last,
@@ -622,6 +622,9 @@ DTSTART;VALUE=DATE:20261223\nDTEND;VALUE=DATE:20270107\nEND:VEVENT\nEND:VCALENDA
             ("Muster", "Anna Maria")
         );
         assert_eq!(n[0].notes.len(), 1, "mehr als zwei Wörter → Hinweis");
-        assert_eq!(n[2].notes, vec!["Doppelt in der Liste.".to_string()]);
+        assert_eq!(
+            n[2].notes,
+            vec!["Doppelt in der Liste – wird als zweite Person aufgenommen.".to_string()]
+        );
     }
 }

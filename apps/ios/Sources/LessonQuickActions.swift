@@ -131,6 +131,10 @@ struct LessonTimeSheet: View {
     let model: AppModel
     let lesson: LessonInfo?
     @State var day: Date
+    /// WebUntis-Zusatztermin: Zeit und Raum vorbelegen
+    var extra: DeviationInfo? = nil
+    /// nach dem Anlegen (z. B. den Zusatztermin ausblenden)
+    var onSaved: (() -> Void)? = nil
     @State private var courseId = ""
     @State private var start = Date.now
     @State private var end = Date.now
@@ -181,8 +185,9 @@ struct LessonTimeSheet: View {
             }
             .onAppear {
                 if courseId.isEmpty { courseId = lesson?.courseId ?? model.courses.first?.id ?? "" }
-                start = Self.clock(lesson?.start ?? "08:00", on: day)
-                end = Self.clock(lesson?.end ?? "09:30", on: day)
+                start = Self.clock(lesson?.start ?? extra?.start ?? "08:00", on: day)
+                end = Self.clock(lesson?.end ?? extra?.end ?? "09:30", on: day)
+                if let x = extra, room.isEmpty { room = x.room }
             }
         }
     }
@@ -202,6 +207,7 @@ struct LessonTimeSheet: View {
             } != nil
         }
         guard ok else { return }
+        onSaved?()
         model.lessonsChanged += 1
         model.refreshOpen()
         dismiss()

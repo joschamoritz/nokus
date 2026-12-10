@@ -54,6 +54,8 @@ pub enum ClosingKind {
     Deviation,
     /// Oberstufe: Teilnote (SoMi-Halbjahresnote oder Klausurnote KG) nicht gesetzt
     PartMissing,
+    /// prüfen: Note nach dem Notenschluss geändert (Sek I/EF ohne Noten42) – weitergeben
+    ChangedAfterClose,
 }
 
 impl ClosingKind {
@@ -70,6 +72,7 @@ impl ClosingKind {
             ClosingKind::FewImpressions => "few_impressions",
             ClosingKind::Deviation => "deviation",
             ClosingKind::PartMissing => "part_missing",
+            ClosingKind::ChangedAfterClose => "changed_after_close",
         }
     }
 
@@ -86,6 +89,7 @@ impl ClosingKind {
             ClosingKind::FewImpressions,
             ClosingKind::Deviation,
             ClosingKind::PartMissing,
+            ClosingKind::ChangedAfterClose,
         ]
         .into_iter()
         .find(|k| k.as_str() == s)
@@ -93,7 +97,10 @@ impl ClosingKind {
 
     /// „prüfen“-Punkte lassen sich abhaken; alle anderen sind „muss“.
     pub fn is_check(self) -> bool {
-        matches!(self, ClosingKind::FewImpressions | ClosingKind::Deviation)
+        matches!(
+            self,
+            ClosingKind::FewImpressions | ClosingKind::Deviation | ClosingKind::ChangedAfterClose
+        )
     }
 }
 
@@ -586,6 +593,43 @@ impl Store {
                     }
                 }
             }
+        } else if today > close {
+            // 8 Sek I/EF: Note nach dem Notenschluss geändert (z. B. nach einem Widerspruch).
+            // Abgehakt („weitergegeben“) gilt bis zur nächsten Änderung.
+            let mut st = self.conn().prepare(
+                "SELECT g.person, substr(g.set_at, 1, 10), g.value, m.value
+                 FROM set_grade g
+                 LEFT JOIN closing_mark m ON m.course = g.course AND m.half = g.half
+                      AND m.person = g.person AND m.kind = ?4
+                 WHERE g.course = ?1 AND g.half = ?2 AND substr(g.set_at, 1, 10) > ?3",
+            )?;
+            let changed: Vec<(String, String, String, Option<String>)> = st
+                .query_map(
+                    params![
+                        course.to_string(),
+                        half,
+                        d(&close),
+                        ClosingKind::ChangedAfterClose.as_str()
+                    ],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )?
+                .collect::<Result<_, _>>()?;
+            for (pid, on, value, mark) in changed {
+                let Some(r) = book.rows.iter().find(|r| r.person_id.to_string() == pid) else {
+                    continue;
+                };
+                let when = pd(&on)
+                    .map(|w| format!("{:02}.{:02}.", w.day(), u8::from(w.month())))
+                    .unwrap_or_default();
+                let mut it = item(
+                    r,
+                    ClosingKind::ChangedAfterClose,
+                    format!("Note am {when} nach dem Notenschluss geändert ({value}) – an Zeugnis bzw. Schulverwaltung weitergeben"),
+                    None,
+                );
+                it.seen = mark.is_some_and(|m| m >= on);
+                items.push(it);
+            }
         }
 
         items.sort_by(|a, b| {
@@ -635,6 +679,16 @@ impl Store {
             } else {
                 continue;
             };
+            // Note des 1. Halbjahres nach dessen Notenschluss geändert: auch im 2. Halbjahr melden
+            if half == 2 {
+                let mut prev = self.closing_check(c.id, 1, today)?;
+                prev.items
+                    .retain(|i| i.kind == ClosingKind::ChangedAfterClose && !i.seen);
+                if !prev.items.is_empty() {
+                    prev.open = prev.items.len() as u32;
+                    out.push(prev);
+                }
+            }
             let end = if half == 1 { e1 } else { e2 };
             let (close, _) = self.grade_close(c.id, half)?;
             if today < close - Duration::days(LEAD_DAYS) || today > end {
@@ -801,6 +855,56 @@ mod tests {
         let ov = s.closing_overview(y.id, date!(2027 - 01 - 01)).unwrap();
         assert_eq!(ov.len(), 1);
         assert_eq!(ov[0].course_label, "9b Deutsch");
+    }
+
+    #[test]
+    fn note_nach_dem_notenschluss_geaendert() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[6; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        s.gradebook(c.id, 1, 0, date!(2026 - 10 - 01)).unwrap();
+        // Notenschluss liegt vor dem Setzen der Note (gesetzt wird mit der echten Uhrzeit)
+        s.set_grade_close(y.id, None, 1, Some(date!(2026 - 10 - 01)))
+            .unwrap();
+        s.set_grade(c.id, 1, anna, Some("3")).unwrap();
+        let changed = |s: &mut Store, today| {
+            s.closing_check(c.id, 1, today)
+                .unwrap()
+                .items
+                .into_iter()
+                .find(|i| i.kind == ClosingKind::ChangedAfterClose)
+        };
+        let it = changed(&mut s, date!(2027 - 01 - 20)).expect("Änderung gemeldet");
+        assert!(it.kind.is_check());
+        assert!(!it.seen);
+        // Im 2. Halbjahr steht die Änderung am 1. Halbjahr weiter unter „Offen“
+        let ov = s.closing_overview(y.id, date!(2027 - 02 - 10)).unwrap();
+        assert!(ov.iter().any(|o| o.half == 1 && o.open == 1));
+        // Als weitergegeben abhaken: verschwindet aus „Offen“
+        s.set_closing_seen(
+            c.id,
+            1,
+            anna,
+            ClosingKind::ChangedAfterClose,
+            true,
+            date!(2099 - 01 - 01),
+        )
+        .unwrap();
+        assert!(changed(&mut s, date!(2027 - 01 - 20)).unwrap().seen);
+        let ov = s.closing_overview(y.id, date!(2027 - 02 - 10)).unwrap();
+        assert!(!ov.iter().any(|o| o.half == 1));
     }
 
     #[test]
