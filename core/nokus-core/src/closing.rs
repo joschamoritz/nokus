@@ -388,7 +388,10 @@ impl Store {
             // 2/3 Nachschreiben offen, Wert fehlt
             // Nur Leistungen aus der Zeit, in der die Person in der Lerngruppe war
             for (a, dt) in &due {
-                if r.joined.is_some_and(|j| *dt < j) || r.left.is_some_and(|l| *dt > l) {
+                if r.joined.is_some_and(|j| *dt < j)
+                    || r.left.is_some_and(|l| *dt > l)
+                    || r.pauses.iter().any(|(s, e)| s <= dt && dt <= e)
+                {
                     continue;
                 }
                 // mündlich: Klausuren entfallen

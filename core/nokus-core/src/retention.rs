@@ -529,6 +529,7 @@ impl Store {
              DELETE FROM check_mark WHERE person IN (SELECT id FROM del_p);
              DELETE FROM grade_flag WHERE person IN (SELECT id FROM del_p);
              DELETE FROM retention_hold WHERE person IN (SELECT id FROM del_p);
+             DELETE FROM membership_pause WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
              DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
              DELETE FROM trash WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(trash.payload, del_p.id) > 0);
@@ -555,7 +556,8 @@ impl Store {
             }
         }
         tx.execute_batch(
-            "DELETE FROM membership WHERE course IN (SELECT id FROM del_c);
+            "DELETE FROM membership_pause WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM membership WHERE course IN (SELECT id FROM del_c);
              DELETE FROM attendance WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM impression WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));
              DELETE FROM quick_mark WHERE lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c));

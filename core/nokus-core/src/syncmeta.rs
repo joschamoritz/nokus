@@ -61,6 +61,8 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     // ab Migration 25
     ("grade_flag", &["course", "half", "person", "kind"]),
     ("retention_hold", &["person"]),
+    // ab Migration 26
+    ("membership_pause", &["id"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
@@ -77,6 +79,8 @@ const V19_TABLES: usize = V18_TABLES + 1;
 const V21_TABLES: usize = V19_TABLES + 2;
 /// Tabellen bis Migration 24 (member_gap).
 const V24_TABLES: usize = V21_TABLES + 1;
+/// Tabellen bis Migration 25 (grade_flag, retention_hold).
+const V25_TABLES: usize = V24_TABLES + 2;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -380,7 +384,26 @@ pub fn migration_25_sql() -> String {
          ALTER TABLE assessment ADD COLUMN n42 INTEGER NOT NULL DEFAULT 0;
 ",
     );
-    for (t, cols) in &SYNC_TABLES[V24_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V24_TABLES..V25_TABLES] {
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 26: Gehen und Wiederkommen. Eine Mitgliedschaft bleibt eine Zeile je Person und
+/// Lerngruppe; `membership_pause` hält Zeiträume dazwischen, in denen die Person nicht in der
+/// Lerngruppe war (erster und letzter Tag der Pause). Kennung aus Lerngruppe, Person und Beginn.
+pub fn migration_26_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE membership_pause (
+            id TEXT PRIMARY KEY, course TEXT NOT NULL, person TEXT NOT NULL,
+            start TEXT NOT NULL, end TEXT NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            lseq INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX membership_pause_course ON membership_pause(course, person);\n",
+    );
+    for (t, cols) in &SYNC_TABLES[V25_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

@@ -2,14 +2,40 @@
 //! (umbenennen, austragen, alle Mitgliedschaften) und Markierungen an Stunden
 //! (Eindrücke erfasst, Arbeiten/Klausuren an diesem Tag).
 
+use std::collections::HashMap;
+
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use time::Date;
+use time::{Date, Duration};
 use uuid::Uuid;
 
 use crate::setup::{d, pd, pu, record, Member};
 use crate::store::Store;
 use crate::CoreError;
+
+/// Zeitraum, in dem eine Person zwischendurch nicht in der Lerngruppe war (erster und letzter
+/// Tag der Pause). Stunden und Leistungen darin zählen für sie nicht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Pause {
+    pub person: Uuid,
+    pub start: Date,
+    pub end: Date,
+}
+
+/// Ist die Person an jedem Tag von `from` bis `to` in einer Pause?
+pub fn paused_throughout(pauses: &[(Date, Date)], from: Date, to: Date) -> bool {
+    let mut day = from;
+    while day <= to {
+        match pauses.iter().find(|(s, e)| *s <= day && day <= *e) {
+            Some((_, e)) => match e.next_day() {
+                Some(n) => day = n,
+                None => return true,
+            },
+            None => return false,
+        }
+    }
+    true
+}
 
 /// Raum für den Sitzplan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -137,8 +163,30 @@ impl Store {
         person: Uuid,
         last_day: Option<Date>,
     ) -> Result<(), CoreError> {
+        let mine = self.pauses(course)?.remove(&person).unwrap_or_default();
+        if let Some(l) = last_day {
+            if mine.iter().any(|(s, e)| *s <= l && l <= *e) {
+                return Err(CoreError::Data(
+                    "Der letzte Tag liegt in einer Pause. Wähle den Tag vor der Pause oder hebe die Pause auf.".into(),
+                ));
+            }
+        }
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
+        // Pausen nach dem neuen letzten Tag entfallen (danach ist sie ohnehin nicht mehr da)
+        if let Some(l) = last_day {
+            for (s, _) in mine.iter().filter(|(s, _)| *s > l) {
+                let id = crate::syncmeta::stable_id(&format!(
+                    "membership_pause|{course}|{person}|{}",
+                    d(s)
+                ));
+                tx.execute(
+                    "DELETE FROM membership_pause WHERE id = ?1",
+                    [id.to_string()],
+                )?;
+                record::<()>(&tx, &device, "membership_pause", &id, None)?;
+            }
+        }
         let n = tx.execute(
             "UPDATE membership SET valid_to = ?3 WHERE course = ?1 AND person = ?2",
             params![
@@ -159,6 +207,125 @@ impl Store {
             &person,
             Some(&(course, last_day.map(|x| d(&x)))),
         )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Pausen einer Lerngruppe (Gehen und Wiederkommen), je Person nach Beginn.
+    pub fn pauses(&self, course: Uuid) -> Result<HashMap<Uuid, Vec<(Date, Date)>>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT person, start, end FROM membership_pause WHERE course = ?1 ORDER BY start",
+        )?;
+        let rows = st.query_map([course.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out: HashMap<Uuid, Vec<(Date, Date)>> = HashMap::new();
+        for row in rows {
+            let (p, s, e) = row?;
+            out.entry(pu(&p)?).or_default().push((pd(&s)?, pd(&e)?));
+        }
+        Ok(out)
+    }
+
+    /// Ausgetretene Person ab `first_day` wieder eintragen. Die Zeit zwischen Austritt und
+    /// Wiedereintritt wird eine Pause: Stunden und Leistungen darin zählen für sie nicht.
+    /// Folgt der erste Tag direkt auf den Austritt, entsteht keine Pause (wie „Austritt
+    /// zurücknehmen“).
+    pub fn rejoin_membership(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        first_day: Date,
+    ) -> Result<(), CoreError> {
+        let to: Option<Option<String>> = self
+            .conn()
+            .query_row(
+                "SELECT valid_to FROM membership WHERE course = ?1 AND person = ?2",
+                params![course.to_string(), person.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(to) = to else {
+            return Err(CoreError::Data(
+                "Person ist nicht in der Lerngruppe.".into(),
+            ));
+        };
+        let Some(left) = to.as_deref().map(pd).transpose()? else {
+            return Err(CoreError::Data("Die Person ist nicht ausgetreten.".into()));
+        };
+        if first_day <= left {
+            return Err(CoreError::Data(
+                "Der Wiedereintritt muss nach dem Austritt liegen. Zum Zurücknehmen des Austritts „Austritt zurücknehmen“ wählen.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let start = left + Duration::days(1);
+        let end = first_day - Duration::days(1);
+        if start <= end {
+            let id = crate::syncmeta::stable_id(&format!(
+                "membership_pause|{course}|{person}|{}",
+                d(&start)
+            ));
+            tx.execute(
+                "INSERT INTO membership_pause(id, course, person, start, end) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET end = excluded.end",
+                params![
+                    id.to_string(),
+                    course.to_string(),
+                    person.to_string(),
+                    d(&start),
+                    d(&end)
+                ],
+            )?;
+            record(
+                &tx,
+                &device,
+                "membership_pause",
+                &id,
+                Some(&(course, person, d(&start), d(&end))),
+            )?;
+        }
+        tx.execute(
+            "UPDATE membership SET valid_to = NULL WHERE course = ?1 AND person = ?2",
+            params![course.to_string(), person.to_string()],
+        )?;
+        record(
+            &tx,
+            &device,
+            "membership_end",
+            &person,
+            Some(&(course, None::<String>)),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Pause aufheben (falsch eingetragen): Die Person gilt dann auch in dieser Zeit als Mitglied.
+    pub fn delete_pause(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        start: Date,
+    ) -> Result<(), CoreError> {
+        let device = self.device_id()?;
+        let id = crate::syncmeta::stable_id(&format!(
+            "membership_pause|{course}|{person}|{}",
+            d(&start)
+        ));
+        let tx = self.conn_mut().transaction()?;
+        let n = tx.execute(
+            "DELETE FROM membership_pause WHERE course = ?1 AND person = ?2 AND start = ?3",
+            params![course.to_string(), person.to_string(), d(&start)],
+        )?;
+        if n == 0 {
+            return Err(CoreError::Data("Diese Pause gibt es nicht.".into()));
+        }
+        record::<()>(&tx, &device, "membership_pause", &id, None)?;
         tx.commit()?;
         Ok(())
     }
@@ -187,6 +354,15 @@ impl Store {
         if to.is_some_and(|t| t < d(&first_day)) {
             return Err(CoreError::Data(
                 "Der erste Tag liegt nach dem Austritt.".into(),
+            ));
+        }
+        if self
+            .pauses(course)?
+            .get(&person)
+            .is_some_and(|ps| ps.iter().any(|(s, _)| *s <= first_day))
+        {
+            return Err(CoreError::Data(
+                "Der erste Tag liegt nach einer Pause. Hebe zuerst die Pause auf.".into(),
             ));
         }
         let device = self.device_id()?;
@@ -241,6 +417,10 @@ impl Store {
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
         let (c, p) = (course.to_string(), person.to_string());
+        tx.execute(
+            "DELETE FROM membership_pause WHERE course = ?1 AND person = ?2",
+            params![c, p],
+        )?;
         let n = tx.execute(
             "DELETE FROM membership WHERE course = ?1 AND person = ?2",
             params![c, p],
@@ -324,6 +504,117 @@ mod tests {
     use crate::setup::ImportPerson;
     use time::macros::{date, time};
     use time::Weekday;
+
+    #[test]
+    fn gehen_und_wiederkommen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(c.id, &[p("Anna"), p("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        let ben = s.members(c.id, date!(2026 - 09 - 01)).unwrap()[1].person_id;
+        // Ohne Austritt kein Wiedereintritt
+        assert!(s
+            .rejoin_membership(c.id, ben, date!(2026 - 11 - 01))
+            .is_err());
+        // Ben geht am 30.09. und kommt am 02.11. wieder
+        s.end_membership(c.id, ben, Some(date!(2026 - 09 - 30)))
+            .unwrap();
+        assert!(s
+            .rejoin_membership(c.id, ben, date!(2026 - 09 - 30))
+            .is_err());
+        s.rejoin_membership(c.id, ben, date!(2026 - 11 - 02))
+            .unwrap();
+        let n = |s: &Store, on| s.members(c.id, on).unwrap().len();
+        assert_eq!(n(&s, date!(2026 - 09 - 30)), 2);
+        assert_eq!(n(&s, date!(2026 - 10 - 15)), 1, "in der Pause nicht dabei");
+        assert_eq!(n(&s, date!(2026 - 11 - 02)), 2);
+        assert_eq!(
+            s.pauses(c.id).unwrap()[&ben],
+            vec![(date!(2026 - 10 - 01), date!(2026 - 11 - 01))]
+        );
+        // Im Halbjahr dabei (nicht durchgehend pausiert), nur im Oktober nicht
+        assert_eq!(
+            s.members_between(c.id, date!(2026 - 08 - 01), date!(2027 - 01 - 31))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            s.members_between(c.id, date!(2026 - 10 - 05), date!(2026 - 10 - 20))
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Notenbuch: Pause steht in der Zeile, Leistung darin ist in der Prüfliste nicht fällig
+        let today = date!(2027 - 01 - 20);
+        let book = s.gradebook(c.id, 1, 0, today).unwrap();
+        let row = book.rows.iter().find(|r| r.person_id == ben).unwrap();
+        assert_eq!(row.pauses.len(), 1);
+        assert_eq!(row.left, None);
+        let node = book
+            .nodes
+            .iter()
+            .find(|n| n.kind == crate::grades::NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(
+                node,
+                "KA Oktober",
+                date!(2026 - 10 - 20),
+                crate::grades::Scale::GradesTendency,
+            )
+            .unwrap();
+        let check = s.closing_check(c.id, 1, today).unwrap();
+        assert!(!check
+            .items
+            .iter()
+            .any(|i| i.person == Some(ben) && i.assessment == Some(ka)));
+        assert!(check
+            .items
+            .iter()
+            .any(|i| i.person != Some(ben) && i.assessment == Some(ka)));
+
+        // Austritt in der Pause geht nicht; danach fallen spätere Pausen weg
+        assert!(s
+            .end_membership(c.id, ben, Some(date!(2026 - 10 - 10)))
+            .is_err());
+        assert!(s
+            .start_membership(c.id, ben, date!(2026 - 10 - 15))
+            .is_err());
+        s.end_membership(c.id, ben, Some(date!(2026 - 09 - 30)))
+            .unwrap();
+        assert!(s.pauses(c.id).unwrap().is_empty());
+        // Pause aufheben
+        s.rejoin_membership(c.id, ben, date!(2026 - 11 - 02))
+            .unwrap();
+        s.delete_pause(c.id, ben, date!(2026 - 10 - 01)).unwrap();
+        assert_eq!(n(&s, date!(2026 - 10 - 15)), 2);
+        assert!(s.delete_pause(c.id, ben, date!(2026 - 10 - 01)).is_err());
+        // Auskunft nennt Pausen
+        s.end_membership(c.id, ben, Some(date!(2026 - 09 - 30)))
+            .unwrap();
+        s.rejoin_membership(c.id, ben, date!(2026 - 11 - 02))
+            .unwrap();
+        assert_eq!(s.person_report(c.id, ben).unwrap().pauses.len(), 1);
+    }
 
     #[test]
     fn personen_sitzplan_und_markierungen() {

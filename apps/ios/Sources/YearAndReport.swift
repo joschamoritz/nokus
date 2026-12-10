@@ -153,7 +153,8 @@ enum PersonReportPDF {
     static func make(_ r: PersonReportInfo) -> URL? {
         var lines: [(String, Bool)] = [] // (Text, fett)
         func add(_ s: String, bold: Bool = false) { lines.append((s, bold)) }
-        add("Mitglied der Lerngruppe seit \(ISODay.short(r.memberFrom))\(r.memberTo.map { " bis \(ISODay.short($0))" } ?? "")")
+        add("Mitglied der Lerngruppe seit \(ISODay.short(r.memberFrom))\(r.memberTo.map { " bis \(ISODay.short($0))" } ?? "")"
+            + r.pauses.map { ", nicht dabei vom \(ISODay.short($0.start)) bis \(ISODay.short($0.end))" }.joined())
         if let y = r.yearGrade { add("Jahresnote: \(Theme.glyph(y))", bold: true) }
         for w in r.warnings { add(w) }
         for h in r.halves {

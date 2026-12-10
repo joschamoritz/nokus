@@ -225,6 +225,8 @@ const MIGRATIONS: &[&str] = &[
     "-- sync24",
     // 25: nicht benotet / mündlich je Person, Löschung zurückstellen, K1/K2 je Klausur
     "-- sync25",
+    // 26: Gehen und Wiederkommen (Pausen in einer Mitgliedschaft)
+    "-- sync26",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -332,6 +334,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_24_sql())?;
             } else if *sql == "-- sync25" {
                 tx.execute_batch(&syncmeta::migration_25_sql())?;
+            } else if *sql == "-- sync26" {
+                tx.execute_batch(&syncmeta::migration_26_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

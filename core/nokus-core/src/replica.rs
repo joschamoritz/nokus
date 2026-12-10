@@ -1232,6 +1232,7 @@ fn table_label(t: &str) -> &'static str {
         "course" => "Lerngruppe",
         "person" => "Person",
         "membership" => "Mitgliedschaft",
+        "membership_pause" => "Pause in der Lerngruppe",
         "timetable_version" | "timetable_slot" => "Stundenplan",
         "lesson" => "Stunde",
         "attendance" => "Anwesenheit",

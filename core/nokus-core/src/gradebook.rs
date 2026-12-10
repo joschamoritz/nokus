@@ -36,6 +36,8 @@ pub struct GradeRow {
     pub left: Option<Date>,
     /// Im Halbjahr dazugekommen (erster Tag) – frühere Leistungen sind für sie nicht fällig
     pub joined: Option<Date>,
+    /// Pausen im Halbjahr (gegangen und wiedergekommen): Leistungen darin sind nicht fällig
+    pub pauses: Vec<(Date, Date)>,
     /// In diesem Halbjahr nicht benotet (Gast, Austausch)
     pub ungraded: bool,
     /// mündlich: ohne Klausuren, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit
@@ -747,10 +749,17 @@ impl Store {
         // Alle, die im Halbjahr (bis heute) Mitglied waren: Wer vor Notenschluss austritt,
         // braucht trotzdem eine Note; wer erst ab nächster Woche kommt, noch nicht.
         let upto = today.clamp(start, end);
+        let mut all_pauses = self.pauses(course)?;
         let mut rows = Vec::new();
         for m in self.members_between(course, start, upto)? {
             let left = m.valid_to.filter(|t| *t < end);
             let joined = Some(m.valid_from).filter(|f| *f > start);
+            let pauses: Vec<(Date, Date)> = all_pauses
+                .remove(&m.person_id)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(s, e)| *s <= end && *e >= start)
+                .collect();
             let imps = impressions.remove(&m.person_id).unwrap_or_default();
             let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
             let imp = evaluate_impressions(&symbols, &curve);
@@ -805,6 +814,7 @@ impl Store {
                 set_grade: set.remove(&m.person_id),
                 left,
                 joined,
+                pauses,
                 ungraded,
                 oral,
             });

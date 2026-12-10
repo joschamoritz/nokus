@@ -818,6 +818,7 @@ async function renderBook() {
         : a.scale === "Percent" ? `${raw} %${pg ? " · " + minus(pg) : ""}` : a.scale === "Points" ? pts(raw) : minus(raw);
       // Nicht fällig: vor dem ersten Tag, nach dem Austritt, bei „mündlich“ die Klausuren
       const nd = (r.joined && d < r.joined) ? "vor dem ersten Tag – nicht fällig" : (r.left && d > r.left) ? "nach dem Austritt – nicht fällig"
+        : (r.pauses ?? []).some((p) => p.start <= d && d <= p.end) ? "in einer Pause – nicht fällig"
         : (r.oral && a.node === klausurNode) ? "mündlich – Klausur entfällt" : "";
       const td = el("td", { class: `val${a.counts ? "" : " dim"}${nd ? " nd" : ""}${tinted(colColor.get(a.id))}`, ...tint(colColor.get(a.id)), ...(nd ? { "data-nd": nd } : {}) }, txt);
       const current = status === "MakeupPending" ? "n" : status === "Exempt" ? "b" : raw;
@@ -846,6 +847,7 @@ async function renderBook() {
     const tr = el("tr", { class: r.ungraded ? "ungraded" : "" },
       el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null,
         r.joined ? el("span", { class: "muted small", title: "im Halbjahr dazugekommen" }, ` ab ${dateDe(r.joined)}`) : null,
+        (r.pauses ?? []).length ? el("span", { class: "muted small", title: r.pauses.map((p) => `Pause ${dateDe(p.start)} – ${dateDe(p.end)}`).join(", ") }, " · Pause") : null,
         r.ungraded ? el("span", { class: "tag", title: "In diesem Halbjahr nicht benotet – fehlt in Prüfliste und Noten42" }, "nicht benotet") : null,
         r.oral ? el("span", { class: "tag", title: "mündlich – ohne Klausuren" }, "mündlich") : null),
       hasImp && el("td", { class: "val", title: imp ? `${imp.count} Eindrücke` : "" }, imp ? gradeStack(big(imp.value), `${disp(imp.value)} · ${imp.count}×`) : "–",
@@ -939,7 +941,7 @@ async function showReport(person) {
       `${h.absence_totals.total} Std. (entschuldigt ${h.absence_totals.excused}, unentschuldigt ${h.absence_totals.unexcused}, offen ${h.absence_totals.open})`)));
   d.replaceChildren(
     el("h3", {}, `Auskunft · ${r.first_name} ${r.last_name}`),
-    el("p", { class: "muted small" }, `${r.course_label} · Mitglied seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
+    el("p", { class: "muted small" }, `${r.course_label} · Mitglied seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}${(r.pauses ?? []).map((p) => ` · Pause ${dateDe(p.start)} – ${dateDe(p.end)}`).join("")}`),
     r.year_grade && el("p", {}, `Jahresnote: ${minus(r.year_grade)}`),
     (r.warnings ?? []).map((w) => el("p", { class: "small" }, warningText(w))),
     blocks,

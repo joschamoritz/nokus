@@ -504,7 +504,7 @@ function printReport(r) {
     el("h1", {}, "Auskunft über gespeicherte Daten"),
     el("p", {}, `${r.first_name} ${r.last_name} · ${r.course_label}`),
     el("p", { class: "muted small" }, `nach § 120 Abs. 9 SchulG NRW und Art. 15 DSGVO · Stand ${dateDe(isoToday())}`),
-    el("p", {}, `Mitglied der Lerngruppe seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}`),
+    el("p", {}, `Mitglied der Lerngruppe seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}${(r.pauses ?? []).map((p) => `, nicht dabei vom ${dateDe(p.start)} bis ${dateDe(p.end)}`).join("")}`),
     r.year_grade ? el("p", {}, el("strong", {}, `Jahresnote: ${minus(r.year_grade)}`)) : null,
     (r.warnings ?? []).map((w) => el("p", {}, warningText(w))),
     r.halves.map((h) => el("section", {},

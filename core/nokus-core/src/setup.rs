@@ -800,6 +800,7 @@ impl Store {
             "DELETE FROM seat WHERE course = ?1",
             "DELETE FROM seat_layout WHERE course = ?1",
             "DELETE FROM member_gap WHERE course = ?1",
+            "DELETE FROM membership_pause WHERE course = ?1",
             "DELETE FROM membership WHERE course = ?1",
             "DELETE FROM grade_node WHERE course = ?1",
             "DELETE FROM grade_book WHERE course = ?1",
@@ -991,18 +992,32 @@ impl Store {
                 r.get::<_, Option<String>>(5)?,
             ))
         })?;
-        rows.map(|row| {
-            let (pid, mid, last, first, from, to) = row?;
-            Ok(Member {
-                person_id: pu(&pid)?,
-                membership_id: pu(&mid)?,
-                last_name: last,
-                first_name: first,
-                valid_from: pd(&from)?,
-                valid_to: to.as_deref().map(pd).transpose()?,
+        let all: Vec<Member> = rows
+            .map(|row| {
+                let (pid, mid, last, first, from, to) = row?;
+                Ok(Member {
+                    person_id: pu(&pid)?,
+                    membership_id: pu(&mid)?,
+                    last_name: last,
+                    first_name: first,
+                    valid_from: pd(&from)?,
+                    valid_to: to.as_deref().map(pd).transpose()?,
+                })
             })
-        })
-        .collect()
+            .collect::<Result<_, CoreError>>()?;
+        // Wer im ganzen Zeitraum pausiert (gegangen und erst danach wiedergekommen), fehlt
+        let pauses = self.pauses(course)?;
+        Ok(all
+            .into_iter()
+            .filter(|m| match pauses.get(&m.person_id) {
+                None => true,
+                Some(ps) => {
+                    let a = from.max(m.valid_from);
+                    let b = m.valid_to.map_or(to, |t| t.min(to));
+                    !crate::classroom::paused_throughout(ps, a, b)
+                }
+            })
+            .collect())
     }
 
     /// Aktive Mitglieder einer Lerngruppe an einem Tag, alphabetisch.
@@ -1011,6 +1026,8 @@ impl Store {
             "SELECT p.id, m.id, p.last_name, p.first_name, m.valid_from, m.valid_to
              FROM membership m JOIN person p ON p.id = m.person
              WHERE m.course = ?1 AND m.valid_from <= ?2 AND (m.valid_to IS NULL OR m.valid_to >= ?2)
+               AND NOT EXISTS (SELECT 1 FROM membership_pause x WHERE x.course = m.course
+                               AND x.person = m.person AND x.start <= ?2 AND x.end >= ?2)
              ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE",
         )?;
         let rows = st.query_map(params![course.to_string(), d(&on)], |r| {

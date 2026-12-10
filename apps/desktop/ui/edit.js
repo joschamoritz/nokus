@@ -338,7 +338,14 @@ async function membersDialog(c) {
       el("td", { class: "muted small" }, m.valid_to ? `bis ${dateDe(m.valid_to)}` : el("label", { title: "Erster Tag in der Lerngruppe – korrigierbar" }, "seit ",
         el("input", { type: "date", value: m.valid_from, onchange: async (e) => {
           try { await call("start_membership", { course_id: c.id, person_id: m.person_id, first_day: e.target.value }); toast("Erster Tag gespeichert."); } catch (x) { errP.textContent = String(x); e.target.value = m.valid_from; }
-        } }))),
+        } })),
+        // Pausen (gegangen und wiedergekommen); × hebt eine falsch eingetragene auf
+        (m.pauses ?? []).map((p) => el("div", { title: "In dieser Zeit nicht in der Lerngruppe: keine Anwesenheit, Leistungen nicht fällig" },
+          `Pause ${dateDe(p.start)} – ${dateDe(p.end)} `,
+          el("button", { class: "ghost", title: "Pause aufheben", onclick: async () => {
+            if (!confirm(`Pause ${dateDe(p.start)} – ${dateDe(p.end)} aufheben? ${m.first_name} gilt dann auch in dieser Zeit als Mitglied.`)) return;
+            try { await call("delete_pause", { course_id: c.id, person_id: m.person_id, start: p.start }); $("#dlg").close(); membersDialog(c); } catch (x) { errP.textContent = String(x); }
+          } }, "×")))),
       el("td", {},
         el("button", { class: "ghost", onclick: async () => { try { await call("rename_person", { person_id: m.person_id, last_name: last.value, first_name: first.value }); toast("Gespeichert."); } catch (e) { errP.textContent = String(e); } } }, "Speichern"),
         !m.valid_to && el("button", { class: "ghost", onclick: async () => {
@@ -346,6 +353,16 @@ async function membersDialog(c) {
           if (!day) return;
           try { await call("end_membership", { course_id: c.id, person_id: m.person_id, last_day: day }); $("#dlg").close(); membersDialog(c); } catch (e) { errP.textContent = String(e); }
         } }, "Austritt …"),
+        // Gegangen: wieder eintragen (die Zeit dazwischen wird eine Pause) oder den Austritt zurücknehmen
+        m.valid_to && el("button", { class: "ghost", onclick: async () => {
+          const day = prompt(`Erster Tag nach der Rückkehr (JJJJ-MM-TT). Die Zeit seit dem Austritt am ${dateDe(m.valid_to)} wird eine Pause:`, isoToday());
+          if (!day) return;
+          try { await call("rejoin_membership", { course_id: c.id, person_id: m.person_id, first_day: day }); $("#dlg").close(); membersDialog(c); toast("Wieder eingetragen."); } catch (e) { errP.textContent = String(e); }
+        } }, "Wieder eintragen …"),
+        m.valid_to && el("button", { class: "ghost", title: "Der Austritt war ein Versehen: gilt durchgehend als Mitglied", onclick: async () => {
+          if (!confirm(`Austritt von ${m.first_name} ${m.last_name} zurücknehmen? Die Person gilt dann durchgehend als Mitglied, auch seit dem ${dateDe(m.valid_to)}.`)) return;
+          try { await call("end_membership", { course_id: c.id, person_id: m.person_id, last_day: null }); $("#dlg").close(); membersDialog(c); } catch (e) { errP.textContent = String(e); }
+        } }, "Austritt zurücknehmen"),
         // Löschen nur ohne Einträge (z. B. falsch eingelesener Name); sonst bleibt „Austritt …“
         el("button", { class: "ghost", title: "Löschen (nur ohne Einträge)", onclick: async () => {
           try {

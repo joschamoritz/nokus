@@ -51,6 +51,8 @@ pub struct PersonReport {
     pub course_label: String,
     pub member_from: Date,
     pub member_to: Option<Date>,
+    /// Pausen (gegangen und wiedergekommen), erster und letzter Tag
+    pub pauses: Vec<(Date, Date)>,
     pub halves: Vec<HalfReport>,
     pub year_grade: Option<String>,
     /// (Art, Halbjahr, erledigt am)
@@ -211,6 +213,7 @@ impl Store {
             course_label,
             member_from: m.valid_from,
             member_to: m.valid_to,
+            pauses: self.pauses(course)?.remove(&person).unwrap_or_default(),
             halves,
             year_grade,
             warnings,

@@ -67,6 +67,16 @@ fn invalid(message: impl Into<String>) -> NokusError {
     }
 }
 
+/// Zeiträume (erster, letzter Tag) für die Oberflächen.
+fn ranges(v: Vec<(Date, Date)>) -> Vec<DateRangeInfo> {
+    v.into_iter()
+        .map(|(s, e)| DateRangeInfo {
+            start: s.to_string(),
+            end: e.to_string(),
+        })
+        .collect()
+}
+
 fn date(s: &str) -> Result<Date, NokusError> {
     Date::parse(s, format_description!("[year]-[month]-[day]"))
         .map_err(|_| invalid(format!("Datum „{s}“ unlesbar (erwartet JJJJ-MM-TT).")))
@@ -1471,6 +1481,9 @@ pub struct GradeRowInfo {
     /// mündlich: ohne Klausuren
     #[serde(default)]
     pub oral: bool,
+    /// Pausen im Halbjahr: Leistungen darin sind nicht fällig
+    #[serde(default)]
+    pub pauses: Vec<DateRangeInfo>,
 }
 
 /// Klausur mit ihrer Noten42-Spalte.
@@ -1679,6 +1692,7 @@ impl NokusStore {
                     joined: r.joined.map(|d| d.to_string()),
                     ungraded: r.ungraded,
                     oral: r.oral,
+                    pauses: ranges(r.pauses),
                     set_grade: r.set_grade,
                     feedback_given: feedback.get(&r.person_id).map(|d| d.to_string()),
                     part_grades: parts
@@ -1860,6 +1874,16 @@ pub struct MembershipInfo {
     pub valid_from: String,
     /// Letzter Tag in der Lerngruppe; leer = noch dabei
     pub valid_to: Option<String>,
+    /// Pausen dazwischen (gegangen und wiedergekommen)
+    #[serde(default)]
+    pub pauses: Vec<DateRangeInfo>,
+}
+
+/// Zeitraum mit erstem und letztem Tag (z. B. eine Pause in der Lerngruppe).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct DateRangeInfo {
+    pub start: String,
+    pub end: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1961,11 +1985,14 @@ impl NokusStore {
 
     /// Alle Mitgliedschaften, auch beendete.
     pub fn memberships(&self, course_id: String) -> Result<Vec<MembershipInfo>, NokusError> {
-        Ok(self
-            .lock()?
-            .memberships(id(&course_id)?)?
+        let store = self.lock()?;
+        let course = id(&course_id)?;
+        let mut pauses = store.pauses(course)?;
+        Ok(store
+            .memberships(course)?
             .into_iter()
             .map(|m| MembershipInfo {
+                pauses: ranges(pauses.remove(&m.person_id).unwrap_or_default()),
                 person_id: m.person_id.to_string(),
                 last_name: m.last_name,
                 first_name: m.first_name,
@@ -1973,6 +2000,30 @@ impl NokusStore {
                 valid_to: m.valid_to.map(|d| d.to_string()),
             })
             .collect())
+    }
+
+    /// Ausgetretene Person ab `first_day` wieder eintragen; die Zeit dazwischen wird eine Pause.
+    pub fn rejoin_membership(
+        &self,
+        course_id: String,
+        person_id: String,
+        first_day: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .rejoin_membership(id(&course_id)?, id(&person_id)?, date(&first_day)?)?)
+    }
+
+    /// Pause aufheben (falsch eingetragen).
+    pub fn delete_pause(
+        &self,
+        course_id: String,
+        person_id: String,
+        start: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .delete_pause(id(&course_id)?, id(&person_id)?, date(&start)?)?)
     }
 
     /// Eine Person von Hand aufnehmen. Gibt 0 zurück, wenn sie schon dabei ist.
@@ -2917,6 +2968,9 @@ pub struct PersonReportInfo {
     pub course_label: String,
     pub member_from: String,
     pub member_to: Option<String>,
+    /// Pausen (gegangen und wiedergekommen)
+    #[serde(default)]
+    pub pauses: Vec<DateRangeInfo>,
     pub halves: Vec<ReportHalfInfo>,
     pub year_grade: Option<String>,
     /// z. B. „Mahnung (2. Halbjahr) am 2027-03-10“
@@ -3119,6 +3173,7 @@ impl NokusStore {
             course_label: r.course_label,
             member_from: r.member_from.to_string(),
             member_to: r.member_to.map(|d| d.to_string()),
+            pauses: ranges(r.pauses),
             halves: r
                 .halves
                 .into_iter()

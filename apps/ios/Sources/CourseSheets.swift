@@ -220,6 +220,9 @@ private struct PersonEditor: View {
     @State private var leaves = false
     @State private var lastDay = Date.now
     @State private var firstDay = Date.now
+    @State private var rejoins = false
+    @State private var backDay = Date.now
+    @State private var pauses: [DateRangeInfo] = []
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -232,11 +235,45 @@ private struct PersonEditor: View {
                 Section {
                     DatePicker("Erster Tag", selection: $firstDay, displayedComponents: .date)
                     Toggle("Ausgetragen", isOn: $leaves)
+                        .disabled(rejoins)
                     if leaves {
                         DatePicker("Letzter Tag", selection: $lastDay, displayedComponents: .date)
                     }
                 } footer: {
-                    Text("Vor dem ersten Tag zählen Stunden und Leistungen für die Person nicht. Ausgetragene Personen bleiben in den Stunden und im Notenbuch bis zu ihrem letzten Tag sichtbar. Gelöscht wird nichts.")
+                    Text("Vor dem ersten Tag zählen Stunden und Leistungen für die Person nicht. Ausgetragene Personen bleiben in den Stunden und im Notenbuch bis zu ihrem letzten Tag sichtbar. Gelöscht wird nichts. „Ausgetragen“ ausschalten nimmt den Austritt zurück: Die Person gilt dann durchgehend als Mitglied.")
+                }
+                // Gegangen und wiedergekommen: die Zeit dazwischen wird eine Pause
+                if person.validTo != nil {
+                    Section {
+                        Toggle("Wiedergekommen", isOn: $rejoins)
+                        if rejoins {
+                            DatePicker("Wieder da ab", selection: $backDay,
+                                       in: (lastDay.addingTimeInterval(86_400))...,
+                                       displayedComponents: .date)
+                        }
+                    } footer: {
+                        Text("Die Zeit zwischen dem letzten Tag und der Rückkehr wird eine Pause: keine Anwesenheit, Leistungen darin sind nicht fällig.")
+                    }
+                }
+                if !pauses.isEmpty {
+                    Section {
+                        ForEach(pauses, id: \.start) { p in
+                            HStack {
+                                Text("\(ISODay.short(p.start)) – \(ISODay.short(p.end))")
+                                Spacer()
+                                Button("Aufheben", role: .destructive) {
+                                    if app.perform({ try $0.deletePause(courseId: course.id, personId: person.personId, start: p.start) }) != nil {
+                                        pauses.removeAll { $0.start == p.start }
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    } header: {
+                        Text("Pausen")
+                    } footer: {
+                        Text("In diesen Zeiten war die Person nicht in der Lerngruppe. „Aufheben“, wenn eine Pause falsch eingetragen ist.")
+                    }
                 }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
             }
@@ -251,7 +288,15 @@ private struct PersonEditor: View {
                             ok = app.perform { try $0.renamePerson(personId: person.personId, lastName: last, firstName: first) } != nil
                         }
                         let end = leaves ? ISODay.string(lastDay) : nil
-                        if ok, end != person.validTo {
+                        if ok, rejoins {
+                            // erst den (ggf. geänderten) letzten Tag, dann wieder eintragen
+                            if end != person.validTo, let end {
+                                ok = app.perform { try $0.endMembership(courseId: course.id, personId: person.personId, lastDay: end) } != nil
+                            }
+                            if ok {
+                                ok = app.perform { try $0.rejoinMembership(courseId: course.id, personId: person.personId, firstDay: ISODay.string(backDay)) } != nil
+                            }
+                        } else if ok, end != person.validTo {
                             ok = app.perform { try $0.endMembership(courseId: course.id, personId: person.personId, lastDay: end) } != nil
                         }
                         let start = ISODay.string(firstDay)
@@ -268,6 +313,8 @@ private struct PersonEditor: View {
                 leaves = person.validTo != nil
                 lastDay = person.validTo.flatMap(ISODay.date) ?? .now
                 firstDay = ISODay.date(person.validFrom) ?? .now
+                backDay = .now
+                pauses = person.pauses
             }
         }
     }

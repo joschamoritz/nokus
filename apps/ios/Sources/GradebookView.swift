@@ -143,6 +143,7 @@ final class GradebookModel {
     func notDue(_ r: GradeRowInfo, _ a: AssessmentInfo) -> String? {
         if let j = r.joined, a.date < j { return "vor dem ersten Tag" }
         if let l = r.left, a.date > l { return "nach dem Austritt" }
+        if r.pauses.contains(where: { $0.start <= a.date && a.date <= $0.end }) { return "in einer Pause" }
         if r.oral, a.nodeId == klausurNodeId { return "mündlich" }
         return nil
     }

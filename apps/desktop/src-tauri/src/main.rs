@@ -846,6 +846,8 @@ fn call_on(
         memberships(course_id: String),
         add_person(course_id: String, last_name: String, first_name: String, valid_from: String),
         end_membership(course_id: String, person_id: String, last_day: Option<String>),
+        rejoin_membership(course_id: String, person_id: String, first_day: String),
+        delete_pause(course_id: String, person_id: String, start: String),
         person_entry_count(person_id: String),
         delete_person(course_id: String, person_id: String),
         rename_person(person_id: String, last_name: String, first_name: String),
