@@ -24,14 +24,17 @@ async function guarded(fn, after) {
 
 // ------------------------------------------------------------ Einrichtung (Unterseiten der Einstellungen)
 
-function yearForm() {
+/// Schuljahr anlegen. Mit `next` (Vorschlag aus dem bisherigen Jahr) als Schuljahreswechsel:
+/// Das neue Jahr wird danach geöffnet, weiter geht es mit „Lerngruppen und Namen“ (Fortführen).
+function yearForm(next = null) {
   const now = new Date();
   const y0 = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
-  const label = el("input", { value: `${y0}/${String(y0 + 1).slice(2)}`, required: true });
-  const start = el("input", { type: "date", value: `${y0}-08-01`, required: true });
-  const end = el("input", { type: "date", value: `${y0 + 1}-07-31`, required: true });
-  const second = el("input", { type: "date", value: `${y0 + 1}-02-01`, required: true });
-  const land = landSelect("NW");
+  const label = el("input", { value: next?.label ?? `${y0}/${String(y0 + 1).slice(2)}`, required: true });
+  const start = el("input", { type: "date", value: next?.start ?? `${y0}-08-01`, required: true });
+  const end = el("input", { type: "date", value: next?.end ?? `${y0 + 1}-07-31`, required: true });
+  const second = el("input", { type: "date", value: next?.second_half_start ?? `${y0 + 1}-02-01`, required: true });
+  const land = landSelect(next?.land ?? "NW");
+  const last = (state.overview?.school_years ?? []).at(-1);
   const form = el("form", {},
     el("label", {}, "Bundesland", land),
     el("label", {}, "Bezeichnung", label),
@@ -41,15 +44,48 @@ function yearForm() {
     el("button", { type: "submit", class: "primary" }, "Schuljahr anlegen"));
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (next && last && start.value <= last.end) {
+      showError("#error", `Das neue Schuljahr muss nach dem letzten Tag von ${last.label} beginnen.`);
+      return;
+    }
     guarded(async () => {
-      const sy = await call("create_school_year", { label: label.value, start: start.value, end: end.value, second_half_start: second.value, land: land.value });
+      const sy = await call("create_school_year", { label: label.value.trim(), start: start.value, end: end.value, second_half_start: second.value, land: land.value });
       const c = await call("load_official_calendar", { school_year_id: sy.id });
+      if (next) apply(await invoke("select_school_year", { id: sy.id }));
       toast(land.value === "XX" ? "Schuljahr ohne Bundesland angelegt. Ferien und Feiertage trägst du unter „Ferien und freie Tage“ selbst ein." : c.holidays_available ? `Schuljahr angelegt: ${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage.` : `Schuljahr angelegt, ${c.public_holidays} Feiertage. Ferien für dieses Jahr sind nicht hinterlegt.`);
-    }, async () => { await refresh(); render(); });
+    }, async () => {
+      await refresh();
+      // Schuljahreswechsel: gleich zum Fortführen der Lerngruppen
+      if (next) state.settingsPage = "courses";
+      render();
+    });
   });
+  if (next) {
+    return section("Neues Schuljahr",
+      el("p", { class: "small" }, `Vorschlag aus ${last?.label ?? "dem bisherigen Schuljahr"}, ein Jahr weiter. Prüf die Tage mit dem Ferienplan. Das alte Schuljahr bleibt mit allen Einträgen erhalten und lässt sich unter „Schuljahr“ wieder öffnen, bis seine Löschfrist erreicht ist. Danach führst du unter „Lerngruppen und Namen“ die Lerngruppen fort und liest den Stundenplan ein.`),
+      form);
+  }
   return section("Schuljahr anlegen",
     el("p", { class: "small" }, "Am einfachsten koppelst du den PC mit dem iPad und holst die Einrichtung von dort. Hier legst du ein Schuljahr neu an, wenn du am PC beginnst."),
     form);
+}
+
+/// Schuljahr wählen: laufendes, abgeschlossene zum Nachsehen, kommende zum Vorbereiten.
+function yearGroup() {
+  const o = state.overview;
+  const today = isoToday();
+  const name = (y) => `${y.label} · ${y.id === o.running_year_id ? "laufend" : y.end < today ? "abgeschlossen" : "kommend"}`;
+  const pick = el("select", { "aria-label": "Geöffnetes Schuljahr" },
+    ...[...o.school_years].reverse().map((y) => el("option", { value: y.id, selected: y.id === o.school_year_id }, name(y))));
+  pick.addEventListener("change", () => guarded(async () => {
+    apply(await invoke("select_school_year", { id: pick.value }));
+    render();
+  }));
+  const other = o.school_year_id && o.school_year_id !== o.running_year_id;
+  return el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
+    el("label", { class: "setrow" }, el("span", {}, "Geöffnet"), pick),
+    o.demo ? null : settingsRow("Neues Schuljahr …", "", "newyear"),
+    other ? el("p", { class: "muted small" }, "Du siehst nicht das laufende Schuljahr. Einträge hier gehören zu diesem Jahr.") : null);
 }
 
 /// Halbjahre und Quartale – schulweit (`course` = null) oder für eine Lerngruppe.
@@ -538,6 +574,7 @@ async function yearShareDialog(current, minShare = 0.5) {
 
 const SETTINGS_PAGES = {
   setup: "Schuljahr einrichten",
+  newyear: "Neues Schuljahr",
   calendar: "Ferien und freie Tage",
   periods: "Halbjahre und Quartale",
   timetable: "Stundenplan",
@@ -586,6 +623,12 @@ async function renderSettings() {
   if (page === "legal") return renderLegal();
   if (page === "trash") return renderTrash();
   if (page === "snippets") return renderSnippets();
+  if (page === "newyear") {
+    const last = state.overview.school_years.at(-1);
+    const next = last ? await call("next_school_year_suggestion", { school_year_id: last.id }).catch(() => null) : null;
+    $("#view").replaceChildren(backBar(), el("div", { class: "list" }, yearForm(next ?? {})));
+    return;
+  }
   if (page) {
     const block = page === "calendar" ? await calendarBlock(y)
       : page === "periods" ? await periodsBlock(null)
@@ -605,6 +648,7 @@ async function renderSettings() {
       el("p", { class: "muted small" }, "Im Beispiel sind Abgleich, Sicherung und das Einlesen der Notizen gesperrt. Deine echten Daten bleiben unberührt; „Beispiel beenden“ führt zu ihnen zurück.")));
   }
   if (!y) groups.push(yearForm());
+  else groups.push(yearGroup());
 
   // 1. Am häufigsten: Abgleich mit Kurzstatus
   const mode = { off: "aus", folder: "Cloud-Ordner", wlan: "WLAN" }[o.settings.mode] ?? "";

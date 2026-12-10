@@ -16,6 +16,11 @@ final class AppModel {
     private(set) var phase: Phase = .loading
     private(set) var store: NokusStore?
     private(set) var schoolYear: SchoolYearInfo?
+    /// Alle Schuljahre (nach Beginn) und das laufende (ohne Wahl der Lehrkraft)
+    private(set) var schoolYears: [SchoolYearInfo] = []
+    private(set) var runningSchoolYearId: String?
+    /// Gewähltes Schuljahr dieses Geräts; leer = immer das laufende
+    static let selectedYearKey = "selectedSchoolYear"
     private(set) var courses: [CourseInfo] = []
     private(set) var status: StoreStatus?
     /// Sichtschutz von Hand (gilt in Übersicht, Stunde und Notenbuch)
@@ -52,7 +57,17 @@ final class AppModel {
     func reload() {
         guard let store else { return }
         do {
-            schoolYear = try store.schoolYears().last
+            let today = ISODay.string(.now)
+            // Im Beispiel gilt die Wahl aus den echten Daten nicht
+            let preferred = isDemo ? nil : UserDefaults.standard.string(forKey: Self.selectedYearKey)
+            schoolYears = try store.schoolYears()
+            runningSchoolYearId = try store.currentSchoolYear(today: today, preferred: nil)?.id
+            // Ist das gewählte Jahr inzwischen das laufende, die Wahl vergessen: Sonst bliebe
+            // das Gerät dort stehen, wenn das nächste Schuljahr beginnt.
+            if let p = preferred, p == runningSchoolYearId {
+                UserDefaults.standard.removeObject(forKey: Self.selectedYearKey)
+            }
+            schoolYear = try store.currentSchoolYear(today: today, preferred: preferred)
             if let y = schoolYear {
                 courses = try store.courses(schoolYearId: y.id)
                 // Eine laufende Einrichtung nicht beenden, nur weil schon Lerngruppen da sind.
@@ -95,6 +110,42 @@ final class AppModel {
     /// Einmal im Leben der App: Nach der Einrichtung baut sich die Marke kurz auf.
     var setupJustFinished = false
 
+    // MARK: Schuljahre
+
+    /// Ein anderes Schuljahr als das laufende ist geöffnet (zum Nachsehen oder Vorbereiten).
+    var viewingOtherYear: Bool {
+        guard let y = schoolYear, let r = runningSchoolYearId else { return false }
+        return y.id != r
+    }
+
+    /// Schuljahr wählen; `nil` = immer das laufende.
+    func selectSchoolYear(_ id: String?) {
+        if let id, id != runningSchoolYearId {
+            UserDefaults.standard.set(id, forKey: Self.selectedYearKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.selectedYearKey)
+        }
+        reload()
+        // Ansichten mit eigenem Zwischenstand (Stunden, Notenbuch) neu laden lassen
+        syncGeneration += 1
+    }
+
+    /// Das Schuljahr ist vorbei (letzter Tag vor heute).
+    func isPast(_ y: SchoolYearInfo) -> Bool {
+        y.end < ISODay.string(.now)
+    }
+
+    /// Ein Tag innerhalb des geöffneten Schuljahres: heute, sonst sein erster bzw. letzter Tag.
+    /// Für Mitgliederlisten und den Starttag der Stundenansicht.
+    var yearDay: Date {
+        guard let y = schoolYear,
+              let start = ISODay.date(y.start), let end = ISODay.date(y.end) else { return .now }
+        let today = Calendar.current.startOfDay(for: .now)
+        if today < start { return start }
+        if today > end { return end }
+        return .now
+    }
+
     // MARK: Getrennt eingerichtet
 
     /// Ein gekoppeltes Gerät wurde getrennt eingerichtet; der Kern hat nichts übernommen.
@@ -132,6 +183,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: "subjectColors")
             UserDefaults.standard.removeObject(forKey: SyncMode.key)
             UserDefaults.standard.removeObject(forKey: Self.setupFinishedKey)
+            UserDefaults.standard.removeObject(forKey: Self.selectedYearKey)
             SyncFolder.clear()
             PendingHello.all = [:]
             CloudKitSync.reset()
@@ -455,7 +507,9 @@ final class AppModel {
     }
 
     /// Heute, solange heute noch Unterricht kommt; sonst der nächste Tag mit Unterricht (max. 3 Wochen).
-    func nextTeachingDay(from now: Date = .now) -> Date {
+    /// Ohne Angabe ab einem Tag im geöffneten Schuljahr (bei einem alten Jahr: sein letzter Tag).
+    func nextTeachingDay(from start: Date? = nil) -> Date {
+        let now = start ?? yearDay
         let c = Calendar.current.dateComponents([.hour, .minute], from: now)
         let nowHM = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
         for offset in 0..<21 {
@@ -488,7 +542,8 @@ final class AppModel {
         return perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
     }
 
-    func members(of course: CourseInfo, on day: Date = .now) -> [MemberInfo] {
-        perform { try $0.members(courseId: course.id, on: ISODay.string(day)) } ?? []
+    /// Ohne Tag: zu einem Tag im geöffneten Schuljahr (fortgeführte Lerngruppen beginnen erst mit ihm).
+    func members(of course: CourseInfo, on day: Date? = nil) -> [MemberInfo] {
+        perform { try $0.members(courseId: course.id, on: ISODay.string(day ?? yearDay)) } ?? []
     }
 }

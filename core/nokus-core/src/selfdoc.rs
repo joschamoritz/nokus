@@ -111,7 +111,7 @@ impl Store {
 
     /// Selbstdokumentation mit dem aktuellen Stand.
     pub fn self_documentation(&self, input: &SelfDocInput) -> Result<SelfDoc, CoreError> {
-        let year = self.school_years()?.pop();
+        let year = self.current_school_year(input.today, None)?;
         let courses = match &year {
             Some(y) => self.courses(y.id)?,
             None => vec![],

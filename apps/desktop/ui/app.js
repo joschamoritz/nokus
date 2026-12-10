@@ -93,7 +93,10 @@ $("#privacyBtn").addEventListener("click", () => setPrivacy(!state.privacy));
 function apply(o) {
   state.overview = o;
   state.courses = o.courses;
-  $("#yearLabel").textContent = o.school_year ? `${o.demo ? "Beispiel · " : ""}Schuljahr ${o.school_year}` : "Noch keine Daten";
+  const other = o.school_year_id && o.running_year_id && o.school_year_id !== o.running_year_id;
+  const shown = (o.school_years ?? []).find((y) => y.id === o.school_year_id);
+  const note = other ? (shown && shown.end < isoToday() ? " · abgeschlossen" : " · kommend") : "";
+  $("#yearLabel").textContent = o.school_year ? `${o.demo ? "Beispiel · " : ""}Schuljahr ${o.school_year}${note}` : "Noch keine Daten";
   const mode = { off: "Abgleich aus", folder: "Abgleich: Cloud-Ordner", wlan: "Abgleich: WLAN" }[o.settings.mode] ?? "";
   $("#syncLabel").textContent = o.demo ? "Abgleich im Beispiel gesperrt" : o.pairings.length ? mode : "nicht gekoppelt";
   $("#demoBand").classList.toggle("hidden", !o.demo);

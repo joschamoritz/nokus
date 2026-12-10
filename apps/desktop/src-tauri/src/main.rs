@@ -107,12 +107,26 @@ struct SyncSettings {
     cloud_accepted: bool,
     /// Ordner mit Stundenentwürfen (Thema aus Notizen); nur gelesen
     notes_folder: Option<String>,
+    /// Gewähltes Schuljahr dieses PCs; leer = immer das laufende
+    school_year: Option<String>,
+}
+
+#[derive(Serialize)]
+struct YearRow {
+    id: String,
+    label: String,
+    start: String,
+    end: String,
+    land: String,
 }
 
 #[derive(Serialize)]
 struct Overview {
     school_year: Option<String>,
     school_year_id: Option<String>,
+    /// Alle Schuljahre (nach Beginn) und das laufende
+    school_years: Vec<YearRow>,
+    running_year_id: Option<String>,
     courses: Vec<CourseRow>,
     pairings: Vec<PairOut>,
     settings: SyncSettings,
@@ -127,6 +141,18 @@ struct Overview {
     retention_due: u32,
     /// Das erfundene Beispiel ist offen
     demo: bool,
+}
+
+/// Das geöffnete Schuljahr: die Wahl dieses PCs, sonst das laufende.
+fn chosen_year(
+    store: &nokus_core::Store,
+    settings: &SyncSettings,
+) -> Result<Option<nokus_core::setup::SchoolYear>, String> {
+    let pref = settings
+        .school_year
+        .as_deref()
+        .and_then(|p| uuid::Uuid::parse_str(p).ok());
+    store.current_school_year(today(), pref).map_err(err)
 }
 
 fn open_session(paths: &Paths) -> Result<Session, String> {
@@ -170,7 +196,14 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
     let settings = load_settings(&app.paths);
     let demo = in_demo(app)?;
     with(app, |s| {
-        let year = s.store.school_years().map_err(err)?.pop();
+        let years = s.store.school_years().map_err(err)?;
+        let running = nokus_core::setup::running_year(&years, today()).map(|y| y.id.to_string());
+        let year = chosen_year(s.store, &settings)?;
+        // Mitglieder zu einem Tag im geöffneten Jahr (fortgeführte Gruppen beginnen erst mit ihm)
+        let day = year
+            .as_ref()
+            .map(|y| today().clamp(y.start, y.end))
+            .unwrap_or_else(today);
         let mut courses: Vec<CourseRow> = match &year {
             Some(y) => s
                 .store
@@ -179,7 +212,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                 .into_iter()
                 .map(|c| CourseRow {
                     id: c.id.to_string(),
-                    members: s.store.members(c.id, today()).map(|m| m.len()).unwrap_or(0),
+                    members: s.store.members(c.id, day).map(|m| m.len()).unwrap_or(0),
                     label: c.label,
                 })
                 .collect(),
@@ -187,6 +220,17 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
         };
         courses.sort_by_key(|c| sort_key(&c.label));
         Ok(Overview {
+            school_years: years
+                .into_iter()
+                .map(|y| YearRow {
+                    id: y.id.to_string(),
+                    label: y.label,
+                    start: y.start.to_string(),
+                    end: y.end.to_string(),
+                    land: y.land,
+                })
+                .collect(),
+            running_year_id: running,
             school_year_id: year.as_ref().map(|y| y.id.to_string()),
             school_year: year.map(|y| y.label),
             courses,
@@ -358,6 +402,20 @@ fn cancel_pairing(app: State<App>) -> Result<(), String> {
 #[tauri::command]
 fn unpair(app: State<App>, peer: String) -> Result<Overview, String> {
     with(&app, |s| s.store.unpair(&peer).map_err(err))?;
+    overview(&app)
+}
+
+/// Schuljahr auf diesem PC öffnen; `None` (oder das laufende) = immer das laufende.
+#[tauri::command]
+fn select_school_year(app: State<App>, id: Option<String>) -> Result<Overview, String> {
+    let running = with(&app, |s| {
+        let years = s.store.school_years().map_err(err)?;
+        Ok(nokus_core::setup::running_year(&years, today()).map(|y| y.id.to_string()))
+    })?;
+    let mut settings = load_settings(&app.paths);
+    settings.school_year = id.filter(|i| Some(i) != running.as_ref());
+    let bytes = serde_json::to_vec_pretty(&settings).map_err(err)?;
+    std::fs::write(app.paths.settings(), bytes).map_err(err)?;
     overview(&app)
 }
 
@@ -724,6 +782,7 @@ fn call_on(
     }
     dispatch!(store, name, args;
         school_years(),
+        next_school_year_suggestion(school_year_id: String),
         create_school_year(label: String, start: String, end: String, second_half_start: String, land: String),
         load_official_calendar(school_year_id: String),
         import_holidays(school_year_id: String, ics_text: String),
@@ -911,12 +970,9 @@ fn absences(app: State<App>, course: String, half: u8) -> Result<Vec<AbsenceRow>
 
 #[tauri::command]
 fn deadlines(app: State<App>) -> Result<Vec<nokus_core::deadlines::DeadlineItem>, String> {
+    let settings = load_settings(&app.paths);
     with(&app, |s| {
-        let y = s
-            .store
-            .school_years()
-            .map_err(err)?
-            .pop()
+        let y = chosen_year(s.store, &settings)?
             .ok_or("Noch kein Schuljahr.")?
             .id;
         s.store.deadlines(y, today()).map_err(err)
@@ -1138,15 +1194,13 @@ fn sync_notes(app: State<App>) -> Result<serde_json::Value, String> {
     // Im Beispiel keine echten Stundenthemen einlesen
     refuse_in_demo(&app, "das Einlesen der Notizen")?;
     let settings = load_settings(&app.paths);
-    let dir = settings.notes_folder.ok_or("Kein Notizordner gewählt.")?;
-    let notes = note_heads(&PathBuf::from(&dir));
     let store = session(&app)?;
     let year = store
-        .with_core(|s| s.school_years())
-        .map_err(err)?
-        .map_err(err)?
-        .pop()
+        .with_core(|s| chosen_year(s, &settings))
+        .map_err(err)??
         .ok_or("Noch kein Schuljahr.")?;
+    let dir = settings.notes_folder.ok_or("Kein Notizordner gewählt.")?;
+    let notes = note_heads(&PathBuf::from(&dir));
     serde_json::to_value(
         store
             .apply_plan_topics(year.id.to_string(), notes)
@@ -1180,6 +1234,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            select_school_year,
             init,
             start_demo,
             end_demo,

@@ -140,6 +140,56 @@ pub(crate) fn record<T: Serialize>(
     Ok(())
 }
 
+/// Das laufende Schuljahr aus `years` (nach Beginn sortiert): das, das `today` enthält, sonst
+/// das zuletzt begonnene, sonst das früheste kommende.
+pub fn running_year(years: &[SchoolYear], today: Date) -> Option<&SchoolYear> {
+    years
+        .iter()
+        .find(|y| y.start <= today && today <= y.end)
+        .or_else(|| years.iter().rev().find(|y| y.start <= today))
+        .or_else(|| years.first())
+}
+
+/// Vorschlag für das nächste Schuljahr: Bezeichnung weitergezählt („2026/27“ → „2027/28“,
+/// „Schuljahr 26/27“ → „Schuljahr 27/28“), Beginn und Ende ein Jahr später, zweites Halbjahr
+/// ab 1. Februar. Die genauen Tage stehen meist erst mit den Ferien fest; die Lehrkraft prüft sie.
+pub fn next_school_year(y: &SchoolYear) -> (String, Date, Date, Date) {
+    // 29. Februar → 28. Februar, sonst derselbe Tag
+    let plus = |d: Date| {
+        Date::from_calendar_date(d.year() + 1, d.month(), d.day())
+            .or_else(|_| Date::from_calendar_date(d.year() + 1, d.month(), d.day() - 1))
+            .unwrap_or(d)
+    };
+    // Jede Zahl um eins erhöhen, zweistellige Endungen bleiben zweistellig (99 → 00)
+    let mut label = String::new();
+    let mut digits = String::new();
+    let flush = |digits: &mut String, label: &mut String| {
+        if !digits.is_empty() {
+            let width = digits.len();
+            let n: u64 = digits.parse().unwrap_or(0) + 1;
+            let s = if width == 2 {
+                format!("{:02}", n % 100)
+            } else {
+                format!("{n:0width$}")
+            };
+            label.push_str(&s);
+            digits.clear();
+        }
+    };
+    for ch in y.label.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else {
+            flush(&mut digits, &mut label);
+            label.push(ch);
+        }
+    }
+    flush(&mut digits, &mut label);
+    let (start, end) = (plus(y.start), plus(y.end));
+    let second = Date::from_calendar_date(end.year(), time::Month::February, 1).unwrap_or(end);
+    (label, start, end, second)
+}
+
 // ---------------------------------------------------------------- Datentypen
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -260,6 +310,22 @@ impl Store {
             })
         })
         .collect()
+    }
+
+    /// Das Schuljahr, das die Oberfläche zeigt: das gewählte (`preferred`, falls es noch
+    /// existiert), sonst das laufende (enthält `today`), sonst das zuletzt begonnene, sonst das
+    /// früheste kommende. Ein schon angelegtes nächstes Schuljahr wird so erst mit seinem
+    /// Beginn zum laufenden; bis dahin öffnet man es über den Umschalter.
+    pub fn current_school_year(
+        &self,
+        today: Date,
+        preferred: Option<Uuid>,
+    ) -> Result<Option<SchoolYear>, CoreError> {
+        let years = self.school_years()?;
+        if let Some(y) = preferred.and_then(|p| years.iter().find(|y| y.id == p)) {
+            return Ok(Some(y.clone()));
+        }
+        Ok(running_year(&years, today).cloned())
     }
 
     /// Setzt das Bundesland des Schuljahres (Kürzel wie in `laender::LAENDER`). Ferien und
@@ -959,6 +1025,59 @@ mod tests {
     use crate::import::{parse_name_list, NameOrder};
     use crate::store::KEY_LEN;
     use time::macros::{date, time};
+
+    #[test]
+    fn laufendes_und_gewaehltes_schuljahr() {
+        let (_d, mut s) = open();
+        let alt = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let neu = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let cur =
+            |s: &Store, d: Date, p: Option<Uuid>| s.current_school_year(d, p).unwrap().unwrap().id;
+        // Im Juli: das alte läuft noch, das neue ist schon angelegt
+        assert_eq!(cur(&s, date!(2027 - 07 - 10), None), alt.id);
+        assert_eq!(cur(&s, date!(2027 - 07 - 10), Some(neu.id)), neu.id);
+        // Ab August das neue, das alte bleibt wählbar
+        assert_eq!(cur(&s, date!(2027 - 08 - 02), None), neu.id);
+        assert_eq!(cur(&s, date!(2027 - 08 - 02), Some(alt.id)), alt.id);
+        // Gelöschte Wahl fällt auf das laufende zurück; vor allem Beginn das früheste
+        assert_eq!(cur(&s, date!(2027 - 08 - 02), Some(Uuid::nil())), neu.id);
+        assert_eq!(cur(&s, date!(2026 - 06 - 01), None), alt.id);
+        // Nach dem Ende aller Jahre das zuletzt begonnene
+        assert_eq!(cur(&s, date!(2029 - 01 - 01), None), neu.id);
+    }
+
+    #[test]
+    fn vorschlag_fuer_das_naechste_schuljahr() {
+        let y = |label: &str| SchoolYear {
+            id: Uuid::nil(),
+            label: label.into(),
+            start: date!(2026 - 08 - 31),
+            end: date!(2027 - 07 - 31),
+            land: "NW".into(),
+        };
+        let (label, start, end, second) = next_school_year(&y("2026/27"));
+        assert_eq!(label, "2027/28");
+        assert_eq!((start, end), (date!(2027 - 08 - 31), date!(2028 - 07 - 31)));
+        assert_eq!(second, date!(2028 - 02 - 01));
+        assert_eq!(next_school_year(&y("Schuljahr 26/27")).0, "Schuljahr 27/28");
+        assert_eq!(next_school_year(&y("2099/00")).0, "2100/01");
+        assert_eq!(next_school_year(&y("SJ 99/00")).0, "SJ 00/01");
+        assert_eq!(next_school_year(&y("Mein Jahr")).0, "Mein Jahr");
+    }
 
     fn open() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();

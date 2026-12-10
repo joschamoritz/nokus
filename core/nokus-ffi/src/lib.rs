@@ -142,6 +142,16 @@ impl From<setup::SchoolYear> for SchoolYearInfo {
     }
 }
 
+/// Vorschlag für das nächste Schuljahr (alle Daten JJJJ-MM-TT, zum Prüfen vor dem Anlegen).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct NextSchoolYear {
+    pub label: String,
+    pub start: String,
+    pub end: String,
+    pub second_half_start: String,
+    pub land: String,
+}
+
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CourseInfo {
     pub id: String,
@@ -521,6 +531,36 @@ impl NokusStore {
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+
+    /// Das Schuljahr, das die Oberfläche zeigt: `preferred` (Wahl der Lehrkraft, falls es noch
+    /// existiert), sonst das laufende zu `today`.
+    pub fn current_school_year(
+        &self,
+        today: String,
+        preferred: Option<String>,
+    ) -> Result<Option<SchoolYearInfo>, NokusError> {
+        let pref = preferred.and_then(|p| Uuid::parse_str(&p).ok());
+        Ok(self
+            .lock()?
+            .current_school_year(date(&today)?, pref)?
+            .map(Into::into))
+    }
+
+    /// Vorschlag für das Schuljahr nach `school_year_id` (Bezeichnung, Beginn, Ende, 2. Halbjahr).
+    pub fn next_school_year_suggestion(
+        &self,
+        school_year_id: String,
+    ) -> Result<NextSchoolYear, NokusError> {
+        let y = find_year(&*self.lock()?, id(&school_year_id)?)?;
+        let (label, start, end, second) = setup::next_school_year(&y);
+        Ok(NextSchoolYear {
+            label,
+            start: start.to_string(),
+            end: end.to_string(),
+            second_half_start: second.to_string(),
+            land: y.land,
+        })
     }
 
     /// Legt ein Schuljahr samt Halbjahresgrenze an (jedes Jahr neu festzulegen).

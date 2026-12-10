@@ -17,6 +17,7 @@ struct MainView: View {
 
     @State private var selection: Item? = .today
     @State private var editingShortcuts = false
+    @State private var newYear = false
     /// Neu zeichnen, wenn sich die Schnellzugriffe ändern
     @AppStorage(Shortcut.key) private var shortcutsRaw = ""
     @State private var day = Date.now
@@ -51,7 +52,7 @@ struct MainView: View {
                 } header: {
                     Text("Schnellzugriff")
                 }
-                Section("Kurse") {
+                Section {
                     ForEach(model.sortedCourses, id: \.id) { c in
                         HStack(spacing: 8) {
                             SubjectDot(color: model.color(forCourse: c.label))
@@ -64,6 +65,16 @@ struct MainView: View {
                         .tag(Item.course(c.id))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("sidebar.course.\(c.label)")
+                    }
+                } header: {
+                    SchoolYearMenu(model: model) { newYear = true }
+                } footer: {
+                    if model.viewingOtherYear, let y = model.schoolYear {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(model.isPast(y) ? "Abgeschlossenes Schuljahr, zum Nachsehen geöffnet." : "Kommendes Schuljahr, zum Vorbereiten geöffnet.")
+                            Button("Zum laufenden Schuljahr") { model.selectSchoolYear(nil) }
+                                .font(.footnote.weight(.semibold))
+                        }
                     }
                 }
                 Section {
@@ -141,6 +152,14 @@ struct MainView: View {
             NavigationStack { ShortcutsSettingsView(model: model) }
         }
         .modifier(SeparateSetupAlert(model: model))
+        .sheet(isPresented: $newYear) {
+            NewSchoolYearView(model: model)
+        }
+        // Anderes Schuljahr: zur Stundenansicht an einem Tag dieses Jahres
+        .onChange(of: model.schoolYear?.id) {
+            selection = .today
+            day = model.nextTeachingDay()
+        }
         .onChange(of: model.showOpenRequest) { selection = .open }
         // Stunde aus „Offen“: zu „Stunden“, TodayView öffnet sie
         .onChange(of: model.openLessonRequest) {
