@@ -25,7 +25,9 @@ struct SetupView: View {
                 switch step {
                 case .schoolYear: SchoolYearStep(model: model) { step = .holidays }
                 case .holidays: CalendarView(model: model) { step = .timetable }
-                case .timetable: TimetableImportView(model: model) { step = .names }
+                case .timetable:
+                    TimetableImportView(model: model, next: { step = .names },
+                                        later: { model.finishSetup() })
                 case .names: NamesStep(model: model) { model.finishSetup() }
                 }
             }
@@ -36,11 +38,19 @@ struct SetupView: View {
                         Button("Zurück") { step = Step(rawValue: step.rawValue - 1) ?? .schoolYear }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("\(step.rawValue + 1) von \(Step.allCases.count)")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+            }
+            // Schrittanzeige unter der Titelzeile: In der Toolbar wurde sie auf dem iPhone abgeschnitten
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Schritt \(step.rawValue + 1) von \(Step.allCases.count)")
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(Theme.text2)
+                    ProgressView(value: Double(step.rawValue + 1), total: Double(Step.allCases.count))
+                        .tint(Theme.accent)
                 }
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(.bar)
+                .accessibilityElement(children: .combine)
             }
             .safeAreaInset(edge: .bottom) {
                 if let m = model.message {
@@ -70,17 +80,60 @@ private struct SchoolYearStep: View {
     @State private var start = ISODay.date("2026-09-02") ?? .now
     @State private var end = ISODay.date("2027-07-16") ?? .now
     @State private var secondHalf = ISODay.date("2027-02-01") ?? .now
-    @State private var land = "NW"
+    /// Bewusst ohne Vorauswahl: Das Land bestimmt Ferien, Feiertage, Fristen und Gewichtungen
+    @State private var land = ""
+    @State private var joining = false
 
     var body: some View {
         Form {
             if let y = model.schoolYear {
                 Section {
                     LabeledContent("Schuljahr", value: y.label)
+                    LabeledContent("Bundesland", value: LandNames.name(y.land, app: model))
                     LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
                     Button("Weiter", action: next)
                 }
             } else {
+                Section {
+                    Button {
+                        model.joiningDevice = true
+                        joining = true
+                    } label: {
+                        Label("Daten von iPad, iPhone oder PC übernehmen", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .bold()
+                } header: {
+                    Text("NoKuS schon auf einem anderen Gerät?")
+                } footer: {
+                    Text("Dann richtest du hier nichts neu ein: Koppel dieses \(Device.name) mit dem anderen Gerät, und Schuljahr, Stundenplan, Lerngruppen und Einträge kommen beim ersten Abgleich herüber.")
+                }
+                Section {
+                    LandPicker(laender: model.laender, selection: $land, placeholder: true)
+                } header: {
+                    Text("Bundesland")
+                } footer: {
+                    if let l = model.laender.first(where: { $0.code == land }) {
+                        Text(LandNames.note(l))
+                    } else {
+                        Text("Das Land bestimmt Ferien, Feiertage, Fristen und Rechtsgrundlagen. Du kannst es später unter „Schuljahr einrichten“ ändern.")
+                    }
+                }
+                Section {
+                    TextField("Bezeichnung", text: $label)
+                    DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
+                    DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
+                } header: {
+                    Text("Schuljahr")
+                }
+                Section {
+                    DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
+                } footer: {
+                    Text("Die Halbjahresgrenze legst du jedes Schuljahr neu fest. Sie bestimmt, welche Leistungen in welches Halbjahr zählen.")
+                }
+                Section {
+                    Button("Schuljahr anlegen", action: create).bold()
+                        .disabled(land.isEmpty)
+                }
                 Section {
                     Button {
                         Task { await model.startDemo() }
@@ -92,24 +145,6 @@ private struct SchoolYearStep: View {
                 } footer: {
                     Text("Ein erfundenes Schuljahr mit fünf Lerngruppen, Stundenplan, Eindrücken, Fehlzeiten und Noten – passend zum heutigen Datum. Deine eigenen Daten richtest du danach ein; das Beispiel bleibt davon getrennt.")
                 }
-                Section {
-                    LandPicker(laender: model.laender, selection: $land)
-                    TextField("Bezeichnung", text: $label)
-                    DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
-                    DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
-                } footer: {
-                    if let l = model.laender.first(where: { $0.code == land }) {
-                        Text(LandNames.note(l))
-                    }
-                }
-                Section {
-                    DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
-                } footer: {
-                    Text("Die Halbjahresgrenze legst du jedes Schuljahr neu fest. Sie bestimmt, welche Leistungen in welches Halbjahr zählen.")
-                }
-                Section {
-                    Button("Schuljahr anlegen", action: create).bold()
-                }
             }
         }
         .toolbar {
@@ -117,13 +152,31 @@ private struct SchoolYearStep: View {
                 if model.schoolYear != nil {
                     Button("Weiter", action: next).bold()
                 } else {
-                    Button("Anlegen", action: create).bold()
+                    Button("Anlegen", action: create).bold().disabled(land.isEmpty)
                 }
             }
+        }
+        .sheet(isPresented: $joining, onDismiss: { if model.schoolYear == nil { model.joiningDevice = false } }) {
+            NavigationStack {
+                SyncSettingsView(model: model)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Schließen") { joining = false }
+                        }
+                    }
+            }
+        }
+        // Sind die Daten des anderen Geräts angekommen, ist die Einrichtung erledigt
+        .onChange(of: model.syncGeneration) {
+            guard model.joiningDevice, model.schoolYear != nil else { return }
+            joining = false
+            model.joiningDevice = false
+            model.finishSetup()
         }
     }
 
     private func create() {
+        guard !land.isEmpty else { return }
         let ok = model.perform {
             try $0.createSchoolYear(
                 label: label, start: ISODay.string(start), end: ISODay.string(end),

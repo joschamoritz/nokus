@@ -10,6 +10,8 @@ struct TimetableImportView: View {
     /// Einrichtung: weiter zum nächsten Schritt. Einstellungen: zurück.
     let next: () -> Void
     var nextTitle = "Weiter"
+    /// Einrichtung: Stundenplan überspringen (z. B. ohne WebUntis-Link zur Hand)
+    var later: (() -> Void)? = nil
 
     struct Row: Identifiable {
         let id = UUID().uuidString
@@ -101,6 +103,12 @@ struct TimetableImportView: View {
                 }
             } else if model.schoolYear != nil, !model.courses.isEmpty, nextTitle == "Weiter" {
                 Section { Button("Überspringen – Stundenplan ist schon da", action: next) }
+            } else if let later {
+                Section {
+                    Button("Später einrichten", action: later)
+                } footer: {
+                    Text("Ohne Stundenplan gibt es noch keine Stunden und Lerngruppen. Du holst ihn jederzeit unter Einstellungen → „Stundenplan ändern“ nach.")
+                }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
@@ -117,6 +125,8 @@ struct TimetableImportView: View {
                     Button("Übernehmen", action: apply).bold().disabled(included.isEmpty)
                 } else if model.schoolYear != nil, !model.courses.isEmpty, nextTitle == "Weiter" {
                     Button("Überspringen", action: next)
+                } else if let later {
+                    Button("Später", action: later)
                 }
             }
         }

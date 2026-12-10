@@ -27,7 +27,7 @@ struct NoKuSApp: App {
                     await lock.unlock()
                     // iCloud-Abgleich: Push von CloudKit, wenn ein anderes Gerät etwas hochlädt
                     if CloudKitSync.enabled { UIApplication.shared.registerForRemoteNotifications() }
-                    model.syncObsidian()
+                    Task { await model.syncObsidian() }
                     await model.syncWithPc()
                     model.startAutoSync()
                     await model.syncWebUntis()
@@ -41,8 +41,8 @@ struct NoKuSApp: App {
                         model.syncBeforeBackground()
                     case .active:
                         lock.becameActive()
-                        model.syncObsidian()
                         model.startAutoSync()
+                        Task { await model.syncObsidian() }
                         Task {
                             await model.syncWithPc()
                             await model.syncWebUntis()

@@ -40,9 +40,14 @@ enum LandNames {
 struct LandPicker: View {
     let laender: [LandInfo]
     @Binding var selection: String
+    /// In der Einrichtung: „Bitte wählen“ statt einer Vorauswahl
+    var placeholder = false
 
     var body: some View {
         Picker("Bundesland", selection: $selection) {
+            if placeholder {
+                Text("Bitte wählen").tag("")
+            }
             ForEach(laender, id: \.code) { l in
                 Text(l.legalChecked || l.code == LandNames.none ? l.name : "\(l.name) (Fristen noch nicht geprüft)").tag(l.code)
             }

@@ -129,7 +129,14 @@ extension AppModel {
     /// von Hand immer. Im WLAN gleicht NoKuS nur mit dem PC ab (er wartet im Netz).
     func syncWithPc(manual: Bool = false, force: Bool = false) async {
         // Im Beispiel kein Abgleich (der Kern sperrt ihn ohnehin)
-        guard case .ready = phase, !isDemo, let store, !pcSyncRunning else { return }
+        // In der Einrichtung nur, wenn dieses Gerät die Daten eines anderen übernehmen soll
+        let allowed: Bool
+        switch phase {
+        case .ready: allowed = true
+        case .setup: allowed = joiningDevice
+        default: allowed = false
+        }
+        guard allowed, !isDemo, let store, !pcSyncRunning else { return }
         let mode = SyncMode.current
         let cloudKit = CloudKitSync.enabled
         let pairings = syncPairings
@@ -478,6 +485,23 @@ struct SyncSettingsView: View {
 
     var body: some View {
         Form {
+            // Überblick: welcher Weg wofür ist
+            Section {
+                SyncRouteRow(icon: "ipad.and.iphone", title: "iPad und iPhone",
+                             detail: CloudKitSync.available ? "über iCloud, fast sofort" : "über den Cloud-Ordner",
+                             on: cloudKitOn || (!CloudKitSync.available && mode == .folder))
+                SyncRouteRow(icon: "desktopcomputer", title: "PC",
+                             detail: mode == .off ? "noch kein Weg gewählt" : (mode == .wlan ? "im WLAN" : "über den Cloud-Ordner"),
+                             on: mode != .off)
+                SyncRouteRow(icon: "qrcode", title: "Koppeln",
+                             detail: pairings.isEmpty ? "noch kein Gerät gekoppelt" : "\(pairings.count) \(pairings.count == 1 ? "Gerät" : "Geräte") gekoppelt",
+                             on: !pairings.isEmpty)
+            } header: {
+                Text("So hängt es zusammen")
+            } footer: {
+                Text("Jedes Gerät einmal per QR-Code koppeln, dann den Weg wählen. Alles ist Ende-zu-Ende verschlüsselt; Änderungen wandern auch über ein drittes Gerät weiter.")
+            }
+
             Section {
                 ForEach(pairings, id: \.peer) { p in
                     VStack(alignment: .leading, spacing: 2) {
@@ -501,33 +525,9 @@ struct SyncSettingsView: View {
                     .bold(pairings.isEmpty)
                 Button("QR-Code für ein anderes Gerät zeigen …") { showCodeSheet = true }
             } header: {
-                Text("Gekoppelte Geräte")
+                Text("1 · Geräte koppeln")
             } footer: {
-                Text("PC: dort „Mit iPad oder iPhone koppeln“ wählen und den QR-Code hier scannen. \(Device.isPhone ? "iPad" : "iPhone"): hier den QR-Code zeigen und dort scannen (geht über den Cloud-Ordner). Beide Geräte zeigen danach denselben Prüfcode. Änderungen wandern auch über ein drittes Gerät weiter. Alles ist Ende-zu-Ende verschlüsselt.")
-            }
-
-            Section {
-                Picker("Weg", selection: Binding(
-                    get: { mode },
-                    set: { new in
-                        if new == .folder && !cloudAccepted { cloudSheet = true } else { modeRaw = new.rawValue }
-                    })) {
-                    ForEach(SyncMode.allCases) { Text($0.title).tag($0) }
-                }
-                if mode == .folder {
-                    if let folderName {
-                        LabeledContent("Ordner", value: folderName)
-                    }
-                    Button(folderName == nil ? "Ordner wählen …" : "Anderen Ordner wählen …") { pickingFolder = true }
-                }
-            } header: {
-                Text("Weg")
-            } footer: {
-                switch mode {
-                case .off: Text("Ohne Abgleich bleiben die Geräte getrennt.")
-                case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS. Dort liegen nur verschlüsselte Dateien. NoKuS gleicht beim Öffnen und Verlassen ab und, solange es offen ist, wenige Sekunden nach jeder Änderung hier oder auf einem anderen Gerät.")
-                case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN. iPad und iPhone gleichen untereinander über iCloud oder den Cloud-Ordner ab.")
-                }
+                Text("PC: dort „Mit iPad oder iPhone koppeln“ wählen und den QR-Code hier scannen. \(Device.isPhone ? "iPad" : "iPhone"): hier den QR-Code zeigen und dort scannen. Beide Geräte zeigen danach denselben Prüfcode.")
             }
 
             if CloudKitSync.available {
@@ -542,8 +542,34 @@ struct SyncSettingsView: View {
                                 setCloudKit(on)
                             }
                         }))
+                } header: {
+                    Text("2 · iPad und iPhone")
                 } footer: {
-                    Text("iPad und iPhone gleichen dann über deine private iCloud ab, fast sofort nach jeder Änderung. Dort liegen nur Ende-zu-Ende-verschlüsselte Pakete; Apple kann sie nicht lesen. Auf beiden Geräten einschalten. Der PC gleicht weiter über den oben gewählten Weg ab.")
+                    Text("Über deine private iCloud, fast sofort nach jeder Änderung. Dort liegen nur Ende-zu-Ende-verschlüsselte Pakete; Apple kann sie nicht lesen. Auf beiden Geräten einschalten.")
+                }
+            }
+
+            Section {
+                Picker("Weg zum PC", selection: Binding(
+                    get: { mode },
+                    set: { new in
+                        if new == .folder && !cloudAccepted { cloudSheet = true } else { modeRaw = new.rawValue }
+                    })) {
+                    ForEach(SyncMode.allCases) { Text($0.title).tag($0) }
+                }
+                if mode == .folder {
+                    if let folderName {
+                        LabeledContent("Ordner", value: folderName)
+                    }
+                    Button(folderName == nil ? "Ordner wählen …" : "Anderen Ordner wählen …") { pickingFolder = true }
+                }
+            } header: {
+                Text(CloudKitSync.available ? "3 · PC" : "2 · PC und andere Geräte")
+            } footer: {
+                switch mode {
+                case .off: Text("Ohne Weg gleicht dieses \(Device.name) nicht mit dem PC ab.")
+                case .folder: Text("Wähle auf allen Geräten denselben Ordner, z. B. iCloud Drive/NoKuS oder OneDrive. Dort liegen nur verschlüsselte Dateien. NoKuS gleicht beim Öffnen und Verlassen ab und, solange es offen ist, wenige Sekunden nach jeder Änderung.")
+                case .wlan: Text("Am PC „Mit iPad/iPhone abgleichen“ starten, dann hier „Jetzt abgleichen“. Beide Geräte müssen im selben Netz sein; Schul-WLANs trennen Geräte oft voneinander. Kein öffentliches WLAN.")
                 }
             }
 
@@ -574,15 +600,14 @@ struct SyncSettingsView: View {
                 } label: {
                     LabeledContent("Bitte entscheiden und Hinweise", value: "\(model.pcConflicts.count)")
                 }
-            }
-
-            Section {
                 Button("Stand vor dem letzten Abgleich zurückholen …", role: .destructive) { confirmRestore = true }
+            } header: {
+                Text("Wenn etwas nicht passt")
             } footer: {
                 Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem \(Device.name) durch diese Kopie und schaltet den Abgleich aus.")
             }
         }
-        .navigationTitle("Abgleich (WLAN oder Cloud)")
+        .navigationTitle("Abgleich")
         .onAppear {
             pairings = model.syncPairings
             model.refreshPcConflicts()
@@ -641,6 +666,31 @@ struct SyncSettingsView: View {
         guard let date = ISO8601DateFormatter().date(from: iso) else { return "abgeglichen" }
         if Date.now.timeIntervalSince(date) < 60 { return "gerade abgeglichen" }
         return "\(date.formatted(.relative(presentation: .named))) abgeglichen"
+    }
+}
+
+/// Eine Zeile im Überblick „So hängt es zusammen“.
+private struct SyncRouteRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+    let on: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .frame(width: 28)
+                .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.subheadline).foregroundStyle(Theme.text2)
+            }
+            Spacer()
+            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(on ? Theme.pos : Theme.text3)
+                .accessibilityLabel(Text(on ? "eingerichtet" : "nicht eingerichtet"))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

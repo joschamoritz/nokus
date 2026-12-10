@@ -119,21 +119,11 @@ struct LessonView: View {
     }
 
     private var privacyBanner: some View {
-        HStack {
-            Image(systemName: "eye.slash")
-            Text(privacy.screenShared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
-            if model.showSelectedInPrivacy, let e = model.entry(model.selected) {
-                Text("· sichtbar: \(e.firstName) \(e.lastName)")
-            }
-            Spacer()
-            if model.privacyManual {
-                Button("Beenden") { model.privacyManual = false }.buttonStyle(.bordered)
-            }
+        PrivacyPill(shared: privacy.screenShared, manual: model.privacyManual,
+                    extra: model.showSelectedInPrivacy ? model.entry(model.selected).map { "sichtbar: \($0.firstName) \($0.lastName)" } : nil) {
+            model.privacyManual = false
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Color(white: 0.15))
+        .padding(.vertical, 6)
     }
 
     // MARK: Liste

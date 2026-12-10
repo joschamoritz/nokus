@@ -22,6 +22,12 @@ final class AppModel {
     var privacyManual = false
     /// Letzte Fehlermeldung für einen Hinweis in der Oberfläche
     var message: String?
+    /// Obsidian-Ordner wird gerade im Hintergrund gelesen (nicht doppelt starten)
+    var obsidianReading = false
+    /// Einrichtung abgeschlossen, auch wenn der Stundenplan noch fehlt („Später einrichten“)
+    static let setupFinishedKey = "setupFinished"
+    /// Einrichtung über ein anderes Gerät: Abgleich schon vor dem ersten eigenen Schuljahr erlaubt
+    var joiningDevice = false
 
     let coreVersion = NoKuS.coreVersion()
 
@@ -50,7 +56,10 @@ final class AppModel {
             if let y = schoolYear {
                 courses = try store.courses(schoolYearId: y.id)
                 // Eine laufende Einrichtung nicht beenden, nur weil schon Lerngruppen da sind.
-                if case .setup = phase {} else { phase = courses.isEmpty ? .setup : .ready }
+                if case .setup = phase {} else {
+                    let finished = UserDefaults.standard.bool(forKey: Self.setupFinishedKey)
+                    phase = courses.isEmpty && !finished ? .setup : .ready
+                }
             } else {
                 courses = []
                 phase = .setup
@@ -76,7 +85,10 @@ final class AppModel {
 
     func finishSetup() {
         reload()
-        if schoolYear != nil { phase = .ready }
+        if schoolYear != nil {
+            UserDefaults.standard.set(true, forKey: Self.setupFinishedKey)
+            phase = .ready
+        }
     }
 
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
@@ -97,6 +109,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: "webuntisLink")
             UserDefaults.standard.removeObject(forKey: "subjectColors")
             UserDefaults.standard.removeObject(forKey: SyncMode.key)
+            UserDefaults.standard.removeObject(forKey: Self.setupFinishedKey)
             SyncFolder.clear()
             PendingHello.all = [:]
             CloudKitSync.reset()

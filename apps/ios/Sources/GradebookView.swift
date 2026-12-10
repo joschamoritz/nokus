@@ -314,8 +314,9 @@ struct GradebookView: View {
         var id: String { assessment.id }
     }
 
-    init(app: AppModel, course: CourseInfo) {
+    init(app: AppModel, course: CourseInfo, page: String = "book") {
         _model = State(initialValue: GradebookModel(app: app, course: course))
+        _page = State(initialValue: page)
     }
 
     @Environment(\.horizontalSizeClass) private var sizeClass

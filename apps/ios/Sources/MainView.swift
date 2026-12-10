@@ -10,9 +10,15 @@ struct MainView: View {
         case course(String)
         case open
         case settings
+        case courseBook(String)
+        case shortcutWeek
+        case shortcutLesson
     }
 
     @State private var selection: Item? = .today
+    @State private var editingShortcuts = false
+    /// Neu zeichnen, wenn sich die Schnellzugriffe ändern
+    @AppStorage(Shortcut.key) private var shortcutsRaw = ""
     @State private var day = Date.now
     @State private var pickedStartDay = false
     @State private var columns: NavigationSplitViewVisibility = .automatic
@@ -26,13 +32,24 @@ struct MainView: View {
                 Section("Heute") {
                     Label("Stunden", systemImage: "calendar").tag(Item.today)
                         .accessibilityIdentifier("sidebar.today")
-                    // Nur wenn etwas ansteht; im Sichtschutz ohne Anzahl
-                    if model.openCount > 0 {
-                        Label("Offen", systemImage: "checklist")
-                            .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
-                            .tag(Item.open)
-                            .accessibilityIdentifier("sidebar.open")
+                    // Immer da; ohne offene Punkte zeigt die Seite „Nichts offen“. Im Sichtschutz ohne Anzahl
+                    Label("Offen", systemImage: "checklist")
+                        .badge(model.privacyManual || monitor.screenShared ? 0 : model.openCount)
+                        .tag(Item.open)
+                        .accessibilityIdentifier("sidebar.open")
+                }
+                Section {
+                    ForEach(Shortcut.parse(shortcutsRaw), id: \.self) { s in
+                        shortcutRow(s)
                     }
+                    Button {
+                        editingShortcuts = true
+                    } label: {
+                        Label("Schnellzugriffe anpassen …", systemImage: "plus.circle")
+                            .foregroundStyle(Theme.text2)
+                    }
+                } header: {
+                    Text("Schnellzugriff")
                 }
                 Section("Kurse") {
                     ForEach(model.sortedCourses, id: \.id) { c in
@@ -62,6 +79,13 @@ struct MainView: View {
                         GradebookView(app: model, course: c)
                     }
                     .id(c.id)
+                }
+            case .courseBook(let id):
+                if let c = model.courses.first(where: { $0.id == id }) {
+                    NavigationStack {
+                        GradebookView(app: model, course: c, page: "course")
+                    }
+                    .id("book-\(c.id)")
                 }
             case .open:
                 NavigationStack {
@@ -98,7 +122,23 @@ struct MainView: View {
         .onChange(of: selection) {
             // Noten können sich geändert haben: Zahl neben „Offen“ neu bestimmen
             model.refreshOpen()
-            if selection == .open, model.openCount == 0 { selection = .today }
+            // Schnellzugriffe, die eine Ansicht unter „Stunden“ öffnen
+            switch selection {
+            case .shortcutWeek:
+                todayMode = "week"
+                selection = .today
+            case .shortcutLesson:
+                selection = .today
+                if let l = model.currentLesson() ?? model.lessons(on: model.nextTeachingDay()).first {
+                    day = ISODay.date(l.date) ?? day
+                    model.openLessonRequest = .init(lesson: l.id, date: l.date)
+                }
+            default:
+                break
+            }
+        }
+        .sheet(isPresented: $editingShortcuts) {
+            NavigationStack { ShortcutsSettingsView(model: model) }
         }
         .onChange(of: model.showOpenRequest) { selection = .open }
         // Stunde aus „Offen“: zu „Stunden“, TodayView öffnet sie
@@ -106,6 +146,26 @@ struct MainView: View {
             if let t = model.openLessonRequest {
                 day = ISODay.date(t.date) ?? day
                 selection = .today
+            }
+        }
+    }
+
+    /// Eine Zeile im Abschnitt „Schnellzugriff“; unbekannte Lerngruppen (gelöscht) fallen weg.
+    @ViewBuilder
+    private func shortcutRow(_ s: Shortcut) -> some View {
+        switch s {
+        case .week:
+            Label("Woche", systemImage: "calendar.day.timeline.left").tag(Item.shortcutWeek)
+        case .lesson:
+            Label("Laufende Stunde", systemImage: "person.3.sequence").tag(Item.shortcutLesson)
+        case .courseBook(let id):
+            if let c = model.courses.first(where: { $0.id == id }) {
+                Label {
+                    Text("Kursbuch \(c.label)")
+                } icon: {
+                    Image(systemName: "book.closed").foregroundStyle(model.color(forCourse: c.label) ?? Theme.accent)
+                }
+                .tag(Item.courseBook(id))
             }
         }
     }
@@ -172,17 +232,6 @@ private struct TodayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if privacyOn {
-                HStack {
-                    Image(systemName: "eye.slash")
-                    Text(monitor.screenShared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
-                    Spacer()
-                    if model.privacyManual { Button("Beenden") { model.privacyManual = false }.buttonStyle(.bordered) }
-                }
-                .font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(Color(white: 0.15))
-            }
             if mode == "week" && !compact {
                 WeekView(model: model, day: $day, privacy: privacyOn, open: { openLesson = $0 }, ask: { prompt = $0 })
             } else {
@@ -191,18 +240,27 @@ private struct TodayView: View {
                     .toolbar {
                         ToolbarItemGroup(placement: .primaryAction) {
                             Button { stepDay(-1) } label: { Label("Voriger Tag", systemImage: "chevron.left") }
-                            Button("Heute") { day = model.nextTeachingDay() }
+                            DayPickerButton(day: $day, today: { model.nextTeachingDay() })
                             Button { stepDay(1) } label: { Label("Nächster Tag", systemImage: "chevron.right") }
                         }
                     }
             }
         }
+        // Sichtschutz: dezenter Hinweis unten statt eines dunklen Balkens über der Ansicht
+        .safeAreaInset(edge: .bottom) {
+            if privacyOn {
+                PrivacyPill(shared: monitor.screenShared, manual: model.privacyManual) {
+                    model.privacyManual = false
+                }
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: privacyOn)
         .lessonPrompts(model: model, prompt: $prompt)
+        // Die Seitenleiste bleibt, wie sie ist: kein automatisches Aus- und Einblenden mehr
         .navigationDestination(item: $openLesson) { id in
             LessonView(app: model, lessonId: id)
-                // In der Stunde die Seitenleiste ausblenden, damit nichts verdeckt wird
-                .onAppear { withAnimation { columns = .detailOnly } }
-                .onDisappear { withAnimation { columns = .automatic } }
         }
         .onAppear(perform: takeLessonRequest)
         .onChange(of: model.openLessonRequest) { takeLessonRequest() }
@@ -221,8 +279,10 @@ private struct TodayView: View {
                 Button {
                     model.privacyManual.toggle()
                 } label: {
-                    Label("Sichtschutz", systemImage: model.privacyManual ? "eye" : "eye.slash")
+                    Label(model.privacyManual ? "Sichtschutz beenden" : "Sichtschutz",
+                          systemImage: model.privacyManual ? "eye.slash.fill" : "eye.slash")
                 }
+                .tint(model.privacyManual ? Theme.accent : nil)
             }
         }
         .onAppear { monitor.refresh() }
@@ -248,9 +308,6 @@ private struct TodayView: View {
     private var dayList: some View {
         let lessons = model.lessons(on: day)
         return List {
-            Section {
-                DatePicker("Tag", selection: $day, displayedComponents: .date)
-            }
             if !privacyOn, !model.deviations.isEmpty || model.syncError != nil {
                 Section {
                     if let e = model.syncError {
@@ -381,6 +438,7 @@ private struct WeekView: View {
 
     var body: some View {
         let lessons = days.flatMap { model.lessons(on: $0) }
+        let changedIds = Set(model.deviations.compactMap(\.lessonId))
         let entries = lessons.map { l in
             GridEntry(id: l.id,
                       weekday: UInt8(days.firstIndex { ISODay.string($0) == l.date } ?? 0),
@@ -388,18 +446,20 @@ private struct WeekView: View {
                       subtitle: l.status == "planned" ? LessonMarkers.text(l, hidden: privacy) : Labels.status(l.status),
                       room: l.room, pattern: "all",
                       excluded: l.status == "cancelled", warning: false,
-                      color: model.color(forCourse: l.courseLabel))
+                      color: model.color(forCourse: l.courseLabel),
+                      mark: Self.mark(l, changed: changedIds.contains(l.id)))
         }
         let titles = days.map {
             $0.formatted(.dateTime.weekday(.abbreviated).day().month(.twoDigits).locale(Locale(identifier: "de_DE")))
         }
+        let today = days.firstIndex { Calendar.current.isDateInToday($0) }
         ScrollView {
             if entries.isEmpty {
                 ContentUnavailableView("Kein Unterricht in dieser Woche", systemImage: "calendar",
                                        description: Text("Ferien, Feiertage oder noch kein Stundenplan."))
                     .padding(.top, 60)
             } else {
-                TimetableGridView(entries: entries, dayTitles: titles, onTap: { open($0.id) },
+                TimetableGridView(entries: entries, dayTitles: titles, todayIndex: today, onTap: { open($0.id) },
                                   menu: { e in
                                       AnyView(Group {
                                           if let l = lessons.first(where: { $0.id == e.id }) {
@@ -409,17 +469,28 @@ private struct WeekView: View {
                                   })
                     .padding()
             }
-            syncLine
-                .padding(.horizontal).padding(.bottom)
+            HStack(alignment: .firstTextBaseline) {
+                syncLine
+                GridLegend(marks: entries.map(\.mark))
+            }
+            .padding(.horizontal).padding(.bottom)
         }
         .navigationTitle(weekTitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { shift(-7) } label: { Label("Vorige Woche", systemImage: "chevron.left") }
-                Button("Heute") { day = model.nextTeachingDay() }
+                DayPickerButton(day: $day, today: { model.nextTeachingDay() })
                 Button { shift(7) } label: { Label("Nächste Woche", systemImage: "chevron.right") }
             }
         }
+    }
+
+    /// Farbe wie in WebUntis: Entfall vor Prüfung vor Änderung.
+    static func mark(_ l: LessonInfo, changed: Bool) -> GridMark {
+        if l.status == "cancelled" { return .cancelled }
+        if !l.assessments.isEmpty { return .exam }
+        if changed || l.status == "moved" || l.status == "special" { return .changed }
+        return .none
     }
 
     /// Stand des WebUntis-Abgleichs, klein unter dem Raster.
@@ -456,6 +527,66 @@ private struct WeekView: View {
 
     private func shift(_ days: Int) {
         day = Calendar.current.date(byAdding: .day, value: days, to: day) ?? day
+    }
+}
+
+/// Sichtschutz-Hinweis als ruhige Kapsel (statt eines dunklen Balkens).
+struct PrivacyPill: View {
+    let shared: Bool
+    let manual: Bool
+    var extra: String? = nil
+    let end: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash.fill")
+                .foregroundStyle(Theme.accent)
+            Text(shared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
+            if let extra {
+                Text("· \(extra)").foregroundStyle(Theme.text2)
+            }
+            if manual {
+                Button("Beenden", action: end)
+                    .buttonStyle(.borderless)
+                    .bold()
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Theme.lineStrong, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// „Heute“ öffnet den Kalender (wie in iOS üblich); darin springt „Heute“ zum nächsten Unterrichtstag.
+struct DayPickerButton: View {
+    @Binding var day: Date
+    let today: () -> Date
+    @State private var showing = false
+
+    var body: some View {
+        Button("Heute") { showing = true }
+            .popover(isPresented: $showing) {
+                VStack(spacing: 8) {
+                    DatePicker("Tag", selection: Binding(get: { day }, set: { day = $0; showing = false }),
+                               displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                        .environment(\.locale, Locale(identifier: "de_DE"))
+                    Button("Heute") {
+                        day = today()
+                        showing = false
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.bottom, 8)
+                }
+                .padding(.horizontal, 8)
+                .frame(minWidth: 320)
+                .presentationCompactAdaptation(.popover)
+            }
+            .accessibilityHint(Text("Öffnet den Kalender"))
     }
 }
 

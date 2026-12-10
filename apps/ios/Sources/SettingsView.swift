@@ -13,12 +13,18 @@ struct SettingsView: View {
     @State private var pickingBackup = false
     @State private var restoreFile: URL?
     @AppStorage(StartView.key) private var startView = StartView.lesson.rawValue
+    @AppStorage(CloudKitSync.enabledKey) private var cloudKitRaw = false
+    @State private var showPolicy = false
 
-    /// Kurzstatus des Abgleichs, z. B. „WLAN · zuletzt 18:42 · 2 offen“
+    /// Kurzstatus des Abgleichs, z. B. „iCloud + WLAN · zuletzt 18:42 · 2 offen“
     private var syncStatus: String {
         let mode = SyncMode(rawValue: syncModeRaw) ?? .off
-        guard mode != .off else { return "aus" }
-        var parts = [mode == .wlan ? "WLAN" : "Cloud-Ordner"]
+        let cloudKit = CloudKitSync.available && cloudKitRaw
+        guard mode != .off || cloudKit else { return "aus" }
+        var ways: [String] = []
+        if cloudKit { ways.append("iCloud") }
+        if mode != .off { ways.append(mode == .wlan ? "WLAN" : "Cloud-Ordner") }
+        var parts = [ways.joined(separator: " + ")]
         if let t = model.pcSyncLast { parts.append("zuletzt \(t.formatted(.dateTime.hour().minute()))") }
         if !model.pcConflicts.isEmpty { parts.append("\(model.pcConflicts.count) offen") }
         return parts.joined(separator: " · ")
@@ -39,11 +45,11 @@ struct SettingsView: View {
             // 1. Am häufigsten
             Section {
                 NavigationLink { SyncSettingsView(model: model) } label: {
-                    LabeledContent("Abgleich (WLAN oder Cloud)", value: model.isDemo ? "im Beispiel gesperrt" : syncStatus)
+                    LabeledContent("Abgleich mit anderen Geräten", value: model.isDemo ? "im Beispiel gesperrt" : syncStatus)
                 }
                 .disabled(model.isDemo)
             } footer: {
-                Text("Gleicht dieses \(Device.name) mit NoKuS auf deinem PC und deinen anderen Geräten ab – direkt im WLAN oder über einen Cloud-Ordner wie iCloud Drive oder OneDrive.")
+                Text("iPad und iPhone gleichen über iCloud ab, der PC über einen Cloud-Ordner oder das WLAN.")
             }
 
             // 2. Gelegentlich im Schuljahr
@@ -68,6 +74,7 @@ struct SettingsView: View {
                 NavigationLink { ObsidianSettingsView(app: model) } label: {
                     LabeledContent("Thema und Kursbuch", value: "Obsidian-Ordner")
                 }
+                NavigationLink("Schnellzugriffe in der Seitenleiste") { ShortcutsSettingsView(model: model) }
                 NavigationLink("Textbausteine für Kommentare") { SnippetsView(app: model) }
                 NavigationLink("Papierkorb") { TrashView(app: model) }
             } header: {
@@ -101,11 +108,16 @@ struct SettingsView: View {
                 NavigationLink("Rechtsgrundlagen") { LegalView(land: model.schoolYear?.land ?? "NW") }
                 PseudonymToggle(model: model)
                 // Pflicht für den App Store (Guideline 5.1.1(i) und 1.5): Datenschutzerklärung und Kontakt in der App
-                NavigationLink { PrivacyPolicyView() } label: {
+                // Eine Zeile: in der App lesen oder online öffnen
+                HStack {
                     Label("Datenschutzerklärung", systemImage: "hand.raised")
-                }
-                Link(destination: AppLinks.privacy) {
-                    Label("Datenschutzerklärung online", systemImage: "safari")
+                    Spacer()
+                    Button("Lesen") { showPolicy = true }
+                        .buttonStyle(.bordered)
+                    Link(destination: AppLinks.privacy) {
+                        Label("Online", systemImage: "safari")
+                    }
+                    .buttonStyle(.bordered)
                 }
                 Link(destination: AppLinks.support) {
                     Label("Hilfe und Kontakt", systemImage: "questionmark.circle")
@@ -143,6 +155,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Einstellungen")
+        .navigationDestination(isPresented: $showPolicy) { PrivacyPolicyView() }
         .alert("Wirklich alles löschen?", isPresented: $confirmDelete) {
             TextField("LÖSCHEN", text: $deleteWord)
                 .textInputAutocapitalization(.characters)

@@ -29,21 +29,44 @@ enum ObsidianFolder {
     /// Frontmatter (bis zum zweiten `---`) aller Markdown-Dateien unter dem Ordner.
     /// Gelesen werden höchstens die ersten 32 KB je Datei. Bei Stundenentwürfen geht dieser Anfang
     /// mit, damit der Kern das Thema wie im Wochen-Dashboard findet („Thema der Stunde“, H1).
+    /// Höchstzahl gelesener Notizen, damit ein ganzer Vault das Gerät nicht lahmlegt.
+    static let maxNotes = 20_000
+
+    /// Liest im Hintergrund: Ein großer Vault auf dem Haupt-Thread ließ iOS die App beenden
+    /// (TestFlight-Absturz 09.12.2026 auf dem iPhone).
+    static func readFrontmattersInBackground() async -> (notes: [PlanNoteInput], skipped: Int)? {
+        await Task.detached(priority: .utility) { ObsidianFolder.readFrontmatters() }.value
+    }
+
     static func readFrontmatters() -> (notes: [PlanNoteInput], skipped: Int)? {
         guard let root = resolve() else { return nil }
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
-        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
-                                                           options: [.skipsHiddenFiles]) else { return nil }
+        let keys: [URLResourceKey] = [.isRegularFileKey, .ubiquitousItemDownloadingStatusKey]
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
+                                                           options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
         var notes: [PlanNoteInput] = []
         var skipped = 0
+        var seen = 0
         for case let url as URL in walker where url.pathExtension.lowercased() == "md" {
-            guard let handle = try? FileHandle(forReadingFrom: url),
-                  let data = try? handle.read(upToCount: 32 * 1024) else {
-                skipped += 1 // z. B. noch nicht aus iCloud geladen
+            seen += 1
+            if seen > maxNotes { break }
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            if values?.isRegularFile == false { continue }
+            // Nicht geladene iCloud-Dateien nicht anfassen: Lesen würde auf den Download warten
+            if let status = values?.ubiquitousItemDownloadingStatus, status == .notDownloaded {
+                skipped += 1
                 continue
             }
-            try? handle.close()
+            let read: Data? = autoreleasepool {
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: 32 * 1024)
+            }
+            guard let data = read else {
+                skipped += 1
+                continue
+            }
             // Ein am Ende abgeschnittenes Zeichen wird ersetzt statt die ganze Notiz zu verwerfen
             let text = String(decoding: data, as: UTF8.self)
             var lines: [Substring] = []
@@ -75,9 +98,13 @@ enum ObsidianFolder {
 extension AppModel {
     /// Themen aus den Stundenentwürfen übernehmen (beim Öffnen der App und auf Knopfdruck).
     @discardableResult
-    func syncObsidian() -> TopicSummaryInfo? {
+    func syncObsidian() async -> TopicSummaryInfo? {
         // Im Beispiel keine echten Stundenthemen einlesen
-        guard case .ready = phase, !isDemo, let y = schoolYear, let read = ObsidianFolder.readFrontmatters() else { return nil }
+        guard case .ready = phase, !isDemo, schoolYear != nil, !obsidianReading else { return nil }
+        obsidianReading = true
+        defer { obsidianReading = false }
+        guard let read = await ObsidianFolder.readFrontmattersInBackground(),
+              case .ready = phase, !isDemo, let y = schoolYear else { return nil }
         return perform { try $0.applyPlanTopics(schoolYearId: y.id, notes: read.notes) }
     }
 }
@@ -101,7 +128,16 @@ struct ObsidianSettingsView: View {
             Section {
                 if let folderName {
                     LabeledContent("Ordner", value: folderName)
-                    Button("Jetzt abgleichen") { summary = app.syncObsidian() }.bold()
+                    Button {
+                        Task { summary = await app.syncObsidian() }
+                    } label: {
+                        if app.obsidianReading {
+                            HStack { ProgressView(); Text("Lese Notizen …") }
+                        } else {
+                            Text("Jetzt abgleichen").bold()
+                        }
+                    }
+                    .disabled(app.obsidianReading)
                     Button("Freigabe entfernen", role: .destructive) {
                         ObsidianFolder.clear()
                         self.folderName = nil
@@ -134,7 +170,7 @@ struct ObsidianSettingsView: View {
                                     ForEach(app.sortedCourses, id: \.id) { c in
                                         Button(c.label) {
                                             app.perform { try $0.setObsidianName(courseId: c.id, name: name) }
-                                            summary = app.syncObsidian()
+                                            Task { summary = await app.syncObsidian() }
                                         }
                                     }
                                 }
@@ -155,7 +191,7 @@ struct ObsidianSettingsView: View {
             do {
                 try ObsidianFolder.save(url)
                 folderName = url.lastPathComponent
-                summary = app.syncObsidian()
+                Task { summary = await app.syncObsidian() }
             } catch {
                 app.message = error.localizedDescription
             }
