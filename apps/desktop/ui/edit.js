@@ -382,6 +382,7 @@ async function membersDialog(c) {
     el("h3", {}, `${c.label} · Namen`),
     courseActions(c, errP),
     el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, rows))),
+    transferSection(c, list, errP),
     el("h4", {}, "Personen hinzufügen"),
     el("div", { class: "row" }, el("button", { onclick: () => noten42ImportDialog(c) }, "Aus Noten42-Datei …")),
     names,
@@ -403,6 +404,38 @@ async function membersDialog(c) {
         } catch (e) { errP.textContent = String(e); }
       } }, "Hinzufügen"),
       el("button", { onclick: () => $("#dlg").close() }, "Schließen")));
+}
+
+// Kurswechsel, Teilung, Zusammenlegung: ausgewählte Personen wechseln in eine andere Lerngruppe
+// desselben Schuljahres. Es bleibt dieselbe Person; die Noten bleiben hier und stehen im neuen
+// Notenbuch unter „vorher“.
+function transferSection(c, list, errP) {
+  const targets = (state.courses ?? []).filter((x) => x.id !== c.id);
+  const active = list.filter((m) => !m.valid_to);
+  if (!targets.length || !active.length) return null;
+  const to = el("select", {}, targets.map((x) => el("option", { value: x.id }, x.label)));
+  const day = el("input", { type: "date", value: isoToday() });
+  const picks = active.map((m) => ({ m, box: el("input", { type: "checkbox" }) }));
+  const all = el("input", { type: "checkbox", onchange: () => picks.forEach((p) => { p.box.checked = all.checked; }) });
+  return el("details", {},
+    el("summary", {}, "In andere Lerngruppe wechseln …"),
+    el("p", { class: "muted small" }, "Für Kurswechsel, Teilung und Zusammenlegung (zusammenlegen: aus jeder alten Lerngruppe alle in die neue). Es bleibt dieselbe Person mit Notizen und Vermerken. Ihre Noten bleiben hier und stehen im neuen Notenbuch unter „vorher“; verrechnet wird nichts. Eine neue Lerngruppe legst du vorher an."),
+    el("label", { class: "check" }, all, " alle"),
+    el("div", { class: "scroll" }, picks.map((p) => el("label", { class: "check" }, p.box, ` ${p.m.last_name}, ${p.m.first_name}`))),
+    el("div", { class: "row" },
+      el("label", {}, "nach ", to),
+      el("label", {}, "ab ", day),
+      el("button", { onclick: async () => {
+        const ids = picks.filter((p) => p.box.checked).map((p) => p.m.person_id);
+        if (!ids.length) { errP.textContent = "Bitte Personen auswählen."; return; }
+        const label = to.selectedOptions[0]?.textContent ?? "";
+        if (!confirm(`${ids.length} Personen ab ${dateDe(day.value)} nach ${label} wechseln? In ${c.label} ist ihr letzter Tag der ${dateDe(addDays(day.value, -1))}.`)) return;
+        try {
+          const n = await call("transfer_members", { from_course_id: c.id, to_course_id: to.value, person_ids: ids, first_day: day.value });
+          toast(`${n} Personen nach ${label} gewechselt.`);
+          $("#dlg").close(); membersDialog(c);
+        } catch (e) { errP.textContent = String(e); }
+      } }, "Wechseln")));
 }
 
 // ------------------------------------------------------------ Stunde (Anwesenheit, Eindrücke, Vermerke)

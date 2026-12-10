@@ -848,6 +848,10 @@ async function renderBook() {
       el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null,
         r.joined ? el("span", { class: "muted small", title: "im Halbjahr dazugekommen" }, ` ab ${dateDe(r.joined)}`) : null,
         (r.pauses ?? []).length ? el("span", { class: "muted small", title: r.pauses.map((p) => `Pause ${dateDe(p.start)} – ${dateDe(p.end)}`).join(", ") }, " · Pause") : null,
+        // Kurswechsel: Noten aus der alten Lerngruppe zum Nachsehen (verrechnet wird nichts)
+        ...(r.earlier ?? []).map((e) => el("span", { class: "muted small earlier",
+          title: [`bis ${dateDe(e.left)} in ${e.course_label}`, ...e.entries.map((x) => `${x.label} (${dateDe(x.date)}): ${x.value}`), "Nicht verrechnet – die Note hier bildest du selbst."].join("\n") },
+          ` · vorher ${e.course_label}${e.grade ? ": " + e.grade : ""}`)),
         r.ungraded ? el("span", { class: "tag", title: "In diesem Halbjahr nicht benotet – fehlt in Prüfliste und Noten42" }, "nicht benotet") : null,
         r.oral ? el("span", { class: "tag", title: "mündlich – ohne Klausuren" }, "mündlich") : null),
       hasImp && el("td", { class: "val", title: imp ? `${imp.count} Eindrücke` : "" }, imp ? gradeStack(big(imp.value), `${disp(imp.value)} · ${imp.count}×`) : "–",

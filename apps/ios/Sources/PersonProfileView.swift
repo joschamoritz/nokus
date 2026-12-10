@@ -20,6 +20,8 @@ struct PersonProfileView: View {
     let personId: String
     let half: UInt8
     var points = false
+    /// Vorher im Halbjahr in anderen Lerngruppen (Kurswechsel): Noten zum Nachsehen
+    var earlier: [EarlierInfo] = []
 
     @State private var profile: PersonProfileInfo?
     /// Dauerkürzel (nur mit eingeschaltetem Modul; leer = noch nicht vergeben)
@@ -86,6 +88,24 @@ struct PersonProfileView: View {
                 summary(p)
             } header: {
                 Text("\(p.courseLabel) · \(p.half). Halbjahr (\(ISODay.short(p.start)) – \(ISODay.short(p.end)))")
+            }
+            // Kurswechsel: Noten aus der alten Lerngruppe, nicht verrechnet
+            ForEach(earlier, id: \.courseId) { e in
+                Section {
+                    if let g = e.grade {
+                        LabeledContent("Note dort", value: grade(g))
+                    }
+                    ForEach(Array(e.entries.enumerated()), id: \.offset) { _, x in
+                        LabeledContent("\(x.label) · \(ISODay.short(x.date))", value: x.value)
+                    }
+                    if e.grade == nil && e.entries.isEmpty {
+                        Text("Dort noch keine Noten.").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Vorher in \(e.courseLabel) (bis \(ISODay.short(e.left)))")
+                } footer: {
+                    Text("Nicht verrechnet: Die Note hier bildest du selbst, z. B. über eine gesetzte Note.")
+                }
             }
             if !p.impressions.isEmpty {
                 Section("Eindrücke im Verlauf") {

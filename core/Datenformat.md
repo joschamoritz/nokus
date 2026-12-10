@@ -82,7 +82,7 @@ Lerngruppe. `label` (z. B. „9b Deutsch“), `subject`, `level`, `course_type`,
 Schülerin oder Schüler. `last_name`, `first_name`, `gender`, `source_ref`, `created_at`.
 
 #### `membership`
-Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`; `continued` = aus der Lerngruppe des Vorjahres fortgeführt), `permanent_code` (Dauerkürzel für Korrekturen, `K07`; leer = keins. Die Langform `<code_prefix>_K07` wird nicht gespeichert, sondern aus `course.code_prefix` gebildet).
+Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`; `continued` = aus der Lerngruppe des Vorjahres fortgeführt; `transfer` = im Schuljahr aus einer anderen Lerngruppe gewechselt, dieselbe Person), `permanent_code` (Dauerkürzel für Korrekturen, `K07`; leer = keins. Die Langform `<code_prefix>_K07` wird nicht gespeichert, sondern aus `course.code_prefix` gebildet).
 
 #### `membership_pause`
 Zeitraum, in dem eine Person zwischendurch nicht in der Lerngruppe war (gegangen und wiedergekommen, seit Stand 26). `course`, `person`, `start` und `end` (erster und letzter Tag der Pause). An diesen Tagen steht sie in keiner Anwesenheitsliste, Leistungen darin sind für sie nicht fällig. Die Mitgliedschaft selbst bleibt eine Zeile.

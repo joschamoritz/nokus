@@ -73,6 +73,7 @@ struct MembersSheet: View {
     @State private var newLabel = ""
     @State private var deletingCourse = false
     @State private var courseBlocked: Int64?
+    @State private var transferring = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -108,6 +109,13 @@ struct MembersSheet: View {
                                 Button("Löschen", role: .destructive) { askDelete(p) }
                             }
                         }
+                    }
+                }
+                if app.courses.contains(where: { $0.id != course.id }) && people.contains(where: { $0.validTo == nil }) {
+                    Section {
+                        Button("In andere Lerngruppe wechseln …") { transferring = true }
+                    } footer: {
+                        Text("Kurswechsel, Teilung, Zusammenlegung: Es bleibt dieselbe Person. Ihre Noten bleiben hier und stehen im neuen Notenbuch unter „vorher“.")
                     }
                 }
                 Section {
@@ -146,6 +154,9 @@ struct MembersSheet: View {
             .onAppear(perform: refresh)
             .sheet(item: Binding(get: { editing.map { PersonBox(p: $0) } }, set: { editing = $0?.p }), onDismiss: refresh) { box in
                 PersonEditor(app: app, course: course, person: box.p)
+            }
+            .sheet(isPresented: $transferring, onDismiss: refresh) {
+                TransferSheet(app: app, course: course, people: people.filter { $0.validTo == nil })
             }
             .confirmationDialog(deleting.map { "\($0.firstName) \($0.lastName) löschen?" } ?? "",
                                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -203,6 +214,67 @@ struct MembersSheet: View {
 
     private func refresh() {
         people = app.perform { try $0.memberships(courseId: course.id) } ?? []
+    }
+}
+
+/// Kurswechsel, Teilung, Zusammenlegung: ausgewählte Personen wechseln ab einem Tag in eine
+/// andere Lerngruppe desselben Schuljahres und bleiben dieselbe Person.
+private struct TransferSheet: View {
+    let app: AppModel
+    let course: CourseInfo
+    let people: [MembershipInfo]
+    @State private var chosen: Set<String> = []
+    @State private var target = ""
+    @State private var day = Date.now
+    @Environment(\.dismiss) private var dismiss
+
+    private var targets: [CourseInfo] { app.courses.filter { $0.id != course.id } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Nach", selection: $target) {
+                        ForEach(targets, id: \.id) { c in Text(c.label).tag(c.id) }
+                    }
+                    DatePicker("Ab", selection: $day, displayedComponents: .date)
+                } footer: {
+                    Text("In \(course.label) ist der Vortag der letzte Tag. Zusammenlegen: aus jeder alten Lerngruppe alle in die neue wechseln. Eine neue Lerngruppe legst du vorher an.")
+                }
+                Section {
+                    Button(chosen.count == people.count ? "Keine" : "Alle") {
+                        chosen = chosen.count == people.count ? [] : Set(people.map(\.personId))
+                    }
+                    ForEach(people, id: \.personId) { p in
+                        Toggle("\(p.lastName), \(p.firstName)", isOn: Binding(
+                            get: { chosen.contains(p.personId) },
+                            set: { if $0 { chosen.insert(p.personId) } else { chosen.remove(p.personId) } }))
+                    }
+                } header: {
+                    Text("\(chosen.count) ausgewählt")
+                } footer: {
+                    Text("Notizen und Vermerke gehen mit. Die Noten bleiben in \(course.label) und stehen im neuen Notenbuch unter „vorher“; verrechnet wird nichts.")
+                }
+                if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+            .navigationTitle("Wechseln")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Wechseln") {
+                        let ids = people.map(\.personId).filter { chosen.contains($0) }
+                        if app.perform({ try $0.transferMembers(fromCourseId: course.id, toCourseId: target,
+                                                                 personIds: ids, firstDay: ISODay.string(day)) }) != nil {
+                            app.reload()
+                            dismiss()
+                        }
+                    }
+                    .disabled(chosen.isEmpty || target.isEmpty)
+                }
+            }
+            .onAppear { if target.isEmpty { target = targets.first?.id ?? "" } }
+        }
     }
 }
 

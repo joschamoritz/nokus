@@ -471,7 +471,8 @@ struct GradebookView: View {
         .sheet(item: Binding(get: { profile.map { IdentifiedRow(row: $0) } }, set: { profile = $0?.row }),
                onDismiss: { model.reload() }) { item in
             PersonProfileView(app: model.app, courseId: model.course.id, personId: item.row.personId,
-                              half: model.half, points: model.book?.scale == "points")
+                              half: model.half, points: model.book?.scale == "points",
+                              earlier: item.row.earlier)
         }
         .sheet(item: $editColumn) { a in
             AssessmentEditor(model: model, assessment: a)
@@ -643,6 +644,10 @@ struct GradebookView: View {
                                     }
                                     if r.ungraded { FlagCapsule(text: "nicht benotet") }
                                     if r.oral { FlagCapsule(text: "mündlich") }
+                                    // Kurswechsel: Noten der alten Lerngruppe stehen im Profil
+                                    ForEach(r.earlier, id: \.courseId) { e in
+                                        FlagCapsule(text: "vorher \(e.courseLabel.split(separator: " ").first.map(String.init) ?? e.courseLabel)")
+                                    }
                                 }
                                 .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
                                     .padding(.horizontal, 8)

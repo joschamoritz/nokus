@@ -42,6 +42,22 @@ pub struct GradeRow {
     pub ungraded: bool,
     /// mündlich: ohne Klausuren, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit
     pub oral: bool,
+    /// Vorher im Halbjahr in einer anderen Lerngruppe (Kurswechsel, Teilung, Zusammenlegung):
+    /// die Noten dort zum Nachsehen. Verrechnet wird nichts.
+    pub earlier: Vec<Earlier>,
+}
+
+/// Noten einer Person aus einer Lerngruppe, aus der sie im Halbjahr gewechselt ist.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Earlier {
+    pub course: Uuid,
+    pub course_label: String,
+    /// letzter Tag dort
+    pub left: Date,
+    /// gesetzte Note, sonst der Vorschlag
+    pub grade: Option<String>,
+    /// Leistungen mit Wert: Bezeichnung, Datum, Wert (bei Prozent mit Note)
+    pub entries: Vec<(String, Date, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -640,6 +656,108 @@ impl Store {
         part: u8,
         today: Date,
     ) -> Result<GradeBook, CoreError> {
+        let mut book = self.gradebook_inner(course, half, part, today)?;
+        // Wer im Halbjahr aus einer anderen Lerngruppe gewechselt ist: Noten von dort
+        let earlier = self.earlier_courses(course, book.start, book.end)?;
+        let mut cache: HashMap<Uuid, Option<GradeBook>> = HashMap::new();
+        for (person, other, label, left) in earlier {
+            if !cache.contains_key(&other) {
+                let has_book: bool = self.conn().query_row(
+                    "SELECT EXISTS(SELECT 1 FROM grade_book WHERE course = ?1 AND half = ?2)",
+                    params![other.to_string(), half],
+                    |r| r.get(0),
+                )?;
+                let b = if has_book {
+                    self.gradebook_inner(other, half, 0, today).ok()
+                } else {
+                    None
+                };
+                cache.insert(other, b);
+            }
+            let Some(Some(ob)) = cache.get(&other) else {
+                continue;
+            };
+            let Some(orow) = ob.rows.iter().find(|r| r.person_id == person) else {
+                continue;
+            };
+            let entries = ob
+                .assessments
+                .iter()
+                .filter_map(|(asm, dt)| {
+                    let (raw, st) = orow.scores.get(&asm.id)?;
+                    if *st != ScoreStatus::Value {
+                        return None;
+                    }
+                    let v = match orow.percent_grades.get(&asm.id) {
+                        Some(g) => format!("{raw} % ({g})"),
+                        None => raw.clone(),
+                    };
+                    Some((asm.label.clone(), *dt, v))
+                })
+                .collect();
+            let grade = orow
+                .set_grade
+                .clone()
+                .or_else(|| orow.proposal.as_ref().map(|p| p.label.clone()));
+            if let Some(row) = book.rows.iter_mut().find(|r| r.person_id == person) {
+                row.earlier.push(Earlier {
+                    course: other,
+                    course_label: label,
+                    left,
+                    grade,
+                    entries,
+                });
+            }
+        }
+        Ok(book)
+    }
+
+    /// Andere Lerngruppen desselben Schuljahres, aus denen Mitglieder von `course` im Zeitraum
+    /// gewechselt sind (dort ausgetreten, bevor sie hier begannen): (Person, Lerngruppe, Name,
+    /// letzter Tag dort).
+    fn earlier_courses(
+        &self,
+        course: Uuid,
+        start: Date,
+        end: Date,
+    ) -> Result<Vec<(Uuid, Uuid, String, Date)>, CoreError> {
+        let mut st = self.conn().prepare(
+            "SELECT o.person, o.course, c.label, o.valid_to
+             FROM membership m
+             JOIN membership o ON o.person = m.person AND o.course <> m.course
+             JOIN course c ON c.id = o.course
+             JOIN course here ON here.id = m.course
+             WHERE m.course = ?1 AND c.school_year = here.school_year
+               AND o.valid_to IS NOT NULL AND o.valid_to >= ?2 AND o.valid_to <= ?3
+               AND (o.valid_to < m.valid_from
+                    -- zurückgekommen: die Pause hier endet mit dem letzten Tag dort
+                    OR EXISTS (SELECT 1 FROM membership_pause x
+                               WHERE x.course = m.course AND x.person = m.person
+                                 AND x.end = o.valid_to))
+             ORDER BY o.valid_to",
+        )?;
+        let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (p, c, l, t) = row?;
+            Ok((pu(&p)?, pu(&c)?, l, pd(&t)?))
+        })
+        .collect()
+    }
+
+    fn gradebook_inner(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        part: u8,
+        today: Date,
+    ) -> Result<GradeBook, CoreError> {
         self.ensure_gradebook(course, half)?;
         let (start, end) = self.periods_for(course)?.range(half, part).ok_or_else(|| {
             data("Für Quartale zuerst die Quartalsgrenzen festlegen (Einstellungen → Zeiträume).")
@@ -817,6 +935,7 @@ impl Store {
                 pauses,
                 ungraded,
                 oral,
+                earlier: Vec::new(),
             });
         }
         let colors = self.book_colors(&nodes, &assessments)?;

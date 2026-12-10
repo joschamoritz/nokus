@@ -382,6 +382,122 @@ impl Store {
         Ok(())
     }
 
+    /// Kurswechsel, Teilung, Zusammenlegung: Personen wechseln ab `first_day` aus `from` in `to`
+    /// (dasselbe Schuljahr). Es bleibt dieselbe Person: In `from` endet die Mitgliedschaft am
+    /// Vortag, in `to` beginnt sie am `first_day` (war sie dort schon und ist ausgetreten, kommt
+    /// sie wieder, mit Pause dazwischen). Noten bleiben in `from`; das Notenbuch von `to` zeigt
+    /// sie unter „vorher“. Rückgabe: Zahl der gewechselten Personen.
+    pub fn transfer_members(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        persons: &[Uuid],
+        first_day: Date,
+    ) -> Result<u32, CoreError> {
+        if from == to {
+            return Err(CoreError::Data("Ziel ist dieselbe Lerngruppe.".into()));
+        }
+        let year = |c: Uuid| -> Result<Option<String>, CoreError> {
+            Ok(self
+                .conn()
+                .query_row(
+                    "SELECT school_year FROM course WHERE id = ?1",
+                    [c.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        };
+        match (year(from)?, year(to)?) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(_), Some(_)) => {
+                return Err(CoreError::Data(
+                    "Wechsel nur innerhalb eines Schuljahres. Ins neue Schuljahr geht es über „Fortführen“.".into(),
+                ))
+            }
+            _ => return Err(CoreError::Data("Lerngruppe nicht gefunden.".into())),
+        }
+        let last_day = first_day - Duration::days(1);
+        let src: HashMap<Uuid, Member> = self
+            .memberships(from)?
+            .into_iter()
+            .map(|m| (m.person_id, m))
+            .collect();
+        let dst: HashMap<Uuid, Member> = self
+            .memberships(to)?
+            .into_iter()
+            .map(|m| (m.person_id, m))
+            .collect();
+        let src_pauses = self.pauses(from)?;
+        // Erst alles prüfen, dann ändern: ein Fehler lässt alle Personen, wie sie sind
+        for p in persons {
+            let Some(m) = src.get(p) else {
+                return Err(CoreError::Data(
+                    "Person ist nicht in der Lerngruppe.".into(),
+                ));
+            };
+            let name = format!("{} {}", m.first_name, m.last_name);
+            if m.valid_from >= first_day {
+                return Err(CoreError::Data(format!(
+                    "{name}: Der Wechsel muss nach dem ersten Tag in der alten Lerngruppe liegen."
+                )));
+            }
+            if m.valid_to.is_some_and(|t| t < last_day) {
+                return Err(CoreError::Data(format!(
+                    "{name} ist dort schon vorher ausgetreten. Trage sie in der neuen Lerngruppe direkt ein."
+                )));
+            }
+            if src_pauses
+                .get(p)
+                .is_some_and(|ps| ps.iter().any(|(s, e)| *s <= last_day && last_day <= *e))
+            {
+                return Err(CoreError::Data(format!(
+                    "{name}: Der Tag vor dem Wechsel liegt in einer Pause."
+                )));
+            }
+            if let Some(t) = dst.get(p) {
+                match t.valid_to {
+                    None => {
+                        return Err(CoreError::Data(format!(
+                            "{name} ist schon in der neuen Lerngruppe."
+                        )))
+                    }
+                    Some(l) if l >= first_day => {
+                        return Err(CoreError::Data(format!(
+                            "{name} ist am {} noch in der neuen Lerngruppe.",
+                            d(&first_day)
+                        )))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut n = 0;
+        for p in persons {
+            self.end_membership(from, *p, Some(last_day))?;
+            if dst.contains_key(p) {
+                self.rejoin_membership(to, *p, first_day)?;
+            } else {
+                let device = self.device_id()?;
+                let tx = self.conn_mut().transaction()?;
+                let mid = crate::syncmeta::stable_id(&format!("membership|{p}|{to}"));
+                tx.execute(
+                    "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, ?4, 'transfer')",
+                    params![mid.to_string(), p.to_string(), to.to_string(), d(&first_day)],
+                )?;
+                record(
+                    &tx,
+                    &device,
+                    "membership",
+                    &mid,
+                    Some(&(p, to, d(&first_day))),
+                )?;
+                tx.commit()?;
+            }
+            n += 1;
+        }
+        Ok(n)
+    }
+
     /// Einträge zu einer Person (Anwesenheit, Eindrücke, Noten, Notizen …) über alle Tabellen mit
     /// Spalte `person` – ohne Person, Mitgliedschaft und Sitzplatz, die zur Person selbst gehören.
     pub fn person_entry_count(&self, person: Uuid) -> Result<i64, CoreError> {
@@ -614,6 +730,132 @@ mod tests {
         s.rejoin_membership(c.id, ben, date!(2026 - 11 - 02))
             .unwrap();
         assert_eq!(s.person_report(c.id, ben).unwrap().pauses.len(), 1);
+    }
+
+    #[test]
+    fn kurswechsel_mit_verlauf() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[10; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let a = s.create_course(y.id, "9a Deutsch", "", "", "").unwrap();
+        let b = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(a.id, &[p("Anna"), p("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        s.add_people(b.id, &[p("Cem")], date!(2026 - 09 - 01))
+            .unwrap();
+        let ben = s.members(a.id, date!(2026 - 09 - 01)).unwrap()[1].person_id;
+        let today = date!(2027 - 01 - 20);
+
+        // In 9a eine Klassenarbeit mit Note für Ben
+        let book = s.gradebook(a.id, 1, 0, today).unwrap();
+        let node = book
+            .nodes
+            .iter()
+            .find(|n| n.kind == crate::grades::NodeKind::Assessments)
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(
+                node,
+                "KA 1",
+                date!(2026 - 10 - 01),
+                crate::grades::Scale::GradesTendency,
+            )
+            .unwrap();
+        s.set_score(ka, ben, "2-", crate::grades::ScoreStatus::Value)
+            .unwrap();
+
+        // Ungültige Wechsel
+        assert!(s
+            .transfer_members(a.id, a.id, &[ben], date!(2026 - 11 - 02))
+            .is_err());
+        assert!(s
+            .transfer_members(a.id, b.id, &[ben], date!(2026 - 09 - 01))
+            .is_err());
+        let other_year = s
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        let z = s
+            .create_course(other_year.id, "10a Deutsch", "", "", "")
+            .unwrap();
+        assert!(s
+            .transfer_members(a.id, z.id, &[ben], date!(2026 - 11 - 02))
+            .is_err());
+
+        // Ben wechselt am 02.11. nach 9b: dieselbe Person, in 9a bis 01.11.
+        assert_eq!(
+            s.transfer_members(a.id, b.id, &[ben], date!(2026 - 11 - 02))
+                .unwrap(),
+            1
+        );
+        assert_eq!(s.members(a.id, date!(2026 - 11 - 02)).unwrap().len(), 1);
+        let in_b = s.members(b.id, date!(2026 - 11 - 02)).unwrap();
+        assert!(in_b.iter().any(|m| m.person_id == ben));
+        assert!(!s
+            .members(b.id, date!(2026 - 11 - 01))
+            .unwrap()
+            .iter()
+            .any(|m| m.person_id == ben));
+        // Zweimal geht nicht
+        assert!(s
+            .transfer_members(a.id, b.id, &[ben], date!(2026 - 11 - 02))
+            .is_err());
+
+        // Notenbuch 9b: Ben mit „vorher in 9a“, Note und KA 1
+        let bb = s.gradebook(b.id, 1, 0, today).unwrap();
+        let row = bb.rows.iter().find(|r| r.person_id == ben).unwrap();
+        assert_eq!(row.joined, Some(date!(2026 - 11 - 02)));
+        assert_eq!(row.earlier.len(), 1);
+        let e = &row.earlier[0];
+        assert_eq!(e.course_label, "9a Deutsch");
+        assert_eq!(e.left, date!(2026 - 11 - 01));
+        assert_eq!(e.entries.len(), 1);
+        assert_eq!(e.entries[0].2, "2-");
+        // Cem hat keinen Verweis; 9a selbst zeigt Ben ohne Verweis bis 01.11.
+        assert!(bb
+            .rows
+            .iter()
+            .all(|r| r.person_id == ben || r.earlier.is_empty()));
+        let ab = s.gradebook(a.id, 1, 0, today).unwrap();
+        let in_a = ab.rows.iter().find(|r| r.person_id == ben).unwrap();
+        assert_eq!(in_a.left, Some(date!(2026 - 11 - 01)));
+        assert!(in_a.earlier.is_empty());
+        // Im 2. Halbjahr kein Verweis mehr
+        let b2 = s.gradebook(b.id, 2, 0, date!(2027 - 03 - 01)).unwrap();
+        assert!(b2.rows.iter().all(|r| r.earlier.is_empty()));
+
+        // Zurück nach 9a am 01.12.: Wiedereintritt mit Pause in 9a
+        s.transfer_members(b.id, a.id, &[ben], date!(2026 - 12 - 01))
+            .unwrap();
+        assert_eq!(
+            s.pauses(a.id).unwrap()[&ben],
+            vec![(date!(2026 - 11 - 02), date!(2026 - 11 - 30))]
+        );
+        // 9a zeigt jetzt die Zeit in 9b unter „vorher“
+        let ab = s.gradebook(a.id, 1, 0, today).unwrap();
+        let in_a = ab.rows.iter().find(|r| r.person_id == ben).unwrap();
+        assert_eq!(in_a.earlier.len(), 1);
+        assert_eq!(in_a.earlier[0].course_label, "9b Deutsch");
+        assert_eq!(in_a.earlier[0].left, date!(2026 - 11 - 30));
     }
 
     #[test]

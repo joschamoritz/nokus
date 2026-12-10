@@ -1484,6 +1484,9 @@ pub struct GradeRowInfo {
     /// Pausen im Halbjahr: Leistungen darin sind nicht fällig
     #[serde(default)]
     pub pauses: Vec<DateRangeInfo>,
+    /// Vorher im Halbjahr in anderen Lerngruppen (Kurswechsel): Noten zum Nachsehen
+    #[serde(default)]
+    pub earlier: Vec<EarlierInfo>,
 }
 
 /// Klausur mit ihrer Noten42-Spalte.
@@ -1693,6 +1696,25 @@ impl NokusStore {
                     ungraded: r.ungraded,
                     oral: r.oral,
                     pauses: ranges(r.pauses),
+                    earlier: r
+                        .earlier
+                        .into_iter()
+                        .map(|e| EarlierInfo {
+                            course_id: e.course.to_string(),
+                            course_label: e.course_label,
+                            left: e.left.to_string(),
+                            grade: e.grade,
+                            entries: e
+                                .entries
+                                .into_iter()
+                                .map(|(label, date, value)| EarlierEntryInfo {
+                                    label,
+                                    date: date.to_string(),
+                                    value,
+                                })
+                                .collect(),
+                        })
+                        .collect(),
                     set_grade: r.set_grade,
                     feedback_given: feedback.get(&r.person_id).map(|d| d.to_string()),
                     part_grades: parts
@@ -1879,6 +1901,25 @@ pub struct MembershipInfo {
     pub pauses: Vec<DateRangeInfo>,
 }
 
+/// Noten aus einer Lerngruppe, aus der eine Person im Halbjahr gewechselt ist.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct EarlierInfo {
+    pub course_id: String,
+    pub course_label: String,
+    /// letzter Tag dort
+    pub left: String,
+    /// gesetzte Note, sonst der Vorschlag
+    pub grade: Option<String>,
+    pub entries: Vec<EarlierEntryInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct EarlierEntryInfo {
+    pub label: String,
+    pub date: String,
+    pub value: String,
+}
+
 /// Zeitraum mit erstem und letztem Tag (z. B. eine Pause in der Lerngruppe).
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct DateRangeInfo {
@@ -2000,6 +2041,27 @@ impl NokusStore {
                 valid_to: m.valid_to.map(|d| d.to_string()),
             })
             .collect())
+    }
+
+    /// Kurswechsel, Teilung, Zusammenlegung: Personen wechseln ab `first_day` in eine andere
+    /// Lerngruppe desselben Schuljahres und bleiben dieselbe Person. Rückgabe: Zahl.
+    pub fn transfer_members(
+        &self,
+        from_course_id: String,
+        to_course_id: String,
+        person_ids: Vec<String>,
+        first_day: String,
+    ) -> Result<u32, NokusError> {
+        let persons = person_ids
+            .iter()
+            .map(|p| id(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.lock()?.transfer_members(
+            id(&from_course_id)?,
+            id(&to_course_id)?,
+            &persons,
+            date(&first_day)?,
+        )?)
     }
 
     /// Ausgetretene Person ab `first_day` wieder eintragen; die Zeit dazwischen wird eine Pause.
