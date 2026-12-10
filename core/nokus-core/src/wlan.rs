@@ -34,6 +34,8 @@ pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 /// So lange wartet jede Seite höchstens auf die andere.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 const ERROR_MAGIC: &[u8; 4] = b"NKER";
+/// Fehler „getrennt eingerichtet“; danach die Einzelheit (ohne Namen)
+const DUPLICATE_MAGIC: &[u8; 4] = b"NKDY";
 
 /// Ergebnis eines Abgleichs über das WLAN.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -82,6 +84,11 @@ fn read_frame<S: Read>(s: &mut S) -> Result<Vec<u8>, CoreError> {
     }
     let mut buf = vec![0u8; len];
     s.read_exact(&mut buf).map_err(net)?;
+    if let Some(msg) = buf.strip_prefix(DUPLICATE_MAGIC) {
+        return Err(CoreError::SeparateSetup {
+            detail: String::from_utf8_lossy(msg).to_string(),
+        });
+    }
     if let Some(msg) = buf.strip_prefix(ERROR_MAGIC) {
         return Err(CoreError::Data(format!(
             "Das andere Gerät meldet: {}",
@@ -128,8 +135,18 @@ impl Store {
             Ok(r) => Ok(r),
             Err(e) => {
                 // Fehler melden, soweit die Verbindung noch steht
-                let mut msg = ERROR_MAGIC.to_vec();
-                msg.extend_from_slice(e.to_string().as_bytes());
+                let msg = match &e {
+                    CoreError::SeparateSetup { detail } => {
+                        let mut m = DUPLICATE_MAGIC.to_vec();
+                        m.extend_from_slice(detail.as_bytes());
+                        m
+                    }
+                    _ => {
+                        let mut m = ERROR_MAGIC.to_vec();
+                        m.extend_from_slice(e.to_string().as_bytes());
+                        m
+                    }
+                };
                 let _ = write_frame(s, &msg);
                 Err(e)
             }
@@ -294,6 +311,31 @@ mod tests {
             pc.school_years().unwrap().len(),
             ipad.school_years().unwrap().len()
         );
+    }
+
+    #[test]
+    fn getrennt_eingerichtet_meldet_das_ipad_als_eigenen_fehler() {
+        let (_dir, mut pc, mut ipad) = stores();
+        let pc_id = pc.device_id().unwrap();
+        let (start, end) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        pc.create_school_year("PC 26/27", start, end, "NW").unwrap();
+        ipad.create_school_year("iPad 26/27", start, end, "NW")
+            .unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        let (_, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
+        let (l, addr) = listener();
+        let server = serve(pc, l, 1);
+        let err = ipad
+            .sync_wlan(addr, &pc_id, Some(&hello), None)
+            .unwrap_err();
+        assert!(
+            matches!(&err, CoreError::SeparateSetup { detail }
+                if detail.contains("„PC 26/27“ und „iPad 26/27“")),
+            "{err}"
+        );
+        let (pc, results) = server.join().unwrap();
+        assert!(results[0].is_err());
+        assert_eq!(pc.school_years().unwrap().len(), 1);
     }
 
     #[test]

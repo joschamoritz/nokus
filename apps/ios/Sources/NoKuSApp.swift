@@ -71,6 +71,14 @@ struct RootView: View {
                 if model.isDemo, !ScreenshotMode.isOn { DemoBand(model: model) }
                 MainView(model: model)
             }
+            .overlay {
+                if model.setupJustFinished {
+                    SetupFinishedMoment {
+                        withAnimation(.easeOut(duration: 0.3)) { model.setupJustFinished = false }
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
     }
 }

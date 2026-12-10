@@ -226,7 +226,16 @@ struct OpenListView: View {
                     }
                 }
             } else {
-                ContentUnavailableView("Nichts offen", systemImage: "checkmark.circle")
+                // Alles liegt auf oder über der Linie: die Marke, ruhig in text-3
+                ContentUnavailableView {
+                    Label {
+                        Text("Nichts offen")
+                    } icon: {
+                        NoKuSMark().frame(width: 56).foregroundStyle(Theme.text3)
+                    }
+                } description: {
+                    Text("Keine Fristen, kein Nachschreiben, keine Stunde ohne Eintrag.")
+                }
             }
         }
         .navigationTitle("Offen")

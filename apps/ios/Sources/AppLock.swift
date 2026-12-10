@@ -92,12 +92,15 @@ struct LockCover: View {
     var onDemo: (() -> Void)?
 
     var body: some View {
-        ZStack {
+        // Die Marke sitzt genau in der Mitte, wie auf dem Startbildschirm; der Rest hängt darunter
+        ZStack(alignment: Alignment(horizontal: .center, vertical: .markCenter)) {
             Rectangle().fill(.background)
+                .alignmentGuide(.markCenter) { $0[VerticalAlignment.center] }
             VStack(spacing: 16) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 44))
+                NoKuSMark()
+                    .frame(width: 72)
                     .foregroundStyle(Theme.accent)
+                    .alignmentGuide(.markCenter) { $0[VerticalAlignment.center] }
                 Text("NoKuS").font(.title.weight(.semibold))
                 if showUnlock {
                     if let e = lock.error {

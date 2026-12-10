@@ -17,4 +17,9 @@ pub enum CoreError {
 
     #[error("Speicherfehler: {0}")]
     Sqlite(#[from] rusqlite::Error),
+
+    /// Beide Geräte wurden getrennt eingerichtet; zusammengeführt gäbe es Einträge doppelt.
+    /// `detail` nennt keine Namen: Die Meldung geht im WLAN unverschlüsselt zurück.
+    #[error("Beide Geräte wurden getrennt eingerichtet ({detail}). Zusammengeführt gäbe es Einträge doppelt, deshalb hat NoKuS nichts übernommen. Ein Gerät sollte die Daten des anderen übernehmen.")]
+    SeparateSetup { detail: String },
 }

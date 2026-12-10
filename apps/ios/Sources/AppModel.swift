@@ -87,8 +87,30 @@ final class AppModel {
         reload()
         if schoolYear != nil {
             UserDefaults.standard.set(true, forKey: Self.setupFinishedKey)
+            if case .setup = phase, !isDemo { setupJustFinished = true }
             phase = .ready
         }
+    }
+
+    /// Einmal im Leben der App: Nach der Einrichtung baut sich die Marke kurz auf.
+    var setupJustFinished = false
+
+    // MARK: Getrennt eingerichtet
+
+    /// Ein gekoppeltes Gerät wurde getrennt eingerichtet; der Kern hat nichts übernommen.
+    /// Enthält die Meldung des Kerns (ohne Namen).
+    var separateSetup: String?
+    /// In dieser Sitzung mit „Später“ weggeklickt: Der Takt meldet es sonst jede Minute neu.
+    var separateSetupDismissed = false
+    /// Nach „Daten vom anderen Gerät übernehmen“: Die Einrichtung öffnet gleich das Koppeln.
+    var startJoining = false
+
+    /// Dieses Gerät leeren und die Daten eines anderen übernehmen (nach Bestätigung).
+    func joinOtherDevice() {
+        resetAll()
+        guard case .setup = phase else { return }
+        joiningDevice = true
+        startJoining = true
     }
 
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
@@ -119,6 +141,8 @@ final class AppModel {
             phase = .failed("Löschen fehlgeschlagen: \(error.localizedDescription)")
             return
         }
+        separateSetup = nil
+        separateSetupDismissed = false
         load()
     }
 

@@ -33,6 +33,9 @@ pub enum NokusError {
     InvalidInput { message: String },
     #[error("{message}")]
     Storage { message: String },
+    /// Beim Abgleich: beide Geräte haben ein eigenes Schuljahr für denselben Zeitraum
+    #[error("{message}")]
+    SeparateSetup { message: String },
 }
 
 impl From<nokus_core::CoreError> for NokusError {
@@ -45,6 +48,7 @@ impl From<nokus_core::CoreError> for NokusError {
             C::SchemaTooNew { .. } => NokusError::SchemaTooNew { message },
             C::Data(_) => NokusError::InvalidInput { message },
             C::Sqlite(_) => NokusError::Storage { message },
+            C::SeparateSetup { .. } => NokusError::SeparateSetup { message },
         }
     }
 }
@@ -3784,6 +3788,8 @@ pub struct SyncResult {
     /// Dateien, die iCloud noch nicht geladen hat (Pfade); die App stößt das Laden an
     pub pending_downloads: Vec<String>,
     pub errors: Vec<String>,
+    /// Ein Partner wurde getrennt eingerichtet (eigenes Schuljahr): nichts übernommen
+    pub separate_setup: bool,
 }
 
 fn add_apply(r: &mut SyncResult, a: &nokus_core::replica::ApplyReport) {
@@ -3910,6 +3916,7 @@ impl NokusStore {
                 .map(|p| p.to_string_lossy().to_string())
                 .collect(),
             errors: rep.errors,
+            separate_setup: rep.separate_setup,
             ..Default::default()
         };
         for (_, a) in &rep.received {

@@ -140,6 +140,7 @@ struct MainView: View {
         .sheet(isPresented: $editingShortcuts) {
             NavigationStack { ShortcutsSettingsView(model: model) }
         }
+        .modifier(SeparateSetupAlert(model: model))
         .onChange(of: model.showOpenRequest) { selection = .open }
         // Stunde aus „Offen“: zu „Stunden“, TodayView öffnet sie
         .onChange(of: model.openLessonRequest) {

@@ -563,6 +563,87 @@ impl Store {
         })
     }
 
+    /// Getrennt eingerichtet? Schuljahre und Lerngruppen mit derselben Bezeichnung bekommen
+    /// überall dieselbe Kennung und fließen zusammen. Kommt aber ein Schuljahr an, das hier
+    /// unbekannt ist und sich mit einem eigenen überschneidet, gäbe es zwei. Ein späteres
+    /// Schuljahr (z. B. 2027/28 auf dem anderen Gerät angelegt) überschneidet sich nicht und kommt durch.
+    fn refuse_separate_setup(&self, pkg: &Package) -> Result<(), CoreError> {
+        let text = |r: &RowChange, k: &str| {
+            r.data
+                .get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        for r in pkg.rows.iter().filter(|r| r.table == "school_year") {
+            let id = text(r, "id");
+            let (start, end) = (text(r, "start"), text(r, "end"));
+            if id.is_empty() || start.is_empty() || end.is_empty() {
+                continue;
+            }
+            // Im selben Paket gelöscht: kein Hindernis
+            let pk = serde_json::to_string(&[&id]).unwrap_or_default();
+            if pkg
+                .tombstones
+                .iter()
+                .any(|t| t.table == "school_year" && t.pk == pk)
+            {
+                continue;
+            }
+            let mine: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT label FROM school_year
+                     WHERE id <> ?1 AND start <= ?3 AND end >= ?2
+                       AND NOT EXISTS (SELECT 1 FROM school_year WHERE id = ?1)
+                     ORDER BY start LIMIT 1",
+                    params![id, start, end],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(mine) = mine {
+                return Err(CoreError::SeparateSetup {
+                    detail: format!(
+                        "zwei Schuljahre für denselben Zeitraum: „{mine}“ und „{}“",
+                        text(r, "label")
+                    ),
+                });
+            }
+        }
+        // Personen haben nur mit Kennung aus einer Liste eine feste ID. Von Hand angelegte
+        // Namen auf beiden Geräten würden doppelt. Nur beim ersten Paket des Partners prüfen:
+        // Später kann derselbe Name bewusst ein zweites Mal vorkommen.
+        let (_, received) = peer_marks(self.conn(), &pkg.from)?;
+        if received == 0 {
+            let mut st = self.conn().prepare(
+                "SELECT count(*) FROM person
+                 WHERE id <> ?1 AND lower(trim(last_name)) = lower(trim(?2))
+                   AND lower(trim(first_name)) = lower(trim(?3))
+                   AND NOT EXISTS (SELECT 1 FROM person WHERE id = ?1)",
+            )?;
+            let mut twins = 0;
+            for r in pkg.rows.iter().filter(|r| r.table == "person") {
+                let n: i64 = st.query_row(
+                    params![text(r, "id"), text(r, "last_name"), text(r, "first_name")],
+                    |row| row.get(0),
+                )?;
+                if n > 0 {
+                    twins += 1;
+                }
+            }
+            if twins > 0 {
+                return Err(CoreError::SeparateSetup {
+                    detail: if twins == 1 {
+                        "eine Person ist auf beiden Geräten eigens angelegt".into()
+                    } else {
+                        format!("{twins} Personen sind auf beiden Geräten eigens angelegt")
+                    },
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Paket eines anderen Geräts übernehmen.
     pub fn apply_changes(&mut self, pkg: &Package) -> Result<ApplyReport, CoreError> {
         let me = self.device_id()?;
@@ -585,6 +666,8 @@ impl Store {
         if pkg.from == me {
             return Err(invalid("Das Abgleichpaket stammt von diesem Gerät."));
         }
+        // Getrennt eingerichtet? Dann nichts übernehmen, sonst gäbe es alles doppelt.
+        self.refuse_separate_setup(pkg)?;
         // Uhr nachziehen, damit spätere eigene Änderungen neuer sind als alles Empfangene
         let newest = pkg
             .rows
@@ -1153,6 +1236,96 @@ mod tests {
         assert_eq!(snapshot(&p.a), snapshot(&p.b));
         // Zurück kommt nichts: alles stammt vom iPad
         assert!(p.b.export_changes(&p.ida).unwrap().is_empty());
+    }
+
+    #[test]
+    fn getrennt_eingerichtet_wird_abgelehnt() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        p.b.create_school_year(
+            "Schuljahr 26/27",
+            date!(2026 - 09 - 02),
+            date!(2027 - 07 - 16),
+            "NW",
+        )
+        .unwrap();
+        let before = snapshot(&p.b);
+        let pkg = p.a.export_changes(&p.idb).unwrap();
+        let err = p.b.apply_changes(&pkg).unwrap_err();
+        assert!(
+            matches!(&err, CoreError::SeparateSetup { detail }
+                if detail.contains("„Schuljahr 26/27“ und „2026/27“")),
+            "{err}"
+        );
+        // Nichts übernommen, auch keine Kopplungsmarken
+        assert_eq!(before, snapshot(&p.b));
+        // Andersherum ebenso
+        let pkg = p.b.export_changes(&p.ida).unwrap();
+        assert!(matches!(
+            p.a.apply_changes(&pkg),
+            Err(CoreError::SeparateSetup { .. })
+        ));
+    }
+
+    /// Gleiche Bezeichnungen fließen zusammen; nur von Hand angelegte Namen wären doppelt.
+    #[test]
+    fn gleiche_bezeichnungen_fliessen_zusammen_namen_nicht() {
+        use crate::setup::ImportPerson;
+        let mut p = pair();
+        let (start, end) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        let person = |l: &str, f: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: f.into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        for s in [&mut p.a, &mut p.b] {
+            let y = s.create_school_year("2026/27", start, end, "NW").unwrap();
+            let c = s.create_course(y.id, "10c Deutsch", "", "", "").unwrap();
+            s.add_people(c.id, &[person("Muster", "Anna")], start)
+                .unwrap();
+        }
+        let before = snapshot(&p.b);
+        let pkg = p.a.export_changes(&p.idb).unwrap();
+        let err = p.b.apply_changes(&pkg).unwrap_err();
+        assert!(
+            matches!(&err, CoreError::SeparateSetup { detail } if detail.contains("eine Person")),
+            "{err}"
+        );
+        assert!(
+            !err.to_string().contains("Muster"),
+            "keine Namen in der Meldung"
+        );
+        assert_eq!(before, snapshot(&p.b));
+    }
+
+    #[test]
+    fn spaeteres_schuljahr_vom_anderen_geraet_kommt_durch() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        sync(&mut p);
+        // Das nächste Schuljahr auf dem PC: überschneidet sich nicht
+        p.b.create_school_year(
+            "2027/28",
+            date!(2027 - 08 - 01),
+            date!(2028 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        sync(&mut p);
+        assert_eq!(count(&p.a, "SELECT count(*) FROM school_year"), 2);
     }
 
     #[test]

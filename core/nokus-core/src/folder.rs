@@ -45,6 +45,8 @@ pub struct FolderReport {
     pub pending_downloads: Vec<PathBuf>,
     /// Fehler je Partner (der Abgleich mit anderen läuft trotzdem)
     pub errors: Vec<String>,
+    /// Ein Partner hat ein eigenes Schuljahr für denselben Zeitraum: getrennt eingerichtet
+    pub separate_setup: bool,
 }
 
 fn io(e: std::io::Error) -> CoreError {
@@ -204,7 +206,12 @@ impl Store {
                     )?;
                     rep.received.push((p.label.clone(), r));
                 }
-                Err(e) => rep.errors.push(format!("{}: {e}", p.label)),
+                Err(e) => {
+                    if matches!(e, CoreError::SeparateSetup { .. }) {
+                        rep.separate_setup = true;
+                    }
+                    rep.errors.push(format!("{}: {e}", p.label))
+                }
             }
         }
 
@@ -480,6 +487,23 @@ mod tests {
             s.pc.school_years().unwrap().len(),
             s.ipad.school_years().unwrap().len()
         );
+    }
+
+    #[test]
+    fn getrennt_eingerichtet_wird_gemeldet() {
+        let mut s = paired();
+        let cloud = s.cloud();
+        let (start, end) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        s.pc.create_school_year("2026/27", start, end, "NW")
+            .unwrap();
+        s.ipad
+            .create_school_year("Schuljahr 26/27", start, end, "NW")
+            .unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(r.separate_setup, "{r:?}");
+        assert!(r.received.is_empty());
+        assert_eq!(s.pc.school_years().unwrap().len(), 1);
     }
 
     #[test]

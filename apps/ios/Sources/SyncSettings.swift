@@ -161,7 +161,7 @@ extension AppModel {
             let snap = try SyncPaths.snapshot().path
             var result = SyncResult(receivedRows: 0, receivedDeletes: 0, conflicts: 0, notices: 0,
                                     written: 0, removed: 0, snapshot: false, paired: nil,
-                                    pendingDownloads: [], errors: [])
+                                    pendingDownloads: [], errors: [], separateSetup: false)
             switch mode {
             case .folder:
                 guard let dir = SyncFolder.resolve() else {
@@ -203,6 +203,9 @@ extension AppModel {
                         }.value
                         _ = PendingHello.take(for: peer)
                         Self.add(r, to: &result)
+                    } catch NokusError.SeparateSetup(let message) {
+                        result.separateSetup = true
+                        result.errors.append(pcs.count > 1 ? "\(pc.label): \(message)" : message)
                     } catch {
                         result.errors.append(pcs.count > 1 ? "\(pc.label): \(error.localizedDescription)" : error.localizedDescription)
                     }
@@ -224,6 +227,9 @@ extension AppModel {
             syncSeenStamp = currentSyncStamp(store)
             pcSyncLast = .now
             pcSyncInfo = Self.describe(result)
+            separateSetup = result.separateSetup
+                ? result.errors.first { $0.contains("getrennt eingerichtet") } ?? ""
+                : nil
             // Nur neu laden, wenn etwas angekommen ist – sonst stört der Takt beim Eintragen nicht
             if result.receivedRows + result.receivedDeletes > 0 || result.paired != nil {
                 reload()
@@ -243,6 +249,7 @@ extension AppModel {
         out.snapshot = out.snapshot || r.snapshot
         out.paired = out.paired ?? r.paired
         out.errors += r.errors
+        out.separateSetup = out.separateSetup || r.separateSetup
     }
 
     private static func describe(_ r: SyncResult) -> String {
@@ -485,6 +492,9 @@ struct SyncSettingsView: View {
 
     var body: some View {
         Form {
+            if model.separateSetup != nil {
+                SeparateSetupSection(model: model)
+            }
             // Überblick: welcher Weg wofür ist
             Section {
                 SyncRouteRow(icon: "ipad.and.iphone", title: "iPad und iPhone",

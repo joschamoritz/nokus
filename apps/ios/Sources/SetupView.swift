@@ -94,6 +94,20 @@ private struct SchoolYearStep: View {
                     Button("Weiter", action: next)
                 }
             } else {
+                // Begrüßung, nur in Schritt 1
+                Section {
+                    HStack(spacing: 14) {
+                        NoKuSMark().frame(width: 44).foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Willkommen bei NoKuS").font(.title3.weight(.semibold))
+                            Text("In vier Schritten zu deinem Schuljahr.")
+                                .font(.subheadline).foregroundStyle(Theme.text2)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                }
                 Section {
                     Button {
                         model.joiningDevice = true
@@ -165,6 +179,12 @@ private struct SchoolYearStep: View {
                         }
                     }
             }
+        }
+        // Nach „Daten vom anderen Gerät übernehmen“ gleich das Koppeln öffnen
+        .onAppear {
+            guard model.startJoining else { return }
+            model.startJoining = false
+            joining = true
         }
         // Sind die Daten des anderen Geräts angekommen, ist die Einrichtung erledigt
         .onChange(of: model.syncGeneration) {

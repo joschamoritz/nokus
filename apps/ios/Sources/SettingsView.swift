@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// einrichten (eine Zeile, Details dahinter), Datenschutz, Gerät (selten).
 struct SettingsView: View {
     @Bindable var model: AppModel
+    static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
     @State private var confirmDelete = false
     @State private var deleteWord = ""
     @AppStorage(AppLock.minutesKey) private var lockMinutes = 5
@@ -152,6 +153,22 @@ struct SettingsView: View {
                 Text("Gerät")
             } footer: {
                 Text("„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten. „Alles löschen“ entfernt Schuljahr, Stundenplan, Lerngruppen, Namen und alle Einträge auf diesem \(Device.name) und den Schlüssel dazu. Das lässt sich nicht rückgängig machen; danach startet die Einrichtung neu.")
+            }
+
+            // Über NoKuS: Marke, Name, Version (ohne Daten)
+            Section {
+                HStack(spacing: 14) {
+                    NoKuSMark().frame(width: 40).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NoKuS").font(.headline)
+                        Text("Version \(Self.appVersion) · Kern \(model.coreVersion)")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.vertical, 4)
+            } header: {
+                Text("Über NoKuS")
             }
         }
         .navigationTitle("Einstellungen")
