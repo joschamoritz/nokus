@@ -177,6 +177,7 @@ impl Store {
         }
         rep.peer = from.clone();
         rep.received = self.apply_sealed(&first)?;
+        crate::replica::drop_snapshot_after_deletions(snapshot, &rep.received, &mut rep.snapshot)?;
         write_frame(s, &self.export_sealed(&from)?)?;
         let last = read_frame(s)?;
         if Store::sealed_sender(&last)?.0 != from {
@@ -238,6 +239,7 @@ impl Store {
             rep.snapshot = true;
         }
         rep.received = self.apply_sealed(&answer)?;
+        crate::replica::drop_snapshot_after_deletions(snapshot, &rep.received, &mut rep.snapshot)?;
         write_frame(s, &self.export_sealed(peer)?)?;
         Ok(rep)
     }

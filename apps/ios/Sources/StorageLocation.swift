@@ -18,9 +18,28 @@ enum StorageLocation {
         return dir.appendingPathComponent("nokus.db")
     }
 
-    /// Löscht die Datenbank samt Begleitdateien (-wal, -shm, -journal).
+    /// Löscht die Datenbank samt Begleitdateien (-wal, -shm, -journal) und alle zur Seite gelegten.
     static func deleteAll() throws {
         try deleteFiles(of: try databaseURL())
+        purgeSetAside(olderThanDays: 0)
+    }
+
+    /// Wie lange zur Seite gelegte Datenbanken aufbewahrt werden. Danach fallen sie beim Start weg:
+    /// Sie enthalten Personendaten, die sonst keine Löschfrist erreicht.
+    static let setAsideDays = 30
+
+    /// Zur Seite gelegte Datenbanken älter als `days` Tage löschen (0 = alle).
+    static func purgeSetAside(olderThanDays days: Int) {
+        guard let dir = try? databaseURL().deletingLastPathComponent() else { return }
+        let fm = FileManager.default
+        let now = Int(Date.now.timeIntervalSince1970)
+        for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] {
+            guard name.hasPrefix("nokus-zurückgelegt-") else { continue }
+            let stamp = Int(name.dropFirst("nokus-zurückgelegt-".count).prefix { $0.isNumber }) ?? 0
+            if now - stamp >= days * 86_400 {
+                try? fm.removeItem(at: dir.appendingPathComponent(name))
+            }
+        }
     }
 
     /// Startfehler, „Neu beginnen“: Datenbank samt Begleitdateien nicht löschen, sondern unter

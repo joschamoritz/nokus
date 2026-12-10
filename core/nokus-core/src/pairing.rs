@@ -445,13 +445,13 @@ impl Store {
         Ok(rows)
     }
 
-    /// Kopplung aufheben (z. B. Gerät verloren). Pakete dieses Geräts werden danach abgelehnt,
-    /// der Abgleichstand mit ihm wird verworfen.
+    /// Kopplung aufheben (z. B. Gerät verloren). Pakete dieses Geräts werden danach abgelehnt.
+    /// Der Abgleichstand mit ihm bleibt: Wird dasselbe Gerät wieder gekoppelt, geht es dort
+    /// weiter. Begänne es bei 0, schickte der Partner alles erneut, auch längst hier Gelöschtes
+    /// (z. B. nach Löschfrist), und jede abweichende Note käme als Konflikt.
     pub fn unpair(&mut self, peer: &str) -> Result<(), CoreError> {
-        let tx = self.conn_mut().transaction()?;
-        tx.execute("DELETE FROM sync_pairing WHERE peer = ?1", [peer])?;
-        tx.execute("DELETE FROM sync_peer WHERE device = ?1", [peer])?;
-        tx.commit()?;
+        self.conn()
+            .execute("DELETE FROM sync_pairing WHERE peer = ?1", [peer])?;
         Ok(())
     }
 

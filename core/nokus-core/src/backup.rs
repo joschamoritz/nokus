@@ -37,22 +37,44 @@ pub(crate) fn remove_db_files(p: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Ersetzt die Datenbank `target` durch die fertige, geschlossene Datei `src` in einem Schritt
+/// (Umbenennen ersetzt die Zieldatei atomar). Vorher fallen nur die Begleitdateien des Ziels
+/// (-wal, -shm, -journal) weg, damit SQLite kein altes Protokoll auf die neue Datei anwendet. Ein
+/// Absturz dazwischen lässt die alte oder die neue Datenbank zurück, nie eine leere oder halbe.
+pub(crate) fn replace_db(src: &Path, target: &Path) -> Result<(), CoreError> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let f = PathBuf::from(format!("{}{suffix}", target.display()));
+        if f.exists() {
+            std::fs::remove_file(&f).map_err(|e| CoreError::Data(e.to_string()))?;
+        }
+    }
+    std::fs::rename(src, target).map_err(|e| CoreError::Data(e.to_string()))?;
+    remove_db_files(src)
+}
+
 impl Store {
     /// Schreibt eine mit `password` verschlüsselte Kopie der Datenbank nach `path`.
     pub fn export_backup(&self, path: &Path, password: &str) -> Result<(), CoreError> {
         self.refuse_in_demo("das Sichern")?;
         check_password(password)?;
-        remove_db_files(path)?;
+        // Erst vollständig daneben schreiben, dann umbenennen: Eine vorhandene Sicherung am
+        // Zielort bleibt bis zuletzt erhalten (Absturz, Speicher voll)
+        let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+        remove_db_files(&tmp)?;
         let conn = self.conn();
         conn.execute(
             "ATTACH DATABASE ?1 AS backup KEY ?2",
-            params![path_str(path)?, password],
+            params![path_str(&tmp)?, password],
         )?;
         let result = conn
             .query_row("SELECT sqlcipher_export('backup')", [], |_| Ok(()))
             .map_err(CoreError::from);
         conn.execute_batch("DETACH DATABASE backup;")?;
-        result
+        if let Err(e) = result {
+            let _ = remove_db_files(&tmp);
+            return Err(e);
+        }
+        replace_db(&tmp, path)
     }
 
     /// Sicherung abgelegt (je Gerät, wird nicht abgeglichen): für „letzte Sicherung am …“.
@@ -152,10 +174,7 @@ pub fn restore_backup(
             params![seq.to_string(), hlc],
         )?;
     }
-    remove_db_files(target)?;
-    std::fs::rename(&tmp, target).map_err(|e| CoreError::Data(e.to_string()))?;
-    remove_db_files(&tmp)?;
-    Ok(())
+    replace_db(&tmp, target)
 }
 
 #[cfg(test)]

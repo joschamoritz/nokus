@@ -13,7 +13,9 @@ enum KeyStore {
         var errorDescription: String? {
             switch self {
             case .random(let s): "Zufallsschlüssel konnte nicht erzeugt werden (\(s))."
-            case .keychain(let s): "Schlüsselbund-Fehler (\(s))."
+            case .keychain(errSecInteractionNotAllowed):
+                "Der Schlüsselbund ist gerade gesperrt. Entsperre das Gerät und öffne NoKuS erneut. Es wurde nichts gelöscht."
+            case .keychain(let s): "Schlüsselbund-Fehler (\(s)). Es wurde nichts gelöscht."
             }
         }
     }

@@ -531,7 +531,7 @@ impl Store {
              DELETE FROM retention_hold WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership_pause WHERE person IN (SELECT id FROM del_p);
              DELETE FROM membership WHERE person IN (SELECT id FROM del_p);
-             DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk, del_p.id) > 0);
+             DELETE FROM sync_conflict WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(sync_conflict.pk || coalesce(sync_conflict.local, '') || coalesce(sync_conflict.remote, ''), del_p.id) > 0);
              DELETE FROM trash WHERE EXISTS (SELECT 1 FROM del_p WHERE instr(trash.payload, del_p.id) > 0);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_p);
              DELETE FROM person WHERE id IN (SELECT id FROM del_p);",

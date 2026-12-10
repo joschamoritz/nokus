@@ -107,6 +107,42 @@ pub fn set_aside(paths: &Paths, with_key: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Wie lange zur Seite gelegte Datenbanken (und Schlüssel) aufbewahrt werden, in Tagen. Danach
+/// fallen sie beim Start weg: Sie enthalten Personendaten, die sonst keine Löschfrist erreicht.
+pub const SET_ASIDE_DAYS: u64 = 30;
+
+/// Zur Seite gelegte Datenbanken und Schlüssel älter als `max_days` löschen (0 = alle).
+/// Rückgabe: Zahl der gelöschten Dateien.
+pub fn purge_set_aside(paths: &Paths, max_days: u64) -> usize {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let Ok(entries) = std::fs::read_dir(&paths.dir) else {
+        return 0;
+    };
+    let mut n = 0;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(rest) = name
+            .strip_prefix("nokus-zurückgelegt-")
+            .or_else(|| name.strip_prefix("schluessel-zurückgelegt-"))
+        else {
+            continue;
+        };
+        let stamp: u64 = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0);
+        if now.saturating_sub(stamp) >= max_days * 86_400 && std::fs::remove_file(e.path()).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Liest den Datenschlüssel oder legt ihn beim ersten Start an.
 pub fn data_key(path: &Path) -> Result<Vec<u8>, String> {
     if path.exists() {

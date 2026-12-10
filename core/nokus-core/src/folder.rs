@@ -17,7 +17,7 @@ use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use crate::backup::{path_str, remove_db_files};
+use crate::backup::{path_str, remove_db_files, replace_db};
 use crate::pairing::PairingInfo;
 use crate::replica::ApplyReport;
 use crate::store::{to_hex, Store};
@@ -91,9 +91,11 @@ pub fn write_hello(dir: &Path, hello: &[u8]) -> Result<PathBuf, CoreError> {
 /// sonst kommen dieselben Änderungen beim nächsten Mal wieder.
 pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), CoreError> {
     drop(Store::open(snapshot, key)?);
-    remove_db_files(db)?;
-    std::fs::copy(snapshot, db).map_err(io)?;
-    Ok(())
+    // Erst daneben kopieren, dann in einem Schritt ersetzen
+    let tmp = PathBuf::from(format!("{}.restore", db.display()));
+    remove_db_files(&tmp)?;
+    std::fs::copy(snapshot, &tmp).map_err(io)?;
+    replace_db(&tmp, db)
 }
 
 impl Store {
@@ -200,6 +202,7 @@ impl Store {
             }
             match self.apply_sealed(&bytes) {
                 Ok(r) => {
+                    crate::replica::drop_snapshot_after_deletions(snapshot, &r, &mut rep.snapshot)?;
                     self.conn().execute(
                         "UPDATE sync_peer SET last_read = ?2 WHERE device = ?1",
                         params![p.peer, hash],

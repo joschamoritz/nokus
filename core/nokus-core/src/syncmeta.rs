@@ -89,16 +89,28 @@ pub struct Hlc {
     counter: u32,
 }
 
+/// Höchster Zählerstand: Der Zähler bleibt vierstellig, sonst sortierte „…-10000-“ als Text vor
+/// „…-9999-“. Läuft er über (z. B. viele Änderungen, während ein Gerät mit vorgestellter Uhr die
+/// Zeit vorgibt), rückt stattdessen die Millisekunde weiter.
+const MAX_COUNTER: u32 = 9999;
+
 impl Hlc {
     pub fn next(&mut self, device: &str) -> String {
         let now = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as u64;
+        self.tick(now);
+        format!("{:013}-{:04}-{device}", self.last_ms, self.counter)
+    }
+
+    fn tick(&mut self, now: u64) {
         if now > self.last_ms {
             self.last_ms = now;
+            self.counter = 0;
+        } else if self.counter >= MAX_COUNTER {
+            self.last_ms += 1;
             self.counter = 0;
         } else {
             self.counter += 1;
         }
-        format!("{:013}-{:04}-{device}", self.last_ms, self.counter)
     }
 
     /// Fremde oder gespeicherte Zeitstempel berücksichtigen, damit die Uhr nie zurückläuft.
@@ -110,6 +122,7 @@ impl Hlc {
         let (Ok(ms), Ok(c)) = (ms.parse::<u64>(), c.parse::<u32>()) else {
             return;
         };
+        let c = c.min(MAX_COUNTER);
         if ms > self.last_ms || (ms == self.last_ms && c > self.counter) {
             self.last_ms = ms;
             self.counter = c;
@@ -486,6 +499,24 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap()
+    }
+
+    #[test]
+    fn zaehler_bleibt_vierstellig_und_sortierbar() {
+        let mut h = Hlc::default();
+        // Uhr eines anderen Geräts weit voraus: alle folgenden Zeitmarken zählen hoch
+        h.observe(&format!("{:013}-0000-x", 9_999_999_999_999u64 - 5));
+        let mut prev = String::new();
+        for _ in 0..25_000 {
+            let s = h.next("dev");
+            assert_eq!(s.len(), 13 + 1 + 4 + 1 + 3, "{s}");
+            assert!(s > prev, "{s} nach {prev}");
+            prev = s;
+        }
+        // Fremder Zähler mit fünf Stellen (alter Stand) bricht nichts
+        let mut g = Hlc::default();
+        g.observe("0000000000001-12345-y");
+        assert!(g.next("d").starts_with(&format!("{:013}", g.last_ms)));
     }
 
     fn tombstones(store: &Store) -> i64 {

@@ -40,6 +40,8 @@ final class AppModel {
         // Ein liegengebliebenes Beispiel (App im Beispiel beendet) wegräumen
         isDemo = false
         try? StorageLocation.deleteDemo()
+        // Zur Seite gelegte Datenbanken (Startfehler) nach der Frist löschen
+        StorageLocation.purgeSetAside(olderThanDays: StorageLocation.setAsideDays)
         do {
             let key = try KeyStore.dataKey(length: Int(keyLength()))
             let url = try StorageLocation.databaseURL()
@@ -169,14 +171,20 @@ final class AppModel {
         startJoining = true
     }
 
-    /// Startfehler: Datenbank zur Seite legen (nicht löschen) und leer neu beginnen. Ist der
-    /// Schlüssel selbst nicht lesbar, wird ein neuer angelegt.
+    /// Startfehler: Datenbank zur Seite legen (nicht löschen) und leer neu beginnen. Der Schlüssel
+    /// bleibt, damit die zur Seite gelegte Datenbank lesbar bleibt; neu angelegt wird er nur, wenn
+    /// er fehlt. Ist der Schlüsselbund nur gesperrt, bricht der Vorgang ab, ohne etwas zu ändern.
     func startFresh() {
         guard !isDemo else { return }
+        do {
+            _ = try KeyStore.dataKey(length: Int(keyLength()))
+        } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
         store = nil
         do {
             try StorageLocation.setAside()
-            if (try? KeyStore.dataKey(length: Int(keyLength()))) == nil { try KeyStore.delete() }
             UserDefaults.standard.removeObject(forKey: Self.setupFinishedKey)
             UserDefaults.standard.removeObject(forKey: Self.selectedYearKey)
         } catch {
@@ -337,14 +345,10 @@ final class AppModel {
             let scoped = picked.startAccessingSecurityScopedResource()
             defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
             try FileManager.default.copyItem(at: picked, to: tmp)
-            // Startfehler mit unlesbarem Schlüssel: Die Sicherung bekommt einen neuen Schlüssel
-            let key: Data
-            if let k = try? KeyStore.dataKey(length: Int(keyLength())) {
-                key = k
-            } else {
-                try KeyStore.delete()
-                key = try KeyStore.dataKey(length: Int(keyLength()))
-            }
+            // Fehlt der Schlüssel, wird ein neuer angelegt. Ist der Schlüsselbund nur gesperrt,
+            // bricht das Zurückholen ab: Den Schlüssel zu ersetzen, machte die bisherige
+            // Datenbank unlesbar, auch wenn das Passwort der Sicherung danach falsch ist.
+            let key = try KeyStore.dataKey(length: Int(keyLength()))
             let db = try StorageLocation.databaseURL()
             store = nil // Datenbank schließen, bevor sie ersetzt wird
             try NoKuS.restoreBackup(backupPath: tmp.path, password: password, targetPath: db.path, key: key)

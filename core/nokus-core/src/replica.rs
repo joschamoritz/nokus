@@ -17,7 +17,7 @@
 //!   ab, auch in einer Kette (iPhone ↔ iPad ↔ PC). Zeilen, die vom Empfänger selbst stammen,
 //!   werden nicht zurückgeschickt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
@@ -114,6 +114,23 @@ pub struct ApplyReport {
     pub conflicts: u32,
     /// neue Hinweise (gelöscht gegen geändert, Dubletten, Stundenplan)
     pub notices: u32,
+    /// davon gelöschte Personen (z. B. Löschfrist auf dem anderen Gerät): Die Sicherung „vor dem
+    /// Abgleich“ enthielte sie noch und wird deshalb verworfen
+    pub persons_deleted: u32,
+}
+
+/// Nach einem Abgleich, der Personen gelöscht hat, die Sicherung „vor dem Abgleich“ verwerfen:
+/// Sie enthielte die gelöschten Personen weiter, und „zurückholen“ brächte sie wieder.
+pub(crate) fn drop_snapshot_after_deletions(
+    snap: Option<&std::path::Path>,
+    r: &ApplyReport,
+    taken: &mut bool,
+) -> Result<(), CoreError> {
+    if let (Some(p), true) = (snap, r.persons_deleted > 0) {
+        crate::backup::remove_db_files(p)?;
+        *taken = false;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -454,11 +471,238 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
             return Ok(());
         }
         for (table, rowid) in bad {
-            let (Ok(keys), Some(rowid)) = (key_cols(&table), rowid) else {
+            let (Ok(_), Some(rowid)) = (key_cols(&table), rowid) else {
                 return Err(CoreError::Data(format!(
                     "Verweisfehler in „{table}“ nach dem Abgleich."
                 )));
             };
+            drop_orphan(conn, &table, rowid, rep)?;
+        }
+    }
+    Err(invalid(
+        "Verweisfehler nach dem Abgleich ließen sich nicht auflösen.",
+    ))
+}
+
+/// Tabellen ohne Fremdschlüssel (Bedingung für „übergeordneter Eintrag fehlt“). Ohne diese Prüfung
+/// blieben z. B. Gesprächsnotizen zu einer Person, die das andere Gerät nach Löschfrist entfernt
+/// hat, für immer liegen.
+const SOFT_ORPHANS: &[(&str, &str)] = &[
+    (
+        "person_note",
+        "person NOT IN (SELECT id FROM person) OR course NOT IN (SELECT id FROM course)",
+    ),
+    (
+        "grade_flag",
+        "person NOT IN (SELECT id FROM person) OR course NOT IN (SELECT id FROM course)",
+    ),
+    ("retention_hold", "person NOT IN (SELECT id FROM person)"),
+    (
+        "membership_pause",
+        "person NOT IN (SELECT id FROM person) OR course NOT IN (SELECT id FROM course)",
+    ),
+    ("checklist", "course NOT IN (SELECT id FROM course)"),
+    (
+        "check_mark",
+        "person NOT IN (SELECT id FROM person) OR checklist NOT IN (SELECT id FROM checklist)",
+    ),
+    ("lesson_mark", "lesson NOT IN (SELECT id FROM lesson)"),
+    ("member_gap", "course NOT IN (SELECT id FROM course)"),
+];
+
+/// Übergeordnete Einträge einer Zeile: Fremdschlüssel und die Verweise der Tabellen ohne
+/// Fremdschlüssel (`SOFT_ORPHANS`). Ergebnis: (Tabelle, Schlüssel wie in `tombstone.pk`, rowid).
+fn parents(
+    conn: &Connection,
+    table: &str,
+    rowid: i64,
+) -> Result<Vec<(String, String, i64)>, CoreError> {
+    let mut links: Vec<(String, String, String)> = {
+        let mut st = conn.prepare(&format!("PRAGMA foreign_key_list({table})"))?;
+        let rows = st
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?
+                        .unwrap_or_else(|| "id".into()),
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    if SOFT_ORPHANS.iter().any(|(t, _)| *t == table) {
+        for c in ["person", "course", "checklist", "lesson"] {
+            if columns(conn, table)?.iter().any(|x| x == c) {
+                links.push((c.into(), c.into(), "id".into()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (parent, from, to) in links {
+        let found: Option<(String, i64)> = conn
+            .query_row(
+                &format!(
+                    "SELECT json_array(p.{to}), p.rowid FROM {table} c JOIN {parent} p ON p.{to} = c.{from}
+                     WHERE c.rowid = ?1"
+                ),
+                [rowid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((pk, prow)) = found {
+            out.push((parent, pk, prow));
+        }
+    }
+    Ok(out)
+}
+
+/// Löschungen des anderen Geräts, die hier nicht gelten dürfen, weil darunter seit dem letzten
+/// Abgleich etwas eingetragen wurde (z. B. Lerngruppe am PC gelöscht, am iPad offline noch Noten
+/// eingetragen). Geschützt sind die übergeordneten Einträge dieser Änderungen und, wenn darunter
+/// eine Lerngruppe oder Person ist, alles im Paket Gelöschte, das an ihr hängt. Ohne diesen Schutz
+/// entfernte `remove_orphans` die neuen Einträge als verwaist.
+///
+/// Die auslösenden eigenen Änderungen werden neu versioniert: Das andere Gerät hat sie vielleicht
+/// schon bekommen und als verwaist verworfen, dann bekommt es sie so mit dem Bestand erneut.
+/// `sent` ist der Stand vor der Bestätigung in diesem Paket (die Löschung kann vor dem Empfang
+/// der Änderung entstanden sein).
+fn protected_by_local_changes(
+    conn: &Connection,
+    pkg: &Package,
+    sent: i64,
+) -> Result<HashSet<(String, String)>, CoreError> {
+    let doomed: HashSet<(String, String)> = pkg
+        .tombstones
+        .iter()
+        .map(|t| (t.table.clone(), t.pk.clone()))
+        .collect();
+    let mut out = HashSet::new();
+    if !doomed
+        .iter()
+        .any(|(t, _)| matches!(t.as_str(), "course" | "person"))
+    {
+        // Nur Lerngruppen und Personen ziehen ganze Bestände mit; Stunden schützt `lesson_in_use`
+        return Ok(out);
+    }
+    // Alle Vorfahren einer Zeile (rowid) einsammeln
+    let walk =
+        |table: &str, rowid: i64, acc: &mut Vec<(String, String)>| -> Result<(), CoreError> {
+            let mut stack = vec![(table.to_string(), rowid)];
+            let mut seen = HashSet::new();
+            while let Some((t, r)) = stack.pop() {
+                for (pt, pk, prow) in parents(conn, &t, r)? {
+                    if seen.insert((pt.clone(), pk.clone())) {
+                        acc.push((pt.clone(), pk));
+                        stack.push((pt, prow));
+                    }
+                }
+            }
+            Ok(())
+        };
+    let mut retouch: Vec<(&str, i64)> = Vec::new();
+    for (table, _) in SYNC_TABLES {
+        let rowids: Vec<i64> = {
+            let mut st = conn.prepare(&format!(
+                "SELECT rowid FROM {table} WHERE lseq > ?1 AND origin <> ?2"
+            ))?;
+            let rows = st
+                .query_map(params![sent, pkg.from], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        for rowid in rowids {
+            let mut acc = Vec::new();
+            walk(table, rowid, &mut acc)?;
+            let mut hit = false;
+            for a in acc {
+                if doomed.contains(&a) {
+                    out.insert(a);
+                    hit = true;
+                }
+            }
+            if hit {
+                retouch.push((table, rowid));
+            }
+        }
+    }
+    for (table, rowid) in retouch {
+        conn.execute(
+            &format!("UPDATE {table} SET hlc = hlc WHERE rowid = ?1"),
+            [rowid],
+        )?;
+    }
+    let roots: HashSet<(String, String)> = out
+        .iter()
+        .filter(|(t, _)| matches!(t.as_str(), "course" | "person"))
+        .cloned()
+        .collect();
+    if roots.is_empty() {
+        return Ok(out);
+    }
+    // Im Paket Gelöschtes, das an einer geschützten Lerngruppe oder Person hängt
+    for t in &pkg.tombstones {
+        let Ok(keys) = key_cols(&t.table) else {
+            continue;
+        };
+        let Ok(pkv) = serde_json::from_str::<Vec<Value>>(&t.pk) else {
+            continue;
+        };
+        if pkv.len() != keys.len() {
+            continue;
+        }
+        let rowid: Option<i64> = conn
+            .query_row(
+                &format!(
+                    "SELECT rowid FROM {} WHERE {}",
+                    t.table,
+                    where_keys(keys, 1)
+                ),
+                params_from_iter(pkv.iter().map(to_sql)),
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(rowid) = rowid else { continue };
+        let mut acc = Vec::new();
+        walk(&t.table, rowid, &mut acc)?;
+        if acc.iter().any(|a| roots.contains(a)) {
+            out.insert((t.table.clone(), t.pk.clone()));
+            for a in acc {
+                if doomed.contains(&a) {
+                    out.insert(a);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn remove_soft_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreError> {
+    for (table, cond) in SOFT_ORPHANS {
+        let rowids: Vec<i64> = {
+            let mut st = conn.prepare(&format!("SELECT rowid FROM {table} WHERE {cond}"))?;
+            let rows = st
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        for rowid in rowids {
+            drop_orphan(conn, table, rowid, rep)?;
+        }
+    }
+    Ok(())
+}
+
+/// Eine verwaiste Zeile entfernen, ohne Löschmarke weiterzugeben, und als Hinweis vermerken.
+fn drop_orphan(
+    conn: &Connection,
+    table: &str,
+    rowid: i64,
+    rep: &mut ApplyReport,
+) -> Result<(), CoreError> {
+    let keys = key_cols(table)?;
+    {
+        {
             let pk: Option<String> = conn
                 .query_row(
                     &format!("SELECT {} FROM {table} WHERE rowid = ?1", syncmeta_pk(keys)),
@@ -466,7 +710,7 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
                     |r| r.get(0),
                 )
                 .optional()?;
-            let Some(pk) = pk else { continue };
+            let Some(pk) = pk else { return Ok(()) };
             let had_tomb: bool = conn
                 .query_row(
                     "SELECT 1 FROM tombstone WHERE tbl = ?1 AND pk = ?2",
@@ -488,7 +732,7 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
             note(
                 conn,
                 ConflictKind::Orphan,
-                &table,
+                table,
                 &pk,
                 None,
                 None,
@@ -499,9 +743,7 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
             rep.notices += 1;
         }
     }
-    Err(invalid(
-        "Verweisfehler nach dem Abgleich ließen sich nicht auflösen.",
-    ))
+    Ok(())
 }
 
 fn syncmeta_pk(keys: &[&str]) -> String {
@@ -910,6 +1152,8 @@ impl Store {
             }
         }
 
+        let mut deleted_persons: Vec<String> = Vec::new();
+        let protected = protected_by_local_changes(&tx, pkg, sent_before)?;
         for tb in &pkg.tombstones {
             let keys = key_cols(&tb.table)?;
             let pkv: Vec<Value> = serde_json::from_str(&tb.pk)
@@ -947,7 +1191,19 @@ impl Store {
                             )?;
                         }
                     }
-                    if lseq > sent || in_use {
+                    let guarded = protected.contains(&(tb.table.clone(), tb.pk.clone()));
+                    if guarded {
+                        // Neu versionieren: Die Zeile geht samt Bestand zum anderen Gerät zurück
+                        tx.execute(
+                            &format!(
+                                "UPDATE {} SET hlc = hlc WHERE {}",
+                                tb.table,
+                                where_keys(keys, 1)
+                            ),
+                            params_from_iter(pkv.iter().map(to_sql)),
+                        )?;
+                    }
+                    if lseq > sent || in_use || guarded {
                         // Hier seit dem letzten Abgleich geändert: Die Änderung gewinnt.
                         note(
                             &tx,
@@ -967,6 +1223,11 @@ impl Store {
                         &format!("DELETE FROM {} WHERE {}", tb.table, where_keys(keys, 1)),
                         params_from_iter(pkv.iter().map(to_sql)),
                     )?;
+                    if tb.table == "person" {
+                        if let Some(id) = pkv.first().and_then(|v| v.as_str()) {
+                            deleted_persons.push(id.to_string());
+                        }
+                    }
                     tx.execute(
                         "UPDATE tombstone SET hlc = ?3, origin = ?4 WHERE tbl = ?1 AND pk = ?2",
                         params![tb.table, tb.pk, tb.hlc, tb.origin],
@@ -985,6 +1246,18 @@ impl Store {
         }
 
         remove_orphans(&tx, &mut rep)?;
+        remove_soft_orphans(&tx, &mut rep)?;
+        // Gelöschte Personen: auch hier nichts von ihnen zurücklassen (Papierkorb, Konflikte mit
+        // Notiztext). Verwaisungs-Hinweise mit ihrer Kennung sind keine Personendaten.
+        for id in &deleted_persons {
+            tx.execute("DELETE FROM trash WHERE instr(payload, ?1) > 0", [id])?;
+            tx.execute(
+                "DELETE FROM sync_conflict WHERE kind <> 'orphan'
+                   AND instr(pk || coalesce(local, '') || coalesce(remote, ''), ?1) > 0",
+                [id],
+            )?;
+        }
+        rep.persons_deleted = deleted_persons.len() as u32;
         merge_timetables(&tx, &mut rep)?;
         // Lücke (Paket beginnt nach dem, was hier angekommen ist): nicht weiter bestätigen, dann
         // schickt der Absender ab der alten Bestätigung nach
@@ -1772,6 +2045,171 @@ mod tests {
         let cid = p.a.sync_conflicts().unwrap()[0].id;
         p.a.dismiss_conflict(cid).unwrap();
         assert!(p.a.sync_conflicts().unwrap().is_empty());
+    }
+
+    /// Leere Lerngruppe mit zwei Personen auf beiden Geräten.
+    fn with_course(p: &mut Pair) -> (uuid::Uuid, Vec<uuid::Uuid>) {
+        let y =
+            p.a.create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        let c = p.a.create_course(y.id, "7c Deutsch", "", "", "").unwrap();
+        let mk = |l: &str| crate::setup::ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        p.a.add_people(c.id, &[mk("Anna"), mk("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        let ids =
+            p.a.members(c.id, date!(2026 - 09 - 01))
+                .unwrap()
+                .iter()
+                .map(|m| m.person_id)
+                .collect();
+        sync(p);
+        (c.id, ids)
+    }
+
+    #[test]
+    fn geloeschte_lerngruppe_mit_eintraegen_dort_bleibt() {
+        let mut p = pair();
+        let (c, ids) = with_course(&mut p);
+        // PC löscht die (dort leere) Lerngruppe, iPad trägt offline eine Notiz ein
+        p.b.delete_course(c).unwrap();
+        p.a.save_person_note(None, c, ids[0], date!(2026 - 10 - 01), "Gespräch")
+            .unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        for s in [&p.a, &p.b] {
+            assert_eq!(
+                count(s, "SELECT count(*) FROM course WHERE label = '7c Deutsch'"),
+                1
+            );
+            assert_eq!(count(s, "SELECT count(*) FROM person_note"), 1);
+            // Mitgliedschaften kommen mit zurück, sonst wäre die Notiz unsichtbar
+            assert_eq!(count(s, "SELECT count(*) FROM membership"), 2);
+        }
+        assert!(kinds(&p.b).contains(&ConflictKind::DeletedHereChangedThere));
+        assert!(kinds(&p.a).contains(&ConflictKind::ChangedHereDeletedThere));
+    }
+
+    #[test]
+    fn ohne_eintraege_wird_die_loeschung_uebernommen() {
+        let mut p = pair();
+        let (c, _) = with_course(&mut p);
+        p.b.delete_course(c).unwrap();
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert_eq!(count(&p.a, "SELECT count(*) FROM course"), 0);
+        assert_eq!(count(&p.a, "SELECT count(*) FROM person"), 0);
+    }
+
+    #[test]
+    fn neu_koppeln_holt_geloeschtes_nicht_zurueck() {
+        let mut p = pair();
+        let (c, ids) = with_course(&mut p);
+        // Kopplung aufheben, auf dem iPad eine Person löschen (Löschmarke später verworfen)
+        p.a.unpair(&p.idb).unwrap();
+        p.b.unpair(&p.ida).unwrap();
+        p.a.conn()
+            .execute(
+                "DELETE FROM membership WHERE person = ?1",
+                [ids[1].to_string()],
+            )
+            .unwrap();
+        p.a.conn()
+            .execute("DELETE FROM person WHERE id = ?1", [ids[1].to_string()])
+            .unwrap();
+        p.a.conn().execute("DELETE FROM tombstone", []).unwrap();
+        // Neu gekoppelt: Der Stand geht weiter, nichts kommt doppelt oder als Konflikt
+        let rep = send(&p.b, &mut p.a, &p.ida);
+        assert_eq!(rep.rows, 0, "{rep:?}");
+        assert_eq!(count(&p.a, "SELECT count(*) FROM person"), 1);
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+        let _ = c;
+    }
+
+    #[test]
+    fn nach_personenloeschung_bleibt_drueben_nichts_liegen() {
+        let mut p = pair();
+        let (c, ids) = with_course(&mut p);
+        let ben = ids[1].to_string();
+        // Auf dem PC liegen ein Konflikt und ein Papierkorb-Eintrag mit Bens Kennung
+        p.b.conn().execute(
+            "INSERT INTO sync_conflict(kind, tbl, pk, local, remote, created) VALUES ('grade', 'person_note', '[\"n1\"]', ?1, NULL, '2026-10-01')",
+            [format!("{{\"person\":\"{ben}\",\"text\":\"vertraulich\"}}")],
+        ).unwrap();
+        // iPad: Notiz offline zu Ben, die der PC nicht kennt, und Ben löschen
+        p.b.save_person_note(None, c, ids[1], date!(2026 - 10 - 01), "PC-Notiz")
+            .unwrap();
+        let tx_persons = [&ben];
+        for sql in [
+            "DELETE FROM membership WHERE person = ?1",
+            "DELETE FROM person WHERE id = ?1",
+        ] {
+            p.a.conn().execute(sql, tx_persons).unwrap();
+        }
+        let r = send(&p.a, &mut p.b, &p.idb);
+        assert_eq!(r.persons_deleted, 0, "Notiz hier neu: Person bleibt");
+        // Ohne neue Einträge wird gelöscht, samt Konflikt und Notiz
+        let mut q = pair();
+        let (_, ids2) = with_course(&mut q);
+        let ben2 = ids2[1].to_string();
+        q.b.conn().execute(
+            "INSERT INTO sync_conflict(kind, tbl, pk, local, remote, created) VALUES ('grade', 'person_note', '[\"n1\"]', ?1, NULL, '2026-10-01')",
+            [format!("{{\"person\":\"{ben2}\"}}")],
+        ).unwrap();
+        q.b.conn()
+            .execute(
+                "UPDATE sync_peer SET sent_seq = (SELECT n FROM sync_counter)",
+                [],
+            )
+            .unwrap();
+        for sql in [
+            "DELETE FROM membership WHERE person = ?1",
+            "DELETE FROM person WHERE id = ?1",
+        ] {
+            q.a.conn().execute(sql, [&ben2]).unwrap();
+        }
+        let r = send(&q.a, &mut q.b, &q.idb);
+        assert_eq!(r.persons_deleted, 1);
+        assert_eq!(
+            count(
+                &q.b,
+                "SELECT count(*) FROM sync_conflict WHERE kind <> 'orphan'"
+            ),
+            0
+        );
+        assert_eq!(count(&q.b, "SELECT count(*) FROM person"), 1);
+    }
+
+    #[test]
+    fn notiz_zu_geloeschter_person_verwaist() {
+        let mut p = pair();
+        let (c, ids) = with_course(&mut p);
+        let ben = ids[1].to_string();
+        // iPad löscht Ben (bestätigt), PC hatte die Löschung schon, bekommt dann eine alte Notiz
+        for sql in [
+            "DELETE FROM membership WHERE person = ?1",
+            "DELETE FROM person WHERE id = ?1",
+        ] {
+            p.a.conn().execute(sql, [&ben]).unwrap();
+        }
+        sync(&mut p);
+        p.a.conn().execute(
+            "INSERT INTO person_note(id, course, person, date, text) VALUES ('n9', ?1, ?2, '2026-10-01', 'alt')",
+            [c.to_string(), ben.clone()],
+        ).unwrap();
+        sync(&mut p);
+        for s in [&p.a, &p.b] {
+            assert_eq!(count(s, "SELECT count(*) FROM person_note"), 0);
+        }
     }
 
     #[test]

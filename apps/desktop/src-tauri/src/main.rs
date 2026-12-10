@@ -1275,6 +1275,8 @@ fn write_text(path: String, content: String) -> Result<(), String> {
 
 fn main() {
     let paths = Paths::new().expect("Ablageort für NoKuS nicht verfügbar");
+    // Zur Seite gelegte Datenbanken (Startfehler) nach der Frist löschen
+    keystore::purge_set_aside(&paths, keystore::SET_ASIDE_DAYS);
     // Ein liegengebliebenes Beispiel (App im Beispiel beendet) wegräumen
     let _ = std::fs::remove_dir_all(demo_dir());
     tauri::Builder::default()
