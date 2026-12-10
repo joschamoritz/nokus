@@ -661,18 +661,17 @@ impl Store {
         let earlier = self.earlier_courses(course, book.start, book.end)?;
         let mut cache: HashMap<Uuid, Option<GradeBook>> = HashMap::new();
         for (person, other, label, left) in earlier {
-            if !cache.contains_key(&other) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(other) {
                 let has_book: bool = self.conn().query_row(
                     "SELECT EXISTS(SELECT 1 FROM grade_book WHERE course = ?1 AND half = ?2)",
                     params![other.to_string(), half],
                     |r| r.get(0),
                 )?;
-                let b = if has_book {
+                slot.insert(if has_book {
                     self.gradebook_inner(other, half, 0, today).ok()
                 } else {
                     None
-                };
-                cache.insert(other, b);
+                });
             }
             let Some(Some(ob)) = cache.get(&other) else {
                 continue;
