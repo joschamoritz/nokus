@@ -8,7 +8,7 @@
 
 use rusqlite::{params, types::Value, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
-use time::{Date, OffsetDateTime};
+use time::Date;
 use uuid::Uuid;
 
 use crate::error::CoreError;
@@ -98,7 +98,7 @@ fn snapshot(tx: &Transaction<'_>, table: &str, filter: &str, key: &str) -> Resul
 }
 
 fn today() -> Date {
-    OffsetDateTime::now_utc().date()
+    crate::ical::today_berlin()
 }
 
 fn put(
@@ -173,12 +173,17 @@ pub(crate) fn keep_person_note(tx: &Transaction<'_>, id: &Uuid) -> Result<(), Co
 }
 
 impl Store {
-    /// Inhalt des Papierkorbs, neueste zuerst. Entfernt dabei Einträge, die älter als 30 Tage sind.
-    pub fn trash_list(&self) -> Result<Vec<TrashEntry>, CoreError> {
-        let today = today();
-        let cutoff = today - time::Duration::days(TRASH_DAYS);
+    /// Entfernt Einträge, die länger als 30 Tage im Papierkorb liegen (läuft bei jedem Öffnen).
+    pub fn purge_trash(&self) -> Result<(), CoreError> {
+        let cutoff = today() - time::Duration::days(TRASH_DAYS);
         self.conn()
             .execute("DELETE FROM trash WHERE deleted_on <= ?1", [d(&cutoff)])?;
+        Ok(())
+    }
+
+    /// Inhalt des Papierkorbs, neueste zuerst. Entfernt dabei Einträge, die älter als 30 Tage sind.
+    pub fn trash_list(&self) -> Result<Vec<TrashEntry>, CoreError> {
+        self.purge_trash()?;
         let mut st = self.conn().prepare(
             "SELECT id, kind, label, deleted_on FROM trash ORDER BY deleted_on DESC, id DESC",
         )?;
@@ -193,7 +198,7 @@ impl Store {
         rows.map(|row| {
             let (id, kind, label, on) = row?;
             let deleted_on = pd(&on)?;
-            let gone = (today - deleted_on).whole_days();
+            let gone = (today() - deleted_on).whole_days();
             Ok(TrashEntry {
                 id: pu(&id)?,
                 kind,

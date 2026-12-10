@@ -498,6 +498,7 @@ fn eval_level(
     children.sort_by_key(|n| n.position);
     let mut parts: Vec<(&Node, f64)> = Vec::new();
     let mut uncertain = false;
+    let mut no_impressions = false;
 
     for n in &children {
         let (v, unc) = match n.kind {
@@ -527,10 +528,13 @@ fn eval_level(
                 }
                 None => {
                     lines.push(format!(
-                        "{indent}{} ({}): keine Eindrücke",
+                        "{indent}{} ({}): keine Eindrücke – Gewicht anteilig umverteilt",
                         n.label,
                         fmt_weight(n.weight)
                     ));
+                    // Ohne einen einzigen Eindruck stützt sich der Vorschlag nur auf den Rest:
+                    // als unsicher kennzeichnen, damit es vor dem Setzen auffällt
+                    no_impressions |= n.weight > 0.0;
                     (None, false)
                 }
             },
@@ -611,6 +615,7 @@ fn eval_level(
         }
     }
 
+    uncertain |= no_impressions;
     if parts.is_empty() {
         return (None, false);
     }

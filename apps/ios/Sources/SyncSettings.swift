@@ -227,6 +227,7 @@ extension AppModel {
             syncSeenStamp = currentSyncStamp(store)
             pcSyncLast = .now
             pcSyncInfo = Self.describe(result)
+            versionStop = result.errors.first { $0.contains("Abgleich angehalten") }
             separateSetup = result.separateSetup
                 ? result.errors.first { $0.contains("getrennt eingerichtet") } ?? ""
                 : nil
@@ -523,6 +524,10 @@ struct SyncSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text(Self.lastSyncText(p.lastSync)).font(.caption).foregroundStyle(.secondary)
+                        if Self.stale(p.lastSync) {
+                            Text("Seit über zwei Monaten kein Abgleich. Ist das Gerät nicht mehr in Gebrauch, hebe die Kopplung auf (nach links wischen) – sonst bewahrt NoKuS Löschmarken für dieses Gerät auf.")
+                                .font(.caption).foregroundStyle(Theme.neg)
+                        }
                     }
                     .swipeActions {
                         Button("Aufheben", role: .destructive) { unpairing = p }
@@ -671,6 +676,12 @@ struct SyncSettingsView: View {
     }
 
     /// „vor 5 Min. abgeglichen“; RFC-3339-Zeit aus dem Kern.
+    /// Gekoppeltes Gerät seit über 60 Tagen still: vermutlich nicht mehr in Gebrauch
+    static func stale(_ iso: String?) -> Bool {
+        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return false }
+        return Date.now.timeIntervalSince(date) > 60 * 86400
+    }
+
     static func lastSyncText(_ iso: String?) -> String {
         guard let iso else { return "noch nicht abgeglichen" }
         guard let date = ISO8601DateFormatter().date(from: iso) else { return "abgeglichen" }

@@ -163,6 +163,47 @@ impl Store {
         Ok(())
     }
 
+    /// Ersten Tag in der Lerngruppe korrigieren (z. B. Liste im Juni mit „heute“ eingelesen, oder
+    /// späterer Eintritt). Vorher liegende Stunden und Leistungen zählen für sie dann nicht.
+    pub fn start_membership(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        first_day: Date,
+    ) -> Result<(), CoreError> {
+        let to: Option<Option<String>> = self
+            .conn()
+            .query_row(
+                "SELECT valid_to FROM membership WHERE course = ?1 AND person = ?2",
+                params![course.to_string(), person.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(to) = to else {
+            return Err(CoreError::Data("Person ist nicht in der Lerngruppe.".into()));
+        };
+        if to.is_some_and(|t| t < d(&first_day)) {
+            return Err(CoreError::Data(
+                "Der erste Tag liegt nach dem Austritt.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "UPDATE membership SET valid_from = ?3 WHERE course = ?1 AND person = ?2",
+            params![course.to_string(), person.to_string(), d(&first_day)],
+        )?;
+        record(
+            &tx,
+            &device,
+            "membership_start",
+            &person,
+            Some(&(course, d(&first_day))),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Einträge zu einer Person (Anwesenheit, Eindrücke, Noten, Notizen …) über alle Tabellen mit
     /// Spalte `person` – ohne Person, Mitgliedschaft und Sitzplatz, die zur Person selbst gehören.
     pub fn person_entry_count(&self, person: Uuid) -> Result<i64, CoreError> {

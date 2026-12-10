@@ -528,6 +528,46 @@ struct GradebookView: View {
         if let c = color { Rectangle().fill(SubjectPalette.color(c)).frame(height: 3) }
     }
 
+    /// Stelle in der Liste: eine Person (Index in `book.rows`) oder eine gelöschte (ausgegraut).
+    private struct Slot: Identifiable {
+        let position: Int
+        let row: Int?
+        var id: Int { position }
+    }
+
+    /// Personen und ausgegraute Zeilen in Listenreihenfolge (wie `retention::merge_gaps` im Kern).
+    private func slots(_ book: GradeBookInfo) -> [Slot] {
+        let gaps = Set(book.gaps.map(Int.init))
+        let total = book.rows.count + book.gaps.count
+        var next = 0
+        return (0..<total).map { pos in
+            if next >= book.rows.count || gaps.contains(pos) { return Slot(position: pos, row: nil) }
+            next += 1
+            return Slot(position: pos, row: next - 1)
+        }
+    }
+
+    /// Ausgegraute Zeile: hier stand eine Person, deren Daten nach der Löschfrist gelöscht sind.
+    private func gapRow(width: CGFloat, number: Int?) -> some View {
+        HStack(spacing: 6) {
+            if let number {
+                Text("\(number)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.text3)
+                    .frame(width: 22, alignment: .trailing)
+                Text("gelöscht").font(.footnote).foregroundStyle(Theme.text3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, number == nil ? 0 : 8)
+        .frame(width: width, height: rowHeight)
+        .background(Theme.sunk)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(number.map { "Platz \($0), Daten gelöscht" } ?? ""))
+        .accessibilityHidden(number == nil)
+    }
+
     private func table(_ book: GradeBookInfo) -> some View {
         let groups = model.groups
         let shut = model.collapsed
@@ -551,16 +591,26 @@ struct GradebookView: View {
                     // feste Namensspalte
                     VStack(spacing: 0) {
                         headerCell("Name", width: nameWidth, alignment: .leading, height: headHeight)
-                        ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
+                        ForEach(slots(book)) { slot in
+                          if let idx = slot.row {
+                            let r = book.rows[idx]
                             // Name antippen öffnet das Personenprofil
                             Button { profile = r } label: {
                                 HStack(spacing: 6) {
-                                    Text("\(idx + 1)")
+                                    Text("\(slot.position + 1)")
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(Theme.text3)
                                         .frame(width: 22, alignment: .trailing)
                                     Text("\(r.lastName), \(r.firstName)")
                                         .font(.body).lineLimit(1)
+                                    // Im Halbjahr ausgetreten: bleibt bis Notenschluss, erkennbar markiert
+                                    if let left = r.left {
+                                        Text("bis \(ISODay.short(left))")
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.text3)
+                                            .lineLimit(1)
+                                            .accessibilityLabel(Text("ausgetreten am \(ISODay.short(left))"))
+                                    }
                                 }
                                 .frame(width: nameWidth - 16, height: rowHeight, alignment: .leading)
                                     .padding(.horizontal, 8)
@@ -568,8 +618,11 @@ struct GradebookView: View {
                             }
                             .foregroundStyle(.primary)
                             .accessibilityHint(Text("Öffnet das Profil"))
-                            .background(zebra(idx))
+                            .background(zebra(slot.position))
                             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+                          } else {
+                            gapRow(width: nameWidth, number: slot.position + 1)
+                          }
                         }
                     }
                     .background(Color(uiColor: .systemBackground))
@@ -640,7 +693,9 @@ struct GradebookView: View {
                                 if model.part == 0 { headerCell("Note", width: 80 * k, height: headHeight) }
                             }
                             .background(Theme.sunk)
-                            ForEach(Array(book.rows.enumerated()), id: \.element.personId) { idx, r in
+                            ForEach(slots(book)) { slot in
+                              if let idx = slot.row {
+                                let r = book.rows[idx]
                                 HStack(spacing: 0) {
                                     if impNode != nil {
                                         HStack(spacing: 6) {
@@ -725,8 +780,11 @@ struct GradebookView: View {
                                         .foregroundStyle(.primary)
                                     }
                                 }
-                                .background(zebra(idx))
+                                .background(zebra(slot.position))
                                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+                              } else {
+                                gapRow(width: natural * k, number: nil)
+                              }
                             }
                         }
                     }

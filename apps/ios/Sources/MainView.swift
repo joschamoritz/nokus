@@ -244,6 +244,8 @@ private struct TodayView: View {
     @State private var openLesson: String?
     @State private var monitor = PrivacyMonitor()
     @State private var prompt: LessonPrompt?
+    @State private var addingLesson = false
+    @State private var backingUp = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var privacyOn: Bool { model.privacyManual || monitor.screenShared }
@@ -384,6 +386,20 @@ private struct TodayView: View {
                     }
                 }
             }
+            // Ohne Sicherung ist ein verlorenes Gerät ein Totalverlust (Datenbank nicht im iCloud-Backup)
+            if !privacyOn, model.backupDue {
+                Section {
+                    Button { backingUp = true } label: {
+                        Label(model.lastBackup.map { "Letzte Sicherung am \(ISODay.short($0)) – jetzt sichern" }
+                              ?? "Noch keine Sicherung auf diesem \(Device.name) – jetzt sichern",
+                              systemImage: "externaldrive.badge.exclamationmark")
+                    }
+                } header: {
+                    Text("Sicherung")
+                } footer: {
+                    Text("Leg die Sicherung auf einem Dienstspeicher oder USB-Stick ab. Der Abgleich mit anderen Geräten ersetzt keine Sicherung.")
+                }
+            }
             Section {
                 if lessons.isEmpty {
                     Text("An diesem Tag hast du keinen Unterricht.")
@@ -421,7 +437,22 @@ private struct TodayView: View {
                         LessonQuickMenu(model: model, lesson: l, open: { openLesson = l.id }, ask: { prompt = $0 })
                     }
                 }
+                if !privacyOn, !model.courses.isEmpty {
+                    Button { addingLesson = true } label: {
+                        Label("Zusatzstunde …", systemImage: "plus")
+                    }
+                }
+            } footer: {
+                if !lessons.isEmpty {
+                    Text("Langer Druck auf eine Stunde: entfällt, verlegen, Thema, nichts einzutragen.")
+                }
             }
+        }
+        .sheet(isPresented: $addingLesson) {
+            LessonTimeSheet(model: model, lesson: nil, day: day)
+        }
+        .sheet(isPresented: $backingUp) {
+            PasswordExportSheet(model: model, kind: .backup)
         }
         .navigationTitle(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
         .refreshable { await model.syncWebUntis(force: true) }

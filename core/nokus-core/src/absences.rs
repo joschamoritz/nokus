@@ -113,7 +113,7 @@ impl Store {
         let mut st = self.conn().prepare(
             "SELECT l.id, l.date, l.start, a.periods_missed, l.periods, a.excused
              FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND a.person = ?2 AND a.state = 'absent' AND l.date >= ?3 AND l.date <= ?4
+             WHERE l.course = ?1 AND a.person = ?2 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?3 AND l.date <= ?4
              ORDER BY l.date, l.start",
         )?;
         let rows = st.query_map(
@@ -152,7 +152,7 @@ impl Store {
         let mut st = self.conn().prepare(
             "SELECT a.person, a.periods_missed, l.periods, a.excused
              FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND a.state = 'absent' AND l.date >= ?2 AND l.date <= ?3",
+             WHERE l.course = ?1 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?2 AND l.date <= ?3",
         )?;
         let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
             Ok((
@@ -249,5 +249,11 @@ mod tests {
         // Nur bei Fehlen möglich
         let other = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].id;
         assert!(s.set_excused(other, anna, Excused::Yes).is_err());
+        // Stunde fällt nachträglich aus: das Fehlen darin zählt nicht mehr
+        s.set_lesson_status(lessons[2], crate::schedule::LessonStatus::Cancelled, Some("Exkursion"))
+            .unwrap();
+        let t = &s.absence_totals(c.id, a, b).unwrap()[&anna];
+        assert_eq!((t.total, t.open), (4, 0));
+        assert_eq!(s.absence_entries(c.id, anna, a, b).unwrap().len(), 2);
     }
 }

@@ -58,7 +58,8 @@ struct ContinuationSection: View {
         guard let y = model.schoolYear else { return }
         let list = model.perform { try $0.continuationCandidates(schoolYearId: y.id) } ?? []
         items = list.map {
-            Item(info: $0, take: $0.continuedTo.isEmpty,
+            // Nichts vorauswählen: Fortführen nimmt die Personen mit und verlängert ihre Löschfrist
+            Item(info: $0, take: false,
                  label: $0.continuedTo.isEmpty ? $0.suggestion : $0.continuedTo)
         }
     }

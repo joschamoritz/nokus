@@ -54,6 +54,24 @@ impl Store {
         conn.execute_batch("DETACH DATABASE backup;")?;
         result
     }
+
+    /// Sicherung abgelegt (je Gerät, wird nicht abgeglichen): für „letzte Sicherung am …“.
+    pub fn set_last_backup(&self, on: time::Date) -> Result<(), CoreError> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('last_backup', ?1)",
+            [on.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Tag der letzten abgelegten Sicherung dieses Geräts.
+    pub fn last_backup(&self) -> Result<Option<time::Date>, CoreError> {
+        let v: Option<String> = self
+            .conn()
+            .query_row("SELECT value FROM meta WHERE key = 'last_backup'", [], |r| r.get(0))
+            .optional()?;
+        Ok(v.and_then(|v| crate::setup::pd(&v).ok()))
+    }
 }
 
 /// Stellt eine Sicherung wieder her: liest sie mit `password` und schreibt sie, mit dem
@@ -119,6 +137,15 @@ pub fn restore_backup(
         restored.conn().execute_batch(
             "DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;
              DELETE FROM sync_peer; DELETE FROM sync_conflict;",
+        )?;
+        // Stand der Sicherung merken: Beim Koppeln gilt er als alt, nicht als hier geändert
+        // (sonst wiese dieses Gerät die Löschungen des Partners ab, und der Partner bekäme
+        // längst Gelöschtes zurück)
+        let seq = crate::syncmeta::current_seq(restored.conn())?;
+        let hlc = crate::syncmeta::max_hlc(restored.conn())?.unwrap_or_default();
+        restored.conn().execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('restored_seq', ?1), ('restored_hlc', ?2)",
+            params![seq.to_string(), hlc],
         )?;
     }
     remove_db_files(target)?;

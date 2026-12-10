@@ -206,7 +206,7 @@ impl Store {
     ) -> Result<HashMap<Uuid, u32>, CoreError> {
         let mut st = self.conn().prepare(
             "SELECT a.person, a.periods_missed, l.periods FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 AND a.state = 'absent'",
+             WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved')",
         )?;
         let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
             Ok((
@@ -288,15 +288,29 @@ impl Store {
         let mut rows = Vec::new();
         let mut without_id = Vec::new();
         let mut values: BTreeMap<u32, N42Values> = BTreeMap::new();
-        for m in self.members(course, he.min(OffsetDateTime::now_utc().date()).max(hs))? {
+        // Alle, die im Halbjahr Mitglied waren – auch wer kurz vor Notenschluss ausgetreten ist
+        let upto = he.min(crate::ical::today_berlin()).max(hs);
+        let norm = |s: &str| s.trim().to_lowercase();
+        let in_file = |id: u32| parsed.students.iter().find(|s| s.internal_id == id);
+        for m in self.members_between(course, hs, upto)? {
             let source: String = self.conn().query_row(
                 "SELECT source_ref FROM person WHERE id = ?1",
                 [m.person_id.to_string()],
                 |r| r.get(0),
             )?;
-            let internal_id = source
+            let same_name = |s: &noten42::N42Student| {
+                norm(&s.last_name) == norm(&m.last_name) && norm(&s.first_name) == norm(&m.first_name)
+            };
+            // Kennung nur, wenn der Name in der Datei dazu passt (die Kennung muss nicht über
+            // Dateien hinweg gleich sein); sonst über den Namen, wenn er genau einmal vorkommt
+            let by_id = source
                 .strip_prefix("noten42:")
-                .and_then(|s| s.parse::<u32>().ok());
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|id| in_file(*id).is_some_and(same_name));
+            let internal_id = by_id.or_else(|| {
+                let hits: Vec<_> = parsed.students.iter().filter(|s| same_name(s)).collect();
+                (hits.len() == 1).then(|| hits[0].internal_id)
+            });
             let part = |p: &str| {
                 parts
                     .get(&(m.person_id, p.to_string()))

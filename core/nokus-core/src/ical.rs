@@ -187,6 +187,12 @@ pub fn utc_to_berlin(utc: PrimitiveDateTime) -> PrimitiveDateTime {
     PrimitiveDateTime::new(odt.date(), odt.time())
 }
 
+/// Heutiges Datum in Deutschland (nicht UTC: zwischen 0 und 2 Uhr wäre das noch der Vortag).
+pub fn today_berlin() -> Date {
+    let now = OffsetDateTime::now_utc();
+    utc_to_berlin(PrimitiveDateTime::new(now.date(), now.time())).date()
+}
+
 /// Wochentag eines lokalen Termins.
 pub fn weekday_of(t: &IcsTime) -> Weekday {
     match t {

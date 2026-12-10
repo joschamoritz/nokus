@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct NoKuSApp: App {
@@ -63,7 +64,7 @@ struct RootView: View {
         case .loading:
             ProgressView(model.preparingDemo ? "Beispiel wird vorbereitet" : "Datenbank wird geöffnet")
         case .failed(let message):
-            ContentUnavailableView("NoKuS kann nicht starten", systemImage: "lock.trianglebadge.exclamationmark", description: Text(message))
+            StartFailedView(model: model, message: message)
         case .setup:
             SetupView(model: model)
         case .ready:
@@ -79,6 +80,54 @@ struct RootView: View {
                     .transition(.opacity)
                 }
             }
+        }
+    }
+}
+
+/// Startfehler mit Ausweg: erneut versuchen, eine Sicherung übernehmen oder neu beginnen.
+/// Neu beginnen löscht nichts, die alte Datenbank wird zur Seite gelegt.
+struct StartFailedView: View {
+    let model: AppModel
+    let message: String
+    @State private var pickingBackup = false
+    @State private var restoreFile: URL?
+    @State private var confirmFresh = false
+
+    /// Datenbank aus einer neueren App-Fassung (z. B. nach einem TestFlight-Test)
+    private var tooNew: Bool { message.contains("SchemaTooNew") || message.contains("App aktualisieren") }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("NoKuS kann nicht starten", systemImage: "lock.trianglebadge.exclamationmark")
+        } description: {
+            VStack(spacing: 8) {
+                Text(message)
+                if tooNew {
+                    Text("Deine Daten stammen aus einer neueren Fassung von NoKuS. Aktualisiere die App im App Store oder in TestFlight – die Daten bleiben dabei erhalten.")
+                } else {
+                    Text("Deine Daten sind nicht verloren. Versuch es erneut oder übernimm deine letzte Sicherung.")
+                }
+            }
+        } actions: {
+            VStack(spacing: 12) {
+                Button("Erneut versuchen") { model.load() }
+                    .buttonStyle(.borderedProminent)
+                Button("Sicherung übernehmen …") { pickingBackup = true }
+                if !tooNew {
+                    Button("Neu beginnen …", role: .destructive) { confirmFresh = true }
+                }
+            }
+        }
+        .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { restoreFile = url }
+        }
+        .sheet(item: Binding(get: { restoreFile.map(PickedFile.init) }, set: { restoreFile = $0?.url })) { f in
+            BackupRestoreSheet(model: model, file: f.url)
+        }
+        .confirmationDialog("Mit leeren Daten neu beginnen?", isPresented: $confirmFresh, titleVisibility: .visible) {
+            Button("Neu beginnen", role: .destructive) { model.startFresh() }
+        } message: {
+            Text("Die bisherige Datenbank wird nicht gelöscht, sondern auf diesem \(Device.name) zur Seite gelegt. Eine Sicherung kannst du auch danach noch übernehmen.")
         }
     }
 }

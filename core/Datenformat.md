@@ -157,6 +157,9 @@ Häkchen-Liste (`id`) einer Lerngruppe (`course`), z. B. „Einverständnis zur�
 #### `check_mark`
 Häkchen einer Person (`person`) in einer Liste (`checklist`) mit dem Tag (`done_on`). Fehlt die Zeile, ist das Häkchen nicht gesetzt. Personendaten: Teil der Auskunft je Person, gelöscht mit der Person bzw. der Lerngruppe.
 
+#### `member_gap`
+Seit Format 24. Ausgegraute Zeile in der Liste einer Lerngruppe (`course`) an der Stelle (`position`, ab 0), an der eine nach der Löschfrist gelöschte Person stand. Enthält nichts, das auf die Person zurückführt; `id` ist aus Lerngruppe und Stelle gebildet. Die Stelle zählt in der Liste zum Ende des Schuljahres (Personen nach Nachname, Vorname, dazwischen die ausgegrauten Zeilen). Gelöscht mit der Lerngruppe.
+
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
 - `points`: Punkte `0`–`15` (Oberstufe; 15 = 1+, 0 = 6).
@@ -165,7 +168,7 @@ Häkchen einer Person (`person`) in einer Liste (`checklist`) mit dem Tag (`done
 ### Einstellungen
 
 #### `meta`
-Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`.
+Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`, `last_backup` (Tag der letzten abgelegten Sicherung), nach einer Wiederherstellung `restored_seq` und `restored_hlc` (Stand der Sicherung; gilt beim Koppeln als alt).
 
 #### `app_setting`
 Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten). `pseudonyms` = `on` schaltet das Modul „Pseudonyme für Korrekturen“ ein; `code_high:<Lerngruppe>` hält die höchste je vergebene Kürzelnummer, damit kein Kürzel neu vergeben wird. `continued:<alte Lerngruppe>` = Kennung der Lerngruppe, in der sie im neuen Schuljahr fortgeführt wurde. `selfdoc_teacher`, `selfdoc_school`, `selfdoc_place`, `device_owner:<Gerät>` (`privat`/`dienstlich`), `device_name:<Gerät>`: Angaben für die Selbstdokumentation.

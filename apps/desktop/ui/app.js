@@ -45,6 +45,13 @@ const el = (tag, attrs = {}, ...children) => {
 const minus = (s) => (s ?? "").replaceAll("-", "−");
 /// Laufende Nummer vor dem Namen in Kurslisten (alphabetische Reihenfolge der Liste)
 const nr = (i) => el("span", { class: "nr" }, `${i + 1}`);
+/// Stellen einer Liste: Index der Person oder null (gelöschte Person, ausgegraute Zeile).
+const mergeGaps = (members, gaps) => {
+  const set = new Set(gaps);
+  let next = 0;
+  return Array.from({ length: members + gaps.length }, (_, pos) =>
+    (next >= members || set.has(pos) ? null : next++));
+};
 const fmt2 = (v) => v.toFixed(2).replace(".", ",");
 const dateDe = (iso) => {
   if (!iso) return "";
@@ -54,6 +61,13 @@ const dateDe = (iso) => {
 const isoToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+/// Vorgabe für „gilt ab“: heute, vor Schuljahresbeginn (Einrichtung in den Ferien) der erste Schultag.
+const yearFrom = (yid) => {
+  const o = state.overview;
+  const sy = (o?.school_years ?? []).find((y) => y.id === (yid ?? o?.school_year_id));
+  const t = isoToday();
+  return sy && sy.start > t ? sy.start : t;
 };
 const showError = (target, e) => { $(target).textContent = e ? String(e) : ""; };
 let toastTimer = null;
@@ -73,8 +87,11 @@ async function boot() {
   } catch (e) {
     $("#start").classList.remove("hidden");
     showError("#startError", e);
+    // Ausweg statt Sackgasse; bei einer Datenbank aus einer neueren Fassung nur aktualisieren
+    if (!String(e).includes("aktualisieren")) $("#startFailed").classList.remove("hidden");
     return;
   }
+  $("#startFailed").classList.add("hidden");
   if (state.overview.school_year) {
     showMain();
     state.view = "today";
@@ -180,6 +197,18 @@ async function pickBackup() {
   $("#pwform").classList.remove("hidden");
   $("#pw").focus();
 }
+
+$("#startRetry").addEventListener("click", () => { showError("#startError", ""); boot(); });
+$("#startFresh").addEventListener("click", async () => {
+  if (!confirm("Mit leeren Daten neu beginnen? Die bisherige Datenbank wird nicht gelöscht, sondern im Datenordner zur Seite gelegt.")) return;
+  showError("#startError", "");
+  try {
+    apply(await invoke("start_fresh"));
+    $("#startFailed").classList.add("hidden");
+  } catch (e) {
+    showError("#startError", e);
+  }
+});
 
 $("#cancelPw").addEventListener("click", () => {
   state.picked = null;
@@ -298,8 +327,16 @@ function markNav() {
   $("#pointsSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", (x.dataset.grades === "1") === state.asGrades));
 }
 
-function selectCourse(c) {
-  if (state.course?.id !== c.id) state.tab = "book";
+async function selectCourse(c) {
+  // Neue Lerngruppe: im laufenden Halbjahr öffnen (ab dem 2. Halbjahr nicht mehr im ersten)
+  if (state.course?.id !== c.id) {
+    state.tab = "book";
+    state.part = 0;
+    const p = await call("periods", { course_id: c.id }).catch(() => null);
+    state.half = p?.half2_start && isoToday() >= p.half2_start ? 2 : 1;
+    $("#halfSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.half) === state.half));
+    $("#partSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.part) === 0));
+  }
   state.course = c;
   state.view = "course";
   state.lesson = null;
@@ -751,6 +788,9 @@ async function renderBook() {
   const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...allCols.map((c) => c.a.label),
     ...top.map((n) => `Σ ${n.label}`), "Vorschlag", "Note"]];
 
+  // Ausgegraute Zeilen gelöschter Personen an ihrer alten Stelle (wie `retention::merge_gaps`)
+  const slots = mergeGaps(b.rows.length, b.gaps ?? []);
+  const posOf = new Map(slots.flatMap((s, p) => (s === null ? [] : [[s, p]])));
   const rows = b.rows.map((r, i) => {
     const imp = r.impression_result;
     const cell = ({ a }) => {
@@ -784,7 +824,7 @@ async function renderBook() {
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop, r.set_grade ?? ""]);
     const tr = el("tr", {},
-      el("td", { class: "name" }, nr(i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`)),
+      el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null),
       hasImp && el("td", { class: "val", title: imp ? `${imp.count} Eindrücke` : "" }, imp ? gradeStack(big(imp.value), `${disp(imp.value)} · ${imp.count}×`) : "–",
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
@@ -811,12 +851,17 @@ async function renderBook() {
     });
     return tr;
   });
+  const span = rows[0]?.children.length ?? 1;
+  const body = slots.map((s, p) => (s !== null ? rows[s]
+    : el("tr", { class: "gap", title: "Daten nach der Löschfrist gelöscht" },
+      el("td", { class: "name" }, nr(p), el("span", { class: "muted" }, "gelöscht")),
+      span > 1 ? el("td", { colspan: span - 1 }) : null)));
 
   state.table = { name: `Notenliste ${state.course.label} ${state.half}. Hj`, rows: csv };
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
     el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
-    b.rows.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, rows))) : el("p", { class: "empty" }, "Keine Personen."));
+    slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Keine Personen."));
 }
 
 async function showExplanation(b, r) {
@@ -1043,6 +1088,14 @@ function lastSyncText(iso, now = new Date()) {
   return `zuletzt am ${t.toLocaleDateString("de-DE")} abgeglichen`;
 }
 
+/// Gekoppeltes Gerät seit über 60 Tagen still: vermutlich nicht mehr in Gebrauch.
+function staleText(iso, now = new Date()) {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime()) || now - t < 60 * 86400000) return "";
+  return "Seit über zwei Monaten kein Abgleich. Ist das Gerät nicht mehr in Gebrauch, hebe die Kopplung auf – sonst bewahrt NoKuS Löschmarken für dieses Gerät auf, und die Abgleichpakete wachsen.";
+}
+
 async function renderSync() {
   const o = state.overview;
   const pair = o.pairings.length > 0;
@@ -1069,7 +1122,8 @@ async function renderSync() {
       el("div", { class: "h" }, "Gekoppelte Geräte"),
       o.pairings.map((p) => el("div", { class: "row pairing" },
         el("span", {}, el("strong", {}, p.label), " ", el("span", { class: "badge done" }, `Prüfcode ${p.check_code}`),
-          el("span", { class: "muted small" }, ` · ${lastSyncText(p.last_sync)}`)),
+          el("span", { class: "muted small" }, ` · ${lastSyncText(p.last_sync)}`),
+          staleText(p.last_sync) ? el("div", { class: "neg small" }, staleText(p.last_sync)) : null),
         el("button", { class: "danger", onclick: async () => {
           if (!confirm(`Kopplung mit ${p.label} aufheben? Danach gleicht dieser PC nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.`)) return;
           apply(await invoke("unpair", { peer: p.peer }));

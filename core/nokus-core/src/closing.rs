@@ -343,7 +343,11 @@ impl Store {
                 items.push(item(r, ClosingKind::GradeMissing, detail, None));
             }
             // 2/3 Nachschreiben offen, Wert fehlt
-            for (a, _) in &due {
+            // Nur Leistungen aus der Zeit, in der die Person in der Lerngruppe war
+            for (a, dt) in &due {
+                if r.joined.is_some_and(|j| *dt < j) || r.left.is_some_and(|l| *dt > l) {
+                    continue;
+                }
                 match r.scores.get(&a.id) {
                     Some((_, ScoreStatus::MakeupPending)) => items.push(item(
                         r,
@@ -373,6 +377,16 @@ impl Store {
                         None,
                     ));
                 }
+            } else if book.nodes.iter().any(|n| {
+                n.kind == crate::grades::NodeKind::Impressions && n.weight > 0.0
+            }) {
+                // gar keine Eindrücke: der Vorschlag beruht dann nur auf den übrigen Bereichen
+                items.push(item(
+                    r,
+                    ClosingKind::FewImpressions,
+                    "keine Eindrücke – Vorschlag nur aus den übrigen Bereichen".into(),
+                    None,
+                ));
             }
             // prüfen: starke Abweichung vom Vorschlag
             if let (Some(set), Some(v)) = (&r.set_grade, r.evaluation.value) {

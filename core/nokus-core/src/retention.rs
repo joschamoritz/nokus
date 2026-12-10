@@ -15,6 +15,7 @@
 use rusqlite::params;
 use serde::Serialize;
 use time::{Date, Duration, Month};
+use uuid::Uuid;
 
 use crate::store::Store;
 use crate::CoreError;
@@ -256,6 +257,23 @@ fn pd(s: &str) -> Result<Date, CoreError> {
         .map_err(|_| CoreError::Data(format!("Datum „{s}“ unlesbar")))
 }
 
+/// Liste mit ausgegrauten Zeilen: je Stelle `Some(i)` (i-te Person der Liste) oder `None`
+/// (gelöschte Person). Stellen hinter dem Ende rücken ans Ende; so stimmt die Zahl immer.
+pub fn merge_gaps(members: usize, gaps: &[u32]) -> Vec<Option<usize>> {
+    let total = members + gaps.len();
+    let mut next = 0;
+    (0..total)
+        .map(|pos| {
+            if next >= members || gaps.contains(&(pos as u32)) {
+                None
+            } else {
+                next += 1;
+                Some(next - 1)
+            }
+        })
+        .collect()
+}
+
 impl Store {
     /// (Person, Ende des letzten Schuljahres) – None bei Personen ohne Mitgliedschaft.
     fn last_years(&self) -> Result<Vec<PersonLastYear>, CoreError> {
@@ -423,7 +441,61 @@ impl Store {
             .map(|(id, _, _)| id.clone())
             .collect();
 
+        // Ausgegraute Zeilen: Stellen der gelöschten Personen in den Listen ihrer Lerngruppen
+        // (Jahresliste: alle, die im Schuljahr Mitglied waren; siehe `year_members`)
+        let mut new_gaps: Vec<(Uuid, Vec<u32>)> = Vec::new();
+        if !due.is_empty() {
+            let affected: Vec<String> = {
+                let mut st = self
+                    .conn()
+                    .prepare("SELECT DISTINCT course FROM membership")?;
+                let v = st
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                v
+            };
+            for course in affected {
+                let course =
+                    Uuid::parse_str(&course).map_err(|e| CoreError::Data(e.to_string()))?;
+                let members = self.year_members(course)?;
+                if !members
+                    .iter()
+                    .any(|m| due.contains(&m.person_id.to_string()))
+                {
+                    continue;
+                }
+                let gaps = self.member_gaps(course)?;
+                let positions: Vec<u32> = merge_gaps(members.len(), &gaps)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, slot)| match slot {
+                        None => true,
+                        Some(i) => due.contains(&members[*i].person_id.to_string()),
+                    })
+                    .map(|(pos, _)| pos as u32)
+                    .collect();
+                new_gaps.push((course, positions));
+            }
+        }
+
         let tx = self.conn_mut().transaction()?;
+        for (course, positions) in &new_gaps {
+            let keep: Vec<String> = positions.iter().map(|p| p.to_string()).collect();
+            tx.execute(
+                &format!(
+                    "DELETE FROM member_gap WHERE course = ?1 AND position NOT IN ({})",
+                    keep.join(",")
+                ),
+                [course.to_string()],
+            )?;
+            for p in positions {
+                let id = crate::syncmeta::stable_id(&format!("member_gap|{course}|{p}"));
+                tx.execute(
+                    "INSERT OR IGNORE INTO member_gap(id, course, position) VALUES (?1, ?2, ?3)",
+                    params![id.to_string(), course.to_string(), p],
+                )?;
+            }
+        }
         tx.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS del_p (id TEXT PRIMARY KEY);
              CREATE TEMP TABLE IF NOT EXISTS del_c (id TEXT PRIMARY KEY);
@@ -497,6 +569,7 @@ impl Store {
              DELETE FROM feedback_given WHERE course IN (SELECT id FROM del_c);
              DELETE FROM closing_mark WHERE course IN (SELECT id FROM del_c);
              DELETE FROM period WHERE course IN (SELECT id FROM del_c);
+             DELETE FROM member_gap WHERE course IN (SELECT id FROM del_c);
              DELETE FROM ops WHERE entity_id IN (SELECT id FROM del_c);
              DELETE FROM course WHERE id IN (SELECT id FROM del_c);",
         )?;
@@ -534,6 +607,52 @@ impl Store {
         tx.execute_batch("DELETE FROM del_p; DELETE FROM del_c; DELETE FROM del_y;")?;
         tx.commit()?;
         Ok(report)
+    }
+
+    /// Jahresliste einer Lerngruppe: alle, die im Schuljahr irgendwann Mitglied waren.
+    /// Auf sie beziehen sich die Stellen der ausgegrauten Zeilen.
+    pub fn year_members(&self, course: Uuid) -> Result<Vec<crate::setup::Member>, CoreError> {
+        let (start, end): (String, String) = self.conn().query_row(
+            "SELECT sy.start, sy.end FROM course c JOIN school_year sy ON sy.id = c.school_year
+              WHERE c.id = ?1",
+            [course.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        self.members_between(course, pd(&start)?, pd(&end)?)
+    }
+
+    /// Ausgegraute Zeilen für eine Teilliste (z. B. die Mitglieder eines Halbjahres): Stellen
+    /// relativ zu `shown`, so dass Personen und Lücken in der Reihenfolge der Jahresliste stehen.
+    pub fn gaps_for(&self, course: Uuid, shown: &[Uuid]) -> Result<Vec<u32>, CoreError> {
+        let gaps = self.member_gaps(course)?;
+        if gaps.is_empty() {
+            return Ok(gaps);
+        }
+        let full = self.year_members(course)?;
+        let mut pos = 0u32;
+        let mut out = Vec::new();
+        for slot in merge_gaps(full.len(), &gaps) {
+            match slot {
+                None => {
+                    out.push(pos);
+                    pos += 1;
+                }
+                Some(i) if shown.contains(&full[i].person_id) => pos += 1,
+                Some(_) => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Stellen gelöschter Personen in der Jahresliste einer Lerngruppe (aufsteigend, ab 0).
+    pub fn member_gaps(&self, course: Uuid) -> Result<Vec<u32>, CoreError> {
+        let mut st = self
+            .conn()
+            .prepare("SELECT position FROM member_gap WHERE course = ?1 ORDER BY position")?;
+        let v = st
+            .query_map([course.to_string()], |r| r.get::<_, u32>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(v)
     }
 
     /// Löschprotokoll (ohne Personendaten), neueste zuerst.
@@ -895,6 +1014,64 @@ mod tests {
         assert_eq!((r.persons, r.courses, r.school_years), (100, 5, 1));
         assert_eq!(n(&s, "person"), 1);
         assert_eq!(s.courses(y.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn liste_behaelt_ausgegraute_zeilen() {
+        assert_eq!(merge_gaps(2, &[1]), vec![Some(0), None, Some(1)]);
+        assert_eq!(merge_gaps(1, &[0, 7]), vec![None, Some(0), None]);
+        assert_eq!(merge_gaps(0, &[]), Vec::<Option<usize>>::new());
+
+        let (dir, mut a) = demo();
+        let mut b = Store::open(&dir.path().join("b.db"), &[7; 32]).unwrap();
+        let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
+        b.apply_changes(&a.export_changes(&idb).unwrap()).unwrap();
+        a.apply_changes(&b.export_changes(&ida).unwrap()).unwrap();
+        let y = a
+            .create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        let c = a.create_course(y.id, "11a Deutsch", "", "", "").unwrap();
+        let old_year = a.school_years().unwrap()[0].clone();
+        let old_course = a.courses(old_year.id).unwrap()[0].id;
+        let before = a.members(old_course, old_year.end).unwrap();
+        let keep = before[3].person_id;
+        a.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, '2027-08-15', 'test')",
+                params![uuid::Uuid::now_v7().to_string(), keep.to_string(), c.id.to_string()],
+            )
+            .unwrap();
+        a.delete_due_data(date!(2028 - 12 - 31)).unwrap();
+        // Die alte Liste bleibt gleich lang, die bleibende Person an ihrer Stelle
+        let after = a.members(old_course, old_year.end).unwrap();
+        let gaps = a.member_gaps(old_course).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(gaps.len(), before.len() - 1);
+        let slots = merge_gaps(after.len(), &gaps);
+        assert_eq!(slots[3], Some(0));
+        assert_eq!(
+            slots.iter().filter(|s| s.is_none()).count(),
+            before.len() - 1
+        );
+        // Gelöschte Lerngruppen hinterlassen keine Zeilen
+        let left: i64 = a
+            .conn()
+            .query_row("SELECT count(DISTINCT course) FROM member_gap", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 1);
+        // Das andere Gerät sieht dieselben Zeilen
+        b.apply_changes(&a.export_changes(&idb).unwrap()).unwrap();
+        assert_eq!(b.member_gaps(old_course).unwrap(), gaps);
+        // Zweites Löschen (später, auch die letzte Person) ändert die Stellen nicht doppelt
+        a.delete_due_data(date!(2028 - 12 - 31)).unwrap();
+        assert_eq!(a.member_gaps(old_course).unwrap(), gaps);
     }
 
     #[test]

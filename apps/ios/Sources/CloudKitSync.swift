@@ -48,16 +48,22 @@ enum CloudKitSync {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var shared: CloudMirror?
+    /// Gerätekennung, für die `shared` angelegt wurde
+    nonisolated(unsafe) private static var sharedFor: String?
 
-    /// Spiegel für dieses Gerät (einmal angelegt, dann wiederverwendet)
+    /// Spiegel für dieses Gerät (einmal angelegt, dann wiederverwendet). Nach einer Wiederherstellung
+    /// hat das Gerät eine neue Kennung: dann den alten Spiegel stilllegen und neu anlegen.
     static func mirror(store: NokusStore) throws -> CloudMirror {
         lock.lock()
         defer { lock.unlock() }
-        if let m = shared { return m }
+        let me = try store.deviceId()
+        if let m = shared, sharedFor == me { return m }
+        shared?.retire()
+        shared = nil
         guard let id = containerID else { throw CloudKitUnavailable() }
-        let m = try CloudMirror(containerID: id, base: try baseDir(), dir: try mirrorDir(),
-                                me: try store.deviceId())
+        let m = try CloudMirror(containerID: id, base: try baseDir(), dir: try mirrorDir(), me: me)
         shared = m
+        sharedFor = me
         return m
     }
 

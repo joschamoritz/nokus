@@ -56,6 +56,8 @@ pub const SYNC_TABLES: &[(&str, &[&str])] = &[
     // ab Migration 21
     ("checklist", &["id"]),
     ("check_mark", &["checklist", "person"]),
+    // ab Migration 24
+    ("member_gap", &["id"]),
 ];
 
 /// So viele Tabellen gab es bei Migration 11; spätere bringen ihre Trigger selbst mit.
@@ -68,6 +70,8 @@ const V17_TABLES: usize = V15_TABLES + 1;
 const V18_TABLES: usize = V17_TABLES + 1;
 /// Tabellen bis Migration 19 (person_note).
 const V19_TABLES: usize = V18_TABLES + 1;
+/// Tabellen bis Migration 21 (checklist, check_mark); Migration 23 stellt genau diese um.
+const V21_TABLES: usize = V19_TABLES + 2;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -243,7 +247,7 @@ pub fn migration_21_sql() -> String {
          );
 ",
     );
-    for (t, cols) in &SYNC_TABLES[V19_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V19_TABLES..V21_TABLES] {
         sql.push_str(&triggers_v11_sql(t, cols));
     }
     sql
@@ -319,13 +323,32 @@ pub fn migration_23_sql() -> String {
             UPDATE tombstone SET lseq = (SELECT n FROM sync_counter) WHERE rowid = NEW.rowid;
          END;\n",
     );
-    for (t, cols) in SYNC_TABLES {
+    for (t, cols) in &SYNC_TABLES[..V21_TABLES] {
         // alte Trigger zuerst weg, sonst schreibt das Setzen der Nummer neue Versionen
         sql.push_str(&format!(
             "DROP TRIGGER sync_{t}_ins; DROP TRIGGER sync_{t}_upd; DROP TRIGGER sync_{t}_del;
              ALTER TABLE {t} ADD COLUMN lseq INTEGER NOT NULL DEFAULT 0;
              UPDATE {t} SET lseq = 1;\n"
         ));
+        sql.push_str(&triggers_sql(t, cols));
+    }
+    sql
+}
+
+/// Migration 24: ausgegraute Zeilen in alten Listen. Nach dem Löschen einer Person bleibt an ihrer
+/// Stelle in der Liste einer Lerngruppe eine leere Zeile – nur Lerngruppe und Stelle, nichts,
+/// das auf die Person zurückführt. Kennung aus Lerngruppe und Stelle, damit zwei Geräte, die
+/// beide löschen, dieselben Zeilen erzeugen.
+pub fn migration_24_sql() -> String {
+    let mut sql = String::from(
+        "CREATE TABLE member_gap (
+            id TEXT PRIMARY KEY, course TEXT NOT NULL, position INTEGER NOT NULL,
+            hlc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '',
+            lseq INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX member_gap_course ON member_gap(course);\n",
+    );
+    for (t, cols) in &SYNC_TABLES[V21_TABLES..] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql

@@ -48,6 +48,15 @@ pub struct Package {
     pub upto_seq: i64,
     /// Bis zu dieser Änderungsnummer des Empfängers hat der Absender alles übernommen.
     pub ack_seq: i64,
+    /// Das Paket enthält die Änderungen des Absenders ab dieser Nummer (was er als bestätigt
+    /// ansieht). Liegt sie über dem, was der Empfänger schon hat (z. B. nach dem Zurückholen
+    /// eines älteren Stands), fehlt dazwischen etwas: Der Empfänger bestätigt dann nicht weiter.
+    #[serde(default)]
+    pub base_seq: i64,
+    /// Der Absender wurde aus einer Sicherung wiederhergestellt: Zeilen bis zu dieser HLC sind
+    /// Stand der Sicherung, keine neuen Änderungen (leer = nicht wiederhergestellt).
+    #[serde(default)]
+    pub old_hlc: String,
     pub rows: Vec<RowChange>,
     pub tombstones: Vec<Tombstone>,
 }
@@ -414,6 +423,20 @@ fn merge_timetables(conn: &Connection, rep: &mut ApplyReport) -> Result<(), Core
     Ok(())
 }
 
+/// Gibt es zu dieser Stunde Einträge (Anwesenheit, Eindrücke, Markierungen, Merker, Thema)?
+fn lesson_in_use(conn: &Connection, id: &str) -> Result<bool, CoreError> {
+    let n: i64 = conn.query_row(
+        "SELECT (SELECT count(*) FROM attendance WHERE lesson = ?1)
+              + (SELECT count(*) FROM impression WHERE lesson = ?1)
+              + (SELECT count(*) FROM quick_mark WHERE lesson = ?1)
+              + (SELECT count(*) FROM lesson_mark WHERE lesson = ?1)
+              + (SELECT count(*) FROM lesson WHERE id = ?1 AND topic <> '')",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
 /// Einträge, deren übergeordneter Eintrag fehlt, entfernen (z. B. Stunde einer Lerngruppe, die
 /// auf dem anderen Gerät gelöscht wurde). Jede Entfernung wird als Hinweis vermerkt.
 fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreError> {
@@ -444,7 +467,24 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
                 )
                 .optional()?;
             let Some(pk) = pk else { continue };
+            let had_tomb: bool = conn
+                .query_row(
+                    "SELECT 1 FROM tombstone WHERE tbl = ?1 AND pk = ?2",
+                    params![table, pk],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
             conn.execute(&format!("DELETE FROM {table} WHERE rowid = ?1"), [rowid])?;
+            // Nur hier aufräumen, keine Löschmarke weitergeben: Jedes Gerät räumt selbst auf,
+            // sobald die übergeordnete Löschung bei ihm ankommt. Sonst löschte die Marke den
+            // Eintrag auch dort, wo die übergeordnete Stunde erhalten bleibt.
+            if !had_tomb {
+                conn.execute(
+                    "DELETE FROM tombstone WHERE tbl = ?1 AND pk = ?2",
+                    params![table, pk],
+                )?;
+            }
             note(
                 conn,
                 ConflictKind::Orphan,
@@ -466,6 +506,19 @@ fn remove_orphans(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreEr
 
 fn syncmeta_pk(keys: &[&str]) -> String {
     format!("json_array({})", keys.join(", "))
+}
+
+/// Stand der eingespielten Sicherung (Änderungsnummer, HLC); (0, "") ohne Wiederherstellung.
+fn restore_marks(conn: &Connection) -> Result<(i64, String), CoreError> {
+    let get = |k: &str| -> Result<Option<String>, CoreError> {
+        Ok(conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
+            .optional()?)
+    };
+    Ok((
+        get("restored_seq")?.and_then(|v| v.parse().ok()).unwrap_or(0),
+        get("restored_hlc")?.unwrap_or_default(),
+    ))
 }
 
 /// (bestätigte eigene Nummer, übernommene Nummer des Partners)
@@ -558,6 +611,8 @@ impl Store {
             upto,
             upto_seq,
             ack_seq: received,
+            base_seq: sent,
+            old_hlc: restore_marks(conn)?.1,
             rows,
             tombstones,
         })
@@ -653,8 +708,14 @@ impl Store {
             ));
         }
         if pkg.schema != SCHEMA_VERSION {
+            // Klar sagen, welches Gerät die ältere Fassung hat; bis dahin bleibt alles erhalten
+            let which = if pkg.schema > SCHEMA_VERSION {
+                "Dieses Gerät hat eine ältere Fassung von NoKuS als das andere. Bitte NoKuS hier aktualisieren"
+            } else {
+                "Das andere Gerät hat eine ältere Fassung von NoKuS. Bitte NoKuS dort aktualisieren"
+            };
             return Err(CoreError::Data(format!(
-                "Das andere Gerät hat Datenstand {}, dieses Gerät {}. Bitte NoKuS auf beiden Geräten aktualisieren.",
+                "Abgleich angehalten: {which} (Datenstand dort {}, hier {}). Bis dahin bleiben alle Einträge auf beiden Geräten erhalten und werden danach abgeglichen.",
                 pkg.schema, SCHEMA_VERSION
             )));
         }
@@ -687,7 +748,12 @@ impl Store {
             "INSERT OR IGNORE INTO sync_peer(device) VALUES (?1)",
             [&pkg.from],
         )?;
-        let (sent_before, _) = peer_marks(&tx, &pkg.from)?;
+        let (sent_raw_before, _) = peer_marks(&tx, &pkg.from)?;
+        // Aus einer Sicherung wiederhergestellt: Was aus der Sicherung stammt, ist kein Stand,
+        // den dieses Gerät gerade geändert hat. Sonst würde es Löschungen des Partners abweisen
+        // und Noten als Konflikte melden.
+        let (base_seq, _) = restore_marks(&tx)?;
+        let sent_before = sent_raw_before.max(base_seq);
         // Der Partner kennt schon höhere eigene Nummern (z. B. nach dem Zurückholen des Stands
         // vor dem Abgleich): Zähler nachziehen, sonst gälten neue Änderungen als bestätigt.
         tx.execute("UPDATE sync_counter SET n = max(n, ?1)", [pkg.ack_seq])?;
@@ -697,9 +763,12 @@ impl Store {
             params![pkg.from, pkg.ack_seq],
         )?;
         let (sent, received) = peer_marks(&tx, &pkg.from)?;
+        let sent = sent.max(base_seq);
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
 
         for rc in &pkg.rows {
+            // Alte Kopie aus einer beim Absender eingespielten Sicherung (keine neue Änderung)
+            let stale = !pkg.old_hlc.is_empty() && rc.hlc <= pkg.old_hlc;
             let keys = key_cols(&rc.table)?;
             if !cache.contains_key(&rc.table) {
                 cache.insert(rc.table.clone(), columns(&tx, &rc.table)?);
@@ -722,6 +791,11 @@ impl Store {
                             |r| Ok((r.get(0)?, r.get(1)?)),
                         )
                         .optional()?;
+                    // Hier gelöscht, dort nur noch der Stand der Sicherung: Die Löschung gilt
+                    if stale && tomb.is_some() {
+                        rep.older += 1;
+                        continue;
+                    }
                     match insert_row(&tx, rc) {
                         Ok(_) => {
                             rep.rows += 1;
@@ -782,7 +856,7 @@ impl Store {
                     }
                     // gleichzeitig: hier geändert, ohne dass der Partner es bestätigt hat, und dort
                     // geändert, ohne dass es hier schon angekommen war – unabhängig davon, wer zuerst war
-                    let concurrent = lseq > sent && rc.seq > received;
+                    let concurrent = lseq > sent && rc.seq > received && !stale;
                     if !same && concurrent && GRADE_TABLES.contains(&rc.table.as_str()) {
                         note(
                             &tx,
@@ -849,7 +923,29 @@ impl Store {
             let cols = &cache[&tb.table];
             match read_row(&tx, &tb.table, cols, keys, &pkv)? {
                 Some((local, lhlc, lseq)) => {
-                    if lseq > sent {
+                    // Eine Stunde, zu der es hier Einträge gibt (Fehlen, Eindrücke, Thema …), nie
+                    // löschen: Das andere Gerät kannte sie nicht (z. B. offline erfasst, dort ein
+                    // freier Tag eingetragen). Die Stunde bekommt eine neue Version und geht so
+                    // mit dem nächsten Abgleich samt Einträgen zurück.
+                    let lesson_id = (tb.table == "lesson")
+                        .then(|| pkv.first().and_then(|v| v.as_str()).map(str::to_string))
+                        .flatten();
+                    let in_use = match &lesson_id {
+                        Some(id) => lesson_in_use(&tx, id)?,
+                        None => false,
+                    };
+                    if let (true, Some(id)) = (in_use, &lesson_id) {
+                        // Stunde und Einträge neu versionieren: Sie gehen dann vollständig zurück,
+                        // auch Einträge, die das andere Gerät schon als verwaist entfernt hat
+                        tx.execute("UPDATE lesson SET hlc = hlc WHERE id = ?1", [id])?;
+                        for t in ["attendance", "impression", "quick_mark", "lesson_mark"] {
+                            tx.execute(
+                                &format!("UPDATE {t} SET hlc = hlc WHERE lesson = ?1"),
+                                [id],
+                            )?;
+                        }
+                    }
+                    if lseq > sent || in_use {
                         // Hier seit dem letzten Abgleich geändert: Die Änderung gewinnt.
                         note(
                             &tx,
@@ -888,10 +984,22 @@ impl Store {
 
         remove_orphans(&tx, &mut rep)?;
         merge_timetables(&tx, &mut rep)?;
+        // Lücke (Paket beginnt nach dem, was hier angekommen ist): nicht weiter bestätigen, dann
+        // schickt der Absender ab der alten Bestätigung nach
+        let upto = if pkg.base_seq > received { received } else { pkg.upto_seq };
         tx.execute(
             "UPDATE sync_peer SET recv_seq = max(recv_seq, ?2), last_sync = ?3 WHERE device = ?1",
-            params![pkg.from, pkg.upto_seq, now()],
+            params![pkg.from, upto, now()],
         )?;
+        // Bestätigung ging zurück: Der Partner hat einen älteren Stand zurückgeholt (Stand vor dem
+        // Abgleich, Sicherung). Ab seiner Bestätigung neu schicken, sonst fehlte ihm dauerhaft,
+        // was er verworfen hat. Doppelt Geschicktes schadet nicht (gleiche HLC wird übersprungen).
+        if pkg.ack_seq < sent_raw_before {
+            tx.execute(
+                "UPDATE sync_peer SET sent_seq = ?2 WHERE device = ?1",
+                params![pkg.from, pkg.ack_seq],
+            )?;
+        }
         tx.commit()?;
         Ok(rep)
     }
@@ -1226,6 +1334,34 @@ mod tests {
         s.sync_conflicts().unwrap().iter().map(|c| c.kind).collect()
     }
 
+    /// iPad erfasst offline Fehlen, der PC löscht dieselbe Stunde (z. B. freier Tag eingetragen):
+    /// Die Stunde bleibt mit den Einträgen auf beiden Geräten erhalten.
+    #[test]
+    fn geloeschte_stunde_mit_eintraegen_dort_bleibt() {
+        let mut p = with_demo();
+        let l = one(
+            &p.a,
+            "SELECT id FROM lesson WHERE date > '2026-12-01' AND id NOT IN
+               (SELECT lesson FROM attendance UNION SELECT lesson FROM impression)
+             ORDER BY date LIMIT 1",
+        );
+        let lid = uuid::Uuid::parse_str(&l).unwrap();
+        let person = p.a.roster(lid).unwrap().entries[0].person_id;
+        p.a.cycle_attendance(lid, person, 0).unwrap();
+        p.b.conn()
+            .execute("DELETE FROM lesson WHERE id = ?1", [&l])
+            .unwrap();
+        sync(&mut p);
+        for s in [&p.a, &p.b] {
+            assert_eq!(count(s, &format!("SELECT count(*) FROM lesson WHERE id = '{l}'")), 1);
+            assert_eq!(
+                count(s, &format!("SELECT count(*) FROM attendance WHERE lesson = '{l}'")),
+                1
+            );
+        }
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+    }
+
     #[test]
     fn leeres_geraet_bekommt_alles() {
         let mut p = pair();
@@ -1326,6 +1462,67 @@ mod tests {
         .unwrap();
         sync(&mut p);
         assert_eq!(count(&p.a, "SELECT count(*) FROM school_year"), 2);
+    }
+
+    #[test]
+    fn alte_sicherung_einspielen_und_neu_koppeln() {
+        let mut p = pair();
+        p.a.create_school_year("2026/27", date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NW")
+            .unwrap();
+        let y = p.a.school_years().unwrap().remove(0);
+        let c = p.a.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap().id;
+        p.a.create_course(y.id, "8a Geschichte", "GE", "8", "").unwrap();
+        sync(&mut p);
+        // Sicherung am PC, danach löscht das iPad eine Lerngruppe
+        let bak = p._dir.path().join("sicherung.nokus");
+        p.b.export_backup(&bak, "geheim-123").unwrap();
+        p.a.delete_course(c).unwrap();
+        sync(&mut p);
+        // PC wird aus der alten Sicherung wiederhergestellt: neues Gerät, neu gekoppelt
+        let db = p._dir.path().join("pc.db");
+        let b = std::mem::replace(&mut p.b, Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap());
+        drop(b);
+        crate::backup::restore_backup(&bak, "geheim-123", &db, &[2u8; 32]).unwrap();
+        p.b = Store::open(&db, &[2u8; 32]).unwrap();
+        p.idb = p.b.device_id().unwrap();
+        assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 2);
+        sync(&mut p);
+        // Die Löschung gilt auf beiden Geräten, niemand muss etwas entscheiden
+        assert_eq!(count(&p.a, "SELECT count(*) FROM course"), 1);
+        assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 1);
+        assert_eq!(count(&p.a, "SELECT count(*) FROM sync_conflict"), 0);
+        assert_eq!(count(&p.b, "SELECT count(*) FROM sync_conflict"), 0);
+        // Danach geht es normal weiter: neue Lerngruppe am PC kommt am iPad an
+        p.b.create_course(y.id, "Q1 Deutsch", "D", "Q1", "").unwrap();
+        sync(&mut p);
+        assert_eq!(count(&p.a, "SELECT count(*) FROM course"), 2);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+    }
+
+    #[test]
+    fn nach_dem_zurueckholen_kommt_alles_wieder() {
+        let mut p = pair();
+        p.a.create_school_year("2026/27", date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NW")
+            .unwrap();
+        sync(&mut p);
+        // PC sichert seinen Stand, übernimmt dann eine Änderung des iPads und bestätigt sie
+        let snap = p._dir.path().join("vor-abgleich.db");
+        p.b.snapshot_to(&snap).unwrap();
+        let y = p.a.school_years().unwrap().remove(0);
+        p.a.create_course(y.id, "9b Deutsch", "D", "9", "").unwrap();
+        sync(&mut p);
+        assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 1);
+        // Zurückholen: Die Lerngruppe ist am PC wieder weg
+        let db = p._dir.path().join("pc.db");
+        let b = std::mem::replace(&mut p.b, Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap());
+        drop(b);
+        crate::folder::restore_snapshot(&db, &snap, &[2u8; 32]).unwrap();
+        p.b = Store::open(&db, &[2u8; 32]).unwrap();
+        assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 0);
+        // Abgleich wieder an: Das iPad schickt nach, was der PC verworfen hat
+        sync(&mut p);
+        assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 1);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
     }
 
     #[test]

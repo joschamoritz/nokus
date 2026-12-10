@@ -221,6 +221,8 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE assessment ADD COLUMN color INTEGER NOT NULL DEFAULT -1;",
     // 23: Abgleich mit mehr als zwei Geräten – lokale Änderungsnummer (SQL aus syncmeta.rs)
     "-- sync23",
+    // 24: ausgegraute Zeilen gelöschter Personen in alten Listen (SQL aus syncmeta.rs)
+    "-- sync24",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -274,6 +276,8 @@ impl Store {
         let device = store.device_id()?;
         syncmeta::register(&store.conn, device, store.clock.clone())?;
         store.migrate()?;
+        // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
+        store.purge_trash()?;
         if let Some(h) = syncmeta::max_hlc(&store.conn)? {
             if let Ok(mut c) = store.clock.lock() {
                 c.observe(&h);
@@ -322,6 +326,8 @@ impl Store {
                 tx.execute_batch(&syncmeta::migration_21_sql())?;
             } else if *sql == "-- sync23" {
                 tx.execute_batch(&syncmeta::migration_23_sql())?;
+            } else if *sql == "-- sync24" {
+                tx.execute_batch(&syncmeta::migration_24_sql())?;
             } else {
                 tx.execute_batch(sql)?;
             }

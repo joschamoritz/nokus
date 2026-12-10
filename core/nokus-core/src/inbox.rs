@@ -335,7 +335,7 @@ impl Store {
         let sql = format!(
             "SELECT l.id, l.course, c.label, l.date, l.start, l.end, l.periods
              FROM lesson l JOIN course c ON c.id = l.course
-             WHERE c.school_year = ?1 AND l.date >= ?2 AND l.date < ?3 AND l.status <> 'cancelled'
+             WHERE c.school_year = ?1 AND l.date >= ?2 AND l.date < ?3 AND l.status NOT IN ('cancelled', 'moved')
              {extra}
              ORDER BY l.date, l.start, c.label"
         );

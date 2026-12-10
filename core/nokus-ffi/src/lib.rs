@@ -547,6 +547,30 @@ impl NokusStore {
             .map(Into::into))
     }
 
+    /// Vorschlag für das erste Schuljahr bei der Einrichtung: das laufende (ab Juli das kommende),
+    /// erster und letzter Schultag aus den hinterlegten Sommerferien des Landes.
+    pub fn first_school_year_suggestion(
+        &self,
+        land: String,
+        today: String,
+    ) -> Result<NextSchoolYear, NokusError> {
+        let t = date(&today)?;
+        let y = if t.month() as u8 >= 7 { t.year() } else { t.year() - 1 };
+        let (first, last) = laender::school_days(&land, y);
+        let day = |y: i32, m: time::Month, d: u8| {
+            time::Date::from_calendar_date(y, m, d).expect("gültiges Datum")
+        };
+        let start = first.unwrap_or_else(|| day(y, time::Month::August, 1));
+        let end = last.unwrap_or_else(|| day(y + 1, time::Month::July, 31));
+        Ok(NextSchoolYear {
+            label: format!("{y}/{:02}", (y + 1) % 100),
+            start: start.to_string(),
+            end: end.to_string(),
+            second_half_start: day(y + 1, time::Month::February, 1).to_string(),
+            land: laender::code(&land),
+        })
+    }
+
     /// Vorschlag für das Schuljahr nach `school_year_id` (Bezeichnung, Beginn, Ende, 2. Halbjahr).
     pub fn next_school_year_suggestion(
         &self,
@@ -576,9 +600,52 @@ impl NokusStore {
         if e <= s {
             return Err(invalid("Das Schuljahresende liegt vor dem Beginn."));
         }
+        // vor dem Anlegen prüfen: sonst stünde das Jahr ohne Halbjahre da, und ein zweiter
+        // Versuch scheiterte am schon vorhandenen Namen
+        if h <= s || h > e {
+            return Err(invalid("Das 2. Halbjahr muss im Schuljahr beginnen."));
+        }
         let mut store = self.lock()?;
+        let label = label.trim().to_string();
+        if label.is_empty() {
+            return Err(invalid("Bitte einen Namen für das Schuljahr angeben."));
+        }
+        if let Some(old) = store.school_years()?.into_iter().find(|y| y.label == label) {
+            // Rest eines früher abgebrochenen Anlegens (Jahr ohne Halbjahre): zu Ende führen
+            if store.second_half_start(old.id)?.is_none() {
+                let y = store.update_school_year(old.id, &label, s, e, Some(h))?;
+                return Ok(y.into());
+            }
+            return Err(invalid(format!("Ein Schuljahr „{label}“ gibt es schon.")));
+        }
         let y = store.create_school_year(&label, s, e, &land)?;
         store.set_half_years(&y, h)?;
+        Ok(y.into())
+    }
+
+    /// Beginn des 2. Halbjahres eines Schuljahres (zum Vorbelegen beim Korrigieren).
+    pub fn second_half_start(&self, school_year_id: String) -> Result<Option<String>, NokusError> {
+        Ok(self
+            .lock()?
+            .second_half_start(id(&school_year_id)?)?
+            .map(|d| d.to_string()))
+    }
+
+    /// Schuljahr korrigieren: Name, erster und letzter Schultag, Beginn des 2. Halbjahres.
+    /// Die Stunden werden danach abgeglichen; Ferien und Feiertage lädt man bei geändertem
+    /// Zeitraum unter „Ferien und freie Tage“ neu.
+    pub fn update_school_year(
+        &self,
+        school_year_id: String,
+        label: String,
+        start: String,
+        end: String,
+        second_half_start: String,
+    ) -> Result<SchoolYearInfo, NokusError> {
+        let (s, e, h) = (date(&start)?, date(&end)?, date(&second_half_start)?);
+        let mut store = self.lock()?;
+        let y = store.update_school_year(id(&school_year_id)?, &label, s, e, Some(h))?;
+        store.apply_schedule(&y, y.start)?;
         Ok(y.into())
     }
 
@@ -1163,6 +1230,55 @@ impl NokusStore {
     pub fn set_lesson_room(&self, lesson_id: String, room: String) -> Result<(), NokusError> {
         Ok(self.lock()?.set_lesson_room(id(&lesson_id)?, &room)?)
     }
+
+    /// Zusatz- oder Nachholstunde anlegen; gibt die Kennung zurück.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_lesson(
+        &self,
+        course_id: String,
+        day: String,
+        start: String,
+        end: String,
+        periods: Vec<u32>,
+        room: String,
+        note: Option<String>,
+    ) -> Result<String, NokusError> {
+        let periods = periods
+            .iter()
+            .map(|p| u8::try_from(*p).map_err(|_| invalid("Ungültige Stundennummer.")))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .lock()?
+            .add_lesson(
+                id(&course_id)?,
+                date(&day)?,
+                time_of(&start)?,
+                time_of(&end)?,
+                &periods,
+                &room,
+                note.as_deref(),
+            )?
+            .to_string())
+    }
+
+    /// Stunde mit ihren Einträgen auf einen anderen Termin verlegen; gibt die neue Stunde zurück.
+    pub fn move_lesson(
+        &self,
+        lesson_id: String,
+        day: String,
+        start: String,
+        end: String,
+    ) -> Result<String, NokusError> {
+        Ok(self
+            .lock()?
+            .move_lesson(id(&lesson_id)?, date(&day)?, time_of(&start)?, time_of(&end)?)?
+            .to_string())
+    }
+
+    /// Zusatzstunde ohne Einträge löschen.
+    pub fn delete_lesson(&self, lesson_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_lesson(id(&lesson_id)?)?)
+    }
 }
 
 /// Eine Abweichung zwischen gespeicherten Stunden und WebUntis.
@@ -1334,6 +1450,9 @@ pub struct GradeRowInfo {
     pub part_grades: Vec<PartGradeInfo>,
     /// Quartalsrückmeldung gegeben am (Oberstufe)
     pub feedback_given: Option<String>,
+    /// Im Halbjahr ausgetreten (letzter Tag): bleibt bis zum Notenschluss in der Liste
+    #[serde(default)]
+    pub left: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -1359,6 +1478,8 @@ pub struct GradeBookInfo {
     pub nodes: Vec<GradeNodeInfo>,
     pub assessments: Vec<AssessmentInfo>,
     pub rows: Vec<GradeRowInfo>,
+    /// Stellen gelöschter Personen (ausgegraute Zeilen), aufsteigend ab 0
+    pub gaps: Vec<u32>,
 }
 
 fn grade_display(v: f64, scale: grades::Scale) -> String {
@@ -1462,6 +1583,7 @@ impl NokusStore {
                     shown_color: color_of(&b.colors.columns, a.id),
                 })
                 .collect(),
+            gaps: b.gaps.clone(),
             rows: b
                 .rows
                 .into_iter()
@@ -1513,6 +1635,7 @@ impl NokusStore {
                     proposal_alternative: r.proposal.as_ref().and_then(|p| p.alternative.clone()),
                     uncertain: r.evaluation.uncertain,
                     explanation: r.evaluation.explanation,
+                    left: r.left.map(|d| d.to_string()),
                     set_grade: r.set_grade,
                     feedback_given: feedback.get(&r.person_id).map(|d| d.to_string()),
                     part_grades: parts
@@ -1830,6 +1953,33 @@ impl NokusStore {
             }],
             date(&valid_from)?,
         )?)
+    }
+
+    /// Ersten Tag in der Lerngruppe korrigieren.
+    pub fn start_membership(
+        &self,
+        course_id: String,
+        person_id: String,
+        first_day: String,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .start_membership(id(&course_id)?, id(&person_id)?, date(&first_day)?)?)
+    }
+
+    /// Lerngruppe umbenennen.
+    pub fn rename_course(&self, course_id: String, label: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.rename_course(id(&course_id)?, &label)?)
+    }
+
+    /// Einträge einer Lerngruppe (0 = sie kann gelöscht werden).
+    pub fn course_entry_count(&self, course_id: String) -> Result<i64, NokusError> {
+        Ok(self.lock()?.course_entry_count(id(&course_id)?)?)
+    }
+
+    /// Leere Lerngruppe löschen (sonst Fehler).
+    pub fn delete_course(&self, course_id: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.delete_course(id(&course_id)?)?)
     }
 
     /// Austragen ab einem Tag (`last_day` = letzter Tag); leer trägt wieder ein.
@@ -3227,6 +3377,16 @@ impl NokusStore {
         Ok(self
             .lock()?
             .export_backup(&PathBuf::from(path), &password)?)
+    }
+
+    /// Sicherung wurde abgelegt (am iPad: „Sichern unter …“ getippt).
+    pub fn backup_saved(&self, today: String) -> Result<(), NokusError> {
+        Ok(self.lock()?.set_last_backup(date(&today)?)?)
+    }
+
+    /// Tag der letzten Sicherung dieses Geräts.
+    pub fn last_backup(&self) -> Result<Option<String>, NokusError> {
+        Ok(self.lock()?.last_backup()?.map(|d| d.to_string()))
     }
 
     /// Schreibt alle Daten als ZIP mit AES-256 (`password`, mind. 8 Zeichen) nach `path`:

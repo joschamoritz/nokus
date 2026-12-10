@@ -30,6 +30,13 @@
         </div>
       </form>
       <p id="startError" class="error"></p>
+      <div id="startFailed" class="hidden">
+        <p class="small">Deine Daten sind nicht verloren. Übernimm deine letzte Sicherung oder beginne neu – die bisherige Datenbank wird dabei nicht gelöscht, sondern im Datenordner zur Seite gelegt.</p>
+        <div class="row">
+          <button type="button" id="startRetry">Erneut versuchen</button>
+          <button type="button" id="startFresh" class="danger">Neu beginnen …</button>
+        </div>
+      </div>
       <p class="muted small">Die Daten liegen verschlüsselt unter %LOCALAPPDATA%\NoKuS-Daten, der Schlüssel ist an deine Windows-Anmeldung gebunden. Diese Regeln gelten für Schulen in Nordrhein-Westfalen.</p>
     </div>
   </section>

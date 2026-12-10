@@ -69,6 +69,10 @@ struct MembersSheet: View {
     @State private var editing: MembershipInfo?
     @State private var deleting: MembershipInfo?
     @State private var blocked: (p: MembershipInfo, count: Int64)?
+    @State private var renaming = false
+    @State private var newLabel = ""
+    @State private var deletingCourse = false
+    @State private var courseBlocked: Int64?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -121,6 +125,19 @@ struct MembersSheet: View {
                 } footer: {
                     Text("Ab heute in der Lerngruppe. Ganze Listen fügst du über „Namen hinzufügen“ ein.")
                 }
+                if !app.isDemo {
+                    Section {
+                        Button("Umbenennen …") { newLabel = course.label; renaming = true }
+                        Button("Lerngruppe löschen …", role: .destructive) {
+                            let n = app.perform { try $0.courseEntryCount(courseId: course.id) } ?? 0
+                            if n > 0 { courseBlocked = n } else { deletingCourse = true }
+                        }
+                    } header: {
+                        Text("Lerngruppe")
+                    } footer: {
+                        Text("Löschen geht nur, solange in der Lerngruppe nichts eingetragen ist, z. B. wenn sie aus Versehen beim Stundenplan entstanden ist. Umbenennen geht immer.")
+                    }
+                }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
             }
             .navigationTitle("Personen · \(course.label)")
@@ -150,6 +167,31 @@ struct MembersSheet: View {
             } message: {
                 Text("\(blocked?.count ?? 0) Einträge (Anwesenheit, Eindrücke, Noten …). Beim Austragen bleiben sie erhalten; die Person erscheint ab dem letzten Tag nicht mehr.")
             }
+            .alert("Lerngruppe umbenennen", isPresented: $renaming) {
+                TextField("Name", text: $newLabel)
+                Button("Sichern") {
+                    if app.perform({ try $0.renameCourse(courseId: course.id, label: newLabel) }) != nil {
+                        app.reload()
+                    }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            }
+            .confirmationDialog("\(course.label) löschen?", isPresented: $deletingCourse, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    if app.perform({ try $0.deleteCourse(courseId: course.id) }) != nil {
+                        dismiss()
+                        app.reload()
+                    }
+                }
+            } message: {
+                Text("Stunden, Stundenplan-Termine und Namensliste dieser Lerngruppe werden entfernt.")
+            }
+            .alert("In \(course.label) ist schon etwas eingetragen",
+                   isPresented: Binding(get: { courseBlocked != nil }, set: { if !$0 { courseBlocked = nil } })) {
+                Button("OK", role: .cancel) { courseBlocked = nil }
+            } message: {
+                Text("\(courseBlocked ?? 0) Einträge (Leistungen, Noten, Anwesenheit, Themen …). Gelöscht werden kann nur eine leere Lerngruppe; umbenennen geht immer.")
+            }
         }
     }
 
@@ -177,6 +219,7 @@ private struct PersonEditor: View {
     @State private var first = ""
     @State private var leaves = false
     @State private var lastDay = Date.now
+    @State private var firstDay = Date.now
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -187,12 +230,13 @@ private struct PersonEditor: View {
                     TextField("Vorname", text: $first)
                 }
                 Section {
+                    DatePicker("Erster Tag", selection: $firstDay, displayedComponents: .date)
                     Toggle("Ausgetragen", isOn: $leaves)
                     if leaves {
                         DatePicker("Letzter Tag", selection: $lastDay, displayedComponents: .date)
                     }
                 } footer: {
-                    Text("Ausgetragene Personen bleiben in den Stunden und im Notenbuch bis zu ihrem letzten Tag sichtbar. Gelöscht wird nichts.")
+                    Text("Vor dem ersten Tag zählen Stunden und Leistungen für die Person nicht. Ausgetragene Personen bleiben in den Stunden und im Notenbuch bis zu ihrem letzten Tag sichtbar. Gelöscht wird nichts.")
                 }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }
             }
@@ -210,6 +254,10 @@ private struct PersonEditor: View {
                         if ok, end != person.validTo {
                             ok = app.perform { try $0.endMembership(courseId: course.id, personId: person.personId, lastDay: end) } != nil
                         }
+                        let start = ISODay.string(firstDay)
+                        if ok, start != person.validFrom {
+                            ok = app.perform { try $0.startMembership(courseId: course.id, personId: person.personId, firstDay: start) } != nil
+                        }
                         if ok { dismiss() }
                     }
                 }
@@ -219,6 +267,7 @@ private struct PersonEditor: View {
                 first = person.firstName
                 leaves = person.validTo != nil
                 lastDay = person.validTo.flatMap(ISODay.date) ?? .now
+                firstDay = ISODay.date(person.validFrom) ?? .now
             }
         }
     }

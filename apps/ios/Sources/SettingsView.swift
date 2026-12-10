@@ -57,8 +57,11 @@ struct SettingsView: View {
             Section {
                 NavigationLink("Lerngruppen und Namen") { CoursesSettingsView(model: model) }
                 NavigationLink("Stundenplan ändern") { TimetableSettingsView(model: model) }
-                Button("Sicherung erstellen …") { exportSheet = .backup }
-                    .disabled(model.isDemo)
+                Button { exportSheet = .backup } label: {
+                    LabeledContent("Sicherung erstellen …",
+                                   value: model.lastBackup.map { "zuletzt \(ISODay.short($0))" } ?? "noch keine")
+                }
+                .disabled(model.isDemo)
                 Button("Als Dateien exportieren …") { exportSheet = .archive }
                     .disabled(model.isDemo)
             } header: {
@@ -195,13 +198,13 @@ struct SettingsView: View {
     }
 }
 
-private struct PickedFile: Identifiable {
+struct PickedFile: Identifiable {
     let url: URL
     var id: String { url.absoluteString }
 }
 
 /// Was mit Passwort exportiert wird: Sicherung (Datenbank) oder Dateien (ZIP mit CSV/Markdown).
-private enum PasswordExport: String, Identifiable {
+enum PasswordExport: String, Identifiable {
     case backup, archive
     var id: String { rawValue }
 
@@ -227,7 +230,7 @@ private enum PasswordExport: String, Identifiable {
 }
 
 /// Sicherung oder Export erstellen: Passwort zweimal, dann Teilen-Blatt (Dateien, USB, AirDrop).
-private struct PasswordExportSheet: View {
+struct PasswordExportSheet: View {
     let model: AppModel
     let kind: PasswordExport
     @State private var password = ""
@@ -246,6 +249,10 @@ private struct PasswordExportSheet: View {
                         ShareLink(item: file) {
                             Label("Sichern unter …", systemImage: "square.and.arrow.up")
                         }
+                        // Für „letzte Sicherung am …“ zählt erst das Ablegen, nicht das Erzeugen
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if kind == .backup { model.backupSaved() }
+                        })
                     } footer: {
                         Text(kind.afterwards)
                     }
@@ -280,7 +287,7 @@ private struct PasswordExportSheet: View {
 }
 
 /// Sicherung wiederherstellen: Passwort, Bestätigung, ersetzt alle Daten.
-private struct BackupRestoreSheet: View {
+struct BackupRestoreSheet: View {
     let model: AppModel
     let file: URL
     @State private var password = ""
@@ -406,6 +413,11 @@ struct SchoolSetupSettingsView: View {
                 Section("Schuljahr") {
                     LabeledContent("Schuljahr", value: y.label)
                     LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
+                    if !model.isDemo {
+                        NavigationLink("Name, Zeitraum und Halbjahre korrigieren") {
+                            EditSchoolYearView(model: model, year: y)
+                        }
+                    }
                     SchoolYearLandRow(model: model)
                 }
             }
@@ -432,6 +444,58 @@ struct SchoolSetupSettingsView: View {
             }
         }
         .navigationTitle("Schuljahr einrichten")
+    }
+}
+
+/// Schuljahr korrigieren (z. B. falscher erster Schultag beim Anlegen). Die Stunden werden
+/// danach abgeglichen; Stunden mit Einträgen bleiben in jedem Fall erhalten.
+struct EditSchoolYearView: View {
+    @Bindable var model: AppModel
+    let year: SchoolYearInfo
+    @State private var label = ""
+    @State private var start = Date.now
+    @State private var end = Date.now
+    @State private var secondHalf = Date.now
+    @State private var loaded = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Bezeichnung", text: $label)
+                DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
+                DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
+                DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
+            } footer: {
+                Text("Ändert sich der Zeitraum, lade danach unter „Ferien und freie Tage“ die Ferien neu. Stunden mit Einträgen bleiben erhalten.")
+            }
+            Section {
+                Button("Speichern", action: save)
+                    .disabled(label.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let m = model.message { Text(m).foregroundStyle(Theme.neg) }
+            }
+        }
+        .navigationTitle("Schuljahr korrigieren")
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            label = year.label
+            start = ISODay.date(year.start) ?? start
+            end = ISODay.date(year.end) ?? end
+            let h = model.perform { try $0.secondHalfStart(schoolYearId: year.id) } ?? nil
+            secondHalf = h.flatMap { ISODay.date($0) } ?? secondHalf
+        }
+    }
+
+    private func save() {
+        let ok = model.perform {
+            try $0.updateSchoolYear(schoolYearId: year.id, label: label, start: ISODay.string(start),
+                                    end: ISODay.string(end), secondHalfStart: ISODay.string(secondHalf))
+        } != nil
+        if ok {
+            model.reload()
+            dismiss()
+        }
     }
 }
 

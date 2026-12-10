@@ -185,6 +185,8 @@ function webuntisSection() {
         el("span", {}, el("strong", {}, `${dateDe(d.date).slice(0, 6)} ${d.start}–${d.end} · ${d.title}`), el("span", { class: "muted small" }, ` ${d.detail}`)),
         el("span", {},
           act && d.lesson_id ? el("button", { onclick: () => done(d, act[1]) }, act[0]) : null,
+          // Zusatztermin: als Zusatzstunde anlegen (Lerngruppe wählen); erst danach ausblenden
+          d.kind === "extra" ? el("button", { onclick: () => { lessonTimeDialog(null, { date: d.date, start: d.start, end: d.end, room: d.room, onSaved: () => call("dismiss_deviation", { key: d.key }).then(() => { w.deviations = w.deviations.filter((x) => x.key !== d.key); }).catch(() => {}) }); } }, "Als Stunde anlegen …") : null,
           el("button", { class: "ghost", onclick: () => done(d, null) }, "Ausblenden")));
     }),
     el("p", { class: "muted small" }, `Abgerufen ${w.fetched_at}. Nichts wird ohne deine Bestätigung geändert. `,

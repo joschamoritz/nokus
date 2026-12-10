@@ -76,6 +76,37 @@ fn move_old_data(old: &Path, new: &Path) -> bool {
     true
 }
 
+/// Startfehler, „Neu beginnen“: Datenbank und – wenn er nicht lesbar ist – den Schlüssel nicht
+/// löschen, sondern mit Zeitstempel daneben legen (`nokus-zurückgelegt-<Zeit>.db`). Danach legt
+/// NoKuS beim nächsten Öffnen eine leere Datenbank an.
+pub fn set_aside(paths: &Paths, with_key: bool) -> Result<(), String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut moves: Vec<(PathBuf, PathBuf)> = ["", "-wal", "-shm"]
+        .iter()
+        .map(|s| {
+            (
+                paths.dir.join(format!("nokus.db{s}")),
+                paths.dir.join(format!("nokus-zurückgelegt-{stamp}.db{s}")),
+            )
+        })
+        .collect();
+    if with_key {
+        moves.push((
+            paths.key(),
+            paths.dir.join(format!("schluessel-zurückgelegt-{stamp}.dpapi")),
+        ));
+    }
+    for (from, to) in moves {
+        if from.exists() {
+            std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Liest den Datenschlüssel oder legt ihn beim ersten Start an.
 pub fn data_key(path: &Path) -> Result<Vec<u8>, String> {
     if path.exists() {

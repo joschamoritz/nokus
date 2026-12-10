@@ -41,6 +41,15 @@ struct SeparateSetupAlert: ViewModifier {
             } message: {
                 Text(SeparateSetupText.confirmText)
             }
+            // Verschiedene Fassungen: deutlich sagen, welches Gerät zu aktualisieren ist
+            .alert("Abgleich angehalten", isPresented: Binding(
+                get: { model.versionStop != nil && !model.versionStopDismissed && model.separateSetup == nil },
+                set: { if !$0 { model.versionStopDismissed = true } }
+            )) {
+                Button("OK", role: .cancel) { model.versionStopDismissed = true }
+            } message: {
+                Text(model.versionStop ?? "")
+            }
     }
 }
 

@@ -153,6 +153,11 @@ final class AppModel {
     var separateSetup: String?
     /// In dieser Sitzung mit „Später“ weggeklickt: Der Takt meldet es sonst jede Minute neu.
     var separateSetupDismissed = false
+    /// Abgleich angehalten, weil ein Gerät eine ältere Fassung von NoKuS hat (Meldung des Kerns,
+    /// sagt, welches Gerät zu aktualisieren ist)
+    var versionStop: String?
+    /// In dieser Sitzung weggeklickt
+    var versionStopDismissed = false
     /// Nach „Daten vom anderen Gerät übernehmen“: Die Einrichtung öffnet gleich das Koppeln.
     var startJoining = false
 
@@ -162,6 +167,24 @@ final class AppModel {
         guard case .setup = phase else { return }
         joiningDevice = true
         startJoining = true
+    }
+
+    /// Startfehler: Datenbank zur Seite legen (nicht löschen) und leer neu beginnen. Ist der
+    /// Schlüssel selbst nicht lesbar, wird ein neuer angelegt.
+    func startFresh() {
+        guard !isDemo else { return }
+        store = nil
+        do {
+            try StorageLocation.setAside()
+            if (try? KeyStore.dataKey(length: Int(keyLength()))) == nil { try KeyStore.delete() }
+            UserDefaults.standard.removeObject(forKey: Self.setupFinishedKey)
+            UserDefaults.standard.removeObject(forKey: Self.selectedYearKey)
+        } catch {
+            phase = .failed("Neu beginnen fehlgeschlagen: \(error.localizedDescription)")
+            return
+        }
+        phase = .loading
+        load()
     }
 
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.
@@ -263,6 +286,26 @@ final class AppModel {
 
     // MARK: Sicherung
 
+    /// Letzte abgelegte Sicherung dieses Geräts („JJJJ-MM-TT“), nil = noch keine
+    var lastBackup: String? {
+        _ = backupGeneration
+        return isDemo ? nil : (try? store?.lastBackup()) ?? nil
+    }
+    private var backupGeneration = 0
+
+    /// Sicherung über „Sichern unter …“ abgelegt
+    func backupSaved() {
+        perform { try $0.backupSaved(today: ISODay.string(.now)) }
+        backupGeneration += 1
+    }
+
+    /// Keine Sicherung oder die letzte ist älter als 30 Tage
+    var backupDue: Bool {
+        guard !isDemo, !courses.isEmpty else { return false }
+        guard let last = lastBackup.flatMap(ISODay.date) else { return true }
+        return Date.now.timeIntervalSince(last) > 30 * 86400
+    }
+
     /// Schreibt eine mit Passwort verschlüsselte Sicherung in einen temporären Ordner.
     func exportBackup(password: String) -> URL? {
         let name = "NoKuS-Sicherung \(ISODay.string(.now)).nokus-backup"
@@ -294,7 +337,14 @@ final class AppModel {
             let scoped = picked.startAccessingSecurityScopedResource()
             defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
             try FileManager.default.copyItem(at: picked, to: tmp)
-            let key = try KeyStore.dataKey(length: Int(keyLength()))
+            // Startfehler mit unlesbarem Schlüssel: Die Sicherung bekommt einen neuen Schlüssel
+            let key: Data
+            if let k = try? KeyStore.dataKey(length: Int(keyLength())) {
+                key = k
+            } else {
+                try KeyStore.delete()
+                key = try KeyStore.dataKey(length: Int(keyLength()))
+            }
             let db = try StorageLocation.databaseURL()
             store = nil // Datenbank schließen, bevor sie ersetzt wird
             try NoKuS.restoreBackup(backupPath: tmp.path, password: password, targetPath: db.path, key: key)
@@ -340,6 +390,8 @@ final class AppModel {
             store = nil // Datenbank schließen, bevor sie ersetzt wird
             try NoKuS.restoreSyncSnapshot(dbPath: db.path, snapshotPath: snap.path, key: key)
             UserDefaults.standard.set(SyncMode.off.rawValue, forKey: SyncMode.key)
+            // Auch iCloud anhalten: sonst kämen die eben verworfenen Änderungen sofort wieder
+            UserDefaults.standard.set(false, forKey: CloudKitSync.enabledKey)
             pcConflicts = []
             phase = .loading
             load()

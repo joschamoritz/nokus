@@ -68,8 +68,9 @@ fn err(e: impl ToString) -> String {
     e.to_string()
 }
 
+/// Heute in Deutschland (nicht UTC – sonst ist es zwischen 0 und 2 Uhr noch gestern).
 fn today() -> time::Date {
-    OffsetDateTime::now_utc().date()
+    nokus_core::ical::today_berlin()
 }
 
 fn id(s: &str) -> Result<Uuid, String> {
@@ -323,11 +324,41 @@ fn import_backup(app: State<App>, path: String, password: String) -> Result<Over
     {
         let mut guard = app.session.lock().map_err(err)?;
         guard.take(); // Datenbank schließen
-        let key = keystore::data_key(&app.paths.key())?;
+        // Schlüssel nicht lesbar (Windows-Passwort zurückgesetzt, Profil umgezogen): Die alte
+        // Datenbank ist dann ohnehin unlesbar – zur Seite legen, die Sicherung bekommt einen
+        // neuen Schlüssel
+        let key = match keystore::data_key(&app.paths.key()) {
+            Ok(k) => k,
+            Err(_) => {
+                keystore::set_aside(&app.paths, true)?;
+                keystore::data_key(&app.paths.key())?
+            }
+        };
         let res = backup::restore_backup(&PathBuf::from(&path), &password, &app.paths.db(), &key)
             .map_err(err);
-        *guard = Some(open_session(&app.paths)?);
+        match open_session(&app.paths) {
+            Ok(s) => *guard = Some(s),
+            Err(e) => {
+                res?;
+                return Err(e);
+            }
+        }
         res?;
+    }
+    overview(&app)
+}
+
+/// Startfehler: Datenbank (und einen unlesbaren Schlüssel) zur Seite legen und leer beginnen.
+/// Gelöscht wird nichts.
+#[tauri::command]
+fn start_fresh(app: State<App>) -> Result<Overview, String> {
+    refuse_in_demo(&app, "das Neubeginnen")?;
+    {
+        let mut guard = app.session.lock().map_err(err)?;
+        guard.take();
+        let key_broken = keystore::data_key(&app.paths.key()).is_err();
+        keystore::set_aside(&app.paths, key_broken)?;
+        *guard = Some(open_session(&app.paths)?);
     }
     overview(&app)
 }
@@ -783,7 +814,18 @@ fn call_on(
     dispatch!(store, name, args;
         school_years(),
         next_school_year_suggestion(school_year_id: String),
+        first_school_year_suggestion(land: String, today: String),
+        start_membership(course_id: String, person_id: String, first_day: String),
+        rename_course(course_id: String, label: String),
+        course_entry_count(course_id: String),
+        delete_course(course_id: String),
+        add_lesson(course_id: String, day: String, start: String, end: String, periods: Vec<u32>, room: String, note: Option<String>),
+        move_lesson(lesson_id: String, day: String, start: String, end: String),
+        delete_lesson(lesson_id: String),
+        last_backup(),
         create_school_year(label: String, start: String, end: String, second_half_start: String, land: String),
+        update_school_year(school_year_id: String, label: String, start: String, end: String, second_half_start: String),
+        second_half_start(school_year_id: String),
         load_official_calendar(school_year_id: String),
         import_holidays(school_year_id: String, ics_text: String),
         movable_day_suggestions(school_year_id: String),
@@ -954,8 +996,9 @@ fn absences(app: State<App>, course: String, half: u8) -> Result<Vec<AbsenceRow>
             .range(half, 0)
             .ok_or("Halbjahr unbekannt.")?;
         let mut totals = s.store.absence_totals(c, start, end).map_err(err)?;
+        // Alle, die im Halbjahr Mitglied waren (Abgänger brauchen ihre Fehlstunden fürs Zeugnis)
         Ok(s.store
-            .members(c, today().clamp(start, end))
+            .members_between(c, start, end)
             .map_err(err)?
             .into_iter()
             .map(|m| AbsenceRow {
@@ -1090,7 +1133,8 @@ fn export_backup(app: State<App>, path: String, password: String) -> Result<(), 
     with(&app, |s| {
         s.store
             .export_backup(&PathBuf::from(&path), &password)
-            .map_err(err)
+            .map_err(err)?;
+        s.store.set_last_backup(today()).map_err(err)
     })
 }
 
@@ -1239,6 +1283,7 @@ fn main() {
             start_demo,
             end_demo,
             import_backup,
+            start_fresh,
             start_pairing,
             cancel_pairing,
             unpair,

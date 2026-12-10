@@ -35,6 +35,19 @@ function yearForm(next = null) {
   const second = el("input", { type: "date", value: next?.second_half_start ?? `${y0 + 1}-02-01`, required: true });
   const land = landSelect(next?.land ?? "NW");
   const last = (state.overview?.school_years ?? []).at(-1);
+  // Erstes Schuljahr: Schultage aus den Sommerferien des gewählten Landes vorbelegen
+  const suggest = async () => {
+    const s = await call("first_school_year_suggestion", { land: land.value, today: isoToday() }).catch(() => null);
+    if (!s) return;
+    label.value = s.label;
+    start.value = s.start;
+    end.value = s.end;
+    second.value = s.second_half_start;
+  };
+  if (!next) {
+    land.addEventListener("change", suggest);
+    suggest();
+  }
   const form = el("form", {},
     el("label", {}, "Bundesland", land),
     el("label", {}, "Bezeichnung", label),
@@ -204,7 +217,7 @@ async function importTimetable(y) {
   if (!path) return;
   const text = await guarded(() => invoke("read_text", { path }));
   if (text === null) return;
-  const from = el("input", { type: "date", value: isoToday() });
+  const from = el("input", { type: "date", value: yearFrom(y) });
   let proposals = [];
   const box = el("div");
   const load = async () => {
@@ -255,7 +268,7 @@ async function continuationBlock(y) {
   const rows = cands.map((c) => {
     const name = el("input", { value: c.continued_to || c.suggestion, style: "margin: 0" });
     const take = el("input", { type: "checkbox" });
-    take.checked = !c.continued_to;
+    take.checked = false; // nichts vorauswählen: Fortführen nimmt die Personen mit und verlängert ihre Löschfrist
     return { c, name, take, row: el("tr", {},
       el("td", {}, take),
       el("td", {}, c.label, el("div", { class: "muted small" }, `${c.members} Personen`)),
@@ -290,6 +303,27 @@ function sortKey(label) {
   return isNaN(n) ? "4" + label : "0" + String(n).padStart(2, "0") + label;
 }
 
+// Lerngruppe umbenennen; löschen nur, solange nichts eingetragen ist
+function courseActions(c, errP) {
+  return el("div", { class: "row" },
+    el("button", { class: "ghost", onclick: async () => {
+      const label = prompt("Neuer Name der Lerngruppe:", c.label);
+      if (!label || label.trim() === c.label) return;
+      try { await call("rename_course", { course_id: c.id, label }); await refresh(); if (state.course?.id === c.id) state.course = state.courses.find((x) => x.id === c.id) ?? state.course; $("#dlg").close(); render(); toast("Umbenannt."); } catch (e) { errP.textContent = String(e); }
+    } }, "Umbenennen …"),
+    el("button", { class: "ghost danger", onclick: async () => {
+      try {
+        const n = await call("course_entry_count", { course_id: c.id });
+        if (n > 0) { errP.textContent = `In ${c.label} ist schon etwas eingetragen (${n} Einträge). Gelöscht werden kann nur eine leere Lerngruppe; umbenennen geht immer.`; return; }
+        if (!confirm(`${c.label} löschen? Stunden, Stundenplan-Termine und Namensliste dieser Lerngruppe werden entfernt.`)) return;
+        await call("delete_course", { course_id: c.id });
+        $("#dlg").close();
+        if (state.course?.id === c.id) { state.course = null; state.view = "today"; }
+        await refresh(); render(); toast("Lerngruppe gelöscht.");
+      } catch (e) { errP.textContent = String(e); }
+    } }, "Lerngruppe löschen …"));
+}
+
 async function membersDialog(c) {
   const list = await guarded(() => call("memberships", { course_id: c.id }));
   if (!list) return;
@@ -301,7 +335,10 @@ async function membersDialog(c) {
     return el("tr", {},
       el("td", { class: "nr" }, m.valid_to ? "" : `${++count}`),
       el("td", {}, last), el("td", {}, first),
-      el("td", { class: "muted small" }, m.valid_to ? `bis ${dateDe(m.valid_to)}` : `seit ${dateDe(m.valid_from)}`),
+      el("td", { class: "muted small" }, m.valid_to ? `bis ${dateDe(m.valid_to)}` : el("label", { title: "Erster Tag in der Lerngruppe – korrigierbar" }, "seit ",
+        el("input", { type: "date", value: m.valid_from, onchange: async (e) => {
+          try { await call("start_membership", { course_id: c.id, person_id: m.person_id, first_day: e.target.value }); toast("Erster Tag gespeichert."); } catch (x) { errP.textContent = String(x); e.target.value = m.valid_from; }
+        } }))),
       el("td", {},
         el("button", { class: "ghost", onclick: async () => { try { await call("rename_person", { person_id: m.person_id, last_name: last.value, first_name: first.value }); toast("Gespeichert."); } catch (e) { errP.textContent = String(e); } } }, "Speichern"),
         !m.valid_to && el("button", { class: "ghost", onclick: async () => {
@@ -323,9 +360,10 @@ async function membersDialog(c) {
   const names = el("textarea", { rows: 6, placeholder: "Namen einfügen, eine Person je Zeile (z. B. aus der Klassenliste)" });
   const lastFirst = el("input", { type: "checkbox" });
   lastFirst.checked = true;
-  const from = el("input", { type: "date", value: isoToday() });
+  const from = el("input", { type: "date", value: yearFrom() });
   openDialog(
     el("h3", {}, `${c.label} · Namen`),
+    courseActions(c, errP),
     el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, rows))),
     el("h4", {}, "Personen hinzufügen"),
     el("div", { class: "row" }, el("button", { onclick: () => noten42ImportDialog(c) }, "Aus Noten42-Datei …")),
@@ -605,8 +643,15 @@ function settingsRow(label, value, page) {
     el("span", {}, label), el("span", { class: "muted" }, value ?? "", " ›"));
 }
 
-function actionRow(label, onclick) {
-  return el("button", { class: "setrow", onclick }, el("span", {}, label), el("span", {}));
+function actionRow(label, onclick, value = "") {
+  return el("button", { class: "setrow", onclick }, el("span", {}, label), el("span", { class: "muted small" }, value));
+}
+
+/// Letzte Sicherung dieses Geräts als Text; `due`: älter als 30 Tage oder noch nie.
+async function backupState() {
+  const last = await call("last_backup").catch(() => null);
+  const days = last ? Math.round((new Date(isoToday()) - new Date(last)) / 86400000) : null;
+  return { last, due: days === null || days > 30, text: last ? `zuletzt ${dateDe(last)}` : "noch keine" };
 }
 
 /// Einstellungen, geordnet nach Häufigkeit im Schulalltag (wie am iPad).
@@ -658,11 +703,12 @@ async function renderSettings() {
   }
 
   // 2. Gelegentlich im Schuljahr
+  const backup = o.demo ? null : await backupState();
   if (y) {
     groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Im Schuljahr"),
       settingsRow("Lerngruppen und Namen", `${o.courses.length}`, "courses"),
       settingsRow("Stundenplan ändern", "", "timetable"),
-      o.demo ? null : actionRow("Sicherung erstellen …", backupDialog),
+      o.demo ? null : actionRow("Sicherung erstellen …", backupDialog, backup?.text ?? ""),
       o.demo ? null : actionRow("Als Dateien exportieren …", archiveDialog),
       o.demo ? null : el("p", { class: "muted small" }, "Erstelle regelmäßig eine Sicherung (mit Passwort verschlüsselt) und lege sie auf einem Dienstspeicher oder USB-Stick ab. „Als Dateien exportieren“ legt alles als Tabellen und Text in eine verschlüsselte ZIP-Datei – lesbar mit jedem Packprogramm, auch ohne NoKuS.")));
 
@@ -713,6 +759,40 @@ async function renderSettings() {
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }
 
+/// Schuljahr korrigieren (z. B. falscher erster Schultag beim Anlegen). Stunden werden danach
+/// abgeglichen; Stunden mit Einträgen bleiben in jedem Fall erhalten.
+async function editYearDialog(sy) {
+  const second = await call("second_half_start", { school_year_id: sy.id });
+  const label = el("input", { value: sy.label, required: true });
+  const start = el("input", { type: "date", value: sy.start, required: true });
+  const end = el("input", { type: "date", value: sy.end, required: true });
+  const half = el("input", { type: "date", value: second ?? "", required: true });
+  const err = el("p", { class: "error" });
+  const form = el("form", {},
+    el("label", {}, "Bezeichnung", label),
+    el("label", {}, "Erster Schultag", start),
+    el("label", {}, "Letzter Schultag", end),
+    el("label", {}, "Beginn 2. Halbjahr", half),
+    el("p", { class: "muted small" }, "Ändert sich der Zeitraum, lade danach unter „Ferien und freie Tage“ die Ferien neu. Stunden mit Einträgen bleiben erhalten."),
+    err,
+    el("div", { class: "row" },
+      el("button", { type: "submit", class: "primary" }, "Speichern"),
+      el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await call("update_school_year", { school_year_id: sy.id, label: label.value.trim(), start: start.value, end: end.value, second_half_start: half.value });
+      $("#dlg").close();
+      await refresh();
+      toast("Schuljahr gespeichert.");
+      render();
+    } catch (e) {
+      err.textContent = String(e);
+    }
+  });
+  openDialog(el("h3", {}, "Schuljahr korrigieren"), form);
+}
+
 /// Einmal zu Beginn des Schuljahres: alles, was das Jahr festlegt.
 async function renderSchoolSetup() {
   if (!state.laender) state.laender = await call("laender");
@@ -724,6 +804,7 @@ async function renderSchoolSetup() {
     el("div", { class: "setgroup" }, el("h4", {}, "Schuljahr"),
       el("div", { class: "setrow static" }, el("span", {}, "Schuljahr"), el("span", { class: "muted" }, sy?.label ?? "")),
       el("div", { class: "setrow static" }, el("span", {}, "Zeitraum"), el("span", { class: "muted" }, sy ? `${dateDe(sy.start)} – ${dateDe(sy.end)}` : "")),
+      sy && !o.demo ? actionRow("Name, Zeitraum und Halbjahre korrigieren …", () => editYearDialog(sy)) : null,
       sy ? (() => {
         const s = landSelect(sy.land);
         s.style.width = "auto";
@@ -943,9 +1024,19 @@ async function renderToday() {
   }
   const dl = state.privacy ? null : await deadlinesLine();
   if (dl) parts.push(dl);
+  // Erinnerung an die Sicherung: ohne sie ist ein verlorenes Gerät ein Totalverlust
+  if (!state.privacy && !state.overview.demo && state.overview.courses?.length) {
+    const b = await backupState();
+    if (b.due) {
+      parts.push(el("div", { class: "item" }, el("div", { class: "h" }, "Sicherung"),
+        el("button", { class: "linkrow", onclick: backupDialog },
+          b.last ? `Letzte Sicherung am ${dateDe(b.last)} – jetzt sichern ›` : "Noch keine Sicherung auf diesem PC – jetzt sichern ›"),
+        el("p", { class: "muted small" }, "Leg die Sicherung auf einem Dienstspeicher oder USB-Stick ab. Der Abgleich mit dem iPad ersetzt keine Sicherung.")));
+    }
+  }
   parts.push(el("div", { class: "item" },
     lessons.length ? lessons.map((l) => el("button", {
-      class: `lessonrow${l.status === "cancelled" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); },
+      class: `lessonrow${l.status === "cancelled" || l.status === "moved" ? " cancel" : ""}`, onclick: () => { state.lesson = l.id; render(); },
       oncontextmenu: (e) => lessonMenu(e, l, () => { state.lesson = l.id; render(); }),
     },
       el("span", { class: "per mono" }, periodsLabel(l.periods)),
@@ -956,7 +1047,8 @@ async function renderToday() {
       markers(l),
       l.status !== "planned" ? el("span", { class: "neg small" }, [STATUS_DE[l.status] ?? l.status, l.status_note].filter(Boolean).join(" · ")) : null))
       : el("p", { class: "muted" }, "An diesem Tag hast du keinen Unterricht."),
-    lessons.length ? el("p", { class: "muted small" }, "Rechtsklick auf eine Stunde: entfällt, Thema, nichts einzutragen.") : null));
+    lessons.length ? el("p", { class: "muted small" }, "Rechtsklick auf eine Stunde: entfällt, verlegen, Thema, nichts einzutragen.") : null,
+    state.privacy ? null : el("div", { class: "row" }, el("button", { class: "ghost", onclick: () => lessonTimeDialog(null, { date: state.day }) }, "+ Zusatzstunde …"))));
   $("#view").replaceChildren(el("div", { class: "list" }, parts));
 }
 
@@ -977,10 +1069,19 @@ function lessonMenu(ev, l, open) {
   const act = (fn) => () => { closeLessonMenu(); guarded(fn, done); };
   const past = l.date <= isoToday();
   const items = [["Stunde öffnen", () => { closeLessonMenu(); open(); }]];
-  if (l.status === "cancelled") {
+  if (l.status === "moved") {
+    // verlegt: Einträge stehen in der neuen Stunde
+  } else if (l.status === "cancelled") {
     items.push(["Entfall zurücknehmen", act(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }))]);
   } else {
     items.push(["Fällt aus …", () => { closeLessonMenu(); lessonTextDialog(l, "cancel"); }]);
+    items.push(["Verlegen …", () => { closeLessonMenu(); lessonTimeDialog(l, l); }]);
+    if (!l.impressions && !l.absent && !l.topic) {
+      items.push(["Zusatzstunde löschen", () => {
+        closeLessonMenu();
+        if (confirm(`${l.course_label} am ${dateDe(l.date)} ${l.start} löschen?`)) guarded(() => call("delete_lesson", { lesson_id: l.id }), done);
+      }]);
+    }
     items.push(l.status === "special"
       ? ["Normale Stunde", act(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }))]
       : ["Sonderform (Exkursion, Klausur …)", act(() => call("set_lesson_status", { lesson_id: l.id, status: "special", note: "Sonderform" }))]);
@@ -1015,6 +1116,47 @@ function lessonTextDialog(l, kind) {
       el("button", { class: topic ? "primary" : "danger", onclick: save }, topic ? "Sichern" : "Entfällt"),
       el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
   input.focus();
+}
+
+/// Zusatzstunde anlegen (`l` leer) oder Stunde verlegen. `pre`: Vorbelegung (date, start, end, course_id).
+function lessonTimeDialog(l, pre) {
+  const moving = !!l;
+  const course = el("select", {}, state.courses.map((c) => el("option", { value: c.id }, c.label)));
+  if (pre.course_id) course.value = pre.course_id;
+  const day = el("input", { type: "date", value: pre.date ?? state.day });
+  const start = el("input", { type: "time", value: pre.start ?? "08:00" });
+  const end = el("input", { type: "time", value: pre.end ?? "09:30" });
+  const periods = el("input", { type: "text", value: (l?.periods ?? []).join(", "), placeholder: "z. B. 3, 4" });
+  const room = el("input", { type: "text", value: pre.room ?? "" });
+  const note = el("input", { type: "text", placeholder: "z. B. Nachholstunde, Vertretung" });
+  const errP = el("p", { class: "error" });
+  const save = async () => {
+    try {
+      if (moving) {
+        await call("move_lesson", { lesson_id: l.id, day: day.value, start: start.value, end: end.value });
+        toast("Verlegt – Einträge und Thema sind mitgegangen.");
+      } else {
+        const p = periods.value.split(/[ ,;]+/).map(Number).filter((n) => n > 0);
+        await call("add_lesson", { course_id: course.value, day: day.value, start: start.value, end: end.value, periods: p, room: room.value, note: note.value || null });
+        toast("Zusatzstunde angelegt.");
+        await pre.onSaved?.();
+      }
+      $("#dlg").close(); refreshOpenCount(); render();
+    } catch (e) { errP.textContent = String(e); }
+  };
+  openDialog(
+    el("h3", {}, moving ? "Stunde verlegen" : "Zusatzstunde anlegen"),
+    moving ? el("p", { class: "muted small" }, `${l.course_label} · bisher ${dateDe(l.date)} · ${l.start}–${l.end}`) : el("label", {}, "Lerngruppe", course),
+    el("div", { class: "row" }, el("label", {}, "Tag", day), el("label", {}, "von", start), el("label", {}, "bis", end)),
+    moving ? null : el("div", { class: "row" }, el("label", {}, "Stunden (Nr.)", periods), el("label", {}, "Raum", room)),
+    moving ? null : el("label", {}, "Hinweis", note),
+    el("p", { class: "muted small" }, moving
+      ? "Fehlen, Eindrücke, Merker und Thema gehen in die Stunde am neuen Termin. Die alte Stunde bleibt als „verlegt“ stehen, damit der Stundenplan sie nicht neu anlegt."
+      : "Für Nachhol-, Vertretungs- oder Zusatzstunden. Ein späterer Stundenplanwechsel lässt sie stehen."),
+    errP,
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: save }, moving ? "Verlegen" : "Anlegen"),
+      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
 }
 
 /// Woche im Untis-Raster wie am iPad: Spalten Mo–Fr, Höhe nach Uhrzeit, entfallene gestrichelt.

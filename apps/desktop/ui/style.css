@@ -234,6 +234,8 @@ table.book tbody tr:nth-child(even) td { background: var(--sunk); }
 table.book tbody tr:nth-child(even) td.name { background: var(--sunk); }
 table.book tbody tr:hover td { background: var(--hover); }
 table.book tbody tr.sel td { background: var(--accent-soft); }
+/* Ausgegraute Zeile: hier stand eine Person, deren Daten nach der Löschfrist gelöscht sind */
+table.book tbody tr.gap td, table.book tbody tr.gap:hover td { background: var(--sunk); color: var(--text3); }
 /* Notenbuch: Bereichszeile (Klick klappt ein) und Spaltenfarben (--col aus der Palette) */
 table.book tr.groups th { height: 30px; padding-top: 4px; padding-bottom: 4px; }
 table.book tr.cols th { top: 30px; }

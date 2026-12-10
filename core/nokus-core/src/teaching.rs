@@ -242,7 +242,7 @@ impl Store {
         let lesson_ids: Vec<String> = {
             let mut st = self.conn().prepare(
                 "SELECT id FROM lesson WHERE course = ?1 AND date >= ?2 AND date <= ?3
-                 AND status <> 'cancelled' ORDER BY date, start",
+                 AND status NOT IN ('cancelled', 'moved') ORDER BY date, start",
             )?;
             let rows = st.query_map(
                 params![lesson.course_id.to_string(), d(&from), d(&lesson.date)],
@@ -641,7 +641,7 @@ impl Store {
         let mut out: HashMap<Uuid, (u32, u32)> = HashMap::new();
         let mut st = self
             .conn()
-            .prepare("SELECT person, col, row FROM seat WHERE course = ?1")?;
+            .prepare("SELECT person, col, row FROM seat WHERE course = ?1 ORDER BY person")?;
         for row in st.query_map([course.to_string()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -651,8 +651,11 @@ impl Store {
         })? {
             let (p, c, r) = row?;
             let p = pu(&p)?;
-            if persons.contains(&p) {
-                out.insert(p, (c as u32, r as u32));
+            let pos = (c as u32, r as u32);
+            // Doppelt belegt (z. B. auf zwei Geräten gleichzeitig umgesetzt): Die zweite Person
+            // bekommt unten einen freien Platz, statt unsichtbar unter der ersten zu liegen
+            if persons.contains(&p) && !out.values().any(|v| *v == pos) {
+                out.insert(p, pos);
             }
         }
         // Neue Personen ohne Platz an freie Plätze hinten anhängen
@@ -757,11 +760,154 @@ impl Store {
         let n: i64 = self.conn().query_row(
             "SELECT (SELECT count(*) FROM attendance WHERE lesson = ?1)
                   + (SELECT count(*) FROM impression WHERE lesson = ?1)
-                  + (SELECT count(*) FROM quick_mark WHERE lesson = ?1)",
+                  + (SELECT count(*) FROM quick_mark WHERE lesson = ?1)
+                  + (SELECT count(*) FROM lesson_mark WHERE lesson = ?1)
+                  + (SELECT count(*) FROM lesson WHERE id = ?1 AND topic <> '')",
             [&id],
             |r| r.get(0),
         )?;
         Ok(n > 0)
+    }
+
+    /// Zusatz- oder Nachholstunde außerhalb des Stundenplans. Gilt als manuell angelegt: Ein
+    /// späterer Planwechsel lässt sie stehen.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_lesson(
+        &mut self,
+        course: Uuid,
+        date: time::Date,
+        start: time::Time,
+        end: time::Time,
+        periods: &[u8],
+        room: &str,
+        note: Option<&str>,
+    ) -> Result<Uuid, CoreError> {
+        if end <= start {
+            return Err(CoreError::Data("Das Ende liegt vor dem Beginn.".into()));
+        }
+        let id = crate::syncmeta::stable_id(&format!(
+            "lesson|{course}|{}|{}",
+            d(&date),
+            crate::setup::t(&start)
+        ));
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        let exists: i64 = tx.query_row(
+            "SELECT count(*) FROM lesson WHERE course = ?1 AND date = ?2 AND start = ?3",
+            params![course.to_string(), d(&date), crate::setup::t(&start)],
+            |r| r.get(0),
+        )?;
+        if exists > 0 {
+            return Err(CoreError::Data(
+                "Zu dieser Zeit hat die Lerngruppe schon eine Stunde.".into(),
+            ));
+        }
+        let periods = if periods.is_empty() { vec![1] } else { periods.to_vec() };
+        tx.execute(
+            "INSERT INTO lesson(id, course, date, start, end, periods, slot, room, status, status_note,
+                                manually_changed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, 'planned', ?8, 1)",
+            params![
+                id.to_string(),
+                course.to_string(),
+                d(&date),
+                crate::setup::t(&start),
+                crate::setup::t(&end),
+                serde_json::to_string(&periods).map_err(|e| CoreError::Data(e.to_string()))?,
+                room.trim(),
+                note.map(str::trim).filter(|n| !n.is_empty())
+            ],
+        )?;
+        record(&tx, &device, "lesson", &id, Some(&"extra"))?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Stunde verlegen: Einträge, Thema und Merker gehen in die Stunde am neuen Termin (gibt es dort
+    /// schon eine Stunde der Lerngruppe, wird zusammengeführt). Eine Stunde aus dem Stundenplan
+    /// bleibt als „verlegt“ stehen, damit der Plan sie nicht neu erzeugt; eine Zusatzstunde verschwindet.
+    pub fn move_lesson(
+        &mut self,
+        lesson: Uuid,
+        date: time::Date,
+        start: time::Time,
+        end: time::Time,
+    ) -> Result<Uuid, CoreError> {
+        let l = self.lesson_by_id(lesson)?;
+        if (l.date, l.start) == (date, start) {
+            return Ok(lesson);
+        }
+        let from_plan: bool = self.conn().query_row(
+            "SELECT slot IS NOT NULL FROM lesson WHERE id = ?1",
+            [lesson.to_string()],
+            |r| r.get(0),
+        )?;
+        let target: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT id FROM lesson WHERE course = ?1 AND date = ?2 AND start = ?3",
+                params![l.course_id.to_string(), d(&date), crate::setup::t(&start)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let new = match target {
+            Some(t) => pu(&t)?,
+            None => self.add_lesson(l.course_id, date, start, end, &l.periods, &l.room, None)?,
+        };
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        crate::setup::move_lesson_entries(&tx, lesson, new)?;
+        if from_plan {
+            let note = format!(
+                "verlegt auf {:02}.{:02}. {}",
+                date.day(),
+                date.month() as u8,
+                crate::setup::t(&start).chars().take(5).collect::<String>()
+            );
+            tx.execute(
+                "UPDATE lesson SET status = 'moved', status_note = ?2, manually_changed = 1, topic = ''
+                  WHERE id = ?1",
+                params![lesson.to_string(), note],
+            )?;
+            record(&tx, &device, "lesson_status", &lesson, Some(&note))?;
+        } else {
+            tx.execute("DELETE FROM lesson WHERE id = ?1", [lesson.to_string()])?;
+            record::<()>(&tx, &device, "lesson", &lesson, None)?;
+        }
+        tx.commit()?;
+        Ok(new)
+    }
+
+    /// Zusatzstunde ohne Einträge löschen. Stunden aus dem Stundenplan entfallen stattdessen
+    /// (sonst legt der Plan sie wieder an); Stunden mit Einträgen werden verlegt.
+    pub fn delete_lesson(&mut self, lesson: Uuid) -> Result<(), CoreError> {
+        let from_plan: Option<bool> = self
+            .conn()
+            .query_row(
+                "SELECT slot IS NOT NULL FROM lesson WHERE id = ?1",
+                [lesson.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(from_plan) = from_plan else {
+            return Err(CoreError::Data("Stunde nicht gefunden.".into()));
+        };
+        if from_plan {
+            return Err(CoreError::Data(
+                "Die Stunde stammt aus dem Stundenplan. Setze sie auf „entfällt“ oder verlege sie.".into(),
+            ));
+        }
+        if self.lesson_has_entries(lesson)? {
+            return Err(CoreError::Data(
+                "In der Stunde ist schon etwas eingetragen. Verlege sie, dann bleiben die Einträge erhalten.".into(),
+            ));
+        }
+        let device = self.device_id()?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute("DELETE FROM lesson WHERE id = ?1", [lesson.to_string()])?;
+        record::<()>(&tx, &device, "lesson", &lesson, None)?;
+        tx.commit()?;
+        Ok(())
     }
 }
 
@@ -805,6 +951,103 @@ mod tests {
         s.apply_schedule(&y, y.start).unwrap();
         let lesson = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].id;
         (dir, s, c.id, lesson)
+    }
+
+    #[test]
+    fn zusatzstunde_anlegen_verlegen_loeschen() {
+        let (_d, mut s, c, l) = setup();
+        let y = s.school_years().unwrap().remove(0);
+        // Nachholstunde am Mittwoch, bleibt beim nächsten Planlauf stehen
+        let extra = s
+            .add_lesson(c, date!(2026 - 11 - 25), time!(13:50), time!(15:20), &[7, 8], "A12", Some("Nachholstunde"))
+            .unwrap();
+        assert!(s
+            .add_lesson(c, date!(2026 - 11 - 25), time!(13:50), time!(14:35), &[7], "", None)
+            .is_err());
+        s.apply_schedule(&y, y.start).unwrap();
+        assert_eq!(s.lessons_on(date!(2026 - 11 - 25)).unwrap().len(), 1);
+        // leere Zusatzstunde lässt sich löschen, Planstunde nicht
+        assert!(s.delete_lesson(l).is_err());
+        s.delete_lesson(extra).unwrap();
+        assert!(s.lessons_on(date!(2026 - 11 - 25)).unwrap().is_empty());
+
+        // Planstunde mit Fehlen und Thema auf Montag verlegen
+        let ben = s.roster(l).unwrap().entries[1].person_id;
+        s.cycle_attendance(l, ben, 0).unwrap();
+        s.set_topic(l, "Kurzgeschichte").unwrap();
+        let moved = s
+            .move_lesson(l, date!(2026 - 11 - 30), time!(8:00), time!(9:30))
+            .unwrap();
+        assert!(s.lesson_has_entries(moved).unwrap());
+        assert_eq!(s.lesson_by_id(moved).unwrap().topic, "Kurzgeschichte");
+        let old = s.lesson_by_id(l).unwrap();
+        assert_eq!(old.status, LessonStatus::Moved);
+        assert!(!s.lesson_has_entries(l).unwrap());
+        // Planlauf erzeugt die alte Stunde nicht neu und löscht die neue nicht
+        s.apply_schedule(&y, y.start).unwrap();
+        assert_eq!(s.lessons_on(date!(2026 - 11 - 27)).unwrap().len(), 1);
+        assert!(s.lesson_has_entries(moved).unwrap());
+    }
+
+    #[test]
+    fn spaeter_planwechsel_nimmt_eintraege_mit() {
+        let (_d, mut s, c, l) = setup();
+        let y = s.school_years().unwrap().remove(0);
+        // Freitag 27.11.: Fehlen und Thema in der alten 9:45-Stunde erfasst
+        let ben = s.roster(l).unwrap().entries[1].person_id;
+        s.cycle_attendance(l, ben, 0).unwrap();
+        s.set_topic(l, "Kurzgeschichte").unwrap();
+        // Freitag 20.11.: nur ein Thema – darf beim Planwechsel nicht verloren gehen
+        let early = s.lessons_on(date!(2026 - 11 - 20)).unwrap()[0].id;
+        s.set_topic(early, "Erzählperspektive").unwrap();
+        // Neuer Plan ab 16.11. (erst danach eingelesen): Freitag 8:00–9:30, Doppelstunde
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c,
+            weekday: Weekday::Friday,
+            start: time!(8:00),
+            end: time!(9:30),
+            periods: BellSchedule::asgsg().periods_for(time!(8:00), time!(9:30)),
+            pattern: WeekPattern::All,
+            room: "A12".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test").unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 16)).unwrap();
+        for day in [date!(2026 - 11 - 20), date!(2026 - 11 - 27)] {
+            let ls = s.lessons_on(day).unwrap();
+            assert_eq!(ls.len(), 1, "keine doppelte Stunde am {day}");
+            assert_eq!(ls[0].start, time!(8:00));
+        }
+        let neu = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].clone();
+        assert_eq!(neu.topic, "Kurzgeschichte");
+        assert_eq!(
+            s.roster(neu.id).unwrap().entries[1].attendance,
+            Attendance::Absent
+        );
+        assert_eq!(
+            s.lessons_on(date!(2026 - 11 - 20)).unwrap()[0].topic,
+            "Erzählperspektive"
+        );
+    }
+
+    #[test]
+    fn neuer_plan_mit_gleichem_beginn_uebernimmt_ende_und_raum() {
+        let (_d, mut s, c, _l) = setup();
+        let y = s.school_years().unwrap().remove(0);
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c,
+            weekday: Weekday::Friday,
+            start: time!(9:45),
+            end: time!(12:15),
+            periods: vec![3, 4, 5],
+            pattern: WeekPattern::All,
+            room: "C3".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 11 - 16), &[slot], "test").unwrap();
+        s.apply_schedule(&y, date!(2026 - 11 - 16)).unwrap();
+        let l = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].clone();
+        assert_eq!((l.end, l.periods.clone(), l.room.as_str()), (time!(12:15), vec![3, 4, 5], "C3"));
     }
 
     #[test]

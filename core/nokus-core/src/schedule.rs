@@ -141,6 +141,10 @@ pub struct Reconciliation {
     /// Im neuen Plan nicht mehr vorhanden, aber mit Einträgen oder manuell geändert →
     /// bleiben erhalten und werden der Lehrkraft zur Prüfung gezeigt
     pub review: Vec<Uuid>,
+    /// Im neuen Plan an anderer Uhrzeit, aber mit Einträgen: Die Einträge wandern in die neue
+    /// Stunde derselben Lerngruppe am selben Tag (Index in `add`), die alte Stunde entfällt.
+    /// So entstehen nach einem spät eingelesenen Planwechsel keine doppelten Stunden.
+    pub moved: Vec<(Uuid, usize)>,
 }
 
 /// Gleicht vorhandene Stunden ab `from` mit einem neu erzeugten Plan ab.
@@ -166,8 +170,25 @@ pub fn reconcile(
         if r.keep.contains(&e.id) {
             continue;
         }
-        if e.manually_changed || e.has_entries {
+        if e.manually_changed {
             r.review.push(e.id);
+        } else if e.has_entries {
+            // neue Stunde derselben Lerngruppe am selben Tag, die noch frei ist (nächste Uhrzeit)
+            let target = r
+                .add
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    p.course_id == e.course_id
+                        && p.date == e.date
+                        && !r.moved.iter().any(|(_, j)| j == i)
+                })
+                .min_by_key(|(_, p)| (p.start - e.start).abs())
+                .map(|(i, _)| i);
+            match target {
+                Some(i) => r.moved.push((e.id, i)),
+                None => r.review.push(e.id),
+            }
         } else {
             r.remove.push(e.id);
         }

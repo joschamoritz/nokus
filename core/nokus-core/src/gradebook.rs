@@ -32,6 +32,10 @@ pub struct GradeRow {
     pub evaluation: Evaluation,
     pub proposal: Option<Proposal>,
     pub set_grade: Option<String>,
+    /// Im Halbjahr ausgetreten (letzter Tag) – bleibt bis Notenschluss in der Liste
+    pub left: Option<Date>,
+    /// Im Halbjahr dazugekommen (erster Tag) – frühere Leistungen sind für sie nicht fällig
+    pub joined: Option<Date>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -46,6 +50,8 @@ pub struct GradeBook {
     pub nodes: Vec<Node>,
     pub assessments: Vec<(Assessment, Date)>,
     pub rows: Vec<GradeRow>,
+    /// Stellen gelöschter Personen in der Liste (ausgegraute Zeilen, siehe `retention::merge_gaps`)
+    pub gaps: Vec<u32>,
     /// Farben der Bereiche und Spalten (nur Darstellung)
     pub colors: crate::colors::BookColors,
 }
@@ -132,11 +138,83 @@ impl Store {
             |r| r.get(0),
         )?;
         let land = self.course_land(course)?;
-        self.apply_template(
-            course,
-            half,
-            Template::suggest_for_half(&label, &land, half),
-        )
+        let template = Template::suggest_for_half(&label, &land, half);
+        self.apply_template(course, half, template)?;
+        // 2. Halbjahr mit derselben Vorlage: Gewichte und Kennlinie aus dem 1. übernehmen, damit
+        // Einstellungen vom September nicht im Februar still auf die Vorlage zurückfallen
+        if half == 2 {
+            let first: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT template FROM grade_book WHERE course = ?1 AND half = 1",
+                    [course.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if first.as_deref() == Some(template.as_str()) {
+                let c = course.to_string();
+                self.conn().execute(
+                    "UPDATE grade_book SET curve = (SELECT curve FROM grade_book WHERE course = ?1 AND half = 1)
+                      WHERE course = ?1 AND half = 2",
+                    [&c],
+                )?;
+                self.conn().execute(
+                    "UPDATE grade_node SET weight = (
+                        SELECT g1.weight FROM grade_node g1
+                         WHERE g1.course = grade_node.course AND g1.half = 1
+                           AND g1.label = grade_node.label AND g1.kind = grade_node.kind LIMIT 1)
+                      WHERE course = ?1 AND half = 2 AND EXISTS (
+                        SELECT 1 FROM grade_node g1
+                         WHERE g1.course = grade_node.course AND g1.half = 1
+                           AND g1.label = grade_node.label AND g1.kind = grade_node.kind)",
+                    [&c],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Leistung ins Halbjahr ihres Datums legen (z. B. die Arbeit vom 26.01., die erst im Februar
+    /// eingetragen wurde, als das Notenbuch schon das 2. Halbjahr zeigte). Ziel ist der Bereich
+    /// gleichen Namens im anderen Halbjahr, sonst der erste Bereich mit Leistungen. Gibt das neue
+    /// Halbjahr zurück, wenn die Leistung umgezogen ist.
+    pub fn place_by_date(&mut self, assessment: Uuid) -> Result<Option<u8>, CoreError> {
+        let (course, half, label, date): (String, u8, String, String) = self.conn().query_row(
+            "SELECT g.course, g.half, g.label, a.date FROM assessment a
+               JOIN grade_node g ON g.id = a.node WHERE a.id = ?1",
+            [assessment.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        let course = pu(&course)?;
+        let date = pd(&date)?;
+        let periods = self.periods_for(course)?;
+        let Some(target) = [1u8, 2]
+            .into_iter()
+            .find(|h| periods.range(*h, 0).is_some_and(|(s, e)| date >= s && date <= e))
+        else {
+            return Ok(None);
+        };
+        if target == half {
+            return Ok(None);
+        }
+        self.ensure_gradebook(course, target)?;
+        let node: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT id FROM grade_node WHERE course = ?1 AND half = ?2 AND kind = 'assessments'
+                  ORDER BY (label = ?3) DESC, position LIMIT 1",
+                params![course.to_string(), target, label],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(node) = node else { return Ok(None) };
+        self.conn().execute(
+            "UPDATE assessment SET node = ?2,
+                position = (SELECT coalesce(max(position) + 1, 0) FROM assessment WHERE node = ?2)
+              WHERE id = ?1",
+            params![assessment.to_string(), node],
+        )?;
+        Ok(Some(target))
     }
 
     /// Setzt den Baum auf eine Vorlage zurück – nur, solange es keine Leistungen gibt.
@@ -319,6 +397,7 @@ impl Store {
             Some(&(node, label, d(&date), scale.as_str())),
         )?;
         tx.commit()?;
+        self.place_by_date(id)?;
         Ok(id)
     }
 
@@ -347,6 +426,7 @@ impl Store {
             Some(&(label, d(&date), counts)),
         )?;
         tx.commit()?;
+        self.place_by_date(id)?;
         Ok(())
     }
 
@@ -628,9 +708,13 @@ impl Store {
             }
         }
 
-        let on = today.clamp(start, end);
+        // Alle, die im Halbjahr (bis heute) Mitglied waren: Wer vor Notenschluss austritt,
+        // braucht trotzdem eine Note; wer erst ab nächster Woche kommt, noch nicht.
+        let upto = today.clamp(start, end);
         let mut rows = Vec::new();
-        for m in self.members(course, on)? {
+        for m in self.members_between(course, start, upto)? {
+            let left = m.valid_to.filter(|t| *t < end);
+            let joined = Some(m.valid_from).filter(|f| *f > start);
             let imps = impressions.remove(&m.person_id).unwrap_or_default();
             let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
             let imp = evaluate_impressions(&symbols, &curve);
@@ -669,9 +753,12 @@ impl Store {
                 evaluation,
                 proposal,
                 set_grade: set.remove(&m.person_id),
+                left,
+                joined,
             });
         }
         let colors = self.book_colors(&nodes, &assessments)?;
+        let shown: Vec<Uuid> = rows.iter().map(|r| r.person_id).collect();
         Ok(GradeBook {
             course,
             half,
@@ -683,6 +770,7 @@ impl Store {
             nodes,
             assessments,
             rows,
+            gaps: self.gaps_for(course, &shown)?,
             colors,
         })
     }
@@ -777,7 +865,7 @@ impl Store {
             }
         }
         let mut out = Vec::new();
-        for m in self.members(course, today.clamp(start, end))? {
+        for m in self.members_between(course, start, today.clamp(start, end))? {
             let imps = impressions.remove(&m.person_id).unwrap_or_default();
             let symbols: Vec<&str> = imps.iter().map(String::as_str).collect();
             let imp = evaluate_impressions(&symbols, &curve);

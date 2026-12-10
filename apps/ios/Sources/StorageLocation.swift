@@ -23,6 +23,21 @@ enum StorageLocation {
         try deleteFiles(of: try databaseURL())
     }
 
+    /// Startfehler, „Neu beginnen“: Datenbank samt Begleitdateien nicht löschen, sondern unter
+    /// neuem Namen daneben legen („nokus-zurückgelegt-<Zeit>.db“). So bleibt sie für eine spätere
+    /// Rettung erhalten.
+    static func setAside() throws {
+        let db = try databaseURL()
+        let fm = FileManager.default
+        let stamp = Int(Date.now.timeIntervalSince1970)
+        let base = db.deletingLastPathComponent()
+            .appendingPathComponent("nokus-zurückgelegt-\(stamp).db").path
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let from = db.path + suffix
+            if fm.fileExists(atPath: from) { try fm.moveItem(atPath: from, toPath: base + suffix) }
+        }
+    }
+
     /// Eigene Datei für das Beispiel, getrennt von den echten Daten (Caches, nicht im Backup).
     static func demoURL() throws -> URL {
         let fm = FileManager.default

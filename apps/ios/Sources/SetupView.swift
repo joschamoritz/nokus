@@ -76,10 +76,11 @@ private struct SchoolYearStep: View {
     @Bindable var model: AppModel
     let next: () -> Void
 
-    @State private var label = "2026/27"
-    @State private var start = ISODay.date("2026-09-02") ?? .now
-    @State private var end = ISODay.date("2027-07-16") ?? .now
-    @State private var secondHalf = ISODay.date("2027-02-01") ?? .now
+    // Vorbelegung aus dem heutigen Datum und den Sommerferien des gewählten Landes (siehe `suggest`)
+    @State private var label = ""
+    @State private var start = Date.now
+    @State private var end = Date.now
+    @State private var secondHalf = Date.now
     /// Bewusst ohne Vorauswahl: Das Land bestimmt Ferien, Feiertage, Fristen und Gewichtungen
     @State private var land = ""
     @State private var joining = false
@@ -180,8 +181,11 @@ private struct SchoolYearStep: View {
                     }
             }
         }
+        // Schultage passend zum Land: Tag nach den Sommerferien bis Tag davor
+        .onChange(of: land) { suggest() }
         // Nach „Daten vom anderen Gerät übernehmen“ gleich das Koppeln öffnen
         .onAppear {
+            if label.isEmpty { suggest() }
             guard model.startJoining else { return }
             model.startJoining = false
             joining = true
@@ -193,6 +197,17 @@ private struct SchoolYearStep: View {
             model.joiningDevice = false
             model.finishSetup()
         }
+    }
+
+    /// Laufendes (ab Juli kommendes) Schuljahr; Schultage aus den Ferien des Landes, sonst 1.8.–31.7.
+    private func suggest() {
+        let code = land.isEmpty ? "XX" : land
+        guard let s = model.perform({ try $0.firstSchoolYearSuggestion(land: code, today: ISODay.string(.now)) })
+        else { return }
+        label = s.label
+        start = ISODay.date(s.start) ?? start
+        end = ISODay.date(s.end) ?? end
+        secondHalf = ISODay.date(s.secondHalfStart) ?? secondHalf
     }
 
     private func create() {

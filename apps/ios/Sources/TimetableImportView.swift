@@ -143,7 +143,14 @@ struct TimetableImportView: View {
                 summary = nil
             }
         }
-        .onAppear { if link.isEmpty { link = model.webUntisLink } }
+        .onAppear {
+            if link.isEmpty { link = model.webUntisLink }
+            // Hat das Schuljahr noch nicht begonnen (Einrichtung in den Ferien), gilt der Plan
+            // ab Schuljahresbeginn – sonst käme der alte Plan der letzten Schulwochen mit
+            if let y = model.schoolYear, let s = ISODay.date(y.start), s > validFrom {
+                validFrom = s
+            }
+        }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task { await readShot(item) }

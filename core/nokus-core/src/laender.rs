@@ -585,6 +585,40 @@ fn school_year_start(start: Date) -> i32 {
     }
 }
 
+/// Erster und letzter Schultag des Schuljahres, das im Sommer `year` beginnt – aus den
+/// hinterlegten Sommerferien des Landes (Tag nach den Ferien bzw. Tag davor, ohne Wochenende).
+/// Jeweils `None`, wenn die Ferien dieses Sommers nicht hinterlegt sind.
+pub fn school_days(land: &str, year: i32) -> (Option<Date>, Option<Date>) {
+    // Sommerferien des Jahres `y`: die längsten Ferien, die zwischen Mai und September beginnen.
+    // Sie stehen in der Datei des Schuljahres, das mit ihnen endet oder beginnt.
+    let summer = |y: i32| -> Option<(Date, Date)> {
+        let (from, to) = (day(y, Month::May, 1), day(y, Month::September, 30));
+        let list = holidays(land, day(y, Month::July, 1), to)
+            .or_else(|| holidays(land, day(y - 1, Month::August, 1), to))?;
+        list.into_iter()
+            .filter(|h| h.start >= from && h.start <= to)
+            .max_by_key(|h| h.end - h.start)
+            .filter(|h| (h.end - h.start).whole_days() >= 28)
+            .map(|h| (h.start, h.end))
+    };
+    let weekday = |d: &Date| !matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday);
+    let first = summer(year).map(|(_, e)| {
+        let mut d = e + Duration::days(1);
+        while !weekday(&d) {
+            d += Duration::days(1);
+        }
+        d
+    });
+    let last = summer(year + 1).map(|(s, _)| {
+        let mut d = s - Duration::days(1);
+        while !weekday(&d) {
+            d -= Duration::days(1);
+        }
+        d
+    });
+    (first, last)
+}
+
 /// Ferien des Landes, die den Zeitraum berühren. `None`, wenn für dieses Schuljahr keine Termine
 /// hinterlegt sind.
 pub fn holidays(land: &str, start: Date, end: Date) -> Option<Vec<CalendarException>> {
