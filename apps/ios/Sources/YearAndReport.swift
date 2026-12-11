@@ -260,7 +260,7 @@ struct PersonReportButton: View {
     var body: some View {
         Group {
             if let file {
-                ShareLink(item: file) { Label("Auskunft teilen", systemImage: "square.and.arrow.up") }
+                ShareLink(item: file, preview: Export.preview(file)) { Label("Auskunft teilen", systemImage: "square.and.arrow.up") }
             } else {
                 Button {
                     if let r = app.perform({ try $0.personReport(courseId: courseId, personId: personId) }) {

@@ -93,7 +93,7 @@ struct MainView: View {
                         if !(model.privacyManual || monitor.screenShared) {
                             NoKuSMark().frame(width: 32).foregroundStyle(Theme.accent)
                         }
-                        Text("NoKuS").font(.headline)
+                        NoKuSWordmark(size: 17)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
@@ -514,6 +514,30 @@ private struct WeekView: View {
         (0..<5).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: monday) }
     }
 
+    /// Ferien, die in diese Woche (Mo–Fr) fallen
+    private var holiday: CalendarEntryInfo? {
+        guard let y = model.schoolYear, let mon = days.first, let fri = days.last else { return nil }
+        let a = ISODay.string(mon), b = ISODay.string(fri)
+        return (model.perform { try $0.calendarEntries(schoolYearId: y.id) } ?? [])
+            .first { $0.kind == "holiday" && $0.start <= b && $0.end >= a }
+    }
+
+    /// „Bis Fr. 8.01. Danach: Mo. 11.01., 9b Deutsch, 1. Stunde.“
+    private func holidayText(_ h: CalendarEntryInfo) -> String {
+        var text = "Bis \(ISODay.short(h.end))."
+        if let end = ISODay.date(h.end) {
+            // erste Stunde nach den Ferien, die nicht entfällt (Sommerferien: bis zu 10 Wochen)
+            for offset in 1...70 {
+                guard let d = Calendar.current.date(byAdding: .day, value: offset, to: end) else { break }
+                if let l = model.lessons(on: d).first(where: { $0.status != "cancelled" }) {
+                    text += " Danach: \(ISODay.short(l.date)), \(l.courseLabel), \(Labels.periods(l.periods))."
+                    break
+                }
+            }
+        }
+        return text
+    }
+
     var body: some View {
         let lessons = days.flatMap { model.lessons(on: $0) }
         let changedIds = Set(model.deviations.compactMap(\.lessonId))
@@ -533,12 +557,18 @@ private struct WeekView: View {
         let today = days.firstIndex { Calendar.current.isDateInToday($0) }
         ScrollView {
             if entries.isEmpty {
+                // Ferienwoche: Name, Ende und die erste Stunde danach statt eines Rätsels
+                let h = holiday
                 ContentUnavailableView {
-                    Label { Text("Kein Unterricht in dieser Woche") } icon: {
+                    Label { Text(h?.label ?? "Kein Unterricht in dieser Woche") } icon: {
                         EmptyStateIcon(fallback: "calendar", hidden: privacy)
                     }
                 } description: {
-                    Text("Ferien, Feiertage oder noch kein Stundenplan.")
+                    if let h {
+                        Text(holidayText(h))
+                    } else {
+                        Text("Feiertage oder noch kein Stundenplan.")
+                    }
                 }
                     .padding(.top, 60)
             } else {

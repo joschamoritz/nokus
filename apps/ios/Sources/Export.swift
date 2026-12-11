@@ -13,6 +13,12 @@ enum Export {
         return url
     }
 
+    /// Vorschau im Teilen-Blatt: Marke und Dateiname statt einer Miniatur der ersten Seite.
+    /// Die zeigte bei Notenliste oder Auskunft Namen und Noten, auch bei laufender Spiegelung.
+    static func preview(_ url: URL) -> SharePreview<Image, Never> {
+        SharePreview(url.deletingPathExtension().lastPathComponent, image: Image("LaunchMark"))
+    }
+
     /// Datei nur lesbar, solange das iPad entsperrt ist (wie die Datenbank).
     static func protect(_ url: URL) {
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
@@ -158,7 +164,7 @@ struct StatsSection: View {
                     DistributionBars(stats: s).padding(.vertical, 6)
                     StatsSummary(stats: s)
                     if let pdf {
-                        ShareLink(item: pdf) { Label("Notenspiegel als PDF teilen", systemImage: "square.and.arrow.up") }
+                        ShareLink(item: pdf, preview: Export.preview(pdf)) { Label("Notenspiegel als PDF teilen", systemImage: "square.and.arrow.up") }
                     } else {
                         Button("Notenspiegel als PDF") {
                             pdf = Export.pdf(name: "Notenspiegel \(s.courseLabel) \(s.label).pdf", size: Export.a4,
@@ -197,7 +203,7 @@ struct GradeListExportSheet: View {
                 }
                 if let file {
                     Section {
-                        ShareLink(item: file) { Label("\(file.lastPathComponent) teilen", systemImage: "square.and.arrow.up") }
+                        ShareLink(item: file, preview: Export.preview(file)) { Label("\(file.lastPathComponent) teilen", systemImage: "square.and.arrow.up") }
                     }
                 }
             }

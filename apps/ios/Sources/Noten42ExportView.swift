@@ -126,7 +126,7 @@ struct Noten42ExportSheet: View {
                     }
                     Section {
                         if let output {
-                            ShareLink(item: output) { Label("Gefüllte Kopie teilen", systemImage: "square.and.arrow.up") }
+                            ShareLink(item: output, preview: Export.preview(output)) { Label("Gefüllte Kopie teilen", systemImage: "square.and.arrow.up") }
                         } else {
                             Button("Gefüllte Kopie erstellen") { write(r) }.bold()
                         }

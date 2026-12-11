@@ -13,7 +13,7 @@ struct SelfDocView: View {
                 Section {
                     Text(doc.subtitle).font(.subheadline).foregroundStyle(.secondary)
                     if let file {
-                        ShareLink(item: file) { Label("PDF teilen", systemImage: "square.and.arrow.up") }
+                        ShareLink(item: file, preview: Export.preview(file)) { Label("PDF teilen", systemImage: "square.and.arrow.up") }
                     } else {
                         Button { file = SelfDocPDF.make(doc) } label: {
                             Label("Als PDF erstellen", systemImage: "doc.richtext")

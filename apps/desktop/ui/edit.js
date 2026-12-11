@@ -914,6 +914,14 @@ async function renderSettings() {
     el("p", { class: "muted small" }, "„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten."),
     el("p", { class: "muted small" }, "„Daten vom anderen Gerät übernehmen“ leert diesen PC; danach koppelst du ihn neu, und das andere Gerät schickt alles. Nötig, wenn beide Geräte getrennt eingerichtet wurden."),
     el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS-Daten; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
+
+  // Über NoKuS: Marke, Name, Version (ohne Daten), wie am iPad
+  const version = await window.__TAURI__.app?.getVersion?.().catch(() => null);
+  groups.push(el("div", { class: "setgroup" }, el("h4", {}, "Über NoKuS"),
+    el("div", { class: "about" }, markSvg(40),
+      el("div", {}, el("div", { class: "wordmark" }, "NoKuS"),
+        el("div", { class: "muted small" }, "Noten- und Kurssystem"),
+        version ? el("div", { class: "muted small mono" }, `Version ${version}`) : null))));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
 }
 

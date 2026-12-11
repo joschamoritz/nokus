@@ -160,10 +160,11 @@ struct SettingsView: View {
 
             // Über NoKuS: Marke, Name, Version (ohne Daten)
             Section {
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     NoKuSMark().frame(width: 40).foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("NoKuS").font(.headline)
+                        NoKuSWordmark(size: 17)
+                        Text(NoKuSWordmark.tagline).font(.subheadline).foregroundStyle(Theme.text2)
                         Text("Version \(Self.appVersion) · Kern \(model.coreVersion)")
                             .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
                     }

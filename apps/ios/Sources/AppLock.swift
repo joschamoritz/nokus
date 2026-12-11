@@ -101,7 +101,7 @@ struct LockCover: View {
                     .frame(width: 72)
                     .foregroundStyle(Theme.accent)
                     .alignmentGuide(.markCenter) { $0[VerticalAlignment.center] }
-                Text("NoKuS").font(.title.weight(.semibold))
+                NoKuSWordmark(size: 28)
                 if showUnlock {
                     if let e = lock.error {
                         Text(e).font(.callout).foregroundStyle(Theme.neg)

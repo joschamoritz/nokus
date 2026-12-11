@@ -42,6 +42,38 @@ const el = (tag, attrs = {}, ...children) => {
   }
   return e;
 };
+
+// NoKuS-Marke wie am iPad (NoKuSMark.swift): fünf Punkte über einer Grundlinie, der zweite als Ring
+// auf der Linie; Verbinder und Grundlinie 45 %. Farbe über `color` (currentColor). Nie neben Werten,
+// nie im Sichtschutz (DESIGN.md, „NoKuS-Marke“). Optische Größen wie am iPad: unter 48 px Punkte
+// größer, Ring mindestens 1,5 px, unter 24 px ohne Verbinder.
+let markCount = 0;
+function markSvg(width) {
+  const id = `nkm${++markCount}`;
+  const unit = 924 / width; // Icon-Pixel je Bildschirmpixel
+  const R = 60 * (width < 48 ? 1.15 : 1);
+  const ring = Math.max(18, 1.5 * unit);
+  const dots = [[172, 512], [342, 632], [512, 392], [682, 512], [852, 392]];
+  const lineW = (w) => Math.max(w, unit);
+  const html = `<svg class="mark" width="${width}" height="${Math.round(width * 384 / 924)}" viewBox="50 320 924 384" aria-hidden="true">
+    <mask id="${id}"><rect x="0" y="0" width="1024" height="1024" fill="#fff"/><circle cx="342" cy="632" r="${R}" fill="#000"/></mask>
+    <g opacity=".45" mask="url(#${id})" stroke="currentColor" fill="none" stroke-linecap="round">
+      <path d="M62 632H962" stroke-width="${lineW(12)}" stroke-linecap="butt"/>
+      ${width < 24 ? "" : `<path d="M${dots.map((p) => p.join(" ")).join("L")}" stroke-width="${lineW(10)}" stroke-linejoin="round"/>`}
+    </g>
+    ${dots.map(([x, y], i) => i === 1
+      ? `<circle cx="${x}" cy="${y}" r="${R - ring / 2}" fill="none" stroke="currentColor" stroke-width="${ring}"/>`
+      : `<circle cx="${x}" cy="${y}" r="${R}" fill="currentColor"/>`).join("")}
+  </svg>`;
+  return document.createRange().createContextualFragment(html).firstElementChild;
+}
+
+// Platzhalter <span data-mark="72"> in index.html füllen
+document.querySelectorAll("[data-mark]").forEach((s) => {
+  const svg = markSvg(Number(s.dataset.mark));
+  svg.classList.add(...s.classList);
+  s.replaceWith(svg);
+});
 const minus = (s) => (s ?? "").replaceAll("-", "−");
 /// Laufende Nummer vor dem Namen in Kurslisten (alphabetische Reihenfolge der Liste)
 const nr = (i) => el("span", { class: "nr" }, `${i + 1}`);

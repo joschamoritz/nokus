@@ -54,7 +54,7 @@ async function renderOpen() {
   }
   const o = await refreshOpenCount();
   if (!o || !o.open) {
-    $("#view").replaceChildren(el("p", { class: "empty" }, "Nichts offen."));
+    $("#view").replaceChildren(el("div", { class: "empty" }, markSvg(56), el("p", {}, "Nichts offen.")));
     return;
   }
   const again = () => render();

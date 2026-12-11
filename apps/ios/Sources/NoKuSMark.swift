@@ -116,6 +116,19 @@ struct EmptyStateIcon: View {
     }
 }
 
+/// Die Wortmarke: „NoKuS“ immer Semibold mit leicht engerer Laufweite (−1 %), Größe je Ort.
+/// Abstand zur Marke etwa ein Viertel ihrer Breite. Darunter, wo Platz ist, `tagline` in `text-2`.
+struct NoKuSWordmark: View {
+    var size: CGFloat = 17
+    static let tagline = "Noten- und Kurssystem"
+
+    var body: some View {
+        Text("NoKuS")
+            .font(.system(size: size, weight: .semibold))
+            .tracking(-0.01 * size)
+    }
+}
+
 /// Kleine Marke für PDF-Fußzeilen (20 pt, also ohne Verbinder). Feste Tintenfarbe `#3A4FB0`,
 /// weil PDFs immer hell sind, unabhängig vom Dunkelmodus des Geräts.
 struct PDFMark: View {
