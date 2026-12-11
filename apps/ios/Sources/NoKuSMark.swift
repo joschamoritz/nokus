@@ -3,7 +3,7 @@ import SwiftUI
 /// Die NoKuS-Marke: fünf Punkte über einer Grundlinie, der zweite als Ring auf der Linie.
 /// Einfarbig wie ein Symbol, Farbe nur über `.foregroundStyle(...)` (`accent` oder `text-3`).
 /// Erlaubt nur an den Orten aus DESIGN.md (Sperre, Start, „Nichts offen“, Einrichtung,
-/// Über NoKuS). Nie neben echten Werten, nie im Sichtschutz, nie auf dem externen Bildschirm.
+/// Über NoKuS, Seitenleistenkopf, leere Seiten, PDF-Fußzeilen). Nie neben echten Werten, nie im Sichtschutz, nie auf dem externen Bildschirm.
 ///
 /// `progress` (0…1) baut die Marke von links auf: erst die Punkte nacheinander, dann
 /// Verbinder und Grundlinie. Animierbar, z. B. `withAnimation { progress = 1 }`.
@@ -94,6 +94,31 @@ struct NoKuSMark: View, Animatable {
                          with: .foreground)
             }
         }
+    }
+}
+
+/// Marke auf leeren Seiten (`ContentUnavailableView`): grau, 56 pt wie bei „Nichts offen“.
+/// `hidden` im Sichtschutz oder bei Bildschirmfreigabe – dann das übliche Symbol.
+struct EmptyStateIcon: View {
+    var fallback: String
+    var hidden = false
+
+    var body: some View {
+        if hidden {
+            Image(systemName: fallback)
+        } else {
+            NoKuSMark().frame(width: 56).foregroundStyle(Theme.text3)
+        }
+    }
+}
+
+/// Kleine Marke für PDF-Fußzeilen (20 pt, also ohne Verbinder). Feste Tintenfarbe `#3A4FB0`,
+/// weil PDFs immer hell sind, unabhängig vom Dunkelmodus des Geräts.
+struct PDFMark: View {
+    var body: some View {
+        NoKuSMark()
+            .frame(width: 20)
+            .foregroundStyle(Color(red: 0x3A / 255, green: 0x4F / 255, blue: 0xB0 / 255))
     }
 }
 

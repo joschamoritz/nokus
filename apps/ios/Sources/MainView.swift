@@ -533,8 +533,13 @@ private struct WeekView: View {
         let today = days.firstIndex { Calendar.current.isDateInToday($0) }
         ScrollView {
             if entries.isEmpty {
-                ContentUnavailableView("Kein Unterricht in dieser Woche", systemImage: "calendar",
-                                       description: Text("Ferien, Feiertage oder noch kein Stundenplan."))
+                ContentUnavailableView {
+                    Label { Text("Kein Unterricht in dieser Woche") } icon: {
+                        EmptyStateIcon(fallback: "calendar", hidden: privacy)
+                    }
+                } description: {
+                    Text("Ferien, Feiertage oder noch kein Stundenplan.")
+                }
                     .padding(.top, 60)
             } else {
                 TimetableGridView(entries: entries, dayTitles: titles, todayIndex: today, onTap: { open($0.id) },

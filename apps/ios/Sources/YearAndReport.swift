@@ -237,7 +237,8 @@ private struct ReportPage: View {
                 Text(l.0).font(.system(size: 10, weight: l.1 ? .semibold : .regular)).lineLimit(2)
             }
             Spacer()
-            HStack {
+            HStack(spacing: 6) {
+                PDFMark()
                 Text("Erstellt mit NoKuS. Eindrücke sind Beobachtungen der Lehrkraft, keine Noten.")
                 Spacer()
                 Text("Seite \(page) von \(pages)")

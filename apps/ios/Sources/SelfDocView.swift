@@ -207,7 +207,8 @@ private struct SelfDocPage: View {
                 }
             }
             Spacer(minLength: 0)
-            HStack {
+            HStack(spacing: 6) {
+                PDFMark()
                 Text(doc.footer)
                 Spacer()
                 Text("Seite \(page) von \(pages)")

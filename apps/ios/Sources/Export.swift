@@ -131,8 +131,11 @@ struct StatsPDFPage: View {
                 .padding(.vertical, 10)
             StatsSummary(stats: stats)
             Spacer()
-            Text("Erstellt mit NoKuS am \(Date.now.formatted(date: .numeric, time: .omitted))")
-                .font(.system(size: 9)).foregroundStyle(.gray)
+            HStack(spacing: 6) {
+                PDFMark()
+                Text("Erstellt mit NoKuS am \(Date.now.formatted(date: .numeric, time: .omitted))")
+                    .font(.system(size: 9)).foregroundStyle(.gray)
+            }
         }
         .foregroundStyle(.black)
         .padding(48)
@@ -273,8 +276,11 @@ private struct GradeListPDFPage: View {
                 }
             }
             Spacer()
-            Text("Erstellt mit NoKuS am \(Date.now.formatted(date: .numeric, time: .omitted)). Der Vorschlag ist keine Note; die Note setzt die Lehrkraft.")
-                .font(.system(size: 8)).foregroundStyle(.gray)
+            HStack(spacing: 6) {
+                PDFMark()
+                Text("Erstellt mit NoKuS am \(Date.now.formatted(date: .numeric, time: .omitted)). Der Vorschlag ist keine Note; die Note setzt die Lehrkraft.")
+                    .font(.system(size: 8)).foregroundStyle(.gray)
+            }
         }
         .foregroundStyle(.black)
         .padding(32)

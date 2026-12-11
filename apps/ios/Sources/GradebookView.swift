@@ -393,7 +393,7 @@ struct GradebookView: View {
                     .font(.footnote).foregroundStyle(Theme.text2).padding(.bottom, 6)
             }
             if page == "course" {
-                CourseBookView(model: model)
+                CourseBookView(model: model, privacy: model.app.privacyManual || monitor.screenShared)
             } else if model.app.privacyManual || monitor.screenShared {
                 ContentUnavailableView {
                     Label("Sichtschutz an", systemImage: "eye.slash")
@@ -408,7 +408,7 @@ struct GradebookView: View {
                 table(book)
             } else {
                 ContentUnavailableView {
-                    Label("Noch keine Personen", systemImage: "person.2")
+                    Label { Text("Noch keine Personen") } icon: { EmptyStateIcon(fallback: "person.2") }
                 } description: {
                     Text("Füge die Namensliste ein oder lies sie aus Noten42 oder einem Screenshot.")
                 } actions: {
@@ -1547,6 +1547,8 @@ private struct GradebookSettings: View {
 /// erfasste Eindrücke, Fehlende, Arbeiten. Antippen öffnet die Stunde.
 private struct CourseBookView: View {
     let model: GradebookModel
+    /// Sichtschutz oder Bildschirmfreigabe: leere Seite ohne Marke
+    var privacy = false
     @State private var lessons: [LessonInfo] = []
 
     private var today: String { ISODay.string(.now) }
@@ -1554,9 +1556,6 @@ private struct CourseBookView: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                if lessons.isEmpty {
-                    Text("Keine Stunden in diesem Halbjahr.").foregroundStyle(.secondary)
-                }
                 ForEach(Array(lessons.enumerated()), id: \.element.id) { i, l in
                     NavigationLink {
                         CourseBookLessonPager(app: model.app, lessons: lessons, index: i)
@@ -1567,6 +1566,17 @@ private struct CourseBookView: View {
                 }
             }
             .listStyle(.plain)
+            .overlay {
+                if lessons.isEmpty {
+                    ContentUnavailableView {
+                        Label { Text("Keine Stunden in diesem Halbjahr") } icon: {
+                            EmptyStateIcon(fallback: "book.closed", hidden: privacy)
+                        }
+                    } description: {
+                        Text("Stunden entstehen aus dem Stundenplan.")
+                    }
+                }
+            }
             .task(id: model.half) {
                 refresh()
                 // zur nächsten anstehenden Stunde springen

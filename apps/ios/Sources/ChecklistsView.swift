@@ -60,7 +60,7 @@ struct ChecklistsSheet: View {
     private func content(_ b: CheckBoardInfo) -> some View {
         if b.lists.isEmpty {
             ContentUnavailableView {
-                Label("Noch keine Liste", systemImage: "checklist")
+                Label { Text("Noch keine Liste") } icon: { EmptyStateIcon(fallback: "checklist") }
             } description: {
                 Text("Zum Beispiel für Einverständniserklärungen, Exkursionsgeld oder die Lektüre. Häkchen sind keine Noten und fließen in nichts ein.")
             } actions: {
