@@ -714,6 +714,22 @@ fn eval_level(
     }
 
     uncertain |= no_impressions;
+    // Gewicht 0 zählt nicht, solange ein anderer Bereich Gewicht hat (C-Punkt, zweite Runde:
+    // sonst zählte ein Bereich mit 0 % 100 %, wenn er als einziger schon einen Wert hat)
+    if children.iter().any(|c| c.weight > 0.0) {
+        let zero: Vec<&str> = parts
+            .iter()
+            .filter(|(n, _)| n.weight <= 0.0)
+            .map(|(n, _)| n.label.as_str())
+            .collect();
+        if !zero.is_empty() {
+            lines.push(format!(
+                "{indent}Gewicht 0, zählt nicht: {}",
+                zero.join(", ")
+            ));
+            parts.retain(|(n, _)| n.weight > 0.0);
+        }
+    }
     if parts.is_empty() {
         return (None, false);
     }
@@ -737,7 +753,15 @@ fn eval_level(
     if parts.len() > 1 {
         let terms: Vec<String> = parts
             .iter()
-            .map(|(n, v)| format!("{} × {}", fmt2(*v), fmt_weight(n.weight * 100.0 / total)))
+            .map(|(n, v)| {
+                // alle Gewichte 0: gleiche Anteile (statt „NaN %“)
+                let share = if total > 0.0 {
+                    n.weight * 100.0 / total
+                } else {
+                    100.0 / parts.len() as f64
+                };
+                format!("{} × {}", fmt2(*v), fmt_weight(share))
+            })
             .collect();
         lines.push(format!("{indent}= {} = {}", terms.join(" + "), fmt2(value)));
     }
@@ -1640,6 +1664,35 @@ mod tests {
         // Überprüfung leer → Eindrücke 60, Mappe 20 → 75 : 25
         approx(e.value.unwrap(), (2.6 * 60.0 + (5.0 / 3.0) * 20.0) / 80.0);
         assert_eq!(propose_tendency(e.value.unwrap()).label, "2\u{2212}");
+    }
+
+    /// C-Punkt (zweite Runde): Gewicht 0 zählt nicht; alle 0 ergibt gleiche Anteile statt NaN.
+    #[test]
+    fn gewicht_null() {
+        let mut b = Book::new(Template::GeschichteSek1);
+        let mappe = b.node("Mappe");
+        b.nodes.iter_mut().find(|n| n.id == mappe).unwrap().weight = 0.0;
+        b.add("Mappe", "Mappe", Scale::GradesTendency, Some("1"));
+        let e = b.eval(None);
+        assert!(e.value.is_none(), "{:?}", e.explanation);
+        assert!(e
+            .explanation
+            .iter()
+            .any(|l| l.contains("Gewicht 0, zählt nicht: Mappe")));
+        // Mit Eindrücken zählen nur sie
+        let imp = evaluate_impressions(&["o", "o", "o", "o", "o"], &Curve::linear()).unwrap();
+        approx(b.eval(Some(&imp)).value.unwrap(), 3.0);
+        // Alle Gewichte 0: gleiche Anteile, kein „NaN“
+        for n in &mut b.nodes {
+            n.weight = 0.0;
+        }
+        let e = b.eval(Some(&imp));
+        approx(e.value.unwrap(), 2.0);
+        assert!(
+            !e.explanation.iter().any(|l| l.contains("NaN")),
+            "{:?}",
+            e.explanation
+        );
     }
 
     /// Testreihe 3: Q1 Deutsch GK – Klausuren + SoMi 50 : 50, Punkte.

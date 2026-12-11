@@ -417,7 +417,7 @@ impl Store {
              LEFT JOIN course c ON c.id = n.course
              LEFT JOIN person p ON p.id = n.person
              WHERE n.follow_up <> '' AND n.follow_up <= ?1
-             ORDER BY n.follow_up, c.label, p.last_name COLLATE NOCASE",
+             ORDER BY n.follow_up, c.label, nokus_name_key(p.last_name)",
         )?;
         let rows = st.query_map([d(&today)], |r| {
             Ok((

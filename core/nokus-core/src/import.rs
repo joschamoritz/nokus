@@ -327,22 +327,24 @@ pub struct NameCandidate {
 /// Liest eine eingefügte Namensliste (aus WebUntis, Excel, Word …).
 ///
 /// - Leere Zeilen, Nummerierungen („1.“, „12)“) und Kopfzeilen („Name“, „Nachname“) werden übersprungen.
-/// - Tabulatoren trennen Spalten: Die ersten beiden nicht leeren Spalten gelten als Namen.
+/// - Tabulatoren und Semikolons (CSV aus Excel) trennen Spalten: Die ersten beiden Spalten, die
+///   wie Namen aussehen (ohne Ziffern, nicht „m“/„w“/„d“), gelten als Namen. Anführungszeichen um
+///   Zellen fallen weg.
 /// - Ein Komma bedeutet immer „Nachname, Vorname“.
 /// - Ohne Komma entscheidet `order`; bei mehr als zwei Wörtern gibt es einen Hinweis.
 pub fn parse_name_list(text: &str, order: NameOrder) -> Vec<NameCandidate> {
     let mut out: Vec<NameCandidate> = Vec::new();
-    for (i, raw) in text.lines().enumerate() {
+    for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || is_header(line) {
             continue;
         }
         let mut notes = Vec::new();
-        let (last, first) = if line.contains('\t') {
+        let (last, first) = if line.contains('\t') || line.contains(';') {
             let cols: Vec<&str> = line
-                .split('\t')
-                .map(str::trim)
-                .filter(|c| !c.is_empty() && !is_number(c))
+                .split(['\t', ';'])
+                .map(|c| c.trim().trim_matches('"').trim())
+                .filter(|c| !c.is_empty() && is_name_cell(c))
                 .collect();
             match (order, cols.as_slice()) {
                 (_, [a]) => match a.split_once(',') {
@@ -377,12 +379,41 @@ pub fn parse_name_list(text: &str, order: NameOrder) -> Vec<NameCandidate> {
     out
 }
 
+/// Kopfzeile: ein Spaltentitel irgendwo in der Zeile („Klasse;Nachname;Vorname“), nicht nur
+/// vorn (C-Punkt, zweite Runde: sonst wurde die Kopfzeile zur Person).
 fn is_header(line: &str) -> bool {
     let l = line.to_lowercase();
-    matches!(
-        l.split(['\t', ',', ' ']).next().unwrap_or(""),
-        "name" | "nachname" | "vorname" | "schüler" | "schülerin" | "nr" | "nr."
-    )
+    l.split(['\t', ';', ',', ' '])
+        .map(|w| w.trim().trim_matches('"'))
+        .any(|w| {
+            matches!(
+                w,
+                "name"
+                    | "nachname"
+                    | "vorname"
+                    | "vornamen"
+                    | "familienname"
+                    | "rufname"
+                    | "schüler"
+                    | "schülerin"
+                    | "schüler*in"
+                    | "nr"
+                    | "nr."
+                    | "lfd."
+                    | "klasse"
+                    | "geschlecht"
+                    | "geburtsdatum"
+            )
+        })
+}
+
+/// Zelle, die ein Name sein kann: keine Ziffern (Nummer, Klasse „9b“, Datum), kein Geschlecht.
+fn is_name_cell(c: &str) -> bool {
+    !c.chars().any(|x| x.is_ascii_digit())
+        && !matches!(
+            c.to_lowercase().as_str(),
+            "m" | "w" | "d" | "x" | "männlich" | "weiblich" | "divers"
+        )
 }
 
 fn is_number(s: &str) -> bool {
@@ -609,6 +640,33 @@ DTSTART;VALUE=DATE:20261223\nDTEND;VALUE=DATE:20270107\nEND:VEVENT\nEND:VCALENDA
             ("Test", "Clara")
         );
         assert!(n.iter().all(|c| c.notes.is_empty()));
+    }
+
+    /// C-Punkt (zweite Runde): CSV aus Excel mit Semikolon, Kopfzeile, BOM, Klasse und Geschlecht
+    #[test]
+    fn namensliste_aus_excel_csv() {
+        let n = parse_name_list(
+            "\u{feff}Klasse;Nachname;Vorname;Geschlecht\n9b;\"Özdemir\";\"Elif\";w\n9b;Test;Ben;m\n",
+            NameOrder::LastFirst,
+        );
+        assert_eq!(n.len(), 2, "{n:?}");
+        assert_eq!(
+            (n[0].last_name.as_str(), n[0].first_name.as_str()),
+            ("Özdemir", "Elif")
+        );
+        assert_eq!(
+            (n[1].last_name.as_str(), n[1].first_name.as_str()),
+            ("Test", "Ben")
+        );
+        // Kopfzeile mit „Lfd. Nr.“ vorn
+        assert_eq!(
+            parse_name_list(
+                "Lfd. Nr.\tName\tVorname\n1\tTest\tBen",
+                NameOrder::LastFirst
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]

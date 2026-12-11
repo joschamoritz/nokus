@@ -97,8 +97,8 @@ pub fn next_label_for(label: &str, land: &str) -> String {
     words.join(" ")
 }
 
-/// Letztes Schuljahr vor dem Abitur außerhalb NRW (NRW bleibt unverändert): Hessen Q3/Q4,
-/// Bayern Q13, Baden-Württemberg J2, Jahrgangsstufe 13 in den G9-Ländern und
+/// Letztes Schuljahr vor dem Abitur: NRW Q2 (C-Punkt, zweite Runde: vorher „Q2 → Q2“),
+/// Hessen Q3/Q4, Bayern Q13, Baden-Württemberg J2, Jahrgangsstufe 13 in den G9-Ländern und
 /// Baden-Württemberg, Jahrgangsstufe 12 in den G8-Ländern. Solche Lerngruppen bietet die
 /// Fortführung nicht an (vorher erschien „12 → 12“).
 pub fn is_final_year(label: &str, land: &str) -> bool {
@@ -116,6 +116,7 @@ pub fn is_final_year(label: &str, land: &str) -> bool {
     };
     let up = first.to_ascii_uppercase();
     match up.as_str() {
+        "Q2" => code == "NW",
         "Q3" | "Q4" => code == "HE",
         "Q13" => code == "BY",
         "J2" => code == "BW",
@@ -383,8 +384,10 @@ mod tests {
         assert_eq!(next_label_for("12 Deutsch eA", "ST"), "12 Deutsch eA");
         assert_eq!(next_label_for("11a Deutsch", "BY"), "12a Deutsch");
         assert_eq!(next_label_for("Q12 Deutsch", "BY"), "Q13 Deutsch");
-        // Abiturjahrgänge: keine Fortführung (außer NRW, dort unverändert)
+        // Abiturjahrgänge: keine Fortführung
         for (label, land) in [
+            ("Q2 Deutsch LK", "NW"),
+            ("Q2 Deutsch", "NRW"),
             ("12 Deutsch LK", "SN"),
             ("12 Deutsch eA", "TH"),
             ("13 Deutsch eA", "NI"),
@@ -397,7 +400,8 @@ mod tests {
         for (label, land) in [
             ("12 Deutsch", "NI"),
             ("11 Deutsch", "SN"),
-            ("Q2 Deutsch", "NW"),
+            ("Q1 Deutsch", "NW"),
+            ("Q2 Deutsch", "HE"),
             ("AG Theater", "SN"),
         ] {
             assert!(!is_final_year(label, land), "{label} {land}");

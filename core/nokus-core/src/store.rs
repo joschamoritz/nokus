@@ -279,6 +279,14 @@ impl Store {
         // Uhr und Gerät als SQL-Funktionen, bevor Migration und Trigger sie brauchen
         let device = store.device_id()?;
         syncmeta::register(&store.conn, device, store.clock.clone())?;
+        // Namen nach DIN 5007 sortieren (Ö, Ü, Ç nicht hinter Z)
+        store.conn.create_scalar_function(
+            "nokus_name_key",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| Ok(crate::names::sort_key(&ctx.get::<String>(0)?)),
+        )?;
         store.migrate()?;
         // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
         store.purge_trash()?;

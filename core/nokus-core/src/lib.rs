@@ -27,6 +27,7 @@ pub mod inbox;
 pub mod laender;
 pub mod legal;
 pub mod n42export;
+pub mod names;
 pub mod noten42;
 pub mod nrw;
 pub mod obsidian;

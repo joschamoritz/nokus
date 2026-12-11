@@ -51,8 +51,10 @@ enum Export {
     /// CSV mit Semikolon (deutsches Excel) und BOM, damit Umlaute stimmen.
     static func csv(name: String, rows: [[String]]) -> URL? {
         let url = tempURL(name)
-        let esc: (String) -> String = { v in
-            v.contains(";") || v.contains("\"") || v.contains("\n")
+        let esc: (String) -> String = { raw in
+            // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor
+            let v = ["=", "+", "-", "@", "\t", "\r"].contains(where: { raw.hasPrefix($0) }) ? "'" + raw : raw
+            return v.contains(";") || v.contains("\"") || v.contains("\n") || v.contains("\r")
                 ? "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : v
         }
         let text = "\u{FEFF}" + rows.map { $0.map(esc).joined(separator: ";") }.joined(separator: "\r\n")

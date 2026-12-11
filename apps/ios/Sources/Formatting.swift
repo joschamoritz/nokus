@@ -2,6 +2,20 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// Kernfehler lesbar anzeigen (C-Punkt, zweite Runde): Die erzeugte Bindung (uniffi 0.28,
+/// ErrorTemplate.swift) setzt `errorDescription = String(reflecting: self)`, das zeigte
+/// „NokusError.InvalidInput(message: …)“. `String(reflecting:)` nimmt diese Beschreibung, also
+/// erscheint überall nur die Meldung.
+extension NokusError: CustomDebugStringConvertible {
+    public var debugDescription: String {
+        switch self {
+        case .InvalidKey(let message), .WrongKeyOrCorrupt(let message), .SchemaTooNew(let message),
+             .InvalidInput(let message), .Storage(let message), .SeparateSetup(let message):
+            return message
+        }
+    }
+}
+
 /// Datum als `JJJJ-MM-TT` – so erwartet es der Kern.
 enum ISODay {
     private static let formatter: DateFormatter = {
@@ -103,6 +117,9 @@ func readPickedText(_ url: URL) throws -> String {
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     let data = try Data(contentsOf: url)
     if let s = String(data: data, encoding: .utf8) { return s }
+    // Ältere Windows-Exporte (C-Punkt, zweite Runde): Windows-1252 statt Latin-1, sonst werden
+    // „ “ – € falsch gelesen
+    if let s = String(data: data, encoding: .windowsCP1252) { return s }
     if let s = String(data: data, encoding: .isoLatin1) { return s }
     throw CocoaError(.fileReadInapplicableStringEncoding)
 }

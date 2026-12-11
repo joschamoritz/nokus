@@ -363,6 +363,42 @@ fn start_fresh(app: State<App>) -> Result<Overview, String> {
     overview(&app)
 }
 
+/// „Alles löschen“ wie am iPad (B29, zweite Runde): Datenbank, Schlüssel, Stand vor dem
+/// Abgleich, Einstellungen und zur Seite gelegte Datenbanken entfernen, danach leer neu
+/// beginnen. Auch der Weg zu „Daten vom anderen Gerät übernehmen“: danach neu koppeln.
+/// Bestätigung mit dem Wort „LÖSCHEN“.
+#[tauri::command]
+fn reset_all(app: State<App>, word: String) -> Result<Overview, String> {
+    refuse_in_demo(&app, "das Löschen")?;
+    if word.trim().to_uppercase() != "LÖSCHEN" {
+        return Err("Zur Bestätigung LÖSCHEN eintippen.".into());
+    }
+    if let Some(s) = app.server.lock().map_err(err)?.take() {
+        s.stop();
+    }
+    {
+        let mut guard = app.session.lock().map_err(err)?;
+        guard.take(); // Datenbank schließen
+        let p = &app.paths;
+        let files = [
+            p.db(),
+            p.dir.join("nokus.db-wal"),
+            p.dir.join("nokus.db-shm"),
+            p.key(),
+            p.snapshot(),
+            p.settings(),
+        ];
+        for f in files {
+            if f.exists() {
+                std::fs::remove_file(&f).map_err(|e| format!("Löschen fehlgeschlagen: {e}"))?;
+            }
+        }
+        keystore::purge_set_aside(p, 0);
+        *guard = Some(open_session(p)?);
+    }
+    overview(&app)
+}
+
 /// Natürliche Reihenfolge wie am iPad: 5 … 10, EF, Q1, Q2.
 fn sort_key(label: &str) -> (u8, u32, String) {
     let first = label.split_whitespace().next().unwrap_or("").to_uppercase();
@@ -861,6 +897,7 @@ fn call_on(
         set_late_minutes(lesson_id: String, person_id: String, minutes: u32),
         set_impression(lesson_id: String, person_id: String, value: Option<String>, comment: Option<String>),
         toggle_mark(lesson_id: String, person_id: String, kind: String),
+        undo(token: String),
         set_lesson_status(lesson_id: String, status: String, note: Option<String>),
         seat_layout(course_id: String),
         set_seat_layout(course_id: String, layout: SeatLayoutInfo),
@@ -1267,7 +1304,9 @@ fn sync_notes(app: State<App>) -> Result<serde_json::Value, String> {
 /// Textdatei lesen, die der Nutzer im Dialog gewählt hat (Stundenplan als .ics).
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(err)
+    // UTF-8 oder Windows-1252, Byte-Order-Mark weg (C-Punkt, zweite Runde)
+    let bytes = std::fs::read(&path).map_err(err)?;
+    Ok(nokus_core::names::decode_text(&bytes))
 }
 
 /// Text (CSV) an einen vom Nutzer gewählten Ort schreiben.
@@ -1297,6 +1336,7 @@ fn main() {
             end_demo,
             import_backup,
             start_fresh,
+            reset_all,
             start_pairing,
             cancel_pairing,
             unpair,

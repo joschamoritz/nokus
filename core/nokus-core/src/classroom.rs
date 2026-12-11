@@ -129,7 +129,7 @@ impl Store {
         let mut st = self.conn().prepare(
             "SELECT p.id, m.id, p.last_name, p.first_name, m.valid_from, m.valid_to
              FROM membership m JOIN person p ON p.id = m.person
-             WHERE m.course = ?1 ORDER BY p.last_name, p.first_name",
+             WHERE m.course = ?1 ORDER BY nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let rows = st.query_map([course.to_string()], |r| {
             Ok((
@@ -204,7 +204,7 @@ impl Store {
             }
         }
         let device = self.device_id()?;
-        let tx = self.conn_mut().transaction()?;
+        let tx = self.conn_mut().savepoint()?;
         if let Some((t, _)) = &target {
             let (tc, p) = (t.to_string(), person.to_string());
             let mid: String = tx.query_row(
@@ -345,7 +345,7 @@ impl Store {
             )));
         }
         let device = self.device_id()?;
-        let tx = self.conn_mut().transaction()?;
+        let tx = self.conn_mut().savepoint()?;
         let start = left + Duration::days(1);
         let end = first_day - Duration::days(1);
         if start <= end {
@@ -553,6 +553,28 @@ impl Store {
                 }
             }
         }
+        // Alles in einem Zug: Bricht ein Schritt ab, bleibt jede Person, wie sie war (C-Punkt,
+        // zweite Runde: sonst fehlte sie nach einem Absturz in beiden Lerngruppen)
+        self.conn().execute_batch("SAVEPOINT nokus_transfer")?;
+        let res = self.transfer_apply(from, to, persons, first_day, last_day, &dst);
+        match res {
+            Ok(_) => self.conn().execute_batch("RELEASE nokus_transfer")?,
+            Err(_) => self
+                .conn()
+                .execute_batch("ROLLBACK TO nokus_transfer; RELEASE nokus_transfer")?,
+        }
+        res
+    }
+
+    fn transfer_apply(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        persons: &[Uuid],
+        first_day: Date,
+        last_day: Date,
+        dst: &HashMap<Uuid, Member>,
+    ) -> Result<u32, CoreError> {
         let mut n = 0;
         for p in persons {
             self.end_membership(from, *p, Some(last_day))?;
@@ -560,7 +582,7 @@ impl Store {
                 self.rejoin_membership(to, *p, first_day)?;
             } else {
                 let device = self.device_id()?;
-                let tx = self.conn_mut().transaction()?;
+                let tx = self.conn_mut().savepoint()?;
                 let mid = crate::syncmeta::stable_id(&format!("membership|{p}|{to}"));
                 tx.execute(
                     "INSERT INTO membership(id, person, course, valid_from, reason) VALUES (?1, ?2, ?3, ?4, 'transfer')",
@@ -693,7 +715,11 @@ impl Store {
         last: &str,
         first: &str,
     ) -> Result<(), CoreError> {
-        let (last, first) = (last.trim(), first.trim());
+        let (last, first) = (
+            crate::names::nfc(last.trim()),
+            crate::names::nfc(first.trim()),
+        );
+        let (last, first) = (last.as_str(), first.as_str());
         if last.is_empty() || first.is_empty() {
             return Err(CoreError::Data("Vor- und Nachname angeben.".into()));
         }

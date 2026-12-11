@@ -208,7 +208,7 @@ impl Store {
         let mut st = self.conn().prepare(
             "SELECT h.person, p.last_name, p.first_name, h.until, h.reason
                FROM retention_hold h JOIN person p ON p.id = h.person
-              ORDER BY h.until, p.last_name, p.first_name",
+              ORDER BY h.until, nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let rows = st.query_map([], |r| {
             Ok((

@@ -1027,7 +1027,9 @@ impl Store {
             })?;
             rows.collect::<Result<_, _>>()?
         };
-        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+        let same = |a: &str, b: &str| {
+            crate::names::nfc(a.trim()).to_lowercase() == crate::names::nfc(b.trim()).to_lowercase()
+        };
         let device = self.device_id()?;
         let now = OffsetDateTime::now_utc().to_string();
         let tx = self.conn_mut().transaction()?;
@@ -1037,7 +1039,11 @@ impl Store {
         // (zwei SuS mit gleichem Namen). Erneutes Einlesen derselben Liste bleibt ohne Dubletten.
         let mut used: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for n in people {
-            let (last, first) = (n.last_name.trim(), n.first_name.trim());
+            let (last, first) = (
+                crate::names::nfc(n.last_name.trim()),
+                crate::names::nfc(n.first_name.trim()),
+            );
+            let (last, first) = (last.as_str(), first.as_str());
             if last.is_empty() {
                 continue;
             }
@@ -1109,7 +1115,7 @@ impl Store {
             "SELECT p.id, m.id, p.last_name, p.first_name, m.valid_from, m.valid_to
              FROM membership m JOIN person p ON p.id = m.person
              WHERE m.course = ?1 AND m.valid_from <= ?3 AND (m.valid_to IS NULL OR m.valid_to >= ?2)
-             ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE",
+             ORDER BY nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let rows = st.query_map(params![course.to_string(), d(&from), d(&to)], |r| {
             Ok((
@@ -1157,7 +1163,7 @@ impl Store {
              WHERE m.course = ?1 AND m.valid_from <= ?2 AND (m.valid_to IS NULL OR m.valid_to >= ?2)
                AND NOT EXISTS (SELECT 1 FROM membership_pause x WHERE x.course = m.course
                                AND x.person = m.person AND x.start <= ?2 AND x.end >= ?2)
-             ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE",
+             ORDER BY nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let rows = st.query_map(params![course.to_string(), d(&on)], |r| {
             Ok((

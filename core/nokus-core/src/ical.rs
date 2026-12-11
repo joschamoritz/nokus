@@ -106,6 +106,8 @@ struct Draft {
 /// Fortsetzungszeilen (beginnen mit Leerzeichen/Tab) an die vorige Zeile hängen.
 fn unfold(text: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
+    // Byte-Order-Mark (C-Punkt, zweite Runde: sonst fehlte „BEGIN:VCALENDAR“)
+    let text = text.trim_start_matches('\u{feff}');
     for (i, raw) in text.lines().enumerate() {
         let raw = raw.trim_end_matches('\r');
         if let Some(rest) = raw.strip_prefix([' ', '\t']) {

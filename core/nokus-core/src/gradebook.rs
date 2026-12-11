@@ -560,11 +560,15 @@ impl Store {
             .optional()?
             .ok_or_else(|| data("Bereich nicht gefunden."))?;
         if locked != 0 {
-            let by = self.course_land(pu(&course)?)? == "BY";
-            return Err(data(if by {
-                "Dieses Gewicht ist vorgeschrieben (Bayern · § 29 Abs. 2 GSO: Endpunktzahl aus Schulaufgabe und kleinen Leistungsnachweisen je zur Hälfte)."
-            } else {
-                "Dieses Gewicht ist vorgeschrieben (NRW · § 13 Abs. 1 APO-GOSt: Klausuren und sonstige Mitarbeit gleichwertig)."
+            // Norm je Land (C-Punkt, zweite Runde: vorher außer Bayern immer NRW); Quellen wie
+            // in `Template::nodes_for`
+            let land = crate::laender::code(&self.course_land(pu(&course)?)?);
+            return Err(data(match land.as_str() {
+                "BY" => "Dieses Gewicht ist vorgeschrieben (Bayern · § 29 Abs. 2 GSO: Endpunktzahl aus Schulaufgabe und kleinen Leistungsnachweisen je zur Hälfte).",
+                "NW" => "Dieses Gewicht ist vorgeschrieben (NRW · § 13 Abs. 1 APO-GOSt: Klausuren und sonstige Mitarbeit gleichwertig).",
+                "TH" => "Dieses Gewicht ist vorgeschrieben (Thüringen · § 74 Abs. 11 ThürSchulO: Die Klausur zählt ein Drittel).",
+                "ST" => "Dieses Gewicht ist vorgeschrieben (Sachsen-Anhalt · RdErl. Leistungsbewertung Nr. 4.1.11: Die Klausur zählt 40 %).",
+                _ => "Dieses Gewicht ist für dieses Land vorgeschrieben.",
             }));
         }
         if !(0.0..=100.0).contains(&weight) {
@@ -817,7 +821,7 @@ impl Store {
         end: Date,
     ) -> Result<Vec<(Uuid, Uuid, String, Date)>, CoreError> {
         let mut st = self.conn().prepare(
-            "SELECT o.person, o.course, c.label, o.valid_to
+            "SELECT o.person, o.course, c.label, o.valid_to, c.subject, here.label, here.subject
              FROM membership m
              JOIN membership o ON o.person = m.person AND o.course <> m.course
              JOIN course c ON c.id = o.course
@@ -837,13 +841,26 @@ impl Store {
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
             ))
         })?;
-        rows.map(|row| {
-            let (p, c, l, t) = row?;
-            Ok((pu(&p)?, pu(&c)?, l, pd(&t)?))
-        })
-        .collect()
+        let mut out = Vec::new();
+        for row in rows {
+            let (p, c, l, t, subj, here_label, here_subj) = row?;
+            // Nur dasselbe Fach (C-Punkt, zweite Runde: sonst stand 9a Geschichte im Notenbuch
+            // 9b Deutsch). Ist ein Fach nicht zu erkennen, bleibt die Gruppe drin.
+            if let (Some(a), Some(b)) =
+                (subject_key(&subj, &l), subject_key(&here_subj, &here_label))
+            {
+                if a != b {
+                    continue;
+                }
+            }
+            out.push((pu(&p)?, pu(&c)?, l, pd(&t)?));
+        }
+        Ok(out)
     }
 
     /// Notenbuch lesen, ohne es anzulegen: Fehlt es (z. B. 2. Halbjahr im Oktober beim Export
@@ -1277,6 +1294,48 @@ pub(crate) fn part_nodes(nodes: &[grades::Node]) -> (Option<Uuid>, Option<Uuid>)
     let rest: Vec<&&grades::Node> = top.iter().filter(|n| Some(n.id) != klausur).collect();
     let somi = (rest.len() == 1).then(|| rest[0].id);
     (klausur, somi)
+}
+
+#[cfg(test)]
+mod subject_tests {
+    use super::subject_key;
+    #[test]
+    fn fach_aus_name_oder_feld() {
+        assert_eq!(subject_key("", "9b Deutsch").as_deref(), Some("deutsch"));
+        assert_eq!(subject_key("", "Q1 D LK").as_deref(), Some("deutsch"));
+        assert_eq!(
+            subject_key("GE", "9a irgendwas").as_deref(),
+            Some("geschichte")
+        );
+        assert_eq!(subject_key("", "Deutsch AG").as_deref(), Some("deutsch"));
+        assert_eq!(subject_key("", "9b").as_deref(), None);
+        assert_ne!(
+            subject_key("", "9a Geschichte"),
+            subject_key("", "9b Deutsch")
+        );
+    }
+}
+
+/// Fach einer Lerngruppe zum Vergleichen: das Fachfeld, sonst das Wort nach der Klasse im Namen
+/// („9b Deutsch“ → deutsch, „Q1 D LK“ → deutsch). `None`, wenn nichts zu erkennen ist.
+pub(crate) fn subject_key(subject: &str, label: &str) -> Option<String> {
+    let pick = if !subject.trim().is_empty() {
+        subject.trim().to_string()
+    } else {
+        let t: Vec<&str> = label.split_whitespace().collect();
+        let first = t.first()?.to_uppercase();
+        let class = first.starts_with(|c: char| c.is_ascii_digit())
+            || [
+                "EF", "E1", "E2", "Q1", "Q2", "Q3", "Q4", "J1", "J2", "S1", "S2", "S3", "S4",
+            ]
+            .contains(&first.as_str());
+        if class {
+            t.get(1)?.to_string()
+        } else {
+            t[0].to_string()
+        }
+    };
+    Some(crate::import::subject_name(&pick).to_lowercase())
 }
 
 #[cfg(test)]

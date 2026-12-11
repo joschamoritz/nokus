@@ -106,10 +106,17 @@ fn status_de(s: &str) -> &str {
 
 fn csv(rows: &[Vec<String>]) -> Vec<u8> {
     let esc = |v: &String| {
+        // Excel liest „+“, „-“, „=“, „@“ am Anfang als Formel (Eindrücke „+“, „--“): ein
+        // Apostroph davor hält die Zelle als Text (C-Punkt, zweite Runde)
+        let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+            format!("'{v}")
+        } else {
+            v.clone()
+        };
         if v.contains([';', '"', '\n', '\r']) {
             format!("\"{}\"", v.replace('"', "\"\""))
         } else {
-            v.clone()
+            v
         }
     };
     let mut out = String::from("\u{feff}");
@@ -330,7 +337,7 @@ impl Store {
             "SELECT l.date, l.periods, p.last_name, p.first_name, a.state, a.late_minutes, a.excused,
                     a.periods_missed
              FROM attendance a JOIN lesson l ON l.id = a.lesson JOIN person p ON p.id = a.person
-             WHERE l.course = ?1 ORDER BY l.date, l.start, p.last_name, p.first_name",
+             WHERE l.course = ?1 ORDER BY l.date, l.start, nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let mut rows = stmt.query([course.to_string()])?;
         while let Some(r) = rows.next()? {
@@ -378,7 +385,7 @@ impl Store {
         let mut stmt = self.conn().prepare(
             "SELECT l.date, l.periods, p.last_name, p.first_name, i.value, i.comment
              FROM impression i JOIN lesson l ON l.id = i.lesson JOIN person p ON p.id = i.person
-             WHERE l.course = ?1 ORDER BY l.date, l.start, p.last_name, p.first_name",
+             WHERE l.course = ?1 ORDER BY l.date, l.start, nokus_name_key(p.last_name), nokus_name_key(p.first_name)",
         )?;
         let mut rows = stmt.query([course.to_string()])?;
         while let Some(r) = rows.next()? {
@@ -468,6 +475,22 @@ fn write_zip(path: &Path, password: &str, files: &[(String, Vec<u8>)]) -> Result
         return Err(e);
     }
     std::fs::rename(&tmp, path).map_err(data)
+}
+
+#[cfg(test)]
+mod csv_tests {
+    #[test]
+    fn keine_formeln_in_excel() {
+        let out = String::from_utf8(super::csv(&[vec![
+            "+".into(),
+            "--".into(),
+            "=1+1".into(),
+            "2-".into(),
+            "a;b".into(),
+        ]]))
+        .unwrap();
+        assert_eq!(out, "\u{feff}'+;'--;'=1+1;2-;\"a;b\"\r\n");
+    }
 }
 
 #[cfg(test)]

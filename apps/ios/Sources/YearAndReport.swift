@@ -201,7 +201,9 @@ enum PersonReportPDF {
         let pages = chunks.enumerated().map { i, chunk in
             ReportPage(title: title, lines: chunk, page: i + 1, pages: chunks.count)
         }
-        return Export.pdf(name: "Auskunft \(r.lastName) \(r.firstName) \(r.courseLabel).pdf", size: Export.a4, pages: pages)
+        // Ohne Namen im Dateinamen (C-Punkt, zweite Runde): Dateinamen landen in Mail-Betreffzeilen,
+        // Dateien-Verläufen und Cloud-Listen; der Name steht im Dokument selbst
+        return Export.pdf(name: "Auskunft \(r.courseLabel) \(ISODay.string(.now)).pdf", size: Export.a4, pages: pages)
     }
 
     static func partName(_ p: String) -> String {

@@ -418,8 +418,13 @@ async function saveCsv() {
     filters: [{ name: "CSV", extensions: ["csv"] }],
   });
   if (!path) return;
-  const esc = (v) => (/[;"\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
-  const text = state.table.rows.map((r) => r.map((v) => esc(String(v ?? ""))).join(";")).join("\r\n");
+  // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor
+  const esc = (v) => {
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return /[;"\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  };
+  // BOM, damit Excel die Umlaute als UTF-8 liest
+  const text = "\uFEFF" + state.table.rows.map((r) => r.map((v) => esc(String(v ?? ""))).join(";")).join("\r\n");
   try {
     await invoke("write_text", { path, content: text });
     // Ablagehinweis: CSV ist unverschlüsselt, Cloud-Ordner synchronisieren sie sofort

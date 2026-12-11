@@ -160,6 +160,22 @@ async function calendarBlock(y) {
     ev.preventDefault();
     guarded(() => call("add_holiday_range", { school_year_id: y, start: rs.value, end: re.value || rs.value, label: rl.value, public_holiday: rp.checked }), render);
   });
+  // Zeitraum für einzelne Lerngruppen sperren (Fahrt, Praktikum, Exkursion) – wie am iPad
+  const es = el("input", { type: "date", required: true });
+  const ee = el("input", { type: "date", required: true });
+  const el_ = el("input", { placeholder: "z. B. Klassenfahrt, Praktikum" });
+  const picks = (state.courses ?? []).map((c) => ({ c, box: el("input", { type: "checkbox" }) }));
+  const block = el("form", {},
+    el("div", { class: "row" }, es, ee, el_),
+    el("div", { class: "row" }, picks.map(({ c, box }) => el("label", { class: "check" }, box, ` ${c.label}`))),
+    el("button", { type: "submit" }, "Zeitraum für diese Lerngruppen sperren"));
+  block.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const ids = picks.filter((p) => p.box.checked).map((p) => p.c.id);
+    if (!ids.length) return toast("Mindestens eine Lerngruppe wählen.");
+    guarded(() => call("add_course_event", { school_year_id: y, course_ids: ids, start: es.value, end: ee.value || es.value, label: el_.value.trim() || "Ereignis" }),
+      () => { toast("Gesperrt: Die Stunden in diesem Zeitraum entfallen."); render(); });
+  });
   return section("Ferien und freie Tage",
     el("table", { class: "plain" }, el("tbody", {}, entries.map((e) => el("tr", {},
       el("td", {}, e.start === e.end ? dateDe(e.start) : `${dateDe(e.start)} – ${dateDe(e.end)}`),
@@ -169,6 +185,9 @@ async function calendarBlock(y) {
       sugg.map((s) => el("button", { onclick: () => guarded(() => call("add_free_day", { school_year_id: y, day: s.day, label: s.label, pedagogical: false }), render) }, `${dateDe(s.day)} ${s.label}`))) : null,
     form,
     range,
+    el("h4", {}, "Zeitraum für einzelne Lerngruppen sperren"),
+    el("p", { class: "muted small" }, "Fahrt, Praktikum, Exkursion: Die Stunden der gewählten Lerngruppen entfallen in diesem Zeitraum."),
+    block,
     el("button", { onclick: () => guarded(() => call("load_official_calendar", { school_year_id: y }), (c) => { toast(`${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage geladen.`); render(); }) }, "Ferien und Feiertage neu laden"));
 }
 
@@ -357,13 +376,13 @@ async function membersDialog(c) {
       el("td", {},
         el("button", { class: "ghost", onclick: async () => { try { await call("rename_person", { person_id: m.person_id, last_name: last.value, first_name: first.value }); toast("Gespeichert."); } catch (e) { errP.textContent = String(e); } } }, "Speichern"),
         !m.valid_to && el("button", { class: "ghost", onclick: async () => {
-          const day = prompt("Letzter Tag in der Lerngruppe (JJJJ-MM-TT):", isoToday());
+          const day = await askDate(`Austritt · ${m.first_name} ${m.last_name}`, "Letzter Tag in der Lerngruppe:", isoToday());
           if (!day) return;
           try { await call("end_membership", { course_id: c.id, person_id: m.person_id, last_day: day }); $("#dlg").close(); membersDialog(c); } catch (e) { errP.textContent = String(e); }
         } }, "Austritt …"),
         // Gegangen: wieder eintragen (die Zeit dazwischen wird eine Pause) oder den Austritt zurücknehmen
         m.valid_to && el("button", { class: "ghost", onclick: async () => {
-          const day = prompt(`Erster Tag nach der Rückkehr (JJJJ-MM-TT). Die Zeit seit dem Austritt am ${dateDe(m.valid_to)} wird eine Pause:`, isoToday());
+          const day = await askDate(`Wieder eintragen · ${m.first_name} ${m.last_name}`, `Erster Tag nach der Rückkehr. Die Zeit seit dem Austritt am ${dateDe(m.valid_to)} wird eine Pause.`, isoToday());
           if (!day) return;
           try { await call("rejoin_membership", { course_id: c.id, person_id: m.person_id, first_day: day }); $("#dlg").close(); membersDialog(c); toast("Wieder eingetragen."); } catch (e) { errP.textContent = String(e); }
         } }, "Wieder eintragen …"),
@@ -453,6 +472,8 @@ async function rosterView(lessonId) {
   const r = { ...r0, course_book_on: courseBookOn };
   const l = r.lesson;
   const refreshRoster = () => render();
+  // Rückgängig gilt für die geöffnete Stunde (wie am iPad)
+  if (state.undoLesson !== l.id) { state.undo = []; state.undoLesson = l.id; }
   const att = { present: "da", absent: "fehlt", late: "verspätet" };
   // Tastatur (UX-Konzept 3C): gewählte Person bleibt über das Neuzeichnen erhalten
   if (state.rosterSel?.lesson !== l.id || !r.entries.some((e) => e.person_id === state.rosterSel.person)) {
@@ -465,7 +486,7 @@ async function rosterView(lessonId) {
     el("td", { class: "name", onclick: () => selectRosterPerson(e.person_id) }, `${e.last_name}, ${e.first_name}`,
       e.comment ? el("div", { class: "muted small" }, e.comment) : null),
     el("td", {}, el("button", { class: `att ${e.attendance}`, title: "Klick: da → fehlt → verspätet · Rechtsklick: Verspätung in Minuten",
-      onclick: () => guarded(() => call("cycle_attendance", { lesson_id: l.id, person_id: e.person_id, late_minutes: 5 }), refreshRoster),
+      onclick: () => guarded(() => rememberUndo(`Anwesenheit ${e.first_name}`, call("cycle_attendance", { lesson_id: l.id, person_id: e.person_id, late_minutes: 5 })), refreshRoster),
       // Rechtsklick: Minuten setzen oder ändern (macht die Person zu „verspätet“)
       oncontextmenu: (ev) => {
         ev.preventDefault();
@@ -473,16 +494,16 @@ async function rosterView(lessonId) {
         if (v === null) return;
         const m = parseInt(v, 10);
         if (!(m >= 1 && m <= 240)) { toast("Bitte 1 bis 240 Minuten angeben."); return; }
-        guarded(() => call("set_late_minutes", { lesson_id: l.id, person_id: e.person_id, minutes: m }), refreshRoster);
+        guarded(() => rememberUndo(`Verspätung ${e.first_name}`, call("set_late_minutes", { lesson_id: l.id, person_id: e.person_id, minutes: m })), refreshRoster);
       } },
       att[e.attendance] ?? e.attendance, e.attendance === "late" && e.late_minutes ? ` ${e.late_minutes}′` : "")),
     el("td", { class: "imp" }, ["++", "+", "o", "-", "--"].map((v) => el("button", {
       class: e.impression === v ? "on" : "", disabled: e.attendance === "absent",
-      onclick: () => guarded(() => call("set_impression", { lesson_id: l.id, person_id: e.person_id, value: e.impression === v ? null : v, comment: null }), refreshRoster),
+      onclick: () => guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: l.id, person_id: e.person_id, value: e.impression === v ? null : v, comment: null })), refreshRoster),
     }, minus(v)))),
     el("td", {}, [["homework_missing", "HA"], ["material_missing", "Mat."]].map(([k, t]) => el("button", {
       class: e.marks.includes(k) ? "on" : "",
-      onclick: () => guarded(() => call("toggle_mark", { lesson_id: l.id, person_id: e.person_id, kind: k }), refreshRoster),
+      onclick: () => guarded(() => rememberUndo(`${t} ${e.first_name}`, call("toggle_mark", { lesson_id: l.id, person_id: e.person_id, kind: k })), refreshRoster),
     }, t))),
     el("td", { class: "muted small" }, e.history.slice(-5).map(minus).join(" "))));
   return section(`${l.course_label} · ${dateDe(l.date)} ${l.start}–${l.end}`,
@@ -492,13 +513,59 @@ async function rosterView(lessonId) {
         : el("button", { onclick: () => guarded(() => call("set_lesson_status", { lesson_id: l.id, status: "cancelled", note: prompt("Grund (optional):") || null }), refreshRoster) }, "Stunde entfällt"),
       // Kursbuch in NoKuS: Thema von Hand, sonst nur Anzeige
       r.course_book_on ? topicInput(l.id, l.topic, refreshRoster)
-        : l.topic ? el("span", { class: "small" }, `Thema: ${l.topic}`) : null),
+        : l.topic ? el("span", { class: "small" }, `Thema: ${l.topic}`) : null,
+      l.status === "cancelled" ? null : el("button", {
+        class: "ghost", disabled: !state.undo.length, onclick: undoLast,
+        title: state.undo.length ? `${state.undo.at(-1).label} zurücknehmen (Strg+Z)` : "Noch nichts zurückzunehmen",
+      }, "Rückgängig")),
     l.status === "cancelled" ? el("p", { class: "muted" }, `Entfällt${l.status_note ? ": " + l.status_note : ""}.`) :
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Anwesenheit"), el("th", {}, "Eindruck"), el("th", {}, "Vermerke"), el("th", {}, "zuletzt"))),
         el("tbody", {}, rows)),
     el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet; Rechtsklick setzt die Minuten. Eindruck erneut anklicken entfernt ihn."),
     l.status === "cancelled" ? null : el("p", { class: "muted small" },
-      "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar."));
+      "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar, Strg+Z nimmt den letzten Eintrag zurück."));
+}
+
+/// Rückgabe des Kerns (Rückgängig-Kennung) für diese Stunde merken; höchstens 20 Schritte.
+async function rememberUndo(label, pending) {
+  const token = await pending;
+  if (typeof token === "string" && token) state.undo = [...(state.undo ?? []).slice(-19), { token, label }];
+  return token;
+}
+
+async function undoLast() {
+  const u = state.undo?.pop();
+  if (!u) return toast("Nichts zurückzunehmen.");
+  await guarded(() => call("undo", { token: u.token }), () => { toast(`Zurückgenommen: ${u.label}`); return render(); });
+}
+
+document.addEventListener("keydown", (k) => {
+  if (!(k.ctrlKey || k.metaKey) || k.key.toLowerCase() !== "z" || k.shiftKey) return;
+  if (!state.rosterCtx || state.privacy || $("#dlg").open) return;
+  if (k.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  k.preventDefault();
+  undoLast();
+});
+
+/// Datum abfragen (eigener kleiner Dialog über dem offenen; statt Freitext „JJJJ-MM-TT“).
+/// Gibt „JJJJ-MM-TT“ oder null zurück.
+function askDate(title, text, value) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    const input = el("input", { type: "date", value, required: true });
+    const done = (v) => { d.close(); d.remove(); resolve(v); };
+    const form = el("form", {},
+      el("h3", {}, title), el("label", {}, text, input),
+      el("div", { class: "row" },
+        el("button", { type: "submit", class: "primary" }, "Übernehmen"),
+        el("button", { type: "button", onclick: () => done(null) }, "Abbrechen")));
+    form.addEventListener("submit", (ev) => { ev.preventDefault(); done(input.value || null); });
+    d.addEventListener("cancel", (ev) => { ev.preventDefault(); done(null); });
+    d.append(form);
+    document.body.append(d);
+    d.showModal();
+    input.focus();
+  });
 }
 
 /// Nächste anwesende Person ohne Eindruck nach `after` (wie `teaching::next_person`, Listenreihenfolge).
@@ -546,7 +613,7 @@ document.addEventListener("keydown", (k) => {
     if (value && e.attendance === "absent") return toast("Wer fehlt, bekommt keinen Eindruck.");
     if (!value && !e.impression) return;
     const next = value ? nextRosterPerson(list.map((x) => (x === e ? { ...x, impression: value } : x)), e.person_id) : null;
-    guarded(() => call("set_impression", { lesson_id: ctx.lesson, person_id: e.person_id, value, comment: null }), () => {
+    guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: ctx.lesson, person_id: e.person_id, value, comment: null })), () => {
       if (next) state.rosterSel.person = next;
       return render();
     });
@@ -628,11 +695,31 @@ async function weightsDialog() {
     walk(n.id, depth + 1);
   });
   walk(null, 0);
+  // Eindrücke: Kennlinie, Ausreißer, Entwicklung, Schwelle „unsicher“ (B30, wie am iPad)
+  const cv = b.curve;
+  const kind = el("select", {}, el("option", { value: "linear" }, "linear (++ = 1 … −− = 5)"), el("option", { value: "teachertool" }, "wie TeacherTool"));
+  kind.value = cv.kind === "teachertool" ? "teachertool" : "linear";
+  const dampen = el("input", { type: "checkbox", checked: cv.dampen_outliers });
+  const develop = el("input", { type: "checkbox", checked: cv.develop });
+  const minCount = el("input", { type: "number", min: "1", max: "12", step: "1", value: cv.min_count, style: "width: 5em" });
+  const saveCurve = () => guarded(() => call("set_curve", {
+    course_id: state.course.id, half: state.half, kind: kind.value,
+    dampen_outliers: dampen.checked, develop: develop.checked,
+    min_count: Math.min(12, Math.max(1, Math.round(Number(minCount.value) || 1))),
+  }));
+  [kind, dampen, develop, minCount].forEach((x) => x.addEventListener("change", saveCurve));
   const tpl = el("select", {}, [["deutsch_sek1", "Deutsch Sek I"], ["geschichte_sek1", "Geschichte Sek I"], ["oberstufe_schriftlich", "Oberstufe schriftlich"], ["oberstufe_muendlich", "Oberstufe mündlich"]].map(([v, t]) => el("option", { value: v }, t)));
   tpl.value = b.template;
   openDialog(
-    el("h3", {}, `Gewichte · ${state.course.label}, ${state.half}. Halbjahr`),
+    el("h3", {}, `Notenbuch · ${state.course.label}, ${state.half}. Halbjahr`),
     el("table", { class: "plain" }, el("tbody", {}, rows)),
+    el("h4", {}, "Eindrücke"),
+    el("label", {}, "Kennlinie", kind),
+    el("label", { class: "check" }, dampen, " Ausreißer abfedern (ab 8 Eindrücken)"),
+    el("label", { class: "check" }, develop, " Entwicklung berücksichtigen"),
+    el("label", {}, "Unsicher unter … Eindrücken", minCount),
+    el("p", { class: "muted small" }, "Ausreißer abfedern: Der beste und der schlechteste Eindruck zählen nicht. Entwicklung: spätere Eindrücke zählen stärker."),
+    el("h4", {}, "Notenbaum"),
     el("label", {}, "Vorlage", tpl),
     el("p", { class: "muted small" }, "Eine andere Vorlage ersetzt die Bereiche und Gewichte dieses Halbjahres. Eingetragene Leistungen bleiben nur, wenn ihr Bereich erhalten bleibt."),
     errP,
@@ -818,9 +905,51 @@ async function renderSettings() {
       if (state.overview.school_year && !confirm("Eine Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
       pickBackup();
     }),
+    // B29: wie am iPad
+    actionRow("Daten vom anderen Gerät übernehmen …", () => resetAllDialog(true)),
+    actionRow("Alles löschen …", () => resetAllDialog(false)),
     el("p", { class: "muted small" }, "„Beispiel ansehen“ öffnet ein erfundenes Schuljahr zum Ausprobieren oder Vorführen, getrennt von deinen Daten."),
+    el("p", { class: "muted small" }, "„Daten vom anderen Gerät übernehmen“ leert diesen PC; danach koppelst du ihn neu, und das andere Gerät schickt alles. Nötig, wenn beide Geräte getrennt eingerichtet wurden."),
     el("p", { class: "muted small" }, "Die Daten auf diesem PC liegen verschlüsselt unter %LOCALAPPDATA%\\NoKuS-Daten; der Schlüssel ist an deine Windows-Anmeldung gebunden.")));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
+}
+
+/// „Alles löschen“ bzw. „Daten vom anderen Gerät übernehmen“ (B29): leert diesen PC nach
+/// Bestätigung mit LÖSCHEN; beim Übernehmen geht es danach zum Koppeln.
+function resetAllDialog(join) {
+  const word = el("input", { placeholder: "LÖSCHEN", autocomplete: "off" });
+  const errP = el("p", { class: "error" });
+  const form = el("form", {},
+    el("h3", {}, join ? "Daten vom anderen Gerät übernehmen" : "Wirklich alles löschen?"),
+    el("p", {}, join
+      ? "Alle Daten auf diesem PC werden entfernt. Danach koppelst du ihn mit dem Gerät, dessen Daten bleiben sollen; es schickt beim nächsten Abgleich alles."
+      : "Alle Daten auf diesem PC werden entfernt: Lerngruppen, Noten, Notizen, Kopplungen und Einstellungen. Das lässt sich nicht rückgängig machen."),
+    el("label", {}, "Zur Bestätigung LÖSCHEN eintippen", word), errP,
+    el("div", { class: "row" },
+      el("button", { type: "submit", class: "danger" }, join ? "Löschen und koppeln" : "Endgültig löschen"),
+      el("button", { type: "button", onclick: () => $("#dlg").close() }, "Abbrechen")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      apply(await invoke("reset_all", { word: word.value }));
+      $("#dlg").close();
+      if (join) {
+        showMain();
+        state.view = "settings";
+        state.settingsPage = "sync";
+        await render();
+        startPairing();
+      } else {
+        // leer: zurück zum Startbildschirm (Schuljahr anlegen, koppeln, Sicherung)
+        $("#main").classList.add("hidden");
+        $("#start").classList.remove("hidden");
+        toast("Alles gelöscht.");
+      }
+    } catch (e) { errP.textContent = String(e); }
+  });
+  $("#dlg").replaceChildren(form);
+  $("#dlg").showModal();
+  word.focus();
 }
 
 /// Schuljahr korrigieren (z. B. falscher erster Schultag beim Anlegen). Stunden werden danach

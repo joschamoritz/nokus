@@ -704,6 +704,34 @@ impl Store {
         seats.insert(person, (col, row));
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
+        // Gespeicherte Plätze von Personen, die gerade nicht da sind (Pause, ausgetreten), auf
+        // einem jetzt belegten Platz: weg damit. Sonst gilt beim Zurückkommen der alte Platz
+        // doppelt (C-Punkt, zweite Runde); die Person bekommt dann einen freien.
+        let stale: Vec<String> = {
+            let mut st = tx.prepare("SELECT person, col, row FROM seat WHERE course = ?1")?;
+            let rows = st
+                .query_map([course.to_string()], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.into_iter()
+                .filter(|(p, c, r)| {
+                    !persons.iter().any(|x| x.to_string() == *p)
+                        && seats.values().any(|v| *v == (*c as u32, *r as u32))
+                })
+                .map(|(p, _, _)| p)
+                .collect()
+        };
+        for p in &stale {
+            tx.execute(
+                "DELETE FROM seat WHERE course = ?1 AND person = ?2",
+                params![course.to_string(), p],
+            )?;
+        }
         for (p, (c, r)) in &seats {
             tx.execute(
                 "INSERT INTO seat(course, person, col, row) VALUES (?1, ?2, ?3, ?4)
@@ -1193,6 +1221,29 @@ mod tests {
         assert_eq!(pos(cem), (0, 0));
         // Weiterspringen nach Sitzplan: Reihe für Reihe
         assert_eq!(next_person(&r, None, Order::Seats), Some(cem));
+    }
+
+    /// C-Punkt (zweite Runde): Wer zurückkommt, bekommt einen freien Platz, wenn sein alter
+    /// inzwischen belegt ist.
+    #[test]
+    fn sitzplatz_nach_rueckkehr() {
+        let (_d, mut s, c, l) = setup();
+        let r = s.roster(l).unwrap();
+        let (ada, cem) = (r.entries[0].person_id, r.entries[2].person_id);
+        s.move_seat(c, ada, 0, 0, date!(2026 - 11 - 27)).unwrap();
+        s.end_membership(c, ada, Some(date!(2026 - 11 - 27)))
+            .unwrap();
+        s.move_seat(c, cem, 0, 0, date!(2026 - 12 - 01)).unwrap();
+        s.rejoin_membership(c, ada, date!(2026 - 12 - 07)).unwrap();
+        let all: Vec<Uuid> = s
+            .members(c, date!(2026 - 12 - 07))
+            .unwrap()
+            .iter()
+            .map(|m| m.person_id)
+            .collect();
+        let seats = s.seats(c, &all).unwrap();
+        assert_eq!(seats[&cem], (0, 0));
+        assert_ne!(seats[&ada], (0, 0));
     }
 
     #[test]
