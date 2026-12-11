@@ -60,6 +60,8 @@ struct SchoolYearLandRow: View {
     @Bindable var model: AppModel
     @State private var pending: String?
     @State private var result: CalendarSummary?
+    /// B8: was sich an Stufe und Notenschlüssel der Lerngruppen ändert
+    @State private var effects: [String] = []
 
     var body: some View {
         if let y = model.schoolYear {
@@ -67,7 +69,12 @@ struct SchoolYearLandRow: View {
             let current = LandNames.code(y.land)
             LandPicker(laender: laender, selection: Binding(
                 get: { pending ?? current },
-                set: { if $0 != current { pending = $0 } }))
+                set: { p in
+                    if p != current {
+                        effects = model.perform { try $0.landChangeEffects(schoolYearId: y.id, land: p) } ?? []
+                        pending = p
+                    }
+                }))
             .confirmationDialog("Bundesland ändern?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                                 titleVisibility: .visible) {
                 Button(pending == LandNames.none ? "Ohne Bundesland weiter" : "Ändern und Ferien neu laden") {
@@ -79,9 +86,10 @@ struct SchoolYearLandRow: View {
                 }
                 Button("Abbrechen", role: .cancel) { pending = nil }
             } message: {
-                Text(pending == LandNames.none
+                Text((pending == LandNames.none
                      ? "Die geladenen Ferien und Feiertage werden entfernt; selbst eingetragene bleiben. Fristen und Rechtshinweise entfallen."
                      : "Ferien und gesetzliche Feiertage werden für das neue Land geladen; eigene freie Tage bleiben.")
+                     + (effects.isEmpty ? "" : "\n\nAußerdem ändert sich die Rechnung:\n" + effects.joined(separator: "\n")))
             }
             if let l = laender.first(where: { $0.code == current }) {
                 Text(LandNames.note(l)).font(.footnote).foregroundStyle(.secondary)

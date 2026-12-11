@@ -71,6 +71,8 @@ struct MembersSheet: View {
     @State private var blocked: (p: MembershipInfo, count: Int64)?
     @State private var renaming = false
     @State private var newLabel = ""
+    /// B8: Folgen des neuen Namens für Stufe und Notenschlüssel, vor dem Umbenennen bestätigen
+    @State private var renameEffects: [String]?
     @State private var deletingCourse = false
     @State private var courseBlocked: Int64?
     @State private var transferring = false
@@ -183,11 +185,20 @@ struct MembersSheet: View {
             .alert("Lerngruppe umbenennen", isPresented: $renaming) {
                 TextField("Name", text: $newLabel)
                 Button("Sichern") {
-                    if app.perform({ try $0.renameCourse(courseId: course.id, label: newLabel) }) != nil {
-                        app.reload()
+                    let fx = app.perform { try $0.renameEffects(courseId: course.id, label: newLabel) } ?? []
+                    if fx.isEmpty {
+                        rename()
+                    } else {
+                        renameEffects = fx
                     }
                 }
                 Button("Abbrechen", role: .cancel) {}
+            }
+            .alert("Rechnung ändert sich", isPresented: Binding(get: { renameEffects != nil }, set: { if !$0 { renameEffects = nil } })) {
+                Button("Trotzdem umbenennen") { rename(); renameEffects = nil }
+                Button("Abbrechen", role: .cancel) { renameEffects = nil }
+            } message: {
+                Text((renameEffects ?? []).joined(separator: "\n"))
             }
             .confirmationDialog("\(course.label) löschen?", isPresented: $deletingCourse, titleVisibility: .visible) {
                 Button("Löschen", role: .destructive) {
@@ -205,6 +216,12 @@ struct MembersSheet: View {
             } message: {
                 Text("\(courseBlocked ?? 0) Einträge (Leistungen, Noten, Anwesenheit, Themen …). Gelöscht werden kann nur eine leere Lerngruppe; umbenennen geht immer.")
             }
+        }
+    }
+
+    private func rename() {
+        if app.perform({ try $0.renameCourse(courseId: course.id, label: newLabel) }) != nil {
+            app.reload()
         }
     }
 

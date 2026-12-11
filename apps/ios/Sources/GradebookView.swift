@@ -440,7 +440,10 @@ struct GradebookView: View {
                         Button { showClosing = true } label: { Label("Abschluss prüfen …", systemImage: "checklist") }
                         Button { exportList = true } label: { Label("Notenliste exportieren …", systemImage: "square.and.arrow.up") }
                         if model.isOberstufe {
-                            Button { noten42 = true } label: { Label("Noten42-Datei füllen …", systemImage: "doc.badge.arrow.up") }
+                            // Noten42 gibt es nur in NRW
+                            if model.book?.nrw ?? false {
+                                Button { noten42 = true } label: { Label("Noten42-Datei füllen …", systemImage: "doc.badge.arrow.up") }
+                            }
                         } else {
                             Button { showYear = true } label: { Label("Jahresnote …", systemImage: "calendar.badge.checkmark") }
                         }

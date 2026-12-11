@@ -357,7 +357,8 @@ $("#moreBtn").addEventListener("click", (ev) => {
   ev.stopPropagation();
   $("#moreMenu").classList.toggle("hidden");
   $("#moreMenu").querySelector('[data-more="year"]').classList.toggle("hidden", state.bookScale === "Points");
-  $("#moreMenu").querySelector('[data-more="noten42"]').classList.toggle("hidden", state.bookScale !== "Points");
+  // Noten42 gibt es nur in NRW
+  $("#moreMenu").querySelector('[data-more="noten42"]').classList.toggle("hidden", state.bookScale !== "Points" || !state.book?.nrw);
   call("pseudonyms_on", {}).then((on) => $("#moreMenu").querySelector('[data-more="codes"]').classList.toggle("hidden", !on), () => {});
 });
 document.addEventListener("click", () => $("#moreMenu").classList.add("hidden"));

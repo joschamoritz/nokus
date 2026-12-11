@@ -95,6 +95,26 @@ impl GradingKey {
         }
     }
 
+    /// Mecklenburg-Vorpommern, Sek I (am Gymnasium bis Jahrgangsstufe 9, § 1 Abs. 1 Satz 2
+    /// LeistBewVO M-V): „Die Bewertung von Leistungsnachweisen erfolgt auf folgender Grundlage“ –
+    /// ab 96/80/60/40/20 % die Noten 1 bis 5, darunter 6 (§ 4 Abs. 3). Verbindlich, ohne
+    /// Abweichung durch die Fachkonferenz; „Maßgeblich … sind ganze Prozentwerte. Eine Rundung
+    /// findet nicht statt“ – `grade_for` vergleicht ohnehin ungerundet (79,9 % bleibt unter 80).
+    /// Fachspezifische Schlüssel (Anlage 2, z. B. Latein) sind nicht abgebildet. Prüfung 11.12.2026.
+    pub fn mv_sek1() -> Self {
+        GradingKey {
+            label: "Mecklenburg-Vorpommern § 4 Abs. 3 LeistBewVO".into(),
+            thresholds: vec![
+                (96.0, 1.0),
+                (80.0, 2.0),
+                (60.0, 3.0),
+                (40.0, 4.0),
+                (20.0, 5.0),
+                (0.0, 6.0),
+            ],
+        }
+    }
+
     /// Sachsen-Anhalt, Qualifikationsphase: Klausurschlüssel nach Nr. 6.5 RdErl.
     /// Leistungsbewertung (15 Punkte ab 95 v. H. … 01 ab 20 v. H.), als Notenwert (17 − P) / 3.
     pub fn sachsen_anhalt_q() -> Self {
@@ -170,6 +190,9 @@ impl GradingKey {
         }
         if stage != Stage::SekI {
             return Self::abitur();
+        }
+        if crate::laender::code(land) == "MV" {
+            return Self::mv_sek1();
         }
         Self::deutsch_sek1()
     }
@@ -1376,6 +1399,13 @@ mod tests {
     #[test]
     fn sachsen_anhalt_bewertungsschluessel_6_3_und_6_5() {
         // Nr. 6.3: ab 93/75/60/40/20 v. H. die Noten 1–5, darunter 6; ganze Noten
+        // MV Sek I: fest 96/80/60/40/20, ohne Rundung (A14, zweite Runde)
+        let mv = GradingKey::for_land("MV", "8a Deutsch");
+        assert_eq!(mv, GradingKey::mv_sek1());
+        assert_eq!(mv.grade_for(96.0), 1.0);
+        assert_eq!(mv.grade_for(95.9), 2.0);
+        assert_eq!(mv.grade_for(79.99), 3.0);
+        assert_eq!(mv.grade_for(19.0), 6.0);
         let k = GradingKey::for_land("ST", "8a Deutsch");
         for (p, g) in [
             (93.0, 1.0),

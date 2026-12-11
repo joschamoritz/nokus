@@ -322,6 +322,8 @@ impl Store {
         let book = self.gradebook(course, half, 0, today)?;
         let key = self.grading_key(course)?;
         let seen = self.closing_marks(course, half)?;
+        // Noten42 und die Teilnoten SoMi/KG gibt es nur in NRW (B5, zweite Runde)
+        let nrw = self.course_land(course)? == "NW";
         let mut items: Vec<ClosingItem> = Vec::new();
         let item = |r: &crate::gradebook::GradeRow, kind, detail: String, a: Option<Uuid>| {
             let seen = kind_is_seen(&seen, r.person_id, kind);
@@ -344,7 +346,7 @@ impl Store {
             .collect();
         // Oberstufe: Teilnoten für Noten42 (SoMi-Halbjahresnote, bei Klausuren auch KG)
         let (klausur_node, somi_node) = crate::gradebook::part_nodes(&book.nodes);
-        let oberstufe = book.template == crate::grades::Template::OberstufeSchriftlich;
+        let oberstufe = nrw && book.template == crate::grades::Template::OberstufeSchriftlich;
         let parts = if oberstufe {
             self.part_grades(course, half)?
         } else {
@@ -566,11 +568,13 @@ impl Store {
             }
         }
 
-        // 7 Noten42 (Oberstufe)
-        if matches!(
-            book.template,
-            Template::OberstufeSchriftlich | Template::OberstufeMuendlich
-        ) {
+        // 7 Noten42 (Oberstufe in NRW)
+        if nrw
+            && matches!(
+                book.template,
+                Template::OberstufeSchriftlich | Template::OberstufeMuendlich
+            )
+        {
             let filled: Option<String> = self
                 .conn()
                 .query_row(
@@ -629,7 +633,8 @@ impl Store {
                 }
             }
         } else if today > close {
-            // 8 Sek I/EF: Note nach dem Notenschluss geändert (z. B. nach einem Widerspruch).
+            // 8 Sek I/EF und Oberstufe außerhalb NRW: Note nach dem Notenschluss geändert (z. B. nach
+            // einem Widerspruch).
             // Abgehakt („weitergegeben“) gilt bis zur nächsten Änderung.
             let mut st = self.conn().prepare(
                 "SELECT g.person, substr(g.set_at, 1, 10), g.value, m.value
@@ -984,5 +989,100 @@ mod tests {
         // Gelöscht ebenso
         s.set_part_grade(q.id, 1, "somi", dora, None).unwrap();
         assert_eq!(kinds(&mut s), vec![ClosingKind::Noten42Changed]);
+    }
+
+    /// B5/B8 (zweite Runde): Noten42 und Teilnoten nur in NRW; Land und Name ändern die Rechnung
+    /// nicht still.
+    #[test]
+    fn oberstufe_ausserhalb_nrw_und_folgen_von_land_und_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[6; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        s.add_people(q.id, &[p("Dora")], date!(2026 - 09 - 01))
+            .unwrap();
+        let today = date!(2027 - 01 - 12);
+        let dora = s.members(q.id, today).unwrap()[0].person_id;
+
+        // B8: Umbenennen in einen Sek-I-Namen wird angekündigt, ein neutraler Name nicht
+        let fx = s.rename_effects(q.id, "Deutsch G3").unwrap();
+        assert_eq!(fx.len(), 1, "{fx:?}");
+        assert!(fx[0].contains("Sek I statt Qualifikationsphase"), "{fx:?}");
+        assert!(s.rename_effects(q.id, "Q1 Deutsch GK3").unwrap().is_empty());
+        assert!(s.land_change_effects(y.id, "NRW").unwrap().is_empty());
+
+        // B5: in Hessen weder Noten42 noch fehlende SoMi/KG …
+        s.set_school_year_land(y.id, "HE").unwrap();
+        assert!(!s.gradebook(q.id, 1, 0, today).unwrap().nrw);
+        let items = s.closing_check(q.id, 1, today).unwrap().items;
+        assert!(
+            items.iter().all(|i| !matches!(
+                i.kind,
+                ClosingKind::Noten42NotFilled
+                    | ClosingKind::Noten42Changed
+                    | ClosingKind::PartMissing
+            )),
+            "{items:?}"
+        );
+        // … dafür „nach dem Notenschluss geändert“ wie in der Sek I
+        s.set_grade(q.id, 1, dora, Some("10")).unwrap();
+        let (close, _) = s.grade_close(q.id, 1).unwrap();
+        let after = close + time::Duration::days(1);
+        s.conn()
+            .execute(
+                "UPDATE set_grade SET set_at = ?2 WHERE course = ?1",
+                params![q.id.to_string(), format!("{after} 10:00:00")],
+            )
+            .unwrap();
+        let items = s.closing_check(q.id, 1, after).unwrap().items;
+        assert!(items
+            .iter()
+            .any(|i| i.kind == ClosingKind::ChangedAfterClose && i.person == Some(dora)));
+    }
+
+    /// A13 (zweite Runde): In Thüringen und Bayern, Qualifikationsphase, keine gesetzten
+    /// Teilnoten (Zwischenrundung); in der Sek I und in NRW schon.
+    #[test]
+    fn keine_teilnoten_bei_rundungsverbot() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "TH",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let q = s.create_course(y.id, "11 Deutsch", "", "", "").unwrap();
+        let k = s.create_course(y.id, "8a Deutsch", "", "", "").unwrap();
+        s.add_people(q.id, &[p("Dora")], date!(2026 - 09 - 01))
+            .unwrap();
+        let dora = s.members(q.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        s.gradebook(q.id, 1, 0, date!(2026 - 10 - 01)).unwrap();
+        assert!(s.no_rounded_parts(q.id).unwrap());
+        assert!(!s.no_rounded_parts(k.id).unwrap());
+        let e = s
+            .set_part_grade(q.id, 1, "somi", dora, Some("10"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Zwischenrundung"), "{e}");
+        // Entfernen geht immer (z. B. nach einem Landwechsel)
+        s.set_part_grade(q.id, 1, "somi", dora, None).unwrap();
+        s.set_school_year_land(y.id, "BY").unwrap();
+        let q12 = s.create_course(y.id, "Q12 Deutsch", "", "", "").unwrap();
+        assert!(s.no_rounded_parts(q12.id).unwrap());
+        s.set_school_year_land(y.id, "NRW").unwrap();
+        let q1 = s.create_course(y.id, "Q1 Deutsch", "", "", "").unwrap();
+        assert!(!s.no_rounded_parts(q1.id).unwrap());
     }
 }

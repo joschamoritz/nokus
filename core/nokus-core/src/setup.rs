@@ -505,19 +505,116 @@ impl Store {
     /// ([`crate::grades::GradingKey::for_land`]). Die Oberstufe rechnet immer mit dem Schlüssel
     /// des Landes: Der eigene Schlüssel ist der der Fachkonferenz für Klassenarbeiten.
     pub fn grading_key(&self, course: Uuid) -> Result<crate::grades::GradingKey, CoreError> {
-        let (land, label): (String, String) = self.conn().query_row(
+        let (land, label) = self.land_and_label(course)?;
+        self.grading_key_for(&land, &label)
+    }
+
+    fn land_and_label(&self, course: Uuid) -> Result<(String, String), CoreError> {
+        Ok(self.conn().query_row(
             "SELECT sy.land, c.label FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
             [course.to_string()],
             |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if crate::laender::stage(&land, &label) == crate::laender::Stage::SekI {
+        )?)
+    }
+
+    /// Was sich an der Rechnung einer Lerngruppe ändert, wenn ihr Land oder Name wechselt
+    /// (B8, zweite Runde): Stufe und Notenschlüssel hängen an beidem, Vorlage und Skala nicht.
+    /// `None`, wenn sich nichts ändert.
+    fn course_effects(
+        &self,
+        course: Uuid,
+        land: &str,
+        label: &str,
+    ) -> Result<Option<String>, CoreError> {
+        use crate::laender::Stage;
+        let (old_land, old_label) = self.land_and_label(course)?;
+        let name = |s: Stage| match s {
+            Stage::SekI => "Sek I",
+            Stage::Einfuehrung => "Einführungsphase",
+            Stage::Qualifikation => "Qualifikationsphase",
+        };
+        let (s0, s1) = (
+            crate::laender::stage(&old_land, &old_label),
+            crate::laender::stage(land, label),
+        );
+        let (k0, k1) = (
+            self.grading_key_for(&old_land, &old_label)?,
+            self.grading_key_for(land, label)?,
+        );
+        let mut parts = Vec::new();
+        if s0 != s1 {
+            parts.push(format!("zählt dann als {} statt {}", name(s1), name(s0)));
+        }
+        if k0.thresholds != k1.thresholds {
+            let n: i64 = self.conn().query_row(
+                "SELECT count(*) FROM assessment a JOIN grade_node g ON g.id = a.node
+                 WHERE g.course = ?1 AND a.scale = 'percent'",
+                [course.to_string()],
+                |r| r.get(0),
+            )?;
+            parts.push(if n > 0 {
+                format!(
+                    "Notenschlüssel „{}“ statt „{}“ – {n} Prozent-Leistung{} ergeben dann andere Noten",
+                    k1.label,
+                    k0.label,
+                    if n == 1 { "" } else { "en" }
+                )
+            } else {
+                format!("Notenschlüssel „{}“ statt „{}“", k1.label, k0.label)
+            });
+        }
+        Ok((!parts.is_empty()).then(|| format!("{old_label}: {}.", parts.join("; "))))
+    }
+
+    /// Teilnoten dürfen hier nicht gerundet in die Kursnote eingehen (A13, zweite Runde):
+    /// Thüringen, Qualifikationsphase – „Zwischenrundungen sind nicht zulässig“ (§ 74 Abs. 11
+    /// ThürSchulO); Bayern, Qualifikationsphase – die Endpunktzahl ist der Durchschnitt aus der
+    /// Schulaufgabe und dem *Durchschnitt* der kleinen Leistungsnachweise, gerundet wird nur
+    /// „das Ergebnis“ (§ 29 Abs. 2 GSO). Eine von Hand gesetzte ganze Teilnote wäre eine
+    /// Zwischenrundung. Sek I und Einführungsphase sind frei. Geprüft 11.12.2026.
+    pub fn no_rounded_parts(&self, course: Uuid) -> Result<bool, CoreError> {
+        let (land, label) = self.land_and_label(course)?;
+        Ok(matches!(crate::laender::code(&land).as_str(), "TH" | "BY")
+            && crate::laender::stage(&land, &label) == crate::laender::Stage::Qualifikation)
+    }
+
+    /// Folgen eines Landwechsels für alle Lerngruppen des Schuljahres, zum Anzeigen vor dem
+    /// Bestätigen. Leer = an der Rechnung ändert sich nichts.
+    pub fn land_change_effects(&self, year: Uuid, land: &str) -> Result<Vec<String>, CoreError> {
+        let land = crate::laender::code(land);
+        let mut out = Vec::new();
+        for c in self.courses(year)? {
+            out.extend(self.course_effects(c.id, &land, &c.label)?);
+        }
+        Ok(out)
+    }
+
+    /// Folgen einer Umbenennung (z. B. „Q1 Deutsch“ → „Deutsch Q1“ wird zur Sek I).
+    pub fn rename_effects(&self, course: Uuid, label: &str) -> Result<Vec<String>, CoreError> {
+        let (land, _) = self.land_and_label(course)?;
+        Ok(self
+            .course_effects(course, &land, label.trim())?
+            .into_iter()
+            .collect())
+    }
+
+    fn grading_key_for(
+        &self,
+        land: &str,
+        label: &str,
+    ) -> Result<crate::grades::GradingKey, CoreError> {
+        // In MV ist der Landesschlüssel verbindlich (§ 4 Abs. 3 LeistBewVO M-V), ein eigener
+        // Schlüssel ersetzt ihn nicht (A14, zweite Runde).
+        if crate::laender::stage(land, label) == crate::laender::Stage::SekI
+            && crate::laender::code(land) != "MV"
+        {
             if let Some(text) = self.setting(GRADING_KEY_SETTING)? {
                 if let Ok(key) = crate::grades::GradingKey::parse(&text) {
                     return Ok(key);
                 }
             }
         }
-        Ok(crate::grades::GradingKey::for_land(&land, &label))
+        Ok(crate::grades::GradingKey::for_land(land, label))
     }
 
     /// Legt die Halbjahresgrenze fest (jedes Schuljahr neu, Entscheidung 25.11.2026).

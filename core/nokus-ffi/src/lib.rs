@@ -1539,6 +1539,8 @@ pub struct GradeBookInfo {
     pub rows: Vec<GradeRowInfo>,
     /// Stellen gelöschter Personen (ausgegraute Zeilen), aufsteigend ab 0
     pub gaps: Vec<u32>,
+    /// Lerngruppe in NRW: nur dort Noten42 und die Teilnoten SoMi/KG
+    pub nrw: bool,
 }
 
 fn grade_display(v: f64, scale: grades::Scale) -> String {
@@ -1643,6 +1645,7 @@ impl NokusStore {
                 })
                 .collect(),
             gaps: b.gaps.clone(),
+            nrw: b.nrw,
             rows: b
                 .rows
                 .into_iter()
@@ -2125,6 +2128,26 @@ impl NokusStore {
         Ok(self
             .lock()?
             .start_membership(id(&course_id)?, id(&person_id)?, date(&first_day)?)?)
+    }
+
+    /// Was sich an der Rechnung ändert, wenn die Lerngruppe so heißt (leer = nichts).
+    pub fn rename_effects(
+        &self,
+        course_id: String,
+        label: String,
+    ) -> Result<Vec<String>, NokusError> {
+        Ok(self.lock()?.rename_effects(id(&course_id)?, &label)?)
+    }
+
+    /// Was sich an der Rechnung der Lerngruppen ändert, wenn das Schuljahr dieses Land bekommt.
+    pub fn land_change_effects(
+        &self,
+        school_year_id: String,
+        land: String,
+    ) -> Result<Vec<String>, NokusError> {
+        Ok(self
+            .lock()?
+            .land_change_effects(id(&school_year_id)?, &land)?)
     }
 
     /// Lerngruppe umbenennen.

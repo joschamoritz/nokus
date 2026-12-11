@@ -309,6 +309,11 @@ function courseActions(c, errP) {
     el("button", { class: "ghost", onclick: async () => {
       const label = prompt("Neuer Name der Lerngruppe:", c.label);
       if (!label || label.trim() === c.label) return;
+      // B8: Stufe und Notenschlüssel hängen am Namen – vorher sagen, was sich ändert
+      try {
+        const fx = await call("rename_effects", { course_id: c.id, label });
+        if (fx.length && !confirm(`Durch den neuen Namen ändert sich die Rechnung:\n\n${fx.join("\n")}\n\nTrotzdem umbenennen?`)) return;
+      } catch (e) { errP.textContent = String(e); return; }
       try { await call("rename_course", { course_id: c.id, label }); await refresh(); if (state.course?.id === c.id) state.course = state.courses.find((x) => x.id === c.id) ?? state.course; $("#dlg").close(); render(); toast("Umbenannt."); } catch (e) { errP.textContent = String(e); }
     } }, "Umbenennen …"),
     el("button", { class: "ghost danger", onclick: async () => {
@@ -867,11 +872,14 @@ async function renderSchoolSetup() {
         s.style.margin = "0";
         s.addEventListener("change", () => {
           const name = s.options[s.selectedIndex].textContent;
-          if (!confirm(`Bundesland auf ${name} ändern? Ferien und gesetzliche Feiertage werden dafür neu geladen; eigene freie Tage bleiben.`)) {
-            s.value = sy.land === "NRW" ? "NW" : sy.land;
-            return;
-          }
-          guarded(() => call("set_school_year_land", { school_year_id: sy.id, land: s.value }), (c) => {
+          const back = () => { s.value = sy.land === "NRW" ? "NW" : sy.land; };
+          guarded(() => call("land_change_effects", { school_year_id: sy.id, land: s.value }), (fx) => {
+            // B8: Stufe und Notenschlüssel hängen am Land – vorher sagen, was sich ändert
+            const more = fx.length ? `\n\nAußerdem ändert sich die Rechnung:\n${fx.join("\n")}` : "";
+            if (!confirm(`Bundesland auf ${name} ändern? Ferien und gesetzliche Feiertage werden dafür neu geladen; eigene freie Tage bleiben.${more}`)) { back(); return; }
+            setLand();
+          });
+          const setLand = () => guarded(() => call("set_school_year_land", { school_year_id: sy.id, land: s.value }), (c) => {
             toast(`${c.land_name}: ${c.holidays_available ? c.holidays + " Ferienabschnitte, " : "keine Ferien hinterlegt, "}${c.public_holidays} Feiertage.`);
             render();
           });

@@ -345,6 +345,11 @@ impl Store {
         );
         let device = self.device_id()?;
         let v = value.map(str::trim).filter(|v| !v.is_empty());
+        if v.is_some() && self.no_rounded_parts(course)? {
+            return Err(data_err(
+                "In der Qualifikationsphase dieses Landes gehen die Teilleistungen ungerundet in die Kursnote ein (keine Zwischenrundung). Eine gesetzte Teilnote ist hier nicht vorgesehen; setze die Kursnote selbst.",
+            ));
+        }
         if let Some(v) = v {
             if grades::score_value(v, scale, &GradingKey::deutsch_sek1()).is_none() {
                 return Err(data_err(format!("„{v}“ ist keine gültige Note.")));

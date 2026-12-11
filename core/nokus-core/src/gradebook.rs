@@ -87,6 +87,8 @@ pub struct GradeBook {
     pub gaps: Vec<u32>,
     /// Farben der Bereiche und Spalten (nur Darstellung)
     pub colors: crate::colors::BookColors,
+    /// Lerngruppe in NRW: nur dort gibt es Noten42 und die Teilnoten SoMi/KG (B5)
+    pub nrw: bool,
 }
 
 fn method_str(m: Method) -> &'static str {
@@ -955,8 +957,13 @@ impl Store {
             }
         }
 
-        // Von Hand gesetzte Teilnoten (Oberstufe) zählen im Vorschlag statt der Einzelwerte
-        let part_set = self.part_grades(course, half)?;
+        // Von Hand gesetzte Teilnoten (Oberstufe) zählen im Vorschlag statt der Einzelwerte –
+        // nicht in TH/BY-Qualifikationsphase, dort wäre das eine Zwischenrundung (A13)
+        let part_set = if self.no_rounded_parts(course)? {
+            Default::default()
+        } else {
+            self.part_grades(course, half)?
+        };
         let (klausur_node, somi_node) = part_nodes(&nodes);
         let flags = self.grade_flags(course, half)?;
         // Für „mündlich“: derselbe Baum ohne den Bereich Klausuren (Gewicht verteilt sich um)
@@ -1076,6 +1083,7 @@ impl Store {
             rows,
             gaps: self.gaps_for(course, &shown)?,
             colors,
+            nrw: self.course_land(course)? == "NW",
         })
     }
 
