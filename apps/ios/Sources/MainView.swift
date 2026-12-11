@@ -82,9 +82,22 @@ struct MainView: View {
                 }
             }
             .navigationTitle("NoKuS")
+            .navigationBarTitleDisplayMode(.inline)
             // Sichtschutz oben links in der Seitenleiste: von jeder Seite aus erreichbar
             // (Stunden, Lerngruppe, Offen, Einstellungen), nicht nur unter „Stunden“
             .toolbar {
+                // Kopf der Seitenleiste: Marke und Name. Im Sichtschutz und bei Bildschirmfreigabe
+                // nur der Name (DESIGN.md: Marke nie im Sichtschutz, nie auf dem externen Bildschirm)
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        if !(model.privacyManual || monitor.screenShared) {
+                            NoKuSMark().frame(width: 32).foregroundStyle(Theme.accent)
+                        }
+                        Text("NoKuS").font(.headline)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         model.privacyManual.toggle()

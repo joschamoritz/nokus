@@ -1557,9 +1557,9 @@ private struct CourseBookView: View {
                 if lessons.isEmpty {
                     Text("Keine Stunden in diesem Halbjahr.").foregroundStyle(.secondary)
                 }
-                ForEach(lessons, id: \.id) { l in
+                ForEach(Array(lessons.enumerated()), id: \.element.id) { i, l in
                     NavigationLink {
-                        LessonView(app: model.app, lessonId: l.id)
+                        CourseBookLessonPager(app: model.app, lessons: lessons, index: i)
                     } label: {
                         row(l)
                     }
@@ -1608,6 +1608,31 @@ private struct CourseBookView: View {
         lessons = model.app.perform {
             try $0.courseLessons(courseId: model.course.id, start: b.start, end: b.end)
         } ?? []
+    }
+}
+
+/// Stunde aus dem Kursbuch: mit ‹ › zur vorigen und nächsten Stunde derselben Liste
+/// (auch entfallene, wie im Kursbuch), ohne zurück zur Liste zu müssen.
+private struct CourseBookLessonPager: View {
+    let app: AppModel
+    let lessons: [LessonInfo]
+    @State var index: Int
+
+    var body: some View {
+        LessonView(app: app, lessonId: lessons[index].id)
+            .id(lessons[index].id)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { index -= 1 } label: {
+                        Label("Vorige Stunde", systemImage: "chevron.left")
+                    }
+                    .disabled(index == 0)
+                    Button { index += 1 } label: {
+                        Label("Nächste Stunde", systemImage: "chevron.right")
+                    }
+                    .disabled(index >= lessons.count - 1)
+                }
+            }
     }
 }
 
