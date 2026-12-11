@@ -359,7 +359,7 @@ async function holdDialog(personId, name) {
   };
   openDialog(
     el("h3", {}, `Löschung zurückstellen · ${name}`),
-    el("p", { class: "small" }, "Solange ein Verfahren läuft (z. B. Widerspruch gegen eine Note), bleiben die Daten dieser Person über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“."),
+    el("p", { class: "small" }, "Solange ein Verfahren läuft (z. B. Widerspruch gegen eine Note), bleiben die Daten dieser Person über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“. Beim Grund keine Gesundheitsdaten."),
     el("label", {}, "Bis", until),
     el("label", {}, "Grund", reason),
     errP,
@@ -521,6 +521,8 @@ function printReport(r) {
       el("ul", {}, r.notes.map((n) => el("li", {}, `${dateDe(n.date)}: ${n.text}`)))) : null,
     (r.checks ?? []).length ? el("section", {}, el("h2", {}, "Häkchen"),
       el("ul", {}, r.checks.map((c) => el("li", {}, c)))) : null,
+    (r.extra ?? []).length ? el("section", {}, el("h2", {}, "Weitere gespeicherte Angaben"),
+      el("ul", {}, r.extra.map((e) => el("li", {}, e)))) : null,
     el("p", { class: "muted small" }, "Erstellt mit NoKuS. Eindrücke sind Beobachtungen der Lehrkraft, keine Noten."));
   printElement(doc);
 }
@@ -864,5 +866,11 @@ function setPrivacy(on) {
   state.privacy = on;
   document.body.classList.toggle("privacy", on);
   $("#privacyBtn").classList.toggle("on", on);
+  // Offene Dialoge (Auskunft, Personen, Teilnoten …) schließen, sonst blieben Namen stehen
+  if (on) {
+    const dlg = $("#dlg");
+    if (dlg?.open) dlg.close();
+    closeDetail();
+  }
   render();
 }

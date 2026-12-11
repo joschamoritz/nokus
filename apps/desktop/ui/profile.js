@@ -223,7 +223,8 @@ function notesSection(p, after) {
     el("div", { class: "item" },
       newText,
       el("div", { class: "row" }, label("Datum", newDate), label("Wiedervorlage", newFollow),
-        el("button", { onclick: create }, "Notiz speichern"))),
+        el("button", { onclick: create }, "Notiz speichern")),
+      el("p", { class: "muted small" }, "Nur, was für Unterricht und Leistung nötig ist. Keine Gesundheitsdaten oder Diagnosen.")),
     p.notes.map((n) => {
       const text = el("textarea", { rows: 2, style: "width: 100%" }, n.text);
       const day = el("input", { type: "date", value: n.date });

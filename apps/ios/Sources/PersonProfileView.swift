@@ -336,8 +336,12 @@ private struct NoteEditSheet: View {
             Form {
                 DatePicker("Datum", selection: $date, displayedComponents: .date)
                     .environment(\.locale, Locale(identifier: "de_DE"))
-                TextField("z. B. Elternsprechtag: besprochen, vereinbart …", text: $text, axis: .vertical)
-                    .lineLimit(4...12)
+                Section {
+                    TextField("z. B. Elternsprechtag: besprochen, vereinbart …", text: $text, axis: .vertical)
+                        .lineLimit(4...12)
+                } footer: {
+                    Text("Nur, was für Unterricht und Leistung nötig ist. Keine Gesundheitsdaten oder Diagnosen.")
+                }
                 Section {
                     Toggle("Wiedervorlage", isOn: $follow)
                     if follow {

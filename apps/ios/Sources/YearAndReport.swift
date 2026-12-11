@@ -186,6 +186,11 @@ enum PersonReportPDF {
             add("Häkchen:", bold: true)
             for c in r.checks { add("  \(c)") }
         }
+        if !r.extra.isEmpty {
+            add("")
+            add("Weitere gespeicherte Angaben:", bold: true)
+            for e in r.extra { add("  \(e)") }
+        }
         let perPage = 46
         let chunks = stride(from: 0, to: max(lines.count, 1), by: perPage).map {
             Array(lines[$0..<min($0 + perPage, lines.count)])

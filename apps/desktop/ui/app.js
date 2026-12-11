@@ -421,6 +421,11 @@ async function saveCsv() {
   const text = state.table.rows.map((r) => r.map((v) => esc(String(v ?? ""))).join(";")).join("\r\n");
   try {
     await invoke("write_text", { path, content: text });
+    // Ablagehinweis: CSV ist unverschlüsselt, Cloud-Ordner synchronisieren sie sofort
+    const cloud = /onedrive|icloud|dropbox|google ?drive|nextcloud|magentacloud/i.test(path);
+    toast(cloud
+      ? "Achtung: Der Ordner wird in eine Cloud abgeglichen. Die Datei enthält Schülerdaten unverschlüsselt – besser auf einem verschlüsselten Datenträger ablegen und nach Gebrauch löschen."
+      : "Gespeichert. Die Datei enthält Schülerdaten unverschlüsselt – nur auf einem verschlüsselten Datenträger ablegen und nach Gebrauch löschen.");
   } catch (e) {
     showError("#error", e);
   }
@@ -950,6 +955,7 @@ async function showReport(person) {
     (r.warnings ?? []).map((w) => el("p", { class: "small" }, warningText(w))),
     blocks,
     (r.notes ?? []).length ? el("p", { class: "small" }, el("strong", {}, "Gesprächsnotizen: "), r.notes.map((n) => `${dateDe(n.date)} ${n.text}`).join(" · ")) : null,
+    (r.extra ?? []).length ? el("p", { class: "small" }, el("strong", {}, "Weitere Angaben: "), r.extra.join(" · ")) : null,
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => printReport(r) }, "Drucken oder als PDF …"),
       el("button", { class: "ghost", onclick: closeDetail }, "Schließen")));

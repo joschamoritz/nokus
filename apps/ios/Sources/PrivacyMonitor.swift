@@ -26,6 +26,13 @@ struct PrivacyGuard<Content: View>: View {
     }
 }
 
+extension View {
+    /// Ganze Ansicht oder ganzes Blatt mit Namen hinter den Sichtschutz legen (B25).
+    func privacyGuarded(_ app: AppModel, _ what: String) -> some View {
+        PrivacyGuard(app: app, what: what) { self }
+    }
+}
+
 /// Erkennt, ob der Bildschirm gespiegelt oder aufgezeichnet wird (AirPlay, Kabel, Bildschirmaufnahme).
 /// Dann schaltet der Sichtschutz automatisch ein (DESIGN.md, Sichtschutz).
 @MainActor

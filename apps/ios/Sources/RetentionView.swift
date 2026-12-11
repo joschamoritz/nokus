@@ -18,7 +18,9 @@ struct RetentionView: View {
 
     private var dueCount: UInt32 { groups.filter(\.due).reduce(0) { $0 + $1.persons } }
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(model, "Die Löschfristen") }
+
+    @ViewBuilder private var content: some View {
         List {
             Section {
                 if groups.isEmpty {
@@ -171,7 +173,7 @@ struct RetentionHoldEditor: View {
                 DatePicker("Bis", selection: $until, in: Date.now..., displayedComponents: .date)
                 TextField("Grund, z. B. Widerspruch gegen die Zeugnisnote", text: $reason)
             } footer: {
-                Text("Solange ein Verfahren läuft, bleiben die Daten von \(name) über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“.")
+                Text("Solange ein Verfahren läuft, bleiben die Daten von \(name) über die Löschfrist hinaus erhalten. Danach gilt die Frist wieder, und die Person erscheint unter „Löschfristen“. Beim Grund keine Gesundheitsdaten.")
             }
             Section {
                 Button("Zurückstellen") {

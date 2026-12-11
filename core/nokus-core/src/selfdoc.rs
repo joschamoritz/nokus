@@ -1251,21 +1251,21 @@ impl Store {
 
         let mut s = section("10. Rechte der Betroffenen");
         s.paragraphs.push(if sl {
-            "Auskunft (Art. 15 DSGVO) und Einsicht (§ 8 Abs. 2 SchulwDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO) und Einsicht (§ 8 Abs. 2 SchulwDSG): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if sh {
-            "Für persönliche Zwischenbewertungen und persönliche Notizen der Lehrkräfte bestehen die Rechte nach Art. 12 bis 21 DSGVO nicht (§ 30 Abs. 10 SchulG). Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF, etwa für ein Gespräch über die Noten. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Für persönliche Zwischenbewertungen und persönliche Notizen der Lehrkräfte bestehen die Rechte nach Art. 12 bis 21 DSGVO nicht (§ 30 Abs. 10 SchulG). Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person, etwa für ein Gespräch über die Noten. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if hh {
-            "Auskunft (Art. 15 DSGVO) und Einsicht (§ 32 Abs. 3 HmbSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO) und Einsicht (§ 32 Abs. 3 HmbSG): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if hb {
-            "Auskunft (Art. 15 DSGVO, § 3 BremSchulDSG): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Für Schülerinnen und Schüler unter sechzehn Jahren üben die Erziehungsberechtigten das Recht aus (§ 3 Satz 2). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO, § 3 BremSchulDSG): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Für Schülerinnen und Schüler unter sechzehn Jahren üben die Erziehungsberechtigten das Recht aus (§ 3 Satz 2). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if be {
-            "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Vom Recht auf Einsichtnahme nach dem Schulgesetz sind „Zwischenbewertungen und persönliche Aufzeichnungen von Lehrkräften“ ausgenommen (§ 64 Abs. 9 Satz 2 SchulG). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Vom Recht auf Einsichtnahme nach dem Schulgesetz sind „Zwischenbewertungen und persönliche Aufzeichnungen von Lehrkräften“ ausgenommen (§ 64 Abs. 9 Satz 2 SchulG). Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if by || bw || he || rp || sn || th || bb || mv || st || xx {
-            "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else if ni {
-            "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft (Art. 15 DSGVO; Verpflichtungserklärung nach PDVLKRdErl Nr. 5): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         } else {
-            "Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person eine Übersicht aller gespeicherten Daten als PDF. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
+            "Auskunft und Einsicht (§ 120 Abs. 9 SchulG, Art. 15 DSGVO): Die App erzeugt je Person und Lerngruppe eine Übersicht aller dort gespeicherten Daten als PDF und nennt darin die übrigen Lerngruppen der Person. Berichtigung: Einträge lassen sich jederzeit ändern oder löschen.".into()
         });
         sections.push(s);
 

@@ -26,7 +26,9 @@ struct NamesImportView: View {
         previewNames(text: text, lastNameFirst: lastNameFirst)
     }
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(model, "Die Namensliste") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section {

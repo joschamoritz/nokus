@@ -710,6 +710,12 @@ async function renderSettings() {
   const page = state.settingsPage;
   const y = yearId();
   $("#title").textContent = page ? SETTINGS_PAGES[page] : "Einstellungen";
+  // Seiten mit Namen (Löschfristen, Papierkorb, „Bitte entscheiden“, Übernahme ins neue Jahr)
+  if (state.privacy && ["sync", "retention", "trash", "newyear"].includes(page)) {
+    $("#view").replaceChildren(el("div", { class: "empty" }, el("p", {}, "Sichtschutz an – diese Seite zeigt Namen und ist verborgen."),
+      el("button", { class: "primary", onclick: () => setPrivacy(false) }, "Sichtschutz beenden")));
+    return;
+  }
   if (page === "sync") return renderSync();
   if (page === "selfdoc") return renderSelfDoc();
   if (page === "retention") return renderRetention();

@@ -3045,6 +3045,9 @@ pub struct PersonReportInfo {
     pub notes: Vec<PersonNoteInfo>,
     /// Häkchen, z. B. „Einverständnis zurück: 08.12.2026“
     pub checks: Vec<String>,
+    /// Weitere gespeicherte Angaben als fertige Zeilen (Sitzplatz, Verspätungen, Vermerke …)
+    #[serde(default)]
+    pub extra: Vec<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -3282,6 +3285,7 @@ impl NokusStore {
                     format!("{l}: {:02}.{:02}.{}", on.day(), on.month() as u8, on.year())
                 })
                 .collect(),
+            extra: r.extra,
         })
     }
 

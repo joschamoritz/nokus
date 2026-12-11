@@ -13,7 +13,9 @@ struct PartGradeSheet: View {
     private var isKg: Bool { key == GradebookModel.kgKey }
     private var title: String { model.partLabel(for: key) }
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(model.app, "Die Teilnoten") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 if let r = row {
@@ -70,7 +72,9 @@ struct Noten42ExportSheet: View {
     @State private var output: URL?
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(model.app, "Der Noten42-Export") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section {

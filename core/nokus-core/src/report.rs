@@ -2,7 +2,7 @@
 //! einer Lerngruppe gespeichert hat – Mitgliedschaft, Eindrücke mit Kommentaren, Leistungen,
 //! gesetzte Noten, Fehlzeiten, Vermerke. Daraus erzeugt die App ein PDF für Eltern bzw. Schüler.
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use time::Date;
 use uuid::Uuid;
@@ -61,6 +61,20 @@ pub struct PersonReport {
     pub notes: Vec<crate::profile::PersonNote>,
     /// Häkchen in den Listen der Lerngruppe: (Liste, Tag)
     pub checks: Vec<(String, Date)>,
+    /// Weitere gespeicherte Angaben als fertige Zeilen: Geschlecht, Kennungen, Sitzplatz,
+    /// Vermerke, Verspätungen, Einträge in entfallenen Stunden, HA/Material, zurückgestellte
+    /// Löschung, andere Lerngruppen derselben Person
+    pub extra: Vec<String>,
+}
+
+/// „2026-12-08“ → „08.12.2026“
+fn de(iso: &str) -> String {
+    let p: Vec<&str> = iso.split('-').collect();
+    if p.len() == 3 {
+        format!("{}.{}.{}", p[2], p[1], p[0])
+    } else {
+        iso.to_string()
+    }
 }
 
 impl Store {
@@ -205,9 +219,11 @@ impl Store {
         };
         let notes = self.person_notes(course, person)?;
         let checks = self.person_checks(course, person)?;
+        let extra = self.report_extra(course, person)?;
         Ok(PersonReport {
             notes,
             checks,
+            extra,
             last_name: m.last_name,
             first_name: m.first_name,
             course_label,
@@ -218,6 +234,145 @@ impl Store {
             year_grade,
             warnings,
         })
+    }
+}
+
+impl Store {
+    /// Alles, was die Abschnitte der Auskunft nicht schon zeigen (A10, zweite Runde).
+    fn report_extra(&self, course: Uuid, person: Uuid) -> Result<Vec<String>, CoreError> {
+        let c = self.conn();
+        let (p, cs) = (person.to_string(), course.to_string());
+        let mut out = Vec::new();
+        let (gender, source_ref): (String, String) = c.query_row(
+            "SELECT gender, source_ref FROM person WHERE id = ?1",
+            [&p],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if !gender.is_empty() {
+            out.push(format!("Geschlecht: {gender}"));
+        }
+        if !source_ref.is_empty() {
+            out.push(format!(
+                "Kennung aus dem Schulverwaltungsprogramm: {source_ref}"
+            ));
+        }
+        let codes: Vec<String> = {
+            let mut st = c.prepare(
+                "SELECT permanent_code FROM membership WHERE course = ?1 AND person = ?2 AND permanent_code <> ''",
+            )?;
+            let v = st
+                .query_map(params![cs, p], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            v
+        };
+        for k in codes {
+            out.push(format!("Dauerkürzel in dieser Lerngruppe: {k}"));
+        }
+        if let Some((col, row)) = c
+            .query_row(
+                "SELECT col, row FROM seat WHERE course = ?1 AND person = ?2",
+                params![cs, p],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+        {
+            out.push(format!("Sitzplatz: Reihe {}, Platz {}", row + 1, col + 1));
+        }
+        {
+            let mut st = c.prepare(
+                "SELECT half, kind FROM grade_flag WHERE course = ?1 AND person = ?2 ORDER BY half, kind",
+            )?;
+            let rows = st.query_map(params![cs, p], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (h, k) = row?;
+                let what = match k.as_str() {
+                    "ungraded" => "nicht benotet",
+                    "oral" => "nur mündliche Leistungen",
+                    other => other,
+                };
+                out.push(format!("Vermerk {h}. Halbjahr: {what}"));
+            }
+        }
+        {
+            let mut st = c.prepare(
+                "SELECT l.date, a.state, a.late_minutes, l.status FROM attendance a JOIN lesson l ON l.id = a.lesson
+                 WHERE l.course = ?1 AND a.person = ?2
+                   AND (a.state = 'late' OR (a.state = 'absent' AND l.status IN ('cancelled', 'moved')))
+                 ORDER BY l.date, l.start",
+            )?;
+            let rows = st.query_map(params![cs, p], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (d, state, min, status) = row?;
+                let gone = if status == "cancelled" {
+                    " (Stunde entfallen)"
+                } else if status == "moved" {
+                    " (Stunde verlegt)"
+                } else {
+                    ""
+                };
+                out.push(if state == "late" {
+                    if min > 0 {
+                        format!("Verspätet am {} ({min} Min.){gone}", de(&d))
+                    } else {
+                        format!("Verspätet am {}{gone}", de(&d))
+                    }
+                } else {
+                    format!("Als fehlend erfasst am {}{gone}", de(&d))
+                });
+            }
+        }
+        {
+            let mut st = c.prepare(
+                "SELECT l.date, q.kind FROM quick_mark q JOIN lesson l ON l.id = q.lesson
+                 WHERE l.course = ?1 AND q.person = ?2 ORDER BY l.date, q.kind",
+            )?;
+            let rows = st.query_map(params![cs, p], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (d, k) = row?;
+                let what = match k.as_str() {
+                    "homework_missing" => "Hausaufgabe fehlt",
+                    "material_missing" => "Material fehlt",
+                    other => other,
+                };
+                out.push(format!("{what} am {}", de(&d)));
+            }
+        }
+        if let Some((until, reason)) = self.retention_hold(person)? {
+            let until = until.to_string();
+            out.push(if reason.is_empty() {
+                format!("Löschung zurückgestellt bis {}", de(&until))
+            } else {
+                format!("Löschung zurückgestellt bis {}: {reason}", de(&until))
+            });
+        }
+        {
+            let mut st = c.prepare(
+                "SELECT DISTINCT c.label, y.label FROM membership m JOIN course c ON c.id = m.course
+                 JOIN school_year y ON y.id = c.school_year
+                 WHERE m.person = ?1 AND m.course <> ?2 ORDER BY y.start, c.label",
+            )?;
+            let rows = st.query_map(params![p, cs], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (label, year) = row?;
+                out.push(format!(
+                    "Weitere Lerngruppe: {label} ({year}) – dazu eine eigene Auskunft erzeugen"
+                ));
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -309,5 +464,43 @@ mod tests {
         assert_eq!(h1.set_grade.as_deref(), Some("2-"));
         assert_eq!(h1.absence_totals.total, 2);
         assert!(r.halves[1].impressions.is_empty());
+        assert!(r.extra.is_empty(), "{:?}", r.extra);
+
+        // Weitere Angaben (A10 der zweiten Runde)
+        s.toggle_mark(l1, anna, "homework_missing").unwrap();
+        s.set_grade_flag(c.id, 1, anna, crate::flags::GradeFlag::Oral, true)
+            .unwrap();
+        s.move_seat(c.id, anna, 1, 0, date!(2026 - 11 - 01))
+            .unwrap();
+        s.set_retention_hold(
+            anna,
+            Some(date!(2030 - 07 - 31)),
+            "Widerspruchsverfahren",
+            date!(2026 - 12 - 01),
+        )
+        .unwrap();
+        let c2 = s.create_course(y.id, "9b Geschichte", "", "", "").unwrap();
+        s.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, reason)
+                 VALUES (?1, ?2, ?3, '2026-09-01', 'import')",
+                params![
+                    Uuid::now_v7().to_string(),
+                    anna.to_string(),
+                    c2.id.to_string()
+                ],
+            )
+            .unwrap();
+        let r = s.person_report(c.id, anna).unwrap();
+        let all = r.extra.join("\n");
+        for want in [
+            "Hausaufgabe fehlt am 06.11.2026",
+            "Vermerk 1. Halbjahr: nur mündliche Leistungen",
+            "Sitzplatz: Reihe 1, Platz 2",
+            "Löschung zurückgestellt bis 31.07.2030: Widerspruchsverfahren",
+            "Weitere Lerngruppe: 9b Geschichte (2026/27)",
+        ] {
+            assert!(all.contains(want), "fehlt „{want}“ in:\n{all}");
+        }
     }
 }

@@ -42,6 +42,8 @@ final class AppModel {
         try? StorageLocation.deleteDemo()
         // Zur Seite gelegte Datenbanken (Startfehler) nach der Frist löschen
         StorageLocation.purgeSetAside(olderThanDays: StorageLocation.setAsideDays)
+        // Exporte von früher (z. B. nach einem Absturz) nicht im temporären Ordner liegen lassen
+        Export.purgeTemp()
         do {
             let key = try KeyStore.dataKey(length: Int(keyLength()))
             let url = try StorageLocation.databaseURL()
@@ -319,7 +321,9 @@ final class AppModel {
         let name = "NoKuS-Sicherung \(ISODay.string(.now)).nokus-backup"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
-        return perform { try $0.exportBackup(path: url.path, password: password) } != nil ? url : nil
+        guard perform({ try $0.exportBackup(path: url.path, password: password) }) != nil else { return nil }
+        Export.protect(url)
+        return url
     }
 
     /// Datei vor App: alles als CSV und Markdown in einer ZIP mit AES-256, im temporären Ordner.
@@ -327,9 +331,11 @@ final class AppModel {
         let name = "NoKuS-Export \(ISODay.string(.now)).zip"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
-        return perform {
+        guard perform({
             try $0.exportArchive(path: url.path, password: password, today: ISODay.string(.now))
-        } != nil ? url : nil
+        }) != nil else { return nil }
+        Export.protect(url)
+        return url
     }
 
     /// Ersetzt alle Daten auf diesem Gerät durch die Sicherung.

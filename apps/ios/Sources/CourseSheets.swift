@@ -76,7 +76,9 @@ struct MembersSheet: View {
     @State private var transferring = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(app, "Die Personenliste") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section {
@@ -230,7 +232,9 @@ private struct TransferSheet: View {
 
     private var targets: [CourseInfo] { app.courses.filter { $0.id != course.id } }
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(app, "Der Lerngruppenwechsel") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section {
@@ -297,7 +301,9 @@ private struct PersonEditor: View {
     @State private var pauses: [DateRangeInfo] = []
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(app, "Die Person") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section("Name") {

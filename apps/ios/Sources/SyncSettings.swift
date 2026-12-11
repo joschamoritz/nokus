@@ -968,7 +968,9 @@ private struct QRScannerView: UIViewControllerRepresentable {
 struct SyncConflictsView: View {
     @Bindable var model: AppModel
 
-    var body: some View {
+    var body: some View { content.privacyGuarded(model, "„Bitte entscheiden“") }
+
+    @ViewBuilder private var content: some View {
         List {
             let decide = model.pcConflicts.filter(\.needsDecision)
             let notes = model.pcConflicts.filter { !$0.needsDecision }

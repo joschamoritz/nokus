@@ -13,6 +13,23 @@ enum Export {
         return url
     }
 
+    /// Datei nur lesbar, solange das iPad entsperrt ist (wie die Datenbank).
+    static func protect(_ url: URL) {
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
+                                               ofItemAtPath: url.path)
+    }
+
+    /// Beim Start: Exporte, die nach einem Absturz im temporären Ordner liegen geblieben sind.
+    static func purgeTemp() {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory
+        let kinds: Set<String> = ["pdf", "csv", "zip", "nokus-backup", "xlsx", "xlsm"]
+        for url in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        where kinds.contains(url.pathExtension.lowercased()) {
+            try? fm.removeItem(at: url)
+        }
+    }
+
     /// Schreibt mehrere Seiten als ein PDF.
     @MainActor
     static func pdf<Page: View>(name: String, size: CGSize, pages: [Page]) -> URL? {
@@ -27,6 +44,7 @@ enum Export {
             ctx.endPDFPage()
         }
         ctx.closePDF()
+        protect(url)
         return url
     }
 
@@ -39,7 +57,7 @@ enum Export {
         }
         let text = "\u{FEFF}" + rows.map { $0.map(esc).joined(separator: ";") }.joined(separator: "\r\n")
         do {
-            try text.write(to: url, atomically: true, encoding: .utf8)
+            try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection])
             return url
         } catch {
             return nil
