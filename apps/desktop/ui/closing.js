@@ -28,9 +28,14 @@ async function refreshOpenCount(soft) {
     $("#openCount").textContent = state.privacy || !o.open ? "" : String(o.open);
     if (!o.open && state.view === "open") state.view = "today";
     return o;
-  } catch {
-    btn.classList.add("hidden");
-    return null;
+  } catch (e) {
+    // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
+    const o = { deadlines: [], follow_ups: [], checklists: [], closing: [], makeups: [], unrecorded: [], course_book: [],
+      course_book_on: false, open: 1, errors: [`„Offen“ ließ sich nicht berechnen: ${e}`] };
+    state.openOverview = o;
+    btn.classList.remove("hidden");
+    $("#openCount").textContent = state.privacy ? "" : "!";
+    return o;
   }
 }
 
@@ -56,6 +61,9 @@ async function renderOpen() {
   // Fristen mit den erledigten (zum Zurücknehmen), solange eine offen ist
   const allDeadlines = o.deadlines.length ? await call("deadlines", { school_year_id: yearId(), today: isoToday() }) : [];
   $("#view").replaceChildren(el("div", { class: "list" },
+    o.errors?.length ? [el("div", { class: "seclabel" }, "Nicht geprüft"),
+      el("div", { class: "item" }, o.errors.map((m) => el("p", { class: "error" }, m)),
+        el("p", { class: "muted small" }, "Die übrigen Abschnitte sind vollständig. Bitte melden, wenn das bleibt."))] : null,
     allDeadlines.length ? [el("div", { class: "seclabel" }, "Fristen"), ...deadlineBlocks(allDeadlines, again)] : null,
     o.follow_ups.length ? [el("div", { class: "seclabel" }, "Wiedervorlage"), followUpBlock(o.follow_ups, again)] : null,
     o.closing.length ? [el("div", { class: "seclabel" }, "Halbjahresabschluss"),

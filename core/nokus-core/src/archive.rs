@@ -124,6 +124,10 @@ fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace(['\n', '\r'], " ")
 }
 
+/// Zeilen eines Notenbuchs für den Export: innen der Fehler dieses Notenbuchs (wird im Paket
+/// benannt), außen ein Fehler, der den ganzen Export abbricht.
+type BookRows = Result<Option<Vec<Vec<String>>>, CoreError>;
+
 fn readme(today: Date, courses: &[(String, String)]) -> String {
     let mut s = format!(
         "# NoKuS – Export vom {}\n\n\
@@ -180,6 +184,8 @@ impl Store {
         files.push(("LIESMICH.md".into(), readme(today, &overview).into_bytes()));
         files.push(("Datenformat.md".into(), DATENFORMAT.as_bytes().to_vec()));
 
+        // Notenbücher, die sich nicht lesen ließen: nicht still weglassen, sondern benennen
+        let mut problems: Vec<String> = Vec::new();
         for (id, label, year) in &courses {
             let dir = format!("{} {}", safe_name(year), safe_name(label));
             files.push((
@@ -187,8 +193,22 @@ impl Store {
                 self.course_book_md(*id, label, year)?.into_bytes(),
             ));
             for half in [1u8, 2] {
-                if let Some(rows) = self.grade_book_rows(*id, half, today)? {
-                    files.push((format!("{dir}/Notenbuch {half}. Halbjahr.csv"), csv(&rows)));
+                match self.grade_book_rows(*id, half, today)? {
+                    Ok(Some(rows)) => {
+                        files.push((format!("{dir}/Notenbuch {half}. Halbjahr.csv"), csv(&rows)))
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        let text = format!(
+                            "Notenbuch {half}. Halbjahr von {year} {label} ließ sich nicht aufbereiten: {e}\n\
+                             Die Einträge stehen vollständig unter Rohdaten/ (score, set_grade, grade_node)."
+                        );
+                        files.push((
+                            format!("{dir}/Notenbuch {half}. Halbjahr – nicht exportiert.txt"),
+                            text.clone().into_bytes(),
+                        ));
+                        problems.push(text);
+                    }
                 }
             }
             files.push((
@@ -205,6 +225,21 @@ impl Store {
             files.push((format!("Rohdaten/{t}.csv"), csv(&self.table_rows(&t)?)));
         }
 
+        if !problems.is_empty() {
+            let mut s = String::from_utf8(std::mem::take(&mut files[0].1)).unwrap_or_default();
+            let head = format!(
+                "\n## Achtung: nicht vollständig aufbereitet\n\n{}\n",
+                problems
+                    .iter()
+                    .map(|p| format!("- {}", p.replace('\n', " ")))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+            // gleich unter die Überschrift
+            let at = s.find("\n\n").map(|i| i + 2).unwrap_or(0);
+            s.insert_str(at, &head);
+            files[0].1 = s.into_bytes();
+        }
         write_zip(path, password, &files)?;
         Ok(ArchiveSummary {
             courses: courses.len() as u32,
@@ -366,12 +401,13 @@ impl Store {
         course: Uuid,
         half: u8,
         today: Date,
-    ) -> Result<Option<Vec<Vec<String>>>, CoreError> {
-        let Ok(book) = self.gradebook_peek(course, half, 0, today) else {
-            return Ok(None);
+    ) -> Result<BookRows, CoreError> {
+        let book = match self.gradebook_peek(course, half, 0, today) {
+            Ok(b) => b,
+            Err(e) => return Ok(Err(e)),
         };
         if book.rows.is_empty() {
-            return Ok(None);
+            return Ok(Ok(None));
         }
         let mut head = vec!["Name".to_string(), "Vorname".into(), "Eindrücke".into()];
         for (a, d) in &book.assessments {
@@ -406,7 +442,7 @@ impl Store {
             line.push(r.set_grade.clone().unwrap_or_default());
             out.push(line);
         }
-        Ok(Some(out))
+        Ok(Ok(Some(out)))
     }
 }
 

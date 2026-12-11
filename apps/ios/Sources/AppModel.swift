@@ -484,7 +484,15 @@ final class AppModel {
             openOverview = nil
             return
         }
-        openOverview = try? store.openOverview(schoolYearId: y.id, today: ISODay.string(.now))
+        do {
+            openOverview = try store.openOverview(schoolYearId: y.id, today: ISODay.string(.now))
+        } catch {
+            // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
+            openOverview = OpenOverviewInfo(
+                deadlines: [], followUps: [], checklists: [], closing: [], makeups: [],
+                unrecorded: [], courseBook: [], courseBookOn: false, open: 1,
+                errors: ["„Offen“ ließ sich nicht berechnen: \(error.localizedDescription)"])
+        }
     }
 
     func setCourseBook(_ on: Bool) {

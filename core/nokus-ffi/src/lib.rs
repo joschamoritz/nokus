@@ -2593,6 +2593,9 @@ pub struct OpenOverviewInfo {
     pub course_book: Vec<OpenLessonInfo>,
     pub course_book_on: bool,
     pub open: u32,
+    /// Abschnitte, die sich nicht prüfen ließen
+    #[serde(default)]
+    pub errors: Vec<String>,
 }
 
 fn open_lesson_info(l: nokus_core::inbox::OpenLesson) -> OpenLessonInfo {
@@ -2685,6 +2688,7 @@ impl NokusStore {
             course_book: o.course_book.into_iter().map(open_lesson_info).collect(),
             course_book_on: o.course_book_on,
             open: o.open,
+            errors: o.errors,
         })
     }
 

@@ -100,6 +100,17 @@ pub struct OpenOverview {
     pub course_book_on: bool,
     /// alle offenen Punkte zusammen (Zahl neben „Offen“)
     pub open: u32,
+    /// Abschnitte, die sich nicht prüfen ließen (z. B. ein beschädigtes Notenbuch). Sie stehen
+    /// oben unter „Offen“, statt dass ein einzelner Fehler alles als „nichts offen“ zeigt.
+    pub errors: Vec<String>,
+}
+
+/// Ergebnis eines Abschnitts oder leer mit vermerktem Fehler.
+fn keep<T: Default>(errors: &mut Vec<String>, what: &str, r: Result<T, CoreError>) -> T {
+    r.unwrap_or_else(|e| {
+        errors.push(format!("{what} ließ sich nicht prüfen: {e}"));
+        T::default()
+    })
 }
 
 impl Store {
@@ -174,16 +185,24 @@ impl Store {
         school_year: Uuid,
         today: Date,
     ) -> Result<OpenOverview, CoreError> {
+        let mut errors = Vec::new();
         // 1 Fristen: nur noch nicht vermerkte
-        let deadlines: Vec<DeadlineItem> = self
-            .deadlines(school_year, today)?
-            .into_iter()
-            .filter(|i| i.done_on.is_none())
-            .collect();
+        let deadlines: Vec<DeadlineItem> = keep(
+            &mut errors,
+            "Fristen (Mahnung, Vermerk)",
+            self.deadlines(school_year, today),
+        )
+        .into_iter()
+        .filter(|i| i.done_on.is_none())
+        .collect();
 
         // 2 Halbjahresabschluss ohne Nachschreiben und Vermerk (eigene Abschnitte)
         let mut closing = Vec::new();
-        for mut c in self.closing_overview(school_year, today)? {
+        for mut c in keep(
+            &mut errors,
+            "Halbjahresabschluss",
+            self.closing_overview(school_year, today),
+        ) {
             c.items
                 .retain(|i| !matches!(i.kind, ClosingKind::MakeupPending | ClosingKind::Vermerk));
             c.open = c
@@ -206,7 +225,16 @@ impl Store {
                 if hs > today {
                     continue;
                 }
-                let book = self.gradebook(c.id, half, 0, today)?;
+                let book = match self.gradebook(c.id, half, 0, today) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        errors.push(format!(
+                            "Nachschreiben in {} ({half}. Halbjahr) ließ sich nicht prüfen: {e}",
+                            c.label
+                        ));
+                        continue;
+                    }
+                };
                 for (a, dt) in &book.assessments {
                     if !a.counts || *dt > today {
                         continue;
@@ -297,9 +325,13 @@ impl Store {
         }
 
         // Wiedervorlagen, fällig bis heute
-        let follow_ups = self.due_follow_ups(today)?;
+        let follow_ups = keep(&mut errors, "Wiedervorlagen", self.due_follow_ups(today));
         // Häkchen-Listen nach der Frist
-        let checklists = self.overdue_checklists(school_year, today)?;
+        let checklists = keep(
+            &mut errors,
+            "Häkchen-Listen",
+            self.overdue_checklists(school_year, today),
+        );
 
         let open = deadlines.len() as u32
             + follow_ups.len() as u32
@@ -310,7 +342,8 @@ impl Store {
             + closing.iter().map(|c| c.open).sum::<u32>()
             + makeups.iter().map(|m| m.persons.len() as u32).sum::<u32>()
             + unrecorded.len() as u32
-            + course_book.len() as u32;
+            + course_book.len() as u32
+            + errors.len() as u32;
         Ok(OpenOverview {
             deadlines,
             follow_ups,
@@ -321,6 +354,7 @@ impl Store {
             course_book,
             course_book_on,
             open,
+            errors,
         })
     }
 

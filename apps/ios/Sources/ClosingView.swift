@@ -109,6 +109,18 @@ struct OpenListView: View {
                 }
             } else if let o = model.openOverview, o.open > 0 {
                 List {
+                    if !o.errors.isEmpty {
+                        Section {
+                            ForEach(o.errors, id: \.self) { m in
+                                Label(m, systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(.red)
+                            }
+                        } header: {
+                            Text("Nicht geprüft")
+                        } footer: {
+                            Text("Die übrigen Abschnitte sind vollständig. Bitte melden, wenn das bleibt.")
+                        }
+                    }
                     if !o.deadlines.isEmpty {
                         DeadlinesSection(app: model) { model.refreshOpen() }
                     }

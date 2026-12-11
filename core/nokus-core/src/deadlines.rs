@@ -77,6 +77,13 @@ pub fn vermerk_label(norm: &str) -> &'static str {
     }
 }
 
+/// Betrifft eine Frist diese Person? Nicht bei „nicht benotet“ (Gast, Austausch) und nicht nach
+/// dem Austritt bzw. Wechsel in eine andere Lerngruppe: Mahnung, Vermerk und Rückmeldung kämen
+/// sonst für Personen, die hier keine Note bekommen.
+fn concerned(r: &crate::gradebook::GradeRow, today: Date) -> bool {
+    !r.ungraded && r.left.is_none_or(|l| l >= today)
+}
+
 fn is_deficient(v: f64) -> bool {
     grades::whole_grade(v) >= 5
 }
@@ -329,6 +336,9 @@ impl Store {
                         if today + Duration::weeks(3) >= due && today <= end {
                             let given = self.feedback_given(c.id, half)?;
                             for r in &book.rows {
+                                if !concerned(r, today) {
+                                    continue;
+                                }
                                 out.push(DeadlineItem {
                                     course: c.id,
                                     course_label: c.label.clone(),
@@ -402,6 +412,9 @@ impl Store {
                     if today + Duration::weeks(1) >= mid && today <= end {
                         let given = self.feedback_given(c.id, half)?;
                         for r in &book.rows {
+                            if !concerned(r, today) {
+                                continue;
+                            }
                             out.push(DeadlineItem {
                                 course: c.id,
                                 course_label: c.label.clone(),
@@ -523,6 +536,9 @@ impl Store {
                 None
             };
             for r in &book.rows {
+                if !concerned(r, today) {
+                    continue;
+                }
                 let set_value = r
                     .set_grade
                     .as_deref()
@@ -967,6 +983,17 @@ mod tests {
             .expect("Mahnung für Ben");
         assert_eq!(b.kind, DeadlineKind::Mahnung);
         assert_eq!(b.current, "5+");
+
+        // „nicht benotet“: keine Mahnung mehr für Ben
+        s.set_grade_flag(c.id, 2, ben, crate::flags::GradeFlag::Ungraded, true)
+            .unwrap();
+        let d5 = s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap();
+        assert!(!d5.iter().any(|i| i.person == ben));
+        // Ausgetreten: keine Mahnung mehr für Anna
+        s.end_membership(c.id, anna, Some(date!(2027 - 03 - 05)))
+            .unwrap();
+        let d6 = s.deadlines(y.id, date!(2027 - 03 - 11)).unwrap();
+        assert!(!d6.iter().any(|i| i.person == anna));
     }
 
     #[test]
