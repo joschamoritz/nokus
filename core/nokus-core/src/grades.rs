@@ -145,8 +145,10 @@ impl GradingKey {
         }
     }
 
-    /// Abiturschlüssel (Zuordnung im Zentralabitur NRW): 15 Punkte ab 95 %, je 5 % eine Stufe
-    /// bis 05 ab 45 %, dann 04 ab 39 %, 03 ab 33 %, 02 ab 27 %, 01 ab 20 %, darunter 00.
+    /// Abiturschlüssel (Zuordnung im Zentralabitur NRW, Abiturverfügung Anlage 4 „Schema und
+    /// Beispiele zur Notenbildung“, MSW/QUA-LiS 15.05.2015): 15 Punkte ab 95 %, je 5 % eine Stufe
+    /// bis 05 ab 45 %, dann 04 ab 40 %, 03 ab 33 %, 02 ab 27 %, 01 ab 20 %, darunter 00. Bis
+    /// 11.12.2026 stand 04 fälschlich bei 39 %.
     /// Als Notenwert (17 − P) / 3, damit er auch für Lerngruppen mit Noten (EF) rechnet.
     pub fn abitur() -> Self {
         let t: [(f64, u8); 16] = [
@@ -161,7 +163,7 @@ impl GradingKey {
             (55.0, 7),
             (50.0, 6),
             (45.0, 5),
-            (39.0, 4),
+            (40.0, 4),
             (33.0, 3),
             (27.0, 2),
             (20.0, 1),
@@ -1565,8 +1567,10 @@ mod tests {
                 (46.0, 5),
                 (45.0, 5),
                 (44.9, 4),
-                (39.0, 4),
-                (38.9, 3),
+                (40.0, 4),
+                (39.9, 3),
+                (33.0, 3),
+                (32.9, 2),
                 (20.0, 1),
                 (19.9, 0),
             ] {

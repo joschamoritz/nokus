@@ -9,7 +9,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "0.9.0"
+    MARKETING_VERSION: "0.9.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"               # UniFFI-Code ist noch nicht Swift-6-streng
     TARGETED_DEVICE_FAMILY: "1,2"        # iPhone und iPad

@@ -1242,7 +1242,7 @@ private struct AddAssessmentSheet: View {
                 if scale == "percent" {
                     Text(LandNames.code(model.app.schoolYear?.land ?? "NW") == "ST"
                          ? "Prozent werden nach dem Bewertungsschlüssel des Landes umgerechnet: in den Schuljahrgängen 5 bis 10 ganze Noten, 1 ab 93 %, 2 ab 75 %, 3 ab 60 %, 4 ab 40 %, 5 ab 20 % (Nr. 6.3 RdErl. Leistungsbewertung); in der Qualifikationsphase Punkte, 15 ab 95 %, 5 ab 45 %, 1 ab 20 % (Nr. 6.5)."
-                         : "Prozent werden in der Sek I über den Notenschlüssel der Fachkonferenz umgerechnet (Bestehensgrenze 45 %), in der Oberstufe über den Abiturschlüssel (5 Punkte ab 45 %, 4 ab 39 %).")
+                         : "Prozent werden in der Sek I über den Notenschlüssel der Fachkonferenz umgerechnet (Bestehensgrenze 45 %), in der Oberstufe über den Abiturschlüssel (5 Punkte ab 45 %, 4 ab 40 %).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
