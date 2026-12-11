@@ -154,7 +154,7 @@ struct MainView: View {
                 selection = .today
             case .shortcutLesson:
                 selection = .today
-                if let l = model.currentLesson() ?? model.lessons(on: model.nextTeachingDay()).first {
+                if let l = model.currentLesson() ?? model.nextLesson() {
                     day = ISODay.date(l.date) ?? day
                     model.openLessonRequest = .init(lesson: l.id, date: l.date)
                 }

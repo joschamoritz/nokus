@@ -608,6 +608,18 @@ final class AppModel {
             .first { $0.start <= soonHM && $0.end > nowHM }
     }
 
+    /// Nächste Stunde, die nicht entfällt: heute die nächste noch nicht beendete, sonst die erste
+    /// am nächsten Unterrichtstag (Schnellzugriff „Laufende Stunde“, wenn gerade keine läuft).
+    func nextLesson(at now: Date = .now) -> LessonInfo? {
+        let day = nextTeachingDay()
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let nowHM = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        let today = Calendar.current.isDate(day, inSameDayAs: now)
+        return lessons(on: day)
+            .filter { $0.status != "cancelled" }
+            .first { !today || $0.end > nowHM }
+    }
+
     func lessons(on day: Date) -> [LessonInfo] {
         _ = lessonsChanged // Ansichten zeichnen nach Schnellaktionen neu
         return perform { try $0.lessonsOn(day: ISODay.string(day)) } ?? []
