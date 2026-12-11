@@ -209,9 +209,35 @@ impl Store {
                            AND g1.label = grade_node.label AND g1.kind = grade_node.kind)",
                     [&c],
                 )?;
+                // Berlin, 4. Kurshalbjahr: Die Klausur zählt dort stets ein Drittel (§ 15 Abs. 4
+                // Satz 7 VO-GO), auch wenn der LK im 1. Halbjahr mit der Hälfte gerechnet hat
+                if crate::grades::berlin_fourth_half(&land, &label, 2) {
+                    let course_type: String = self.conn().query_row(
+                        "SELECT course_type FROM course WHERE id = ?1",
+                        [&c],
+                        |r| r.get(0),
+                    )?;
+                    for nd in template
+                        .nodes_for_book(&format!("{course}|2"), &land, &label, &course_type, 2)
+                        .into_iter()
+                        .filter(|n| n.parent.is_none())
+                    {
+                        self.conn().execute(
+                            "UPDATE grade_node SET weight = ?2 WHERE id = ?1",
+                            params![nd.id.to_string(), nd.weight],
+                        )?;
+                    }
+                }
             }
         }
         Ok(())
+    }
+
+    /// Hinweis zu den Gewichten für den Dialog „Gewichte, Eindrücke und Vorlage“
+    /// ([`crate::grades::weights_hint`]); `None`, wo es keinen gibt.
+    pub fn weights_hint(&self, course: Uuid, half: u8) -> Result<Option<String>, CoreError> {
+        let (land, label) = self.land_and_label(course)?;
+        Ok(crate::grades::weights_hint(&land, &label, half))
     }
 
     /// Leistung ins Halbjahr ihres Datums legen (z. B. die Arbeit vom 26.01., die erst im Februar
@@ -301,7 +327,18 @@ impl Store {
                 curve
             ],
         )?;
-        for nd in template.nodes_for_label(&format!("{course}|{half}"), &land, &label) {
+        let course_type: String = tx.query_row(
+            "SELECT course_type FROM course WHERE id = ?1",
+            [course.to_string()],
+            |r| r.get(0),
+        )?;
+        for nd in template.nodes_for_book(
+            &format!("{course}|{half}"),
+            &land,
+            &label,
+            &course_type,
+            half,
+        ) {
             tx.execute(
                 "INSERT INTO grade_node(id, course, half, parent, label, weight, method, kind, locked, position)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -1346,6 +1383,61 @@ mod tests {
     use crate::setup::ImportPerson;
     use time::macros::{date, time};
     use time::Weekday;
+
+    /// Berlin (Entscheidung 11.12.2026): LK im 1.–3. Kurshalbjahr Klausuren ½, GK ⅓,
+    /// 4. Kurshalbjahr stets ⅓ – auch wenn das 2. Halbjahr die Gewichte des 1. übernimmt.
+    #[test]
+    fn berlin_klausuranteil_nach_kursart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BE",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2026 - 10 - 01);
+        let klausuren = |s: &mut Store, c: Uuid, half: u8| -> f64 {
+            s.gradebook(c, half, 0, today)
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|n| n.label == "Klausuren" && n.parent.is_none())
+                .unwrap()
+                .weight
+        };
+        let third = 100.0 / 3.0;
+        let lk11 = s.create_course(y.id, "11 Deutsch LK", "", "", "").unwrap();
+        assert_eq!(klausuren(&mut s, lk11.id, 1), 50.0);
+        assert_eq!(klausuren(&mut s, lk11.id, 2), 50.0);
+        // Kursart aus dem Feld statt aus dem Namen
+        let lk_feld = s
+            .create_course(y.id, "11 Geschichte", "", "", "LK")
+            .unwrap();
+        assert_eq!(klausuren(&mut s, lk_feld.id, 1), 50.0);
+        let gk11 = s.create_course(y.id, "11 Deutsch GK", "", "", "").unwrap();
+        assert!((klausuren(&mut s, gk11.id, 1) - third).abs() < 1e-9);
+        // 4. Kurshalbjahr: stets ein Drittel, obwohl das 1. Halbjahr die Hälfte hatte
+        let lk12 = s.create_course(y.id, "12 Deutsch LK", "", "", "").unwrap();
+        assert_eq!(klausuren(&mut s, lk12.id, 1), 50.0);
+        assert!((klausuren(&mut s, lk12.id, 2) - third).abs() < 1e-9);
+        // Hinweis im Dialog
+        assert!(s
+            .weights_hint(lk11.id, 1)
+            .unwrap()
+            .unwrap()
+            .contains("Projektarbeit"));
+        assert!(s
+            .weights_hint(lk12.id, 2)
+            .unwrap()
+            .unwrap()
+            .contains("stets"));
+        let sek1 = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        assert_eq!(s.weights_hint(sek1.id, 1).unwrap(), None);
+    }
 
     #[test]
     fn notenbuch_durchlauf() {

@@ -1102,6 +1102,89 @@ impl Template {
         }
     }
 
+    /// Baum der Vorlage für ein Notenbuch (Lerngruppe und Halbjahr). Berlin: Die Teilnote der
+    /// Klausuren zählt „in der Regel bei einer Klausur je Halbjahr zu einem Drittel und bei zwei
+    /// Klausuren je Halbjahr zur Hälfte“ (§ 15 Abs. 4 Satz 6 VO-GO); Leistungskurse schreiben
+    /// im 1. bis 3. Kurshalbjahr zwei (§ 14 Abs. 3), die Klausur des 4. Kurshalbjahres zählt „stets
+    /// zu einem Drittel“ (Satz 7). Vorschlag deshalb im LK ½, sonst ⅓; nicht gesperrt, weil eine
+    /// Projektarbeit eine LK-Klausur ersetzen kann (Entscheidung 11.12.2026).
+    pub fn nodes_for_book(
+        self,
+        seed: &str,
+        land: &str,
+        label: &str,
+        course_type: &str,
+        half: u8,
+    ) -> Vec<Node> {
+        let mut nodes = self.nodes_for_label(seed, land, label);
+        if berlin_lk_two_exams(self, land, label, course_type, half) {
+            for n in nodes.iter_mut().filter(|n| n.parent.is_none()) {
+                n.weight = 50.0;
+            }
+        }
+        nodes
+    }
+}
+
+/// Leistungskurs, erkannt an der Kursart der Lerngruppe oder am Namen („Deutsch LK“, „eA“).
+pub fn is_leistungskurs(label: &str, course_type: &str) -> bool {
+    let lk = |w: &str| {
+        let w = w
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_uppercase();
+        matches!(w.as_str(), "LK" | "EA" | "LEISTUNGSKURS")
+    };
+    lk(course_type) || label.split_whitespace().any(lk)
+}
+
+/// Berliner Leistungskurs im 1. bis 3. Kurshalbjahr (zwei Klausuren je Halbjahr).
+fn berlin_lk_two_exams(
+    template: Template,
+    land: &str,
+    label: &str,
+    course_type: &str,
+    half: u8,
+) -> bool {
+    use crate::laender::{stage, Stage};
+    template == Template::OberstufeSchriftlich
+        && crate::laender::code(land) == "BE"
+        && stage(land, label) == Stage::Qualifikation
+        && is_leistungskurs(label, course_type)
+        && !berlin_fourth_half(land, label, half)
+}
+
+/// 4. Kurshalbjahr in Berlin: 2. Halbjahr der Jahrgangsstufe 12 (bzw. „Q2“).
+pub(crate) fn berlin_fourth_half(land: &str, label: &str, half: u8) -> bool {
+    let q2 = label
+        .split_whitespace()
+        .next()
+        .is_some_and(|w| w.to_uppercase().starts_with("Q2"));
+    half == 2 && (q2 || crate::continuation::is_final_year(label, land))
+}
+
+/// Hinweis zu den Gewichten im Dialog „Gewichte, Eindrücke und Vorlage“, wo der Regelwert an
+/// der Zahl der Klausuren hängt (Berlin, Qualifikationsphase).
+pub fn weights_hint(land: &str, label: &str, half: u8) -> Option<String> {
+    use crate::laender::{stage, Stage};
+    if crate::laender::code(land) != "BE" || stage(land, label) != Stage::Qualifikation {
+        return None;
+    }
+    if berlin_fourth_half(land, label, half) {
+        return Some(
+            "Berlin: Die Klausur des 4. Kurshalbjahres zählt stets ein Drittel; ohne Klausur zählt \
+             nur der allgemeine Teil (§ 15 Abs. 4 VO-GO)."
+                .into(),
+        );
+    }
+    Some(
+        "Berlin: Die Klausuren zählen in der Regel bei einer Klausur je Halbjahr ein Drittel, bei \
+         zwei die Hälfte (§ 15 Abs. 4 VO-GO). Wird eine Klausur durch eine Projektarbeit ersetzt, \
+         zählt die verbleibende in der Regel ein Drittel."
+            .into(),
+    )
+}
+
+impl Template {
     /// Baum der Vorlage je Land: Das Verhältnis Klausuren : Sonstige Mitarbeit 50 : 50 ist nur in
     /// NRW vorgeschrieben (§ 13 Abs. 1 APO-GOSt) und nur dort gesperrt. Niedersachsen fasst die
     /// Leistungen ohne festes Verhältnis zusammen (§ 7 Abs. 3 VO-GO). In Bayern ist die

@@ -917,6 +917,7 @@ fn call_on(
         set_node_weight(node_id: String, weight: f64),
         set_node_method(node_id: String, method: String),
         set_curve(course_id: String, half: u8, kind: String, dampen_outliers: bool, develop: bool, min_count: u32),
+        weights_hint(course_id: String, half: u8),
         apply_template(course_id: String, half: u8, template: String),
         set_year_share(course_id: String, share: f64, today: String),
         course_lessons(course_id: String, start: String, end: String),

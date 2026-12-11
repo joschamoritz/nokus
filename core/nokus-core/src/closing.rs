@@ -719,11 +719,12 @@ impl Store {
             } else {
                 continue;
             };
-            // Note des 1. Halbjahres nach dessen Notenschluss geändert: auch im 2. Halbjahr melden
+            // Offene Punkte des 1. Halbjahres bleiben im 2. Halbjahr stehen, bis sie erledigt
+            // oder als gesehen abgehakt sind (Entscheidung 11.12.2026; vorher nur „geändert
+            // nach Notenschluss“)
             if half == 2 {
                 let mut prev = self.closing_check(c.id, 1, today)?;
-                prev.items
-                    .retain(|i| i.kind == ClosingKind::ChangedAfterClose && !i.seen);
+                prev.items.retain(|i| !(i.kind.is_check() && i.seen));
                 if !prev.items.is_empty() {
                     prev.open = prev.items.len() as u32;
                     out.push(prev);
@@ -930,8 +931,15 @@ mod tests {
         assert!(it.kind.is_check());
         assert!(!it.seen);
         // Im 2. Halbjahr steht die Änderung am 1. Halbjahr weiter unter „Offen“
-        let ov = s.closing_overview(y.id, date!(2027 - 02 - 10)).unwrap();
-        assert!(ov.iter().any(|o| o.half == 1 && o.open == 1));
+        let after_close = |s: &mut Store| {
+            s.closing_overview(y.id, date!(2027 - 02 - 10))
+                .unwrap()
+                .iter()
+                .filter(|o| o.half == 1)
+                .flat_map(|o| o.items.iter())
+                .any(|i| i.kind == ClosingKind::ChangedAfterClose)
+        };
+        assert!(after_close(&mut s));
         // Als weitergegeben abhaken: verschwindet aus „Offen“
         s.set_closing_seen(
             c.id,
@@ -943,8 +951,42 @@ mod tests {
         )
         .unwrap();
         assert!(changed(&mut s, date!(2027 - 01 - 20)).unwrap().seen);
-        let ov = s.closing_overview(y.id, date!(2027 - 02 - 10)).unwrap();
-        assert!(!ov.iter().any(|o| o.half == 1));
+        assert!(!after_close(&mut s));
+    }
+
+    /// Entscheidung 11.12.2026: Offene Punkte des 1. Halbjahres bleiben im 2. Halbjahr stehen,
+    /// bis sie erledigt sind.
+    #[test]
+    fn erstes_halbjahr_bleibt_bis_erledigt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[p("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        s.gradebook(c.id, 1, 0, date!(2026 - 10 - 01)).unwrap();
+        let hard = |s: &mut Store| -> usize {
+            s.closing_overview(y.id, date!(2027 - 03 - 15))
+                .unwrap()
+                .iter()
+                .filter(|o| o.half == 1)
+                .flat_map(|o| o.items.iter())
+                .filter(|i| i.person == Some(anna) && !i.kind.is_check())
+                .count()
+        };
+        // Note des 1. Halbjahres fehlt: steht im März noch unter „Offen“
+        assert!(hard(&mut s) >= 1);
+        s.set_grade(c.id, 1, anna, Some("3")).unwrap();
+        assert_eq!(hard(&mut s), 0);
     }
 
     #[test]

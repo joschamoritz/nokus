@@ -710,9 +710,12 @@ async function weightsDialog() {
   [kind, dampen, develop, minCount].forEach((x) => x.addEventListener("change", saveCurve));
   const tpl = el("select", {}, [["deutsch_sek1", "Deutsch Sek I"], ["geschichte_sek1", "Geschichte Sek I"], ["oberstufe_schriftlich", "Oberstufe schriftlich"], ["oberstufe_muendlich", "Oberstufe mündlich"]].map(([v, t]) => el("option", { value: v }, t)));
   tpl.value = b.template;
+  // Hinweis zu den Gewichten, z. B. Berlin: Klausuranteil nach Zahl der Klausuren
+  const hint = await call("weights_hint", { course_id: state.course.id, half: state.half }).catch(() => null);
   openDialog(
     el("h3", {}, `Notenbuch · ${state.course.label}, ${state.half}. Halbjahr`),
     el("table", { class: "plain" }, el("tbody", {}, rows)),
+    hint ? el("p", { class: "muted small" }, hint) : null,
     el("h4", {}, "Eindrücke"),
     el("label", {}, "Kennlinie", kind),
     el("label", { class: "check" }, dampen, " Ausreißer abfedern (ab 8 Eindrücken)"),

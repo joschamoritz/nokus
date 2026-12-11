@@ -236,6 +236,11 @@ final class GradebookModel {
         reload()
     }
 
+    /// Hinweis zu den Gewichten (z. B. Berlin: Klausuranteil nach Zahl der Klausuren)
+    func weightsHint() -> String? {
+        app.perform { try $0.weightsHint(courseId: course.id, half: half) } ?? nil
+    }
+
     func setCurve(kind: String, dampen: Bool, develop: Bool, minCount: UInt32) {
         app.perform { try $0.setCurve(courseId: course.id, half: half, kind: kind, dampenOutliers: dampen, develop: develop, minCount: minCount) }
         reload()
@@ -1465,11 +1470,21 @@ private struct GradebookSettings: View {
     @State private var develop = false
     @State private var minCount: UInt32 = 4
     @State private var template = ""
+    @State private var hint: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                if let hint {
+                    Section {
+                        Text(hint)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.text3)
+                    } header: {
+                        Text("Gewichte")
+                    }
+                }
                 Section {
                     Picker("Kennlinie", selection: $kind) {
                         Text("linear (++ = 1 … −− = 5)").tag("linear")
@@ -1520,6 +1535,7 @@ private struct GradebookSettings: View {
                     minCount = b.curve.minCount
                     template = b.template
                 }
+                hint = model.weightsHint()
             }
         }
     }

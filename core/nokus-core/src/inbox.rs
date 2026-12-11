@@ -461,6 +461,31 @@ mod tests {
     use time::macros::{date, time};
     use time::Weekday;
 
+    /// Rechenzeit von „Offen“ mit dem Beispieldatensatz (C-Punkt, zweite Runde).
+    /// Aufruf: `cargo test -p nokus-core --release -- --ignored offen_rechenzeit --nocapture`
+    #[test]
+    #[ignore]
+    fn offen_rechenzeit() {
+        for today in [date!(2027 - 01 - 20), date!(2027 - 03 - 15)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = Store::open(&dir.path().join("t.db"), &[9; 32]).unwrap();
+            crate::demo::build_unmarked(&mut s, today).unwrap();
+            let y = s.school_years().unwrap()[0].id;
+            let courses = s.courses(y).unwrap().len();
+            s.open_overview(y, today).unwrap(); // Notenbücher einmal anlegen
+            let n = 5;
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                s.open_overview(y, today).unwrap();
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+            println!(
+                "{today}: {courses} Lerngruppen, {ms:.0} ms je Aufruf, {:.0} ms je Lerngruppe",
+                ms / courses as f64
+            );
+        }
+    }
+
     fn p(l: &str) -> ImportPerson {
         ImportPerson {
             last_name: l.into(),

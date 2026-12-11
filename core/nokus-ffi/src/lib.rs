@@ -1823,6 +1823,11 @@ impl NokusStore {
         Ok(self.lock()?.set_node_method(id(&node_id)?, m)?)
     }
 
+    /// Hinweis zu den Gewichten (z. B. Berlin: Klausuranteil nach Zahl der Klausuren).
+    pub fn weights_hint(&self, course_id: String, half: u8) -> Result<Option<String>, NokusError> {
+        Ok(self.lock()?.weights_hint(id(&course_id)?, half)?)
+    }
+
     /// Kennlinie: `kind` "linear" oder "teachertool".
     pub fn set_curve(
         &self,
