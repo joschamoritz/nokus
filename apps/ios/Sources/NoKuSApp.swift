@@ -9,6 +9,13 @@ struct NoKuSApp: App {
     @State private var openedBackup: URL?
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Schultage und Stundenzeiten gelten in deutscher Zeit; `ISODay` rechnet ebenfalls in
+        // Europe/Berlin. Ohne diese Festlegung stünde in einer anderen Zeitzone (Reise, Simulator,
+        // App-Prüfung in den USA) über der Montagsliste „Sonntag“.
+        if let berlin = TimeZone(identifier: "Europe/Berlin") { NSTimeZone.default = berlin }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model)

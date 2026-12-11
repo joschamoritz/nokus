@@ -21,6 +21,7 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
         app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchEnvironment["TZ"] = "Europe/Berlin"
         app.launch()
 
         let course9b = element("sidebar.course.9b Deutsch")
@@ -82,6 +83,7 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchEnvironment["TZ"] = "Europe/Berlin"
         app.launch()
 
         // Je nach Startzustand erscheint zuerst die Seitenleiste oder schon die Tagesliste
@@ -109,7 +111,10 @@ final class ScreenshotTests: XCTestCase {
         if openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
             pause()
             shot("04-Notenbuch")
-            if tap(app.buttons["gradebook.proposal"].firstMatch, "Vorschlag") {
+            // Am iPhone liegt die Spalte „Vorschlag“ rechts außerhalb: die Tabelle erst waagrecht schieben
+            let proposal = app.buttons["gradebook.proposal"].firstMatch
+            revealHorizontally(proposal)
+            if tap(proposal, "Vorschlag") {
                 pause()
                 shot("05-Rechenweg")
                 closeSheet()
@@ -166,6 +171,23 @@ final class ScreenshotTests: XCTestCase {
 
     // MARK: Hilfen
 
+    /// Liegt `e` nicht im sichtbaren Bereich, wischt die Tabelle nach links, bis es auftaucht (höchstens 6×).
+    private func revealHorizontally(_ e: XCUIElement) {
+        guard e.waitForExistence(timeout: 15) else { return }
+        for _ in 0..<6 where !onScreen(e) {
+            let row = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
+            row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)))
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+    }
+
+    /// Mittelpunkt des Elements liegt im Fenster (sicherer als `isHittable`, das bei Elementen
+    /// außerhalb des Bildschirms den Test abbricht)
+    private func onScreen(_ e: XCUIElement) -> Bool {
+        let f = e.frame
+        return !f.isEmpty && app.frame.contains(CGPoint(x: f.midX, y: f.midY))
+    }
+
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -174,6 +196,11 @@ final class ScreenshotTests: XCTestCase {
     private func tap(_ e: XCUIElement, _ what: String) -> Bool {
         guard e.waitForExistence(timeout: 15) else {
             XCTFail("nicht gefunden: \(what)")
+            return false
+        }
+        // Außerhalb des Bildschirms nicht tippen: `isHittable` bräche den ganzen Test ab
+        guard onScreen(e) else {
+            XCTFail("nicht sichtbar: \(what)")
             return false
         }
         // In der Seitenleiste hängt das Kennzeichen teils am Symbol der Zeile, das nicht „hittable“ ist

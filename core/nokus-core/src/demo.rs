@@ -320,12 +320,15 @@ fn fill(store: &mut Store, today: Date) -> Result<(), CoreError> {
             .collect();
         let members = store.members(c.id, today)?;
         let oberstufe = book.scale == Scale::Points;
-        for (node, label) in leaves.iter().take(2) {
+        for (li, (node, label)) in leaves.iter().take(2).enumerate() {
             let (name, when, scale) = match label.as_str() {
                 "Schriftlich" => ("KA 1", sd(sy, 10, 9), Scale::GradesTendency),
                 "Klausuren" => ("Klausur 1", sd(sy, 10, 14), Scale::Points),
                 _ if oberstufe => ("Referat", sd(sy, 11, 18), Scale::Points),
-                _ => ("Abgabe 1", sd(sy, 11, 20), Scale::GradesTendency),
+                // Zwei Bereiche ohne Schriftlich (Geschichte): verschiedene Leistungen, sonst
+                // stünde dieselbe Person zweimal mit „Abgabe 1“ unter Nachschreiben
+                _ if li == 0 => ("Abgabe 1", sd(sy, 11, 20), Scale::GradesTendency),
+                _ => ("Test 1", sd(sy, 11, 26), Scale::GradesTendency),
             };
             // Nur Leistungen, die schon stattgefunden haben
             if when >= today {
