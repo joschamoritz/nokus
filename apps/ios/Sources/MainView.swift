@@ -148,6 +148,8 @@ struct MainView: View {
             }
         }
         .tint(Theme.accent)
+        // Haptik: Erfolg, wenn „Offen“ leer wird
+        .sensoryFeedback(.success, trigger: model.openCount) { old, new in old > 0 && new == 0 }
         .onAppear {
             // Ist heute kein Unterricht mehr, gleich den nächsten Unterrichtstag zeigen.
             if !pickedStartDay {
@@ -346,6 +348,39 @@ private struct TodayView: View {
         day = d
     }
 
+    /// Eine Zeile nach der letzten Stunde des Tages, nie während des Unterrichts (DESIGN.md, Sprache):
+    /// vor Ferien deren Name und der nächste Unterrichtstag; freitags „Schönes Wochenende“ nur,
+    /// wenn „Offen“ leer ist. Sonst nichts – kein Druck.
+    private func dayEndLine(_ lessons: [LessonInfo]) -> String? {
+        let now = Date.now
+        guard Calendar.current.isDate(day, inSameDayAs: now) else { return nil }
+        let held = lessons.filter { $0.status != "cancelled" }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let nowHM = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        guard let last = held.map(\.end).max(), last <= nowHM else { return nil }
+        let today = ISODay.string(now)
+        let cal = Calendar.current
+        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
+        let soon = ISODay.string(cal.date(byAdding: .day, value: 4, to: now) ?? now)
+        // Ferien, die in den nächsten Tagen beginnen (auch Fr → Mo)
+        if let y = model.schoolYear,
+           let h = (model.perform { try $0.calendarEntries(schoolYearId: y.id) } ?? [])
+               .first(where: { $0.kind == "holiday" && $0.start > today && $0.start <= soon }) {
+            // Nächster Unterrichtstag; die Suche reicht drei Wochen, Sommerferien sind länger
+            let next = model.nextTeachingDay(from: tomorrow)
+            let found = model.lessons(on: next).contains { $0.status != "cancelled" }
+            let nextDay = ISODay.string(next)
+            // Liegt vor den Ferien noch Unterricht, ist heute nicht die letzte Stunde davor
+            if found && nextDay < h.start { return nil }
+            let after = found ? " Weiter geht's am \(ISODay.short(nextDay))." : ""
+            return "Das war die letzte Stunde vor den \(h.label).\(after)"
+        }
+        if Calendar.current.component(.weekday, from: now) == 6, model.openCount == 0 {
+            return "Nichts offen. Schönes Wochenende."
+        }
+        return nil
+    }
+
     private var dayList: some View {
         let lessons = model.lessons(on: day)
         return List {
@@ -464,7 +499,12 @@ private struct TodayView: View {
                 }
             } footer: {
                 if !lessons.isEmpty {
-                    Text("Langer Druck auf eine Stunde: entfällt, verlegen, Thema, nichts einzutragen.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Langer Druck auf eine Stunde: entfällt, verlegen, Thema, nichts einzutragen.")
+                        if let t = dayEndLine(lessons) {
+                            Text(t).foregroundStyle(Theme.text2)
+                        }
+                    }
                 }
             }
         }
@@ -567,7 +607,7 @@ private struct WeekView: View {
                     if let h {
                         Text(holidayText(h))
                     } else {
-                        Text("Feiertage oder noch kein Stundenplan.")
+                        Text("Feiertage oder noch kein Stundenplan. Den Stundenplan liest du unter Einstellungen › Stundenplan ein.")
                     }
                 }
                     .padding(.top, 60)

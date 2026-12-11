@@ -47,6 +47,23 @@ targets:
           UIColorName: LaunchBackground
           UIImageRespectsSafeAreaInsets: false
         UIRequiresFullScreen: false
+        # Eigener Dateityp für Sicherungen: Dateien, Mail und AirDrop zeigen das NoKuS-Symbol,
+        # Antippen öffnet die Wiederherstellung (NoKuSApp.onOpenURL). Kopie statt Bearbeiten am Ort.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: de.nokus.backup
+            UTTypeDescription: NoKuS-Sicherung
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - nokus-backup
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: NoKuS-Sicherung
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - de.nokus.backup
+        LSSupportsOpeningDocumentsInPlace: false
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -86,6 +103,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app
         PRODUCT_NAME: NoKuS
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Wählbare Symbole unter Über NoKuS (AppIconPicker in NoKuSMark.swift)
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Papier AppIcon-Tafel"
       configs:
         Release:
           CODE_SIGN_STYLE: Manual

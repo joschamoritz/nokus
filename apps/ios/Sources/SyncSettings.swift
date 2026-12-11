@@ -762,6 +762,8 @@ private struct PairingSheet: View {
         NavigationStack {
             Form {
                 if let done {
+                    // Moment nach dem Koppeln: dieselbe Marke wie am anderen Gerät, ohne Bewegung
+                    PairedMark()
                     Section {
                         LabeledContent("Gekoppelt mit", value: done.label)
                         LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
@@ -836,6 +838,8 @@ private struct ShowPairingCodeSheet: View {
         NavigationStack {
             Form {
                 if let done {
+                    // Moment nach dem Koppeln: dieselbe Marke wie am anderen Gerät, ohne Bewegung
+                    PairedMark()
                     Section {
                         LabeledContent("Gekoppelt mit", value: done.label)
                         LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())

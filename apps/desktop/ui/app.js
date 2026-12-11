@@ -135,6 +135,18 @@ async function boot() {
   }
   autoSync();
   syncNotes(true);
+  await openedFromFile();
+}
+
+/// Mit Doppelklick auf eine .nokus-backup-Datei gestartet: gleich die Passwortabfrage zeigen
+/// (einmal je Start; bei vorhandenen Daten erst nachfragen, wie unter Einstellungen › Gerät).
+async function openedFromFile() {
+  if (state.openedChecked) return;
+  state.openedChecked = true;
+  const path = await invoke("opened_file").catch(() => null);
+  if (!path) return;
+  if (state.overview?.school_year && !confirm("Diese Sicherung ersetzt alles auf diesem PC und hebt die Kopplung auf. Fortfahren?")) return;
+  showBackupForm(path);
 }
 
 $("#privacyBtn").addEventListener("click", () => setPrivacy(!state.privacy));
@@ -222,6 +234,11 @@ async function pickBackup() {
     filters: [{ name: "NoKuS-Sicherung", extensions: ["nokus-backup"] }],
   });
   if (!path) return;
+  showBackupForm(path);
+}
+
+/// Passwortabfrage für eine Sicherung auf der Startkarte
+function showBackupForm(path) {
   state.picked = path;
   $("#main").classList.add("hidden");
   $("#start").classList.remove("hidden");
@@ -933,7 +950,7 @@ async function renderBook() {
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
     el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
-    slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Keine Personen."));
+    slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Noch keine Personen in dieser Lerngruppe. Sie kommen über den Abgleich vom iPad oder iPhone."));
 }
 
 async function showExplanation(b, r) {
@@ -1121,7 +1138,8 @@ async function startPairing() {
         if (fresh) {
           stopPairPoll();
           state.pairing = null;
-          toast(`Gekoppelt mit ${fresh.label}. Prüfcode ${fresh.check_code} – steht dort derselbe?`);
+          state.justPaired = fresh;
+          setTimeout(() => { state.justPaired = null; }, 60000);
           renderSync();
         }
       } catch (e) {
@@ -1192,6 +1210,14 @@ async function renderSync() {
   const o = state.overview;
   const pair = o.pairings.length > 0;
   const blocks = [];
+
+  // Moment nach dem Koppeln: dieselbe Marke wie am iPad, ohne Bewegung (eine Minute lang)
+  if (state.justPaired) {
+    const p = state.justPaired;
+    blocks.push(el("div", { class: "item paired" }, markSvg(56),
+      el("div", { class: "h" }, `Gekoppelt mit ${p.label}`),
+      el("p", { class: "small" }, "Prüfcode ", el("strong", { class: "mono" }, p.check_code), " – auf dem anderen Gerät muss derselbe stehen.")));
+  }
 
   // Kopplung
   if (state.pairing) {

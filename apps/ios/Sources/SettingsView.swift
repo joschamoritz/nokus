@@ -161,7 +161,7 @@ struct SettingsView: View {
             // Über NoKuS: Marke, Name, Version (ohne Daten)
             Section {
                 HStack(spacing: 10) {
-                    NoKuSMark().frame(width: 40).foregroundStyle(Theme.accent)
+                    AboutMark()
                     VStack(alignment: .leading, spacing: 2) {
                         NoKuSWordmark(size: 17)
                         Text(NoKuSWordmark.tagline).font(.subheadline).foregroundStyle(Theme.text2)
@@ -171,8 +171,13 @@ struct SettingsView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .padding(.vertical, 4)
+                if UIApplication.shared.supportsAlternateIcons {
+                    AppIconPicker().padding(.vertical, 4)
+                }
             } header: {
                 Text("Über NoKuS")
+            } footer: {
+                Text("Das App-Symbol gilt nur auf diesem \(Device.name).")
             }
         }
         .navigationTitle("Einstellungen")

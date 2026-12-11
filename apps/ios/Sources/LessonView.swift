@@ -82,6 +82,10 @@ struct LessonView: View {
             Text("Wer fehlt, hat keinen Eindruck. Beides lässt sich rückgängig machen.")
         }
         .onAppear { privacy.refresh() }
+        // Haptik mit fester Bedeutung: leises Tippen für jeden gespeicherten Eintrag, Warnung bei Abweisung.
+        // Unsichtbar für die Klasse, auch bei Spiegelung; folgt der Systemeinstellung.
+        .sensoryFeedback(.selection, trigger: model.saved)
+        .sensoryFeedback(.warning, trigger: model.rejected)
     }
 
     // MARK: Kopf

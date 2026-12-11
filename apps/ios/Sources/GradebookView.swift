@@ -1573,7 +1573,7 @@ private struct CourseBookView: View {
                             EmptyStateIcon(fallback: "book.closed", hidden: privacy)
                         }
                     } description: {
-                        Text("Stunden entstehen aus dem Stundenplan.")
+                        Text("Stunden entstehen aus dem Stundenplan. Fehlt die Lerngruppe dort, trag sie unter Einstellungen › Stundenplan ein.")
                     }
                 }
             }

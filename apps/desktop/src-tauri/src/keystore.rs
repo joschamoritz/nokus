@@ -96,7 +96,9 @@ pub fn set_aside(paths: &Paths, with_key: bool) -> Result<(), String> {
     if with_key {
         moves.push((
             paths.key(),
-            paths.dir.join(format!("schluessel-zurückgelegt-{stamp}.dpapi")),
+            paths
+                .dir
+                .join(format!("schluessel-zurückgelegt-{stamp}.dpapi")),
         ));
     }
     for (from, to) in moves {
@@ -136,7 +138,8 @@ pub fn purge_set_aside(paths: &Paths, max_days: u64) -> usize {
             .collect::<String>()
             .parse()
             .unwrap_or(0);
-        if now.saturating_sub(stamp) >= max_days * 86_400 && std::fs::remove_file(e.path()).is_ok() {
+        if now.saturating_sub(stamp) >= max_days * 86_400 && std::fs::remove_file(e.path()).is_ok()
+        {
             n += 1;
         }
     }

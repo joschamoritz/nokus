@@ -42,6 +42,9 @@ final class LessonModel {
 
     private(set) var undoStack: [(token: String, label: String)] = []
     private(set) var toast: String?
+    /// Zähler für die Haptik (DESIGN.md, Haptik): gespeichert → `.selection`, abgewiesen → `.warning`
+    private(set) var saved = 0
+    private(set) var rejected = 0
 
     init(app: AppModel, lessonId: String) {
         self.app = app
@@ -211,8 +214,10 @@ final class LessonModel {
         guard let token else {
             // Fehler aus dem Kern sichtbar machen (vorher scheiterte z. B. „fehlt“ still)
             if let m = app.message { show(m) }
+            rejected += 1
             return
         }
+        saved += 1
         undoStack.append((token, label))
         show(label)
     }

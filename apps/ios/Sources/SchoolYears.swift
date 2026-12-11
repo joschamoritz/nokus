@@ -72,6 +72,8 @@ struct NewSchoolYearView: View {
     @State private var end = Date.now
     @State private var secondHalf = Date.now
     @State private var land = ""
+    /// Moment „Schuljahr … eingerichtet“ schon gezeigt
+    @State private var celebrated = false
 
     var body: some View {
         NavigationStack {
@@ -118,6 +120,15 @@ struct NewSchoolYearView: View {
             }
         }
         .tint(Theme.accent)
+        // Einmal je Schuljahreswechsel: derselbe Moment wie nach der Ersteinrichtung (DESIGN.md, Bewegung)
+        .overlay {
+            if step == .done && !celebrated {
+                SetupFinishedMoment(title: "Schuljahr \(model.schoolYear?.label ?? label) eingerichtet") {
+                    withAnimation(.easeOut(duration: 0.3)) { celebrated = true }
+                }
+                .transition(.opacity)
+            }
+        }
         .interactiveDismissDisabled(step != .year && step != .done)
         .onAppear(perform: suggest)
     }

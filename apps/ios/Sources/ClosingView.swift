@@ -94,6 +94,11 @@ struct OpenListView: View {
     /// Nachschreiben: Notenbuch der Lerngruppe im Halbjahr der Leistung
     let onMakeup: (MakeupGroupInfo) -> Void
     @State private var monitor = PrivacyMonitor()
+    /// „<Schuljahr>-<Halbjahr>“, dessen Abschluss zuletzt unter „Offen“ stand bzw. schon gewürdigt wurde
+    @AppStorage("closingPending") private var closingPending = ""
+    @AppStorage("closingCelebrated") private var closingCelebrated = ""
+    @AppStorage("closingUntil") private var closingUntil = ""
+    @State private var celebrate = false
 
     var body: some View {
         Group {
@@ -245,6 +250,8 @@ struct OpenListView: View {
                         Text("NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")
                     }
                 }
+            } else if celebrate {
+                HalfClosedView()
             } else {
                 // Alles liegt auf oder über der Linie: die Marke, ruhig in text-3
                 ContentUnavailableView {
@@ -262,7 +269,32 @@ struct OpenListView: View {
         .onAppear {
             monitor.refresh()
             model.refreshOpen()
+            trackClosing()
         }
+        .onChange(of: model.openCount) { trackClosing() }
+    }
+
+    /// Halbjahresabschluss im Blick behalten: Stand er einmal unter „Offen“ und ist jetzt alles erledigt,
+    /// zeigt die Seite einmal je Halbjahr „Halbjahr abgeschlossen“ (DESIGN.md, Bewegung).
+    private func trackClosing() {
+        guard let o = model.openOverview, let y = model.schoolYear else { return }
+        if let c = o.closing.first {
+            closingPending = "\(y.id)-\(c.half)"
+            closingUntil = o.closing.map(\.gradeClose).max() ?? c.gradeClose
+        } else if o.open == 0, o.errors.isEmpty, !closingPending.isEmpty,
+                  closingPending.hasPrefix(y.id), closingPending != closingCelebrated,
+                  // Verschwand der Abschluss nur, weil das Halbjahr endete, gibt es nichts zu würdigen
+                  stillInWindow {
+            closingCelebrated = closingPending
+            celebrate = true
+        }
+    }
+
+    /// Bis zwei Wochen nach dem spätesten Notenschluss (Standard: Halbjahresende)
+    private var stillInWindow: Bool {
+        guard let close = ISODay.date(closingUntil),
+              let end = Calendar.current.date(byAdding: .day, value: 14, to: close) else { return false }
+        return Date.now <= end
     }
 
     private func lessonLine(_ l: OpenLessonInfo) -> some View {

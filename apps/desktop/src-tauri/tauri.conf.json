@@ -28,6 +28,14 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "publisher": "NoKuS",
     "shortDescription": "Noten- und Kurssystem",
+    "fileAssociations": [
+      {
+        "ext": ["nokus-backup"],
+        "name": "NoKuS-Sicherung",
+        "description": "NoKuS-Sicherung (verschlüsselt)",
+        "role": "Viewer"
+      }
+    ],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

@@ -324,9 +324,9 @@ fn import_backup(app: State<App>, path: String, password: String) -> Result<Over
     {
         let mut guard = app.session.lock().map_err(err)?;
         guard.take(); // Datenbank schließen
-        // Schlüssel nicht lesbar (Windows-Passwort zurückgesetzt, Profil umgezogen): Die alte
-        // Datenbank ist dann ohnehin unlesbar – zur Seite legen, die Sicherung bekommt einen
-        // neuen Schlüssel
+                      // Schlüssel nicht lesbar (Windows-Passwort zurückgesetzt, Profil umgezogen): Die alte
+                      // Datenbank ist dann ohnehin unlesbar – zur Seite legen, die Sicherung bekommt einen
+                      // neuen Schlüssel
         let key = match keystore::data_key(&app.paths.key()) {
             Ok(k) => k,
             Err(_) => {
@@ -1316,6 +1316,15 @@ fn write_text(path: String, content: String) -> Result<(), String> {
     std::fs::write(&path, format!("\u{FEFF}{content}")).map_err(err)
 }
 
+/// Sicherung, mit der NoKuS per Doppelklick gestartet wurde (Dateizuordnung .nokus-backup).
+/// Windows übergibt den Pfad als Argument; die Oberfläche fragt danach das Passwort ab.
+#[tauri::command]
+fn opened_file() -> Option<String> {
+    std::env::args()
+        .skip(1)
+        .find(|a| a.to_lowercase().ends_with(".nokus-backup") && std::path::Path::new(a).is_file())
+}
+
 fn main() {
     let paths = Paths::new().expect("Ablageort für NoKuS nicht verfügbar");
     // Zur Seite gelegte Datenbanken (Startfehler) nach der Frist löschen
@@ -1336,6 +1345,7 @@ fn main() {
             start_demo,
             end_demo,
             import_backup,
+            opened_file,
             start_fresh,
             reset_all,
             start_pairing,

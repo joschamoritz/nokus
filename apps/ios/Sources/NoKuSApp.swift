@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct NoKuSApp: App {
     @State private var model = AppModel()
     @State private var lock = AppLock()
+    /// Sicherung, die aus Dateien, Mail oder AirDrop geöffnet wurde (Dateityp de.nokus.backup)
+    @State private var openedBackup: URL?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -33,6 +35,17 @@ struct NoKuSApp: App {
                     model.startAutoSync()
                     await model.syncWebUntis()
                 }
+                // Antippen einer .nokus-backup-Datei: Wiederherstellen mit Passwort, erst nach dem Entsperren
+                .onOpenURL { url in
+                    guard url.pathExtension.lowercased() == "nokus-backup" else { return }
+                    openedBackup = url
+                }
+                .sheet(isPresented: Binding(get: { openedBackup != nil && !lock.locked && scenePhase == .active },
+                                            set: { if !$0 { closeOpenedBackup() } })) {
+                    if let url = openedBackup {
+                        BackupRestoreSheet(model: model, file: url)
+                    }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background:
@@ -53,6 +66,14 @@ struct NoKuSApp: App {
                     }
                 }
         }
+    }
+
+    /// Die Kopie im Posteingang der App (Documents/Inbox) nicht liegen lassen
+    private func closeOpenedBackup() {
+        if let url = openedBackup, url.path.contains("/Inbox/") {
+            try? FileManager.default.removeItem(at: url)
+        }
+        openedBackup = nil
     }
 }
 

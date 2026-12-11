@@ -41,7 +41,13 @@ enum Export {
     static func pdf<Page: View>(name: String, size: CGSize, pages: [Page]) -> URL? {
         let url = tempURL(name)
         var box = CGRect(origin: .zero, size: size)
-        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return nil }
+        // Metadaten: Ersteller „NoKuS <Version>“, Titel wie der Dateiname
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let info: [CFString: Any] = [
+            kCGPDFContextCreator: "NoKuS \(version)".trimmingCharacters(in: .whitespaces),
+            kCGPDFContextTitle: (name as NSString).deletingPathExtension,
+        ]
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, info as CFDictionary) else { return nil }
         for page in pages {
             let renderer = ImageRenderer(content: page.frame(width: size.width, height: size.height).background(Color.white))
             renderer.proposedSize = ProposedViewSize(size)
@@ -167,7 +173,7 @@ struct StatsSection: View {
                         ShareLink(item: pdf, preview: Export.preview(pdf)) { Label("Notenspiegel als PDF teilen", systemImage: "square.and.arrow.up") }
                     } else {
                         Button("Notenspiegel als PDF") {
-                            pdf = Export.pdf(name: "Notenspiegel \(s.courseLabel) \(s.label).pdf", size: Export.a4,
+                            pdf = Export.pdf(name: "Notenspiegel \(s.courseLabel) \(s.label) \(s.date).pdf", size: Export.a4,
                                              pages: [StatsPDFPage(stats: s)])
                         }
                     }
@@ -234,7 +240,7 @@ struct GradeListExportSheet: View {
 
     private func makeCSV() -> URL? {
         guard let b = model.book else { return nil }
-        return Export.csv(name: "Notenliste \(title).csv", rows: [header] + b.rows.map(row))
+        return Export.csv(name: "Notenliste \(title) \(ISODay.string(.now)).csv", rows: [header] + b.rows.map(row))
     }
 
     private func makePDF() -> URL? {
@@ -246,7 +252,7 @@ struct GradeListExportSheet: View {
         let pages = chunks.enumerated().map { i, rows in
             GradeListPDFPage(title: title, header: header, rows: rows.map(row), page: i + 1, pages: chunks.count)
         }
-        return Export.pdf(name: "Notenliste \(title).pdf", size: Export.a4Landscape, pages: pages)
+        return Export.pdf(name: "Notenliste \(title) \(ISODay.string(.now)).pdf", size: Export.a4Landscape, pages: pages)
     }
 }
 

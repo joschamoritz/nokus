@@ -116,6 +116,119 @@ struct EmptyStateIcon: View {
     }
 }
 
+/// „Halbjahr abgeschlossen“: einmal je Halbjahr statt „Nichts offen“, wenn der Halbjahresabschluss
+/// aller Lerngruppen erledigt ist. Die Marke baut sich in `accent` auf, danach wie immer. Nur
+/// Lerngruppen-Ebene, nie Personen oder Noten; im Sichtschutz greift vorher „Sichtschutz an“.
+struct HalfClosedView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: Double = 0
+    @State private var done = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text("Halbjahr abgeschlossen") } icon: {
+                NoKuSMark(progress: progress).frame(width: 56).foregroundStyle(Theme.accent)
+            }
+        } description: {
+            Text("Der Halbjahresabschluss ist für alle Lerngruppen erledigt. Nichts mehr offen.")
+        }
+        .sensoryFeedback(.success, trigger: done)
+        .task {
+            if reduceMotion {
+                progress = 1
+            } else {
+                try? await Task.sleep(for: .milliseconds(150))
+                withAnimation(.easeOut(duration: 0.8)) { progress = 1 }
+            }
+            done = true
+        }
+    }
+}
+
+/// Kopf nach dem Koppeln (iPad, iPhone): die Marke still in `accent`. Der PC zeigt dasselbe;
+/// es ist der eine Moment, in dem beide Geräte nebeneinander zu sehen sind.
+struct PairedMark: View {
+    var body: some View {
+        Section {
+            NoKuSMark()
+                .frame(width: 56)
+                .foregroundStyle(Theme.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+        }
+    }
+}
+
+/// App-Symbol wählen (Über NoKuS): Standard, Papier, Tafel. Dunkel und getönt folgen beim
+/// Standard dem System; die beiden anderen sind feste Fassungen (DESIGN.md, App-Symbol).
+struct AppIconPicker: View {
+    private static let choices: [(name: String?, label: String, preview: String)] = [
+        (nil, "Standard", "Symbol-Standard"),
+        ("AppIcon-Papier", "Papier", "Symbol-Papier"),
+        ("AppIcon-Tafel", "Tafel", "Symbol-Tafel"),
+    ]
+    @State private var current = UIApplication.shared.alternateIconName
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(Self.choices, id: \.label) { c in
+                Button {
+                    guard UIApplication.shared.supportsAlternateIcons, current != c.name else { return }
+                    UIApplication.shared.setAlternateIconName(c.name) { error in
+                        if error == nil { current = c.name }
+                    }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(c.preview).resizable().frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(current == c.name ? Theme.accent : Theme.line, lineWidth: current == c.name ? 2 : 1))
+                        Text(c.label).font(.caption).foregroundStyle(current == c.name ? Color.primary : Theme.text2)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("App-Symbol \(c.label)")
+                .accessibilityAddTraits(current == c.name ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Marke unter „Über NoKuS“: Antippen baut sie einmal neu auf und erklärt sie in einem Satz.
+/// Ohne Werte, ohne Beamer, nur auf Antippen (DESIGN.md, Bewegung).
+struct AboutMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: Double = 1
+    @State private var explained = false
+
+    var body: some View {
+        NoKuSMark(progress: progress)
+            .frame(width: 40)
+            .foregroundStyle(Theme.accent)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !reduceMotion {
+                    progress = 0
+                    // erst im nächsten Durchlauf animieren, sonst fasst SwiftUI beides zusammen
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(30))
+                        withAnimation(.easeOut(duration: 0.8)) { progress = 1 }
+                    }
+                }
+                explained = true
+            }
+            .popover(isPresented: $explained) {
+                Text("Fünf Punkte, eine Linie: die Punktreihe aus der Stunde, ohne Werte.")
+                    .font(.subheadline)
+                    .padding()
+                    .frame(width: 280)
+                    .presentationCompactAdaptation(.popover)
+            }
+    }
+}
+
 /// Die Wortmarke: „NoKuS“ immer Semibold mit leicht engerer Laufweite (−1 %), Größe je Ort.
 /// Abstand zur Marke etwa ein Viertel ihrer Breite. Darunter, wo Platz ist, `tagline` in `text-2`.
 struct NoKuSWordmark: View {
@@ -147,9 +260,10 @@ extension VerticalAlignment {
     static let markCenter = VerticalAlignment(MarkCenter.self)
 }
 
-/// Einmaliger Moment nach der Einrichtung: Die Marke baut sich auf, darunter „Fertig eingerichtet“.
-/// Mit „Bewegung reduzieren“ steht sie still. Ruft `done` nach etwa 1,4 s auf.
+/// Moment nach der Einrichtung (einmal) und nach dem Schuljahreswechsel (jährlich): Die Marke baut
+/// sich auf, darunter der Titel. Mit „Bewegung reduzieren“ steht sie still. Ruft `done` nach etwa 1,4 s auf.
 struct SetupFinishedMoment: View {
+    var title = "Fertig eingerichtet"
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: Double = 0
@@ -162,7 +276,7 @@ struct SetupFinishedMoment: View {
                 NoKuSMark(progress: progress)
                     .frame(width: 88)
                     .foregroundStyle(Theme.accent)
-                Text("Fertig eingerichtet")
+                Text(title)
                     .font(.title3.weight(.semibold))
                     .opacity(showText ? 1 : 0)
             }
