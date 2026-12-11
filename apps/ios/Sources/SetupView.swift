@@ -32,6 +32,8 @@ struct SetupView: View {
                 }
             }
             .navigationTitle("Einrichtung · \(step.title)")
+            // Kleiner Titel in der Leiste: Die große Überschrift lag sonst unter der Schrittanzeige
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if step != .schoolYear {
@@ -94,6 +96,10 @@ private struct SchoolYearStep: View {
                     LabeledContent("Zeitraum", value: "\(ISODay.short(y.start)) – \(ISODay.short(y.end))")
                     Button("Weiter", action: next)
                 }
+                // Auch wenn hier schon ein Schuljahr angelegt ist (Einrichtung abgebrochen): Ein
+                // gleich benanntes Schuljahr fließt beim Abgleich zusammen, ein anders benanntes
+                // meldet „Getrennt eingerichtet“ (Entscheidung 10.12.2026)
+                joinSection
             } else {
                 // Begrüßung, nur in Schritt 1
                 Section {
@@ -109,19 +115,7 @@ private struct SchoolYearStep: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                 }
-                Section {
-                    Button {
-                        model.joiningDevice = true
-                        joining = true
-                    } label: {
-                        Label("Daten von iPad, iPhone oder PC übernehmen", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .bold()
-                } header: {
-                    Text("NoKuS schon auf einem anderen Gerät?")
-                } footer: {
-                    Text("Dann richtest du hier nichts neu ein: Koppel dieses \(Device.name) mit dem anderen Gerät, und Schuljahr, Stundenplan, Lerngruppen und Einträge kommen beim ersten Abgleich herüber.")
-                }
+                joinSection
                 Section {
                     LandPicker(laender: model.laender, selection: $land, placeholder: true)
                 } header: {
@@ -196,6 +190,25 @@ private struct SchoolYearStep: View {
             joining = false
             model.joiningDevice = false
             model.finishSetup()
+        }
+    }
+
+    /// „NoKuS schon auf einem anderen Gerät?“ – Koppeln statt neu einrichten. Ohne Koppeln geht
+    /// es nicht: Der Schlüssel für die Ende-zu-Ende-Verschlüsselung entsteht beim QR-Code;
+    /// iCloud trägt danach nur die verschlüsselten Pakete.
+    private var joinSection: some View {
+        Section {
+            Button {
+                model.joiningDevice = true
+                joining = true
+            } label: {
+                Label("Daten von iPad, iPhone oder PC übernehmen", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .bold()
+        } header: {
+            Text("NoKuS schon auf einem anderen Gerät?")
+        } footer: {
+            Text("Dann richtest du hier nichts neu ein: Koppel dieses \(Device.name) einmal per QR-Code mit dem anderen Gerät\(CloudKitSync.available ? " und schalte auf beiden „iCloud zwischen iPad und iPhone“ ein" : ""). Schuljahr, Stundenplan, Lerngruppen und Einträge kommen beim ersten Abgleich herüber.")
         }
     }
 
