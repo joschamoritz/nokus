@@ -82,6 +82,20 @@ struct MainView: View {
                 }
             }
             .navigationTitle("NoKuS")
+            // Sichtschutz oben links in der Seitenleiste: von jeder Seite aus erreichbar
+            // (Stunden, Lerngruppe, Offen, Einstellungen), nicht nur unter „Stunden“
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        model.privacyManual.toggle()
+                    } label: {
+                        Label(model.privacyManual ? "Sichtschutz beenden" : "Sichtschutz",
+                              systemImage: model.privacyManual ? "eye.slash.fill" : "eye.slash")
+                    }
+                    .tint(model.privacyManual ? Theme.accent : nil)
+                    .accessibilityIdentifier("sidebar.privacy")
+                }
+            }
         } detail: {
             switch selection {
             case .course(let id):
@@ -297,15 +311,6 @@ private struct TodayView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 200)
                 }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    model.privacyManual.toggle()
-                } label: {
-                    Label(model.privacyManual ? "Sichtschutz beenden" : "Sichtschutz",
-                          systemImage: model.privacyManual ? "eye.slash.fill" : "eye.slash")
-                }
-                .tint(model.privacyManual ? Theme.accent : nil)
             }
         }
         .onAppear { monitor.refresh() }
