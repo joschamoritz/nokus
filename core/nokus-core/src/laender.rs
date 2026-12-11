@@ -386,7 +386,13 @@ const FERIEN: &[(&str, i32, &str)] = &[
 
 /// Einheitliches Kürzel; `NRW` (ältere Daten) → `NW`. Unbekanntes bleibt, wie es ist.
 pub fn code(land: &str) -> String {
-    let l = land.trim().to_uppercase();
+    // „BW@2026“ (Land mit Startjahr des Schuljahres, siehe [`in_year`]) zählt als „BW“
+    let l = land
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_uppercase();
     if l == "NRW" {
         "NW".into()
     } else {
@@ -427,6 +433,53 @@ pub enum Stage {
     SekI,
     Einfuehrung,
     Qualifikation,
+}
+
+/// Land mit Startjahr des Schuljahres, nur für Stufe und Fortführung ([`stage`],
+/// `continuation::is_final_year`, `continuation::next_label_for`): „BW@2026“. Nötig für die
+/// G8-Restjahrgänge in Baden-Württemberg und im Saarland (B24, Entscheidung 11.12.2026). Alle
+/// anderen Länder bleiben beim Kürzel. Nie speichern; [`code`] schneidet das Jahr wieder ab.
+pub fn in_year(land: &str, school_year_start: time::Date) -> String {
+    let c = code(land);
+    if matches!(c.as_str(), "BW" | "SL") {
+        format!("{c}@{}", school_year_start.year())
+    } else {
+        c
+    }
+}
+
+/// Startjahr aus [`in_year`], sonst `None`.
+pub fn year_of(land: &str) -> Option<i32> {
+    land.split_once('@')
+        .and_then(|(_, y)| y.trim().parse().ok())
+}
+
+/// G8-Restjahrgänge (B24): Stufe eines Jahrgangs, solange dort noch G8 läuft; sonst `None`.
+/// Baden-Württemberg: G9 ist Regelform seit 2025/26, aufwachsend; 2026/27 sind die Klassen
+/// 8–12 noch G8 (10 = Einführungsphase, 11/12 = J1/J2), letztes G8-Abitur 2031. Saarland: G9
+/// ab den Klassen 5–7 des Schuljahres 2023/24; 2026/27 ist Klasse 10 schon G9 (Sek I), die
+/// Klassen 11/12 sind noch G8-Hauptphase, letztes G8-Abitur 2028. **Nur durch Presse belegt**
+/// (news4teachers 2023 und 29.09.2026, Schwäbische Zeitung), Stand 11.12.2026; gegen die
+/// SL-Oberstufenverordnung (ab 01.08.2027) bzw. eine Seite des KM BW prüfen.
+pub(crate) fn g8_stage(land: &str, grade: &str) -> Option<Stage> {
+    let y = year_of(land)?;
+    match (code(land).as_str(), grade) {
+        ("BW", "10") if y <= 2028 => Some(Stage::Einfuehrung),
+        ("BW", "11") if y <= 2029 => Some(Stage::Qualifikation),
+        ("SL", "10") if y <= 2025 => Some(Stage::Einfuehrung),
+        ("SL", "11") if y <= 2026 => Some(Stage::Qualifikation),
+        _ => None,
+    }
+}
+
+/// Letztes G8-Jahr (Klasse 12) in BW bis 2030/31, im Saarland bis 2027/28 (B24, siehe
+/// [`g8_stage`]).
+pub fn g8_final_twelve(land: &str) -> bool {
+    match (code(land).as_str(), year_of(land)) {
+        ("BW", Some(y)) => y <= 2030,
+        ("SL", Some(y)) => y <= 2027,
+        _ => false,
+    }
 }
 
 /// Stufe aus dem Namen: NRW „EF“, „Q1“, „Q2“; Niedersachsen zusätzlich „11“ (Einführungsphase,
@@ -481,6 +534,9 @@ pub fn stage(land: &str, label: &str) -> Stage {
         .strip_prefix('/')
         .is_some_and(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_digit()));
     if half || rest.chars().all(|c| c.is_ascii_alphabetic()) {
+        if let Some(s) = g8_stage(land, &digits) {
+            return s;
+        }
         match (code(land).as_str(), digits.as_str()) {
             ("NI" | "HE" | "RP" | "SL" | "SH", "11") => return Stage::Einfuehrung,
             ("NI" | "BY" | "HE" | "RP" | "SL" | "SH", "12" | "13") => return Stage::Qualifikation,

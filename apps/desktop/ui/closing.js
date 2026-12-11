@@ -31,7 +31,7 @@ async function refreshOpenCount(soft) {
   } catch (e) {
     // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
     const o = { deadlines: [], follow_ups: [], checklists: [], closing: [], makeups: [], unrecorded: [], course_book: [],
-      course_book_on: false, open: 1, errors: [`„Offen“ ließ sich nicht berechnen: ${e}`] };
+      course_book_on: false, open: 1, errors: [`„Offen“ ließ sich nicht berechnen: ${e}`], setup_hints: [] };
     state.openOverview = o;
     btn.classList.remove("hidden");
     $("#openCount").textContent = state.privacy ? "" : "!";
@@ -64,6 +64,9 @@ async function renderOpen() {
     o.errors?.length ? [el("div", { class: "seclabel" }, "Nicht geprüft"),
       el("div", { class: "item" }, o.errors.map((m) => el("p", { class: "error" }, m)),
         el("p", { class: "muted small" }, "Die übrigen Abschnitte sind vollständig. Bitte melden, wenn das bleibt."))] : null,
+    // Einrichtung, die noch fehlt (z. B. Sachsen 12: eigene Halbjahresgrenze)
+    o.setup_hints?.length ? [el("div", { class: "seclabel" }, "Einrichten"),
+      el("div", { class: "item" }, o.setup_hints.map((m) => el("p", {}, m)))] : null,
     allDeadlines.length ? [el("div", { class: "seclabel" }, "Fristen"), ...deadlineBlocks(allDeadlines, again)] : null,
     o.follow_ups.length ? [el("div", { class: "seclabel" }, "Wiedervorlage"), followUpBlock(o.follow_ups, again)] : null,
     o.closing.length ? [el("div", { class: "seclabel" }, "Halbjahresabschluss"),

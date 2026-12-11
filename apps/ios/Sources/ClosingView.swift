@@ -121,6 +121,14 @@ struct OpenListView: View {
                             Text("Die übrigen Abschnitte sind vollständig. Bitte melden, wenn das bleibt.")
                         }
                     }
+                    // Einrichtung, die noch fehlt (z. B. Sachsen 12: eigene Halbjahresgrenze)
+                    if !o.setupHints.isEmpty {
+                        Section("Einrichten") {
+                            ForEach(o.setupHints, id: \.self) { m in
+                                Label(m, systemImage: "calendar.badge.exclamationmark")
+                            }
+                        }
+                    }
                     if !o.deadlines.isEmpty {
                         DeadlinesSection(app: model) { model.refreshOpen() }
                     }

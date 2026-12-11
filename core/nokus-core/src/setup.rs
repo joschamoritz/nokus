@@ -509,12 +509,38 @@ impl Store {
         self.grading_key_for(&land, &label)
     }
 
-    fn land_and_label(&self, course: Uuid) -> Result<(String, String), CoreError> {
-        Ok(self.conn().query_row(
-            "SELECT sy.land, c.label FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
+    /// Land (mit Startjahr, [`crate::laender::in_year`]) und Name einer Lerngruppe – für Stufe,
+    /// Vorlage und Notenschlüssel.
+    pub(crate) fn land_and_label(&self, course: Uuid) -> Result<(String, String), CoreError> {
+        let (land, label, start): (String, String, String) = self.conn().query_row(
+            "SELECT sy.land, c.label, sy.start FROM course c JOIN school_year sy ON sy.id = c.school_year WHERE c.id = ?1",
             [course.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?)
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok((crate::laender::in_year(&land, pd(&start)?), label))
+    }
+
+    /// Hinweise zu den Halbjahren (B24, Entscheidung 11.12.2026): In Sachsen endet das
+    /// Kurshalbjahr 12/I vor Weihnachten, das der Klasse 11 erst im Februar (VwV
+    /// Schuljahresablauf 2026/27, Teil C; § 22 Abs. 1 SOGYA: jährlich neu festgesetzt). Solange
+    /// eine Lerngruppe „12 …“ keine eigene Halbjahresgrenze hat, ein Hinweis je Lerngruppe.
+    pub fn period_hints(&self, school_year: Uuid) -> Result<Vec<String>, CoreError> {
+        if self.school_year_land(school_year)? != "SN" {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for c in self.courses(school_year)? {
+            let first = c.label.split_whitespace().next().unwrap_or_default();
+            let digits: String = first.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+            if digits != "12" || self.periods_for(c.id)?.course_specific {
+                continue;
+            }
+            out.push(format!(
+                "{}: In Sachsen endet das Kurshalbjahr 12/I vor Weihnachten. Lege im Notenbuch unter „Zeiträume dieser Lerngruppe …“ die eigene Halbjahresgrenze fest.",
+                c.label
+            ));
+        }
+        Ok(out)
     }
 
     /// Was sich an der Rechnung einer Lerngruppe ändert, wenn ihr Land oder Name wechselt
@@ -581,7 +607,13 @@ impl Store {
     /// Folgen eines Landwechsels für alle Lerngruppen des Schuljahres, zum Anzeigen vor dem
     /// Bestätigen. Leer = an der Rechnung ändert sich nichts.
     pub fn land_change_effects(&self, year: Uuid, land: &str) -> Result<Vec<String>, CoreError> {
-        let land = crate::laender::code(land);
+        let start = self
+            .school_years()?
+            .into_iter()
+            .find(|y| y.id == year)
+            .ok_or_else(|| CoreError::Data("Schuljahr nicht gefunden.".into()))?
+            .start;
+        let land = crate::laender::in_year(land, start);
         let mut out = Vec::new();
         for c in self.courses(year)? {
             out.extend(self.course_effects(c.id, &land, &c.label)?);

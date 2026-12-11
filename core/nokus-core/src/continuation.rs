@@ -79,6 +79,10 @@ pub fn next_label_for(label: &str, land: &str) -> String {
                 Ok(n) if ni && (10..=12).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 Ok(n) if sn && (10..=11).contains(&n) => Some(format!("{}{rest}", n + 1)),
                 Ok(10) if bw => Some(format!("11{rest}")),
+                // G8-Restjahrgang (B24): 11 → 12, die 12 ist dann das letzte Jahr
+                Ok(11) if bw && crate::laender::g8_stage(land, "11").is_some() => {
+                    Some(format!("12{rest}"))
+                }
                 Ok(11) if bw => Some("J1".to_string()),
                 Ok(12) if bw => Some(format!("13{rest}")),
                 // nach der 10 (G9): Einführungsphase
@@ -119,7 +123,7 @@ pub fn is_final_year(label: &str, land: &str) -> bool {
             let digits: String = up.chars().take_while(|c| c.is_ascii_digit()).collect();
             match digits.parse::<u32>() {
                 Ok(13) => g9,
-                Ok(12) => g8,
+                Ok(12) => g8 || crate::laender::g8_final_twelve(land),
                 _ => false,
             }
         }
@@ -158,7 +162,8 @@ impl Store {
         let mut out = Vec::new();
         for c in self.courses(prev.id)? {
             // Abiturjahrgang: kein Folgejahr
-            if is_final_year(&c.label, &prev.land) {
+            let land = crate::laender::in_year(&prev.land, prev.start);
+            if is_final_year(&c.label, &land) {
                 continue;
             }
             let members = self.members(c.id, prev.end)?.len() as u32;
@@ -174,7 +179,7 @@ impl Store {
             };
             out.push(ContinuationCandidate {
                 course: c.id,
-                suggestion: next_label_for(&c.label, &prev.land),
+                suggestion: next_label_for(&c.label, &land),
                 label: c.label,
                 school_year_label: prev.label.clone(),
                 members,
@@ -397,6 +402,92 @@ mod tests {
         ] {
             assert!(!is_final_year(label, land), "{label} {land}");
         }
+    }
+
+    /// B24: G8-Restjahrgänge in Baden-Württemberg und im Saarland nach Schuljahr
+    #[test]
+    fn g8_restjahrgaenge_bw_und_sl() {
+        use crate::laender::{in_year, stage, Stage};
+        let y = |land: &str, year: i32| {
+            in_year(
+                land,
+                time::Date::from_calendar_date(year, time::Month::August, 1).unwrap(),
+            )
+        };
+        // Andere Länder bleiben beim Kürzel, das Jahr hängt nur an BW und SL
+        assert_eq!(y("NRW", 2026), "NW");
+        assert_eq!(crate::laender::code(&y("BW", 2026)), "BW");
+        // BW 2026/27: 10 Einführung, 11/12 Qualifikation, 12 ist das letzte Jahr
+        let bw26 = y("BW", 2026);
+        assert_eq!(stage(&bw26, "10a Deutsch"), Stage::Einfuehrung);
+        assert_eq!(stage(&bw26, "11 Deutsch"), Stage::Qualifikation);
+        assert_eq!(stage(&bw26, "J1 Deutsch"), Stage::Qualifikation);
+        assert!(is_final_year("12 Deutsch", &bw26));
+        assert_eq!(next_label_for("11 Deutsch", &bw26), "12 Deutsch");
+        assert_eq!(next_label_for("10a Deutsch", &bw26), "11a Deutsch");
+        // BW 2029/30: 10 schon G9 (Sek I), 11 noch G8
+        let bw29 = y("BW", 2029);
+        assert_eq!(stage(&bw29, "10a Deutsch"), Stage::SekI);
+        assert_eq!(stage(&bw29, "11 Deutsch"), Stage::Qualifikation);
+        // BW 2030/31: 11 ist G9-Einführungsphase, 12 noch letztes G8-Jahr
+        let bw30 = y("BW", 2030);
+        assert_eq!(stage(&bw30, "11 Deutsch"), Stage::Einfuehrung);
+        assert!(is_final_year("12 Deutsch", &bw30));
+        assert_eq!(next_label_for("11 Deutsch", &bw30), "J1 Deutsch");
+        // BW 2031/32: G9, die 12 geht weiter
+        assert!(!is_final_year("12 Deutsch", &y("BW", 2031)));
+        // SL 2026/27: 10 Sek I (G9), 11/12 Hauptphase, 12 letztes Jahr
+        let sl26 = y("SL", 2026);
+        assert_eq!(stage(&sl26, "10a Deutsch"), Stage::SekI);
+        assert_eq!(stage(&sl26, "11 Deutsch"), Stage::Qualifikation);
+        assert!(is_final_year("12 Deutsch", &sl26));
+        // SL 2027/28: 11 ist G9-Einführungsphase, 12 noch letztes G8-Jahr
+        let sl27 = y("SL", 2027);
+        assert_eq!(stage(&sl27, "11 Deutsch"), Stage::Einfuehrung);
+        assert!(is_final_year("12 Deutsch", &sl27));
+        // SL 2028/29: G9
+        assert!(!is_final_year("12 Deutsch", &y("SL", 2028)));
+        // Ohne Jahr (alte Aufrufe) wie bisher G9
+        assert_eq!(stage("BW", "11 Deutsch"), Stage::Einfuehrung);
+    }
+
+    /// B24: Sachsen 12 braucht eine eigene Halbjahresgrenze; Hinweis bis sie gesetzt ist
+    #[test]
+    fn sachsen_zwoelf_hinweis() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[12; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "SN",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 15)).unwrap();
+        let z = s.create_course(y.id, "12 Deutsch LK", "", "", "").unwrap();
+        s.create_course(y.id, "11 Deutsch GK", "", "", "").unwrap();
+        let h = s.period_hints(y.id).unwrap();
+        assert_eq!(h.len(), 1, "{h:?}");
+        assert!(h[0].starts_with("12 Deutsch LK:"));
+        let o = s.open_overview(y.id, date!(2026 - 09 - 10)).unwrap();
+        assert_eq!(o.setup_hints.len(), 1);
+        assert!(o.open >= 1);
+        // Eigene Grenze gesetzt: Hinweis weg
+        s.set_periods(
+            y.id,
+            Some(z.id),
+            [
+                (date!(2026 - 08 - 01), date!(2026 - 12 - 22)),
+                (date!(2027 - 01 - 04), date!(2027 - 07 - 31)),
+            ],
+            None,
+        )
+        .unwrap();
+        assert!(s.period_hints(y.id).unwrap().is_empty());
+        // Andere Länder: nie
+        s.set_school_year_land(y.id, "NRW").unwrap();
+        assert!(s.period_hints(y.id).unwrap().is_empty());
     }
 
     fn p(l: &str, f: &str) -> ImportPerson {

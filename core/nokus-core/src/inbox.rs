@@ -98,6 +98,8 @@ pub struct OpenOverview {
     pub course_book: Vec<OpenLesson>,
     /// Kursbuch wird in NoKuS geführt (Abschnitt „Kursbuch fehlt“ aktiv)
     pub course_book_on: bool,
+    /// Einrichtung, die noch fehlt (z. B. Halbjahresgrenze Sachsen 12)
+    pub setup_hints: Vec<String>,
     /// alle offenen Punkte zusammen (Zahl neben „Offen“)
     pub open: u32,
     /// Abschnitte, die sich nicht prüfen ließen (z. B. ein beschädigtes Notenbuch). Sie stehen
@@ -333,7 +335,9 @@ impl Store {
             self.overdue_checklists(school_year, today),
         );
 
+        let setup_hints = keep(&mut errors, "Einrichtung", self.period_hints(school_year));
         let open = deadlines.len() as u32
+            + setup_hints.len() as u32
             + follow_ups.len() as u32
             + checklists
                 .iter()
@@ -353,6 +357,7 @@ impl Store {
             unrecorded,
             course_book,
             course_book_on,
+            setup_hints,
             open,
             errors,
         })

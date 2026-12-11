@@ -107,9 +107,12 @@ async function periodsBlock(course) {
   const scope = { school_year_id: yearId(), course_id: course ? course.id : null };
   const close1 = await call("grade_close_entry", { ...scope, half: 1 });
   const close2 = await call("grade_close_entry", { ...scope, half: 2 });
+  // Schulweit: Lerngruppen, die eine eigene Grenze brauchen (z. B. Sachsen 12)
+  const hints = course ? [] : await call("period_hints", { school_year_id: yearId() });
   const f = {};
   const inp = (k, v) => (f[k] = el("input", { type: "date", value: v ?? "" }));
   const form = el("form", {},
+    ...hints.map((h) => el("p", { class: "note" }, h)),
     el("div", { class: "grid2" },
       el("label", {}, "1. Halbjahr von", inp("h1s", p.half1_start)), el("label", {}, "bis", inp("h1e", p.half1_end)),
       el("label", {}, "2. Halbjahr von", inp("h2s", p.half2_start)), el("label", {}, "bis", inp("h2e", p.half2_end)),

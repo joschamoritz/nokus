@@ -818,6 +818,7 @@ fn call_on(
         start_membership(course_id: String, person_id: String, first_day: String),
         rename_course(course_id: String, label: String),
         rename_effects(course_id: String, label: String),
+        period_hints(school_year_id: String),
         land_change_effects(school_year_id: String, land: String),
         course_entry_count(course_id: String),
         delete_course(course_id: String),

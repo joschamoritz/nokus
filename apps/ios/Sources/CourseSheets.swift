@@ -524,9 +524,16 @@ struct SchoolPeriodsView: View {
     let app: AppModel
     @State private var draft = PeriodsDraft()
     @State private var saved = false
+    /// Lerngruppen, die eine eigene Grenze brauchen (z. B. Sachsen 12)
+    @State private var hints: [String] = []
 
     var body: some View {
         Form {
+            if !hints.isEmpty {
+                Section {
+                    ForEach(hints, id: \.self) { Label($0, systemImage: "calendar.badge.exclamationmark") }
+                }
+            }
             PeriodsForm(draft: draft)
             Section {
                 Button("Sichern") { saved = draft.save(app, course: nil) }.bold()
@@ -540,6 +547,7 @@ struct SchoolPeriodsView: View {
         .onAppear {
             if let y = app.schoolYear, let p = app.perform({ try $0.schoolPeriods(schoolYearId: y.id) }) {
                 draft.load(p, app: app, course: nil)
+                hints = app.perform { try $0.periodHints(schoolYearId: y.id) } ?? []
             }
         }
     }

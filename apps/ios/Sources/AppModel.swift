@@ -497,7 +497,8 @@ final class AppModel {
             openOverview = OpenOverviewInfo(
                 deadlines: [], followUps: [], checklists: [], closing: [], makeups: [],
                 unrecorded: [], courseBook: [], courseBookOn: false, open: 1,
-                errors: ["„Offen“ ließ sich nicht berechnen: \(error.localizedDescription)"])
+                errors: ["„Offen“ ließ sich nicht berechnen: \(error.localizedDescription)"],
+                setupHints: [])
         }
     }
 

@@ -172,7 +172,7 @@ impl Store {
             [course.to_string()],
             |r| r.get(0),
         )?;
-        let land = self.course_land(course)?;
+        let (land, _) = self.land_and_label(course)?;
         let template = Template::suggest_for_half(&label, &land, half);
         self.apply_template(course, half, template)?;
         // 2. Halbjahr mit derselben Vorlage: Gewichte und Kennlinie aus dem 1. übernehmen, damit

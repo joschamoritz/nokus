@@ -313,7 +313,7 @@ impl Store {
             };
             let book = self.gradebook(c.id, half, 0, today)?;
             let key = self.grading_key(c.id)?;
-            let stage = crate::laender::stage(&land, &c.label);
+            let stage = crate::laender::stage(&self.land_and_label(c.id)?.0, &c.label);
             // Mecklenburg-Vorpommern, Gymnasium bis Jahrgangsstufe 9 (§ 1 Abs. 1 Satz 2
             // LeistBewVO): „Zum 30. November sowie zum 30. April eines jeden Schuljahres werden
             // die Erziehungsberechtigten über die Leistungen der Schülerin oder des Schülers in

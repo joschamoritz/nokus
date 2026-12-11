@@ -156,7 +156,8 @@ impl Store {
             |r| r.get(0),
         )?;
         let land = self.course_land(course)?;
-        let ef = crate::laender::stage(&land, &label) == crate::laender::Stage::Einfuehrung;
+        let ef = crate::laender::stage(&self.land_and_label(course)?.0, &label)
+            == crate::laender::Stage::Einfuehrung;
         let by = land == "BY";
         // Bayern, Baden-Württemberg, Sachsen und Schleswig-Holstein: Jahresnote aus allen
         // Leistungen des Schuljahres

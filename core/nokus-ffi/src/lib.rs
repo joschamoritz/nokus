@@ -2130,6 +2130,11 @@ impl NokusStore {
             .start_membership(id(&course_id)?, id(&person_id)?, date(&first_day)?)?)
     }
 
+    /// Hinweise zu den Halbjahren (z. B. Sachsen 12: eigene Grenze festlegen).
+    pub fn period_hints(&self, school_year_id: String) -> Result<Vec<String>, NokusError> {
+        Ok(self.lock()?.period_hints(id(&school_year_id)?)?)
+    }
+
     /// Was sich an der Rechnung ändert, wenn die Lerngruppe so heißt (leer = nichts).
     pub fn rename_effects(
         &self,
@@ -2629,6 +2634,9 @@ pub struct OpenOverviewInfo {
     /// Abschnitte, die sich nicht prüfen ließen
     #[serde(default)]
     pub errors: Vec<String>,
+    /// Einrichtung, die noch fehlt (z. B. Halbjahresgrenze Sachsen 12)
+    #[serde(default)]
+    pub setup_hints: Vec<String>,
 }
 
 fn open_lesson_info(l: nokus_core::inbox::OpenLesson) -> OpenLessonInfo {
@@ -2722,6 +2730,7 @@ impl NokusStore {
             course_book_on: o.course_book_on,
             open: o.open,
             errors: o.errors,
+            setup_hints: o.setup_hints,
         })
     }
 
