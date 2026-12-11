@@ -44,6 +44,10 @@ struct NoKuSMark: View, Animatable {
         func p(_ q: CGPoint) -> CGPoint { .init(x: ox + q.x * s, y: oy + q.y * s) }
         // Unter 24 pt nur Punkte und Grundlinie (Verbinder würden zu Brei)
         let small = size.width < 24
+        // Optische Größen: Unter 48 pt Punkte etwas größer und Ring mindestens 1,5 pt stark,
+        // sonst verschwindet bei 32–40 pt (Seitenleiste, Über NoKuS) gerade das Kennzeichen, der Ring
+        let dotScale: CGFloat = size.width < 48 ? 1.15 : 1
+        let ringStroke = max(ringWidth * s, 1.5)
 
         // Ablauf: Punkte 0–0,6 (je einer nach dem anderen), Linien 0,5–1
         let dotPhase = { (i: Int) -> Double in
@@ -54,7 +58,7 @@ struct NoKuSMark: View, Animatable {
 
         // Ring freistellen: Linien laufen nicht durch ihn hindurch
         let ringCenter = p(points[ring])
-        let ringOuter = radius * s
+        let ringOuter = radius * s * dotScale
         let hole = Path(ellipseIn: CGRect(x: ringCenter.x - ringOuter, y: ringCenter.y - ringOuter,
                                           width: ringOuter * 2, height: ringOuter * 2))
 
@@ -85,11 +89,11 @@ struct NoKuSMark: View, Animatable {
             // leicht von der Grundlinie her aufsteigen
             let c = p(.init(x: q.x, y: q.y + (1 - t) * 24))
             if i == ring {
-                let r = (radius - ringWidth / 2) * s
+                let r = radius * s * dotScale - ringStroke / 2
                 let circle = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-                dot.stroke(circle, with: .foreground, lineWidth: ringWidth * s)
+                dot.stroke(circle, with: .foreground, lineWidth: ringStroke)
             } else {
-                let r = radius * s
+                let r = radius * s * dotScale
                 dot.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
                          with: .foreground)
             }
