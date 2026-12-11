@@ -849,7 +849,7 @@ fn call_on(
         rejoin_membership(course_id: String, person_id: String, first_day: String),
         transfer_members(from_course_id: String, to_course_id: String, person_ids: Vec<String>, first_day: String),
         delete_pause(course_id: String, person_id: String, start: String),
-        person_entry_count(person_id: String),
+        person_entry_count(course_id: String, person_id: String),
         delete_person(course_id: String, person_id: String),
         rename_person(person_id: String, last_name: String, first_name: String),
         lessons_on(day: String),

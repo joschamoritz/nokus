@@ -121,6 +121,8 @@ impl Store {
         let parts = self.part_grades(course, half)?;
         let klausuren = self.klausur_points(course, half, notes)?;
         let flags = self.grade_flags(course, half)?;
+        // Vor dem Notenschluss gewechselt: Die neue Lerngruppe gibt die Note
+        let moved = self.moved_away(course, half)?;
         let has =
             |p: Uuid, f: crate::flags::GradeFlag| flags.get(&p).is_some_and(|s| s.contains(&f));
         let set: HashMap<Uuid, String> = {
@@ -148,6 +150,13 @@ impl Store {
         for m in self.members_between(course, hs, upto)? {
             // In diesem Halbjahr nicht benotet: nichts schreiben
             if has(m.person_id, crate::flags::GradeFlag::Ungraded) {
+                continue;
+            }
+            if let Some(to) = moved.get(&m.person_id) {
+                notes.push(format!(
+                    "{} {}: nach {to} gewechselt, Note dort – hier nichts geschrieben.",
+                    m.first_name, m.last_name
+                ));
                 continue;
             }
             let oral = has(m.person_id, crate::flags::GradeFlag::Oral);
@@ -394,10 +403,11 @@ impl Store {
         start: Date,
         end: Date,
     ) -> Result<HashMap<Uuid, u32>, CoreError> {
-        let mut st = self.conn().prepare(
+        let mut st = self.conn().prepare(&format!(
             "SELECT a.person, a.periods_missed, l.periods FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved')",
-        )?;
+             WHERE l.course = ?1 AND l.date >= ?2 AND l.date <= ?3 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') {}",
+            crate::absences::IN_MEMBERSHIP
+        ))?;
         let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
             Ok((
                 r.get::<_, String>(0)?,

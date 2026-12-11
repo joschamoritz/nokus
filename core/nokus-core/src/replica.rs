@@ -35,6 +35,19 @@ pub const PACKAGE_FORMAT: u32 = 2;
 /// Tabellen, in denen gleichzeitige Änderungen vorgelegt statt überschrieben werden.
 pub const GRADE_TABLES: &[&str] = &["score", "set_grade", "set_part_grade", "year_grade"];
 
+/// Tabellen, bei denen gleichzeitige Änderungen auf zwei Geräten nicht still je Zeile
+/// überschrieben werden, sondern wie Noten unter „Bitte entscheiden“ landen (B18, zweite Runde):
+/// Ohne gemeinsamen Ausgangsstand lässt sich nicht je Feld zusammenführen, und hier ginge sonst
+/// z. B. eine Entschuldigung oder ein Austritt verloren.
+pub const DECIDE_TABLES: &[&str] = &[
+    "score",
+    "set_grade",
+    "set_part_grade",
+    "year_grade",
+    "membership",
+    "attendance",
+];
+
 /// Ein Paket von einem Gerät an ein anderes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Package {
@@ -826,7 +839,7 @@ impl Store {
             let keys = key_cols(table)?;
             for row in found {
                 let mut row = row?;
-                if !disputes.is_empty() && GRADE_TABLES.contains(table) {
+                if !disputes.is_empty() && DECIDE_TABLES.contains(table) {
                     let (pk, _) = pk_of(keys, &row.data)?;
                     row.disputed = disputes.get(&((*table).to_string(), pk)).cloned();
                 }
@@ -1101,7 +1114,7 @@ impl Store {
                     // gleichzeitig: hier geändert, ohne dass der Partner es bestätigt hat, und dort
                     // geändert, ohne dass es hier schon angekommen war – unabhängig davon, wer zuerst war
                     let concurrent = lseq > sent && rc.seq > received && !stale;
-                    if !same && concurrent && GRADE_TABLES.contains(&rc.table.as_str()) {
+                    if !same && concurrent && DECIDE_TABLES.contains(&rc.table.as_str()) {
                         note(
                             &tx,
                             ConflictKind::Grade,
@@ -1443,15 +1456,75 @@ impl Store {
                 format!("{} · {}, Jahresnote", person(&key(1)), course(&key(0))),
                 "value",
             ),
+            "membership" => (
+                format!(
+                    "{} · {}, Mitgliedschaft",
+                    person(&get(&local, "person")),
+                    course(&get(&local, "course"))
+                ),
+                "*membership",
+            ),
+            "attendance" => (
+                format!(
+                    "{} · Stunde am {}",
+                    person(&key(1)),
+                    lookup("SELECT date FROM lesson WHERE id = ?1", &key(0))
+                ),
+                "*attendance",
+            ),
             "timetable_version" => ("Stundenplan".to_string(), ""),
             t => (table_label(t).to_string(), ""),
         };
-        let value = |m: &Map<String, Value>| {
-            if field.is_empty() {
-                String::new()
-            } else {
-                get(m, field)
+        let value = |m: &Map<String, Value>| match field {
+            "" => String::new(),
+            "*membership" => {
+                let to = get(m, "valid_to");
+                let code = get(m, "permanent_code");
+                format!(
+                    "ab {}{}{}",
+                    get(m, "valid_from"),
+                    if to.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" bis {to}")
+                    },
+                    if code.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {code}")
+                    }
+                )
             }
+            "*attendance" => {
+                let state = match get(m, "state").as_str() {
+                    "absent" => "fehlt",
+                    "late" => "verspätet",
+                    "present" => "da",
+                    s => s,
+                }
+                .to_string();
+                let exc = match get(m, "excused").as_str() {
+                    "yes" | "excused" => ", entschuldigt",
+                    "no" | "unexcused" => ", unentschuldigt",
+                    _ => "",
+                };
+                let late = get(m, "late_minutes");
+                let missed = get(m, "periods_missed");
+                format!(
+                    "{state}{exc}{}{}",
+                    if late.is_empty() || late == "0" {
+                        String::new()
+                    } else {
+                        format!(", {late} Min.")
+                    },
+                    if missed.is_empty() || missed == "[]" {
+                        String::new()
+                    } else {
+                        format!(", Stunden {missed}")
+                    }
+                )
+            }
+            f => get(m, f),
         };
         let text = match c.kind {
             ConflictKind::Grade => "Auf beiden Geräten verschieden eingetragen – bitte entscheiden.",

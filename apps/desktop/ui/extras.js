@@ -518,7 +518,7 @@ function printReport(r) {
       el("p", {}, el("strong", {}, "Fehlzeiten: "), `${h.absence_totals.total} Stunden (entschuldigt ${h.absence_totals.excused}, unentschuldigt ${h.absence_totals.unexcused}, offen ${h.absence_totals.open})`),
       (h.absences ?? []).length ? el("ul", {}, h.absences.map((a) => el("li", {}, `${dateDe(a.date)} ${a.start}, ${a.periods} Std., ${exc[a.excused] ?? a.excused}`))) : null)),
     (r.notes ?? []).length ? el("section", {}, el("h2", {}, "Gesprächsnotizen"),
-      el("ul", {}, r.notes.map((n) => el("li", {}, `${dateDe(n.date)}: ${n.text}`)))) : null,
+      el("ul", {}, r.notes.map((n) => el("li", {}, `${dateDe(n.date)}${n.from_course ? ` (aus ${n.from_course})` : ""}: ${n.text}`)))) : null,
     (r.checks ?? []).length ? el("section", {}, el("h2", {}, "Häkchen"),
       el("ul", {}, r.checks.map((c) => el("li", {}, c)))) : null,
     (r.extra ?? []).length ? el("section", {}, el("h2", {}, "Weitere gespeicherte Angaben"),

@@ -81,7 +81,7 @@ pub fn vermerk_label(norm: &str) -> &'static str {
 /// dem Austritt bzw. Wechsel in eine andere Lerngruppe: Mahnung, Vermerk und Rückmeldung kämen
 /// sonst für Personen, die hier keine Note bekommen.
 fn concerned(r: &crate::gradebook::GradeRow, today: Date) -> bool {
-    !r.ungraded && r.left.is_none_or(|l| l >= today)
+    r.graded() && r.left.is_none_or(|l| l >= today)
 }
 
 fn is_deficient(v: f64) -> bool {
@@ -223,10 +223,18 @@ impl Store {
         half: u8,
         kind: DeadlineKind,
     ) -> Result<Option<Date>, CoreError> {
+        // Auch in der Lerngruppe, aus der die Person gewechselt ist: Die Eltern sind dann schon
+        // benachrichtigt (Entscheidung 11.12.2026). Eigene Erledigung zuerst.
         let v: Option<String> = self
             .conn()
             .query_row(
-                "SELECT done_on FROM warning WHERE course = ?1 AND person = ?2 AND half = ?3 AND kind = ?4",
+                &format!(
+                    "SELECT done_on FROM warning
+                     WHERE person = ?2 AND half = ?3 AND kind = ?4
+                       AND (course = ?1 OR course IN ({}))
+                     ORDER BY course = ?1 DESC, done_on LIMIT 1",
+                    crate::profile::SOURCE_COURSES
+                ),
                 params![course.to_string(), person.to_string(), half, kind.as_str()],
                 |r| r.get(0),
             )
@@ -588,14 +596,22 @@ impl Store {
                     };
                 let mut it = if half == 2 {
                     // Mahnung nur, wenn die Note im letzten Zeugnis noch ausreichend war (oder fehlt)
-                    let fh = first.as_ref().and_then(|b| {
-                        b.rows
-                            .iter()
-                            .find(|x| x.person_id == r.person_id)
-                            .and_then(|x| x.set_grade.clone())
-                    });
+                    let here1 = first
+                        .as_ref()
+                        .and_then(|b| b.rows.iter().find(|x| x.person_id == r.person_id));
+                    // Wechsel zum Halbjahr: Halbjahreszeugnis aus der alten Lerngruppe
+                    let elsewhere = match (&first, here1) {
+                        (Some(_), None) => self.half1_elsewhere(c.id, r.person_id, today)?,
+                        _ => None,
+                    };
+                    let fh = here1
+                        .and_then(|x| x.set_grade.clone())
+                        .or_else(|| elsewhere.as_ref().map(|(_, g, _)| g.clone()));
                     // Skala des 1. Halbjahres: in Punkte-Kursen ist „2“ mangelhaft, nicht „gut“
-                    let first_scale = first.as_ref().map_or(book.scale, |b| b.scale);
+                    let first_scale = match &elsewhere {
+                        Some((_, _, sc)) => *sc,
+                        None => first.as_ref().map_or(book.scale, |b| b.scale),
+                    };
                     let was_deficient = fh
                         .as_deref()
                         .and_then(|g| grades::score_value(g, first_scale, &key))

@@ -45,6 +45,17 @@ pub struct GradeRow {
     /// Vorher im Halbjahr in einer anderen Lerngruppe (Kurswechsel, Teilung, Zusammenlegung):
     /// die Noten dort zum Nachsehen. Verrechnet wird nichts.
     pub earlier: Vec<Earlier>,
+    /// Vor dem Notenschluss in eine andere Lerngruppe desselben Schuljahres gewechselt (deren
+    /// Name): Die Note bildet die neue Gruppe, hier entfallen Prüfliste, Fristen und Export.
+    pub moved_to: Option<String>,
+}
+
+impl GradeRow {
+    /// Braucht die Person in diesem Halbjahr hier eine Note? Nicht bei „nicht benotet“ und nicht
+    /// nach einem Wechsel vor dem Notenschluss (Entscheidung 11.12.2026).
+    pub fn graded(&self) -> bool {
+        !self.ungraded && self.moved_to.is_none()
+    }
 }
 
 /// Noten einer Person aus einer Lerngruppe, aus der sie im Halbjahr gewechselt ist.
@@ -663,6 +674,11 @@ impl Store {
         today: Date,
     ) -> Result<GradeBook, CoreError> {
         let mut book = self.gradebook_inner(course, half, part, today)?;
+        // Wer vor dem Notenschluss in eine andere Lerngruppe gewechselt ist
+        let moved = self.moved_away(course, half)?;
+        for r in &mut book.rows {
+            r.moved_to = moved.get(&r.person_id).cloned();
+        }
         // Wer im Halbjahr aus einer anderen Lerngruppe gewechselt ist: Noten von dort
         let earlier = self.earlier_courses(course, book.start, book.end)?;
         let mut cache: HashMap<Uuid, Option<GradeBook>> = HashMap::new();
@@ -715,6 +731,78 @@ impl Store {
             }
         }
         Ok(book)
+    }
+
+    /// Halbjahresnote 1 einer Person, die erst im 2. Halbjahr in `course` kam (Wechsel zum
+    /// Halbjahr): aus der Lerngruppe desselben Schuljahres, in der sie zuletzt war – gesetzte Note,
+    /// sonst der Vorschlag dort. (Name der alten Lerngruppe, Note, Skala.) Entscheidung 11.12.2026.
+    pub fn half1_elsewhere(
+        &mut self,
+        course: Uuid,
+        person: Uuid,
+        today: Date,
+    ) -> Result<Option<(String, String, Scale)>, CoreError> {
+        let old: Option<(String, String)> = self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT o.course, c.label FROM membership o JOIN course c ON c.id = o.course
+                     WHERE o.person = ?2 AND o.course IN ({})
+                     ORDER BY o.valid_to DESC LIMIT 1",
+                    crate::profile::SOURCE_COURSES
+                ),
+                params![course.to_string(), person.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((old, label)) = old else {
+            return Ok(None);
+        };
+        let Ok(book) = self.gradebook_peek(pu(&old)?, 1, 0, today) else {
+            return Ok(None);
+        };
+        let Some(row) = book.rows.iter().find(|r| r.person_id == person) else {
+            return Ok(None);
+        };
+        let grade = row
+            .set_grade
+            .clone()
+            .or_else(|| row.proposal.as_ref().map(|p| p.label.clone()));
+        Ok(grade.map(|g| (label, g, book.scale)))
+    }
+
+    /// Personen, die im Halbjahr vor dem Notenschluss aus `course` in eine andere Lerngruppe
+    /// desselben Schuljahres gewechselt sind (dort danach im Halbjahr begonnen): Person → Name
+    /// der neuen Lerngruppe. Ein Austritt ohne neue Lerngruppe zählt nicht (Abgangszeugnis).
+    pub fn moved_away(&self, course: Uuid, half: u8) -> Result<HashMap<Uuid, String>, CoreError> {
+        let periods = self.periods_for(course)?;
+        let (start, end) = periods.halves[half as usize - 1];
+        let (close, _) = self.grade_close(course, half)?;
+        let mut st = self.conn().prepare(
+            "SELECT m.person, c.label FROM membership m
+             JOIN membership n ON n.person = m.person AND n.course <> m.course
+             JOIN course c ON c.id = n.course
+             JOIN course here ON here.id = m.course
+             WHERE m.course = ?1 AND c.school_year = here.school_year
+               AND m.valid_to IS NOT NULL AND m.valid_to >= ?2 AND m.valid_to < ?3
+               AND n.valid_from <= ?4
+               AND (n.valid_from = date(m.valid_to, '+1 day')
+                    -- zurückgewechselt: Die Pause dort endet mit dem letzten Tag hier
+                    OR EXISTS (SELECT 1 FROM membership_pause x
+                               WHERE x.course = n.course AND x.person = m.person
+                                 AND x.end = m.valid_to))
+             ORDER BY n.valid_from",
+        )?;
+        let rows = st.query_map(
+            params![course.to_string(), d(&start), d(&close.min(end)), d(&end)],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (p, l) = row?;
+            out.entry(pu(&p)?).or_insert(l);
+        }
+        Ok(out)
     }
 
     /// Andere Lerngruppen desselben Schuljahres, aus denen Mitglieder von `course` im Zeitraum
@@ -970,6 +1058,7 @@ impl Store {
                 ungraded,
                 oral,
                 earlier: Vec::new(),
+                moved_to: None,
             });
         }
         let colors = self.book_colors(&nodes, &assessments)?;

@@ -197,15 +197,20 @@ struct PersonProfileView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ISODay.short(n.date)
-                                     + (n.followUp.isEmpty ? "" : " · Wiedervorlage \(ISODay.short(n.followUp))"))
+                                     + (n.followUp.isEmpty ? "" : " · Wiedervorlage \(ISODay.short(n.followUp))")
+                                     + (n.fromCourse.isEmpty ? "" : " · aus \(n.fromCourse)"))
                                     .font(.caption).foregroundStyle(.secondary)
                                 Text(n.text)
                             }
                         }
                         .foregroundStyle(.primary)
+                        // Aus der früheren Lerngruppe (Kurswechsel): nur lesen, bearbeiten dort
+                        .disabled(!n.fromCourse.isEmpty)
                     }
                     .onDelete { idx in
-                        for i in idx { app.perform { try $0.deletePersonNote(noteId: p.notes[i].id) } }
+                        for i in idx where p.notes[i].fromCourse.isEmpty {
+                            app.perform { try $0.deletePersonNote(noteId: p.notes[i].id) }
+                        }
                         load()
                     }
                 } header: {

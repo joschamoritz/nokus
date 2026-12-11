@@ -348,6 +348,32 @@ impl Store {
                 out.push(format!("{what} am {}", de(&d)));
             }
         }
+        {
+            // Mahnungen und Vermerke aus Lerngruppen, aus denen die Person gewechselt ist
+            let mut st = c.prepare(&format!(
+                "SELECT w.kind, w.half, w.done_on, oc.label FROM warning w JOIN course oc ON oc.id = w.course
+                 WHERE w.person = ?2 AND w.course IN ({}) ORDER BY w.done_on",
+                crate::profile::SOURCE_COURSES
+            ))?;
+            let rows = st.query_map(params![cs, p], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (kind, h, on, label) = row?;
+                let what = match kind.as_str() {
+                    "mahnung" => "Mahnung",
+                    "vermerk" => "Zeugnisvermerk",
+                    "rueckmeldung" => "Quartalsrückmeldung",
+                    other => other,
+                };
+                out.push(format!("{what} ({h}. Halbjahr) am {} in {label}", de(&on)));
+            }
+        }
         if let Some((until, reason)) = self.retention_hold(person)? {
             let until = until.to_string();
             out.push(if reason.is_empty() {

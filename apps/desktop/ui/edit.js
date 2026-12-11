@@ -366,7 +366,7 @@ async function membersDialog(c) {
         // Löschen nur ohne Einträge (z. B. falsch eingelesener Name); sonst bleibt „Austritt …“
         el("button", { class: "ghost", title: "Löschen (nur ohne Einträge)", onclick: async () => {
           try {
-            const n = await call("person_entry_count", { person_id: m.person_id });
+            const n = await call("person_entry_count", { course_id: c.id, person_id: m.person_id });
             if (n > 0) { errP.textContent = `${m.first_name} ${m.last_name} hat schon ${n} Einträge – bitte „Austritt …“ nutzen, dann bleiben sie erhalten.`; return; }
             if (!confirm(`${m.first_name} ${m.last_name} aus ${c.label} löschen?`)) return;
             await call("delete_person", { course_id: c.id, person_id: m.person_id });

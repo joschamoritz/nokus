@@ -210,7 +210,7 @@ struct MembersSheet: View {
 
     /// Löschen nur ohne Einträge, sonst Austragen anbieten.
     private func askDelete(_ p: MembershipInfo) {
-        let n = app.perform { try $0.personEntryCount(personId: p.personId) } ?? 0
+        let n = app.perform { try $0.personEntryCount(courseId: course.id, personId: p.personId) } ?? 0
         if n > 0 { blocked = (p, n) } else { deleting = p }
     }
 

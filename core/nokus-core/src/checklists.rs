@@ -301,16 +301,21 @@ impl Store {
         Ok(out)
     }
 
-    /// Häkchen einer Person in einer Lerngruppe (für die Auskunft): (Liste, Tag).
+    /// Häkchen einer Person in einer Lerngruppe (für die Auskunft): (Liste, Tag). Häkchen aus
+    /// Lerngruppen, aus denen sie gewechselt ist, mit „(aus 9a)“.
     pub fn person_checks(
         &self,
         course: Uuid,
         person: Uuid,
     ) -> Result<Vec<(String, Date)>, CoreError> {
-        let mut st = self.conn().prepare(
-            "SELECT l.label, m.done_on FROM check_mark m JOIN checklist l ON l.id = m.checklist
-             WHERE l.course = ?1 AND m.person = ?2 ORDER BY l.position, l.id",
-        )?;
+        let mut st = self.conn().prepare(&format!(
+            "SELECT CASE WHEN l.course = ?1 THEN l.label ELSE l.label || ' (aus ' || c.label || ')' END,
+                    m.done_on
+             FROM check_mark m JOIN checklist l ON l.id = m.checklist JOIN course c ON c.id = l.course
+             WHERE m.person = ?2 AND (l.course = ?1 OR l.course IN ({}))
+             ORDER BY l.course = ?1 DESC, l.position, l.id",
+            crate::profile::SOURCE_COURSES
+        ))?;
         let rows = st.query_map(params![course.to_string(), person.to_string()], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?;

@@ -226,6 +226,12 @@ function notesSection(p, after) {
         el("button", { onclick: create }, "Notiz speichern")),
       el("p", { class: "muted small" }, "Nur, was für Unterricht und Leistung nötig ist. Keine Gesundheitsdaten oder Diagnosen.")),
     p.notes.map((n) => {
+      // Aus der früheren Lerngruppe (Kurswechsel): nur lesen, bearbeiten dort
+      if (n.from_course) {
+        return el("div", { class: "item" },
+          el("p", { class: "muted small" }, `${dateDe(n.date)} · aus ${n.from_course}`),
+          el("p", {}, n.text));
+      }
       const text = el("textarea", { rows: 2, style: "width: 100%" }, n.text);
       const day = el("input", { type: "date", value: n.date });
       const fu = el("input", { type: "date", value: n.follow_up, title: "Wiedervorlage: ab diesem Tag unter „Offen“" });

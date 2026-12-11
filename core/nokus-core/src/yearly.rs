@@ -375,11 +375,16 @@ impl Store {
         };
         let mut rows = Vec::new();
         for r in &b2.rows {
-            let half1 = b1
-                .rows
-                .iter()
-                .find(|x| x.person_id == r.person_id)
-                .and_then(|x| x.set_grade.clone());
+            let here1 = b1.rows.iter().find(|x| x.person_id == r.person_id);
+            // Erst im 2. Halbjahr gekommen (Wechsel zum Halbjahr): Halbjahresnote der alten Gruppe
+            let elsewhere = if here1.is_none() {
+                self.half1_elsewhere(course, r.person_id, today)?
+            } else {
+                None
+            };
+            let half1 = here1
+                .and_then(|x| x.set_grade.clone())
+                .or_else(|| elsewhere.as_ref().map(|(_, g, _)| g.clone()));
             let h2_set = r
                 .set_grade
                 .as_deref()
@@ -387,6 +392,11 @@ impl Store {
             let h2 = h2_set.or(r.evaluation.value);
             let h1 = half1.as_deref().and_then(grades::parse_tendency);
             let mut explanation = Vec::new();
+            if let Some((label, g, _)) = &elsewhere {
+                explanation.push(format!(
+                    "Halbjahreszeugnis {g} aus {label} (Wechsel zum Halbjahr)"
+                ));
+            }
             let proposal = if whole_year {
                 match whole
                     .remove(&r.person_id)

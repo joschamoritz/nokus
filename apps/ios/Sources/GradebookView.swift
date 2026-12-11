@@ -636,7 +636,7 @@ struct GradebookView: View {
                                         .foregroundStyle(r.ungraded ? Theme.text3 : Color.primary)
                                     // Im Halbjahr ausgetreten: bleibt bis Notenschluss, erkennbar markiert
                                     if let left = r.left {
-                                        Text("bis \(ISODay.short(left))")
+                                        Text("bis \(ISODay.short(left))" + (r.movedTo.map { " → \($0)" } ?? ""))
                                             .font(.caption)
                                             .foregroundStyle(Theme.text3)
                                             .lineLimit(1)

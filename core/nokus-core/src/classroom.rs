@@ -165,14 +165,64 @@ impl Store {
     ) -> Result<(), CoreError> {
         let mine = self.pauses(course)?.remove(&person).unwrap_or_default();
         if let Some(l) = last_day {
+            let from: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT valid_from FROM membership WHERE course = ?1 AND person = ?2",
+                    params![course.to_string(), person.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(f) = from.as_deref().map(pd).transpose()? {
+                if l < f {
+                    return Err(CoreError::Data(format!(
+                        "Der letzte Tag liegt vor „Mitglied ab“ ({}). Ist die Person nie gekommen, lösche sie aus der Lerngruppe.",
+                        d(&f)
+                    )));
+                }
+            }
             if mine.iter().any(|(s, e)| *s <= l && l <= *e) {
                 return Err(CoreError::Data(
                     "Der letzte Tag liegt in einer Pause. Wähle den Tag vor der Pause oder hebe die Pause auf.".into(),
                 ));
             }
         }
+        // „Austritt zurücknehmen“ nach einem Wechsel = Wechsel rückgängig (B16): Die Mitgliedschaft
+        // in der Ziel-Lerngruppe entfällt, sonst wäre die Person in beiden aktiv. Nur solange es
+        // dort noch keine Einträge gibt.
+        let target = if last_day.is_none() {
+            self.transfer_target(course, person)?
+        } else {
+            None
+        };
+        if let Some((t, label)) = &target {
+            let n = self.person_entry_count_in(*t, person)?;
+            if n > 0 {
+                return Err(CoreError::Data(format!(
+                    "Die Person ist nach {label} gewechselt und hat dort schon {n} Einträge. Wechsle sie von {label} aus zurück („In andere Lerngruppe wechseln …“)."
+                )));
+            }
+        }
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
+        if let Some((t, _)) = &target {
+            let (tc, p) = (t.to_string(), person.to_string());
+            let mid: String = tx.query_row(
+                "SELECT id FROM membership WHERE course = ?1 AND person = ?2",
+                params![tc, p],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                "DELETE FROM membership_pause WHERE course = ?1 AND person = ?2",
+                params![tc, p],
+            )?;
+            tx.execute("DELETE FROM membership WHERE id = ?1", [&mid])?;
+            tx.execute(
+                "DELETE FROM seat WHERE course = ?1 AND person = ?2",
+                params![tc, p],
+            )?;
+            record::<()>(&tx, &device, "membership", &pu(&mid)?, None)?;
+        }
         // Pausen nach dem neuen letzten Tag entfallen (danach ist sie ohnehin nicht mehr da)
         if let Some(l) = last_day {
             for (s, _) in mine.iter().filter(|(s, _)| *s > l) {
@@ -209,6 +259,31 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Lerngruppe, in die die Person aus `course` gewechselt ist und in der sie noch ist: dort
+    /// begann sie am Tag nach ihrem letzten Tag hier (Grund `transfer`). (Lerngruppe, Name.)
+    fn transfer_target(
+        &self,
+        course: Uuid,
+        person: Uuid,
+    ) -> Result<Option<(Uuid, String)>, CoreError> {
+        let r: Option<(String, String)> = self
+            .conn()
+            .query_row(
+                "SELECT t.course, c.label FROM membership m
+                 JOIN membership t ON t.person = m.person AND t.course <> m.course
+                 JOIN course c ON c.id = t.course JOIN course here ON here.id = m.course
+                 WHERE m.course = ?1 AND m.person = ?2 AND m.valid_to IS NOT NULL
+                   AND t.reason = 'transfer' AND t.valid_to IS NULL
+                   AND t.valid_from = date(m.valid_to, '+1 day')
+                   AND c.school_year = here.school_year
+                 LIMIT 1",
+                params![course.to_string(), person.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        r.map(|(c, l)| Ok((pu(&c)?, l))).transpose()
     }
 
     /// Pausen einer Lerngruppe (Gehen und Wiederkommen), je Person nach Beginn.
@@ -261,6 +336,13 @@ impl Store {
             return Err(CoreError::Data(
                 "Der Wiedereintritt muss nach dem Austritt liegen. Zum Zurücknehmen des Austritts „Austritt zurücknehmen“ wählen.".into(),
             ));
+        }
+        // Nach einem Wechsel noch in der neuen Lerngruppe: hier wieder eintragen hieße, in beiden
+        // aktiv zu sein (B16). Zurück geht es über einen Wechsel von dort.
+        if let Some((_, label)) = self.transfer_target(course, person)? {
+            return Err(CoreError::Data(format!(
+                "Die Person ist gerade in {label}. Wechsle sie von dort zurück („In andere Lerngruppe wechseln …“)."
+            )));
         }
         let device = self.device_id()?;
         let tx = self.conn_mut().transaction()?;
@@ -521,13 +603,53 @@ impl Store {
         Ok(n)
     }
 
+    /// Einträge einer Person, die zu einer Lerngruppe gehören (über Spalte `course`, die Stunde,
+    /// die Leistung oder die Häkchen-Liste). Einträge aus anderen Lerngruppen oder dem Vorjahr
+    /// zählen nicht (B17): Eine fortgeführte Person lässt sich in der neuen Gruppe löschen.
+    pub fn person_entry_count_in(&self, course: Uuid, person: Uuid) -> Result<i64, CoreError> {
+        let tables: Vec<(String, String)> = {
+            let mut st = self.conn().prepare(
+                "SELECT m.name, group_concat(c2.name, ',') FROM sqlite_master m
+                 JOIN pragma_table_info(m.name) c ON c.name = 'person'
+                 JOIN pragma_table_info(m.name) c2
+                 WHERE m.type = 'table'
+                   AND m.name NOT IN ('person', 'membership', 'membership_pause', 'seat', 'tombstone')
+                 GROUP BY m.name",
+            )?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut n = 0;
+        for (t, cols) in tables {
+            let has = |c: &str| cols.split(',').any(|x| x == c);
+            let filter = if has("course") {
+                "x.course = ?2"
+            } else if has("lesson") {
+                "x.lesson IN (SELECT id FROM lesson WHERE course = ?2)"
+            } else if has("assessment") {
+                "x.assessment IN (SELECT a.id FROM assessment a JOIN grade_node g ON g.id = a.node WHERE g.course = ?2)"
+            } else if has("checklist") {
+                "x.checklist IN (SELECT id FROM checklist WHERE course = ?2)"
+            } else {
+                // ohne Bezug zu einer Lerngruppe (z. B. zurückgestellte Löschung): gehört zur Person
+                continue;
+            };
+            n += self.conn().query_row(
+                &format!("SELECT count(*) FROM \"{t}\" x WHERE x.person = ?1 AND {filter}"),
+                params![person.to_string(), course.to_string()],
+                |r| r.get::<_, i64>(0),
+            )?;
+        }
+        Ok(n)
+    }
+
     /// Person aus einer Lerngruppe löschen, z. B. ein falsch erkannter Name nach dem Einlesen.
     /// Nur ohne Einträge; sonst austragen (`end_membership`). Ist die Person in keiner anderen
     /// Lerngruppe, wird sie ganz gelöscht. Der Abgleich überträgt das über Löschmarken.
     pub fn delete_person(&mut self, course: Uuid, person: Uuid) -> Result<(), CoreError> {
-        if self.person_entry_count(person)? > 0 {
+        if self.person_entry_count_in(course, person)? > 0 {
             return Err(CoreError::Data(
-                "Zu dieser Person gibt es schon Einträge. Trage sie stattdessen aus, dann bleiben die Einträge erhalten.".into(),
+                "Zu dieser Person gibt es in dieser Lerngruppe schon Einträge. Trage sie stattdessen aus, dann bleiben die Einträge erhalten.".into(),
             ));
         }
         let device = self.device_id()?;
@@ -620,6 +742,130 @@ mod tests {
     use crate::setup::ImportPerson;
     use time::macros::{date, time};
     use time::Weekday;
+
+    /// Folgen eines Kurswechsels (B12–B17, Entscheidung 11.12.2026)
+    #[test]
+    fn folgen_eines_wechsels() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[11; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let a = s.create_course(y.id, "9a Deutsch", "", "", "").unwrap();
+        let b = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        let g = s.create_course(y.id, "9a Geschichte", "", "", "").unwrap();
+        let p = |l: &str| ImportPerson {
+            last_name: l.into(),
+            first_name: "X".into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        };
+        s.add_people(a.id, &[p("Anna"), p("Ben")], date!(2026 - 09 - 01))
+            .unwrap();
+        let ben = s.members(a.id, date!(2026 - 09 - 01)).unwrap()[1].person_id;
+        let anna = s.members(a.id, date!(2026 - 09 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 01 - 20);
+        // Ben auch in Geschichte, dort ausgetreten: kein Wechsel, zählt nirgends als „vorher“
+        s.conn()
+            .execute(
+                "INSERT INTO membership(id, person, course, valid_from, valid_to, reason)
+                 VALUES (?1, ?2, ?3, '2026-09-01', '2026-10-01', 'import')",
+                params![
+                    Uuid::now_v7().to_string(),
+                    ben.to_string(),
+                    g.id.to_string()
+                ],
+            )
+            .unwrap();
+        s.save_person_note(None, g.id, ben, date!(2026 - 09 - 20), "Geschichte-Notiz")
+            .unwrap();
+
+        // In 9a: Note und Notiz
+        s.gradebook(a.id, 1, 0, today).unwrap();
+        s.set_grade(a.id, 1, ben, Some("4")).unwrap();
+        s.save_person_note(None, a.id, ben, date!(2026 - 10 - 05), "Elterngespräch")
+            .unwrap();
+        s.transfer_members(a.id, b.id, &[ben], date!(2026 - 11 - 02))
+            .unwrap();
+
+        // B13: 9a verlangt für Ben nichts mehr, Anna schon
+        assert_eq!(
+            s.moved_away(a.id, 1).unwrap().get(&ben).map(String::as_str),
+            Some("9b Deutsch")
+        );
+        let check = s.closing_check(a.id, 1, today).unwrap();
+        assert!(check.items.iter().all(|i| i.person != Some(ben)));
+        assert!(check.items.iter().any(|i| i.person == Some(anna)));
+        let row = s.gradebook(a.id, 1, 0, today).unwrap();
+        assert!(!row
+            .rows
+            .iter()
+            .find(|r| r.person_id == ben)
+            .unwrap()
+            .graded());
+
+        // B12: Fehlen in 9a nach dem Wechsel zählt nicht
+        let lesson = Uuid::now_v7();
+        s.conn()
+            .execute(
+                "INSERT INTO lesson(id, course, date, start, end, periods, status)
+                 VALUES (?1, ?2, '2026-11-10', '08:00', '09:30', '[1,2]', 'planned')",
+                params![lesson.to_string(), a.id.to_string()],
+            )
+            .unwrap();
+        s.conn()
+            .execute(
+                "INSERT INTO attendance(lesson, person, state) VALUES (?1, ?2, 'absent')",
+                params![lesson.to_string(), ben.to_string()],
+            )
+            .unwrap();
+        let t = s
+            .absence_totals(a.id, date!(2026 - 08 - 01), date!(2027 - 01 - 31))
+            .unwrap();
+        assert!(t.get(&ben).is_none_or(|x| x.total == 0));
+
+        // B15: 9b zeigt die Notiz aus 9a, nicht die aus Geschichte; bearbeiten nur in 9a
+        let notes = s.person_notes(b.id, ben).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].from.as_deref(), Some("9a Deutsch"));
+        assert!(s
+            .save_person_note(Some(notes[0].id), b.id, ben, date!(2026 - 10 - 05), "neu")
+            .is_err());
+
+        // B17: in 9b ohne Einträge, also löschbar, obwohl es in 9a Einträge gibt
+        assert_eq!(s.person_entry_count_in(b.id, ben).unwrap(), 0);
+        assert!(s.person_entry_count_in(a.id, ben).unwrap() > 0);
+        // letzter Tag vor „Mitglied ab“ geht nicht
+        assert!(s
+            .end_membership(b.id, ben, Some(date!(2026 - 10 - 01)))
+            .is_err());
+
+        // B16: „Wieder eintragen“ in 9a geht nicht, solange Ben in 9b ist …
+        assert!(s
+            .rejoin_membership(a.id, ben, date!(2026 - 12 - 01))
+            .is_err());
+        // … „Austritt zurücknehmen“ in 9a macht den Wechsel rückgängig
+        s.end_membership(a.id, ben, None).unwrap();
+        assert!(!s
+            .members(b.id, date!(2026 - 11 - 10))
+            .unwrap()
+            .iter()
+            .any(|m| m.person_id == ben));
+        assert!(s.moved_away(a.id, 1).unwrap().is_empty());
+
+        // B14: Wechsel zum Halbjahr – Jahresnote mit der Halbjahresnote aus 9a
+        s.transfer_members(a.id, b.id, &[ben], date!(2027 - 02 - 01))
+            .unwrap();
+        let yo = s.year_overview(b.id, date!(2027 - 06 - 01)).unwrap();
+        let r = yo.rows.iter().find(|r| r.person == ben).unwrap();
+        assert_eq!(r.half1.as_deref(), Some("4"));
+    }
 
     #[test]
     fn gehen_und_wiederkommen() {

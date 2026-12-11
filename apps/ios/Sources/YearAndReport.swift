@@ -179,7 +179,9 @@ enum PersonReportPDF {
         if !r.notes.isEmpty {
             add("")
             add("Gesprächsnotizen:", bold: true)
-            for n in r.notes { add("  \(ISODay.short(n.date))  \(n.text)") }
+            for n in r.notes {
+                add("  \(ISODay.short(n.date))\(n.fromCourse.isEmpty ? "" : " (aus \(n.fromCourse))")  \(n.text)")
+            }
         }
         if !r.checks.isEmpty {
             add("")

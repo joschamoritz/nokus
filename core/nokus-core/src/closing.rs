@@ -352,8 +352,8 @@ impl Store {
         };
         let quarters = oberstufe && self.periods_for(course)?.range(half, 1).is_some();
         for r in &book.rows {
-            // In diesem Halbjahr nicht benotet: nichts zu prüfen
-            if r.ungraded {
+            // In diesem Halbjahr nicht benotet oder gewechselt: nichts zu prüfen
+            if !r.graded() {
                 continue;
             }
             if oberstufe {
@@ -483,10 +483,10 @@ impl Store {
         let ungraded: HashSet<Uuid> = book
             .rows
             .iter()
-            .filter(|r| r.ungraded)
+            .filter(|r| !r.graded())
             .map(|r| r.person_id)
             .collect();
-        for r in book.rows.iter().filter(|r| !r.ungraded) {
+        for r in book.rows.iter().filter(|r| r.graded()) {
             if let Some(t) = totals.get(&r.person_id) {
                 if t.open > 0 {
                     let n = t.open;

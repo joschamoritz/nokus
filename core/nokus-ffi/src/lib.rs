@@ -1478,6 +1478,9 @@ pub struct GradeRowInfo {
     /// In diesem Halbjahr nicht benotet (Gast, Austausch)
     #[serde(default)]
     pub ungraded: bool,
+    /// Vor dem Notenschluss in diese Lerngruppe gewechselt: hier keine Note nötig
+    #[serde(default)]
+    pub moved_to: Option<String>,
     /// mündlich: ohne Klausuren
     #[serde(default)]
     pub oral: bool,
@@ -1694,6 +1697,7 @@ impl NokusStore {
                     left: r.left.map(|d| d.to_string()),
                     joined: r.joined.map(|d| d.to_string()),
                     ungraded: r.ungraded,
+                    moved_to: r.moved_to.clone(),
                     oral: r.oral,
                     pauses: ranges(r.pauses),
                     earlier: r
@@ -2151,9 +2155,15 @@ impl NokusStore {
             .end_membership(id(&course_id)?, id(&person_id)?, d)?)
     }
 
-    /// Einträge zu einer Person (0 = sie kann gelöscht werden).
-    pub fn person_entry_count(&self, person_id: String) -> Result<i64, NokusError> {
-        Ok(self.lock()?.person_entry_count(id(&person_id)?)?)
+    /// Einträge zu einer Person in dieser Lerngruppe (0 = sie kann dort gelöscht werden).
+    pub fn person_entry_count(
+        &self,
+        course_id: String,
+        person_id: String,
+    ) -> Result<i64, NokusError> {
+        Ok(self
+            .lock()?
+            .person_entry_count_in(id(&course_id)?, id(&person_id)?)?)
     }
 
     /// Person ohne Einträge aus der Lerngruppe löschen (sonst Fehler → austragen).
@@ -3057,6 +3067,9 @@ pub struct PersonNoteInfo {
     pub text: String,
     /// Wiedervorlage (leer = keine)
     pub follow_up: String,
+    /// Aus einer früheren Lerngruppe (leer = aus dieser); dort zu bearbeiten
+    #[serde(default)]
+    pub from_course: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -3144,6 +3157,7 @@ fn note_info(n: nokus_core::profile::PersonNote) -> PersonNoteInfo {
         date: n.date.to_string(),
         text: n.text,
         follow_up: n.follow_up.map(|x| x.to_string()).unwrap_or_default(),
+        from_course: n.from.unwrap_or_default(),
     }
 }
 

@@ -850,7 +850,7 @@ async function renderBook() {
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
       prop, r.set_grade ?? ""]);
     const tr = el("tr", { class: r.ungraded ? "ungraded" : "" },
-      el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}`) : null,
+      el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: r.moved_to ? `nach ${r.moved_to} gewechselt – die Note gibt die neue Lerngruppe` : "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}${r.moved_to ? ` → ${r.moved_to}` : ""}`) : null,
         r.joined ? el("span", { class: "muted small", title: "im Halbjahr dazugekommen" }, ` ab ${dateDe(r.joined)}`) : null,
         (r.pauses ?? []).length ? el("span", { class: "muted small", title: r.pauses.map((p) => `Pause ${dateDe(p.start)} – ${dateDe(p.end)}`).join(", ") }, " · Pause") : null,
         // Kurswechsel: Noten aus der alten Lerngruppe zum Nachsehen (verrechnet wird nichts)

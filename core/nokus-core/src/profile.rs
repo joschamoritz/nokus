@@ -37,7 +37,21 @@ pub struct PersonNote {
     pub text: String,
     /// Wiedervorlage: ab diesem Tag unter „Offen“
     pub follow_up: Option<Date>,
+    /// Aus einer früheren Lerngruppe (Kurswechsel): deren Name; dort zu bearbeiten
+    pub from: Option<String>,
 }
+
+/// Unterabfrage: Lerngruppen desselben Schuljahres, aus denen die Person `?2` in die Lerngruppe
+/// `?1` gewechselt ist – dort endete sie am Tag vor dem Beginn hier (oder vor dem Ende einer
+/// Pause hier, bei Rückkehr). Ein beendeter Parallelkurs zählt nicht. Entscheidung 11.12.2026.
+pub(crate) const SOURCE_COURSES: &str = "SELECT o.course FROM membership o
+    JOIN course oc ON oc.id = o.course JOIN course here ON here.id = ?1
+    JOIN membership h ON h.course = ?1 AND h.person = ?2
+    WHERE o.person = ?2 AND o.course <> ?1 AND oc.school_year = here.school_year
+      AND o.valid_to IS NOT NULL
+      AND (date(o.valid_to, '+1 day') = h.valid_from
+           OR EXISTS (SELECT 1 FROM membership_pause x
+                      WHERE x.course = ?1 AND x.person = ?2 AND x.end = o.valid_to))";
 
 /// Eine Leistung als Notenwert für die Verlaufsgrafik im Profil.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -230,26 +244,31 @@ impl Store {
         })
     }
 
-    /// Gesprächsnotizen einer Person in einer Lerngruppe, neueste zuerst.
+    /// Gesprächsnotizen einer Person in einer Lerngruppe, neueste zuerst. Dazu, nur zum Lesen, die
+    /// Notizen aus Lerngruppen desselben Schuljahres, aus denen sie gewechselt ist (mit `from`).
     pub fn person_notes(&self, course: Uuid, person: Uuid) -> Result<Vec<PersonNote>, CoreError> {
-        let mut st = self.conn().prepare(
-            "SELECT id, date, text, follow_up FROM person_note WHERE course = ?1 AND person = ?2
-             ORDER BY date DESC, id DESC",
-        )?;
+        let mut st = self.conn().prepare(&format!(
+            "SELECT n.id, n.date, n.text, n.follow_up, CASE WHEN n.course = ?1 THEN '' ELSE c.label END
+             FROM person_note n JOIN course c ON c.id = n.course
+             WHERE n.person = ?2 AND (n.course = ?1 OR n.course IN ({SOURCE_COURSES}))
+             ORDER BY n.date DESC, n.id DESC"
+        ))?;
         let rows = st.query_map(params![course.to_string(), person.to_string()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, date, text, follow_up) = row?;
+            let (id, date, text, follow_up, from) = row?;
             Ok(PersonNote {
                 id: pu(&id)?,
                 date: pd(&date)?,
                 text,
+                from: (!from.is_empty()).then_some(from),
                 follow_up: if follow_up.is_empty() {
                     None
                 } else {

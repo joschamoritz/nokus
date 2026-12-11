@@ -71,6 +71,15 @@ fn count(missed: &str, periods: &str) -> u32 {
     }
 }
 
+/// SQL-Zusatz für Fehlen (`a` = attendance, `l` = lesson): nur Stunden, in denen die Person
+/// Mitglied war und nicht pausierte. Fehlen nach einem Wechsel oder in einer Pause zählt hier nicht
+/// (B12, zweite Runde) – es ist in der Stunde ja auch nicht mehr zu sehen.
+pub(crate) const IN_MEMBERSHIP: &str = "AND EXISTS (SELECT 1 FROM membership mm
+    WHERE mm.course = l.course AND mm.person = a.person AND l.date >= mm.valid_from
+      AND (mm.valid_to IS NULL OR l.date <= mm.valid_to))
+  AND NOT EXISTS (SELECT 1 FROM membership_pause pp
+    WHERE pp.course = l.course AND pp.person = a.person AND l.date >= pp.start AND l.date <= pp.end)";
+
 impl Store {
     /// Entschuldigt-Status eines Fehlens setzen.
     pub fn set_excused(
@@ -110,12 +119,12 @@ impl Store {
         start: Date,
         end: Date,
     ) -> Result<Vec<AbsenceEntry>, CoreError> {
-        let mut st = self.conn().prepare(
+        let mut st = self.conn().prepare(&format!(
             "SELECT l.id, l.date, l.start, a.periods_missed, l.periods, a.excused
              FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND a.person = ?2 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?3 AND l.date <= ?4
-             ORDER BY l.date, l.start",
-        )?;
+             WHERE l.course = ?1 AND a.person = ?2 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?3 AND l.date <= ?4 {IN_MEMBERSHIP}
+             ORDER BY l.date, l.start"
+        ))?;
         let rows = st.query_map(
             params![course.to_string(), person.to_string(), d(&start), d(&end)],
             |r| {
@@ -149,11 +158,11 @@ impl Store {
         start: Date,
         end: Date,
     ) -> Result<HashMap<Uuid, AbsenceTotals>, CoreError> {
-        let mut st = self.conn().prepare(
+        let mut st = self.conn().prepare(&format!(
             "SELECT a.person, a.periods_missed, l.periods, a.excused
              FROM attendance a JOIN lesson l ON l.id = a.lesson
-             WHERE l.course = ?1 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?2 AND l.date <= ?3",
-        )?;
+             WHERE l.course = ?1 AND a.state = 'absent' AND l.status NOT IN ('cancelled', 'moved') AND l.date >= ?2 AND l.date <= ?3 {IN_MEMBERSHIP}"
+        ))?;
         let rows = st.query_map(params![course.to_string(), d(&start), d(&end)], |r| {
             Ok((
                 r.get::<_, String>(0)?,
