@@ -1,0 +1,54 @@
+name: App-Symbol
+
+# Prüft das Liquid-Glass-Symbol (apps/ios/Icon/AppIcon.icon) ohne Mac: übersetzt es mit actool
+# und rendert Vorschaubilder mit ictool aus Icon Composer (liegt Xcode bei). Nur auf Knopfdruck,
+# kurzer Lauf ohne Rust-Kern.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icon:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Symbol übersetzen (actool)
+        run: |
+          mkdir -p out/compiled
+          xcrun actool apps/ios/Icon/AppIcon.icon \
+            --compile out/compiled \
+            --platform iphoneos \
+            --minimum-deployment-target 26.0 \
+            --target-device iphone --target-device ipad \
+            --app-icon AppIcon \
+            --output-partial-info-plist out/partial.plist \
+            --output-format human-readable-text --errors --warnings --notices
+          ls -la out/compiled
+          cat out/partial.plist
+
+      - name: Vorschaubilder rendern (ictool)
+        run: |
+          XCODE=$(xcode-select -p)
+          ICTOOL=$(find "$XCODE/.." /Applications -name ictool -type f 2>/dev/null | head -1)
+          echo "ictool: $ICTOOL"
+          if [ -z "$ICTOOL" ]; then echo "ictool nicht gefunden"; exit 0; fi
+          "$ICTOOL" --help || true
+          mkdir -p out/preview
+          for R in Default Dark TintedLight TintedDark ClearLight ClearDark; do
+            "$ICTOOL" apps/ios/Icon/AppIcon.icon --export-image \
+              --output-file "out/preview/AppIcon-$R.png" \
+              --platform iOS --rendition "$R" \
+              --width 512 --height 512 --scale 2 \
+              || echo "Rendition $R fehlgeschlagen"
+          done
+          ls -la out/preview
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-symbol
+          path: out/
+          if-no-files-found: warn

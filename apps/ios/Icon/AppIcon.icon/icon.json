@@ -1,0 +1,44 @@
+{
+  "fill" : {
+    "solid" : "srgb:0.23137,0.30980,0.69020,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "Punkte.svg",
+          "name" : "Punkte"
+        }
+      ],
+      "name" : "Punkte",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.4
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Linie.svg",
+          "name" : "Linie"
+        }
+      ],
+      "name" : "Linie",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
