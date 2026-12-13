@@ -369,6 +369,41 @@ async function holdDialog(personId, name) {
       el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
 }
 
+/// Status einer Löschfrist als Pill: fällig neg, bald fällig late, sonst neutral „noch N Monate“.
+function retentionPill(g) {
+  if (g.due) return pill("fällig", "neg");
+  if (g.soon) return pill("bald fällig", "late");
+  const months = Math.max(1, Math.round(-daysSince(g.deadline) / 30.44));
+  return pill(`noch ${months} ${months === 1 ? "Monat" : "Monate"}`);
+}
+
+/// Eine Fristgruppe (13.12.2026): Kopf mit Pill, dünne Zeitleiste Schuljahresende → Löschfrist mit
+/// dem verstrichenen Teil bis heute, Daten darunter (die Frist steht nur dort), Personen und Lerngruppen.
+function retentionGroupView(g) {
+  const start = g.school_year_end;
+  let line = null;
+  if (start && g.deadline > start) {
+    const span = Date.parse(g.deadline) - Date.parse(start);
+    const gone = Math.min(span, Math.max(0, Date.parse(isoToday()) - Date.parse(start)));
+    line = el("div", { class: "ov-retline" },
+      segBar([{ value: gone, color: g.due ? "var(--neg)" : g.soon ? "var(--late)" : "var(--accent)", label: "verstrichen" },
+        { value: span - gone, color: "transparent", label: "bis zur Löschfrist" }], true),
+      el("div", { class: "ov-cap" },
+        el("span", {}, "Schuljahresende ", el("span", { class: "mono" }, dateDe(start))),
+        el("span", {}, "löschen bis ", el("span", { class: "mono" }, dateDe(g.deadline)))));
+  } else {
+    line = el("div", { class: "ov-cap" }, el("span", {}), el("span", {}, "löschen bis ", el("span", { class: "mono" }, dateDe(g.deadline))));
+  }
+  return el("div", { class: "ov-dl" },
+    el("div", { class: "ov-head" },
+      el("strong", {}, g.school_year ? `Schuljahr ${g.school_year}` : "Ohne Lerngruppe"),
+      retentionPill(g)),
+    line,
+    el("div", { class: "ov-chips" },
+      el("span", { class: "mono small" }, `${g.persons} ${g.persons === 1 ? "Person" : "Personen"}`),
+      ...g.courses.map((c) => el("span", { class: "ov-chip" }, c))));
+}
+
 async function renderRetention() {
   const [groups, log, pseudonyms, holds] = await Promise.all([call("retention_overview", { today: isoToday() }), call("deletion_log"), call("pseudonyms_on", {}), call("retention_holds", { today: isoToday() })]);
   // Regel nach dem Land des aktuellen Schuljahres (jede Frist rechnet der Kern nach ihrem eigenen Schuljahr)
@@ -391,11 +426,7 @@ async function renderRetention() {
       : "Du kannst früher löschen, als das Land verlangt, aber nicht später: Es gilt die frühere der beiden Fristen."));
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
     section("Fristen",
-      groups.length ? groups.map((g) => el("div", { class: "row person" },
-        el("span", {}, el("strong", {}, g.school_year ? `Schuljahr ${g.school_year}` : "Ohne Lerngruppe"),
-          el("span", { class: "muted small" }, ` · ${g.persons} Personen · löschen spätestens am ${dateDe(g.deadline)}`),
-          g.courses.length ? el("div", { class: "muted small" }, g.courses.join(", ")) : null),
-        el("span", { class: `badge${g.due ? " over" : g.soon ? " soonb" : ""}` }, g.due ? "fällig" : g.soon ? "bald fällig" : `Frist ${dateDe(g.deadline)}`)))
+      groups.length ? groups.map(retentionGroupView)
         : el("p", { class: "muted" }, "Keine Personen gespeichert."),
       el("p", { class: "muted small" }, rule.text)),
     holds.length ? section("Zurückgestellt",
@@ -573,6 +604,28 @@ async function noten42ImportDialog(c) {
     el("p", { class: "muted small" }, "Übernommen werden nur Name, Vorname und die Kennung aus Noten42 (zur Zuordnung beim späteren Füllen). Die Datei selbst bleibt unverändert."));
 }
 
+/// Vorschau des Noten42-Exports als Tabelle (13.12.2026): Name + Spalten in der Reihenfolge des
+/// ersten Auftretens, Werte in Mono rechtsbündig, leer „–“ in text-3; ohne jeden Wert: Name in
+/// text-3 und „nichts“. Breite Tabellen scrollen waagerecht.
+function noten42Table(rows) {
+  const keys = [];
+  for (const r of rows) for (const c of r.cells ?? []) if (!keys.includes(c.key)) keys.push(c.key);
+  const body = rows.map((r) => {
+    const vals = new Map((r.cells ?? []).map((c) => [c.key, c.value]));
+    const empty = !(r.cells ?? []).some((c) => c.value !== "");
+    const name = el("td", { class: empty ? "ov-dim" : "" }, `${r.last_name}, ${r.first_name}`);
+    if (empty) return el("tr", {}, name, el("td", { class: "ov-dim small", colspan: String(Math.max(1, keys.length)) }, "nichts"));
+    return el("tr", {}, name, ...keys.map((k) => {
+      const v = vals.get(k);
+      return v ? el("td", { class: "mono ov-num" }, minus(v)) : el("td", { class: "mono ov-num ov-dim" }, "–");
+    }));
+  });
+  return el("div", { class: "ov-hscroll" },
+    el("table", { class: "plain ov-n42" },
+      el("thead", {}, el("tr", {}, el("th", { class: "left" }, "Name"), ...keys.map((k) => el("th", { class: "ov-num" }, k)))),
+      el("tbody", {}, body)));
+}
+
 /// Noten42-Datei mit SoMi-Teilnoten und Fehlstunden füllen – gefüllte Kopie speichern (Probe).
 async function noten42FillDialog() {
   const f = await guarded(pickNoten42);
@@ -589,15 +642,14 @@ async function noten42FillDialog() {
       result = await call("noten42_export", { course_id: state.course.id, half: state.half, data: f.data, file_course: sel.value });
       box.replaceChildren(
         result.notes.length ? el("ul", { class: "small" }, result.notes.map((n) => el("li", {}, n))) : null,
-        el("div", { class: "scroll" }, el("table", { class: "plain" }, el("tbody", {}, result.rows.filter((r) => r.internal_id !== null).map((r) =>
-          el("tr", {}, el("td", {}, `${r.last_name}, ${r.first_name}`), el("td", { class: "mono small" }, r.fields.length ? r.fields.join(" · ") : "nichts"))))))
+        noten42Table(result.rows.filter((r) => r.internal_id !== null))
         , result.without_id.length || result.not_in_file.length
           ? el("p", { class: "small" }, `Nicht zugeordnet: ${[...result.without_id, result.not_in_file.length ? result.not_in_file.length + " Personen fehlen in der Datei" : ""].filter(Boolean).join(", ")}`) : null);
     } catch (e) { errP.textContent = String(e); }
   };
   sel.addEventListener("change", preview);
   openDialog(el("h3", {}, "Noten42-Datei füllen"),
-    el("p", { class: "note" }, "Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, K1, K2, KG, Fehl1 und Fehl. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein."),
+    el("p", { class: "note" }, "Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein."),
     el("label", {}, "Kurs in der Datei", sel),
     box, errP,
     el("div", { class: "row" },
@@ -767,14 +819,19 @@ async function checksDialog() {
   const b = await guarded(() => call("check_board", { course_id: c.id, today: isoToday() }));
   if (!b) return;
   const errP = el("p", { class: "error" });
-  const counts = b.lists.map((l) => el("span", { class: "muted small" }, `${l.done}/${l.total}`));
+  // je Liste Fortschritt „12 von 24 abgehakt“ und die Frist als Pill; beide laufen beim Abhaken mit
+  const counts = b.lists.map((l) => el("div", { class: "ov-checkprog" }, progress(l.done, l.total, "abgehakt")));
+  const duePills = b.lists.map((l) => el("div", { class: "ov-checkdue" }, checklistDuePill(l)));
   const head = el("tr", {},
     el("th", {}), el("th", {}, "Name"),
     b.lists.map((l, i) => el("th", { class: "checkcol" },
       el("button", { class: "linkrow", title: "Titel, Frist, Löschen", onclick: () => checklistEditDialog(l) }, l.label),
-      el("div", {}, counts[i], l.due ? el("span", { class: `muted small${l.due <= isoToday() && l.done < l.total ? " neg" : ""}` }, ` · bis ${dateDe(l.due)}`) : null),
+      counts[i], duePills[i],
       l.done < l.total ? el("button", { class: "ghost small", onclick: () => guarded(() => call("check_all", { checklist_id: l.id, today: isoToday() }), () => { refreshOpenCount(); checksDialog(); }) }, "alle") : null)));
-  const rows = b.rows.map((r, ri) => el("tr", {},
+  // Wer noch Häkchen fehlen hat, steht oben (Reihenfolge sonst wie geliefert); beim Abhaken springt nichts
+  const sortedRows = b.rows.map((r, i) => ({ r, i, open: r.marks.some((m) => !m) }))
+    .sort((x, y) => (y.open - x.open) || (x.i - y.i)).map((x) => x.r);
+  const rows = sortedRows.map((r, ri) => el("tr", {},
     el("td", { class: "nr" }, String(ri + 1)),
     el("td", {}, `${r.last_name}, ${r.first_name}`),
     r.marks.map((m, i) => {
@@ -785,7 +842,8 @@ async function checksDialog() {
         try {
           await call("set_check", { checklist_id: b.lists[i].id, person_id: r.person_id, on: box.checked, today: isoToday() });
           b.lists[i].done += box.checked ? 1 : -1;
-          counts[i].textContent = `${b.lists[i].done}/${b.lists[i].total}`;
+          counts[i].replaceChildren(progress(b.lists[i].done, b.lists[i].total, "abgehakt"));
+          duePills[i].replaceChildren(checklistDuePill(b.lists[i]) ?? "");
           box.title = box.checked ? `abgehakt am ${dateDe(isoToday())}` : "";
           refreshOpenCount();
         } catch (e) { box.checked = !box.checked; errP.textContent = String(e); }
@@ -808,6 +866,18 @@ async function checksDialog() {
     el("div", { class: "row end" }, el("button", { class: "primary", onclick: () => d.close() }, "Fertig"))));
   $("#dlg").classList.add("profile");
   $("#dlg").addEventListener("close", () => $("#dlg").classList.remove("profile"), { once: true });
+}
+
+/// Frist einer Häkchen-Liste als Pill: überfällig neg, in ≤ 3 Tagen late, sonst neutral „bis TT.MM.“.
+/// Ohne Frist nichts; ist alles abgehakt, nur noch neutral.
+function checklistDuePill(l) {
+  if (!l.due) return null;
+  const until = `bis ${dateDe(l.due).slice(0, 6)}`;
+  if (l.done >= l.total) return pill(until);
+  const late = daysSince(l.due);
+  if (late > 0) return pill(`seit ${daysText(late)} überfällig`, "neg");
+  if (late === 0) return pill("heute fällig", "late");
+  return pill(until, late >= -3 ? "late" : "neutral");
 }
 
 function checklistEditDialog(l) {

@@ -93,6 +93,14 @@ struct GradeChart: View {
     let total: ProfileAreaInfo?
     /// Oberstufe in der Notenansicht: Punkte als Note zeigen
     let shown: (String) -> String
+    /// Punkte-Lerngruppe: y-Achse in Punkten 0–15. Ohne Angabe aus `shown` abgeleitet
+    /// (das Profil hängt bei Punkten „ P“ an).
+    var pointsScale: Bool? = nil
+
+    private var isPoints: Bool { pointsScale ?? shown("0").hasSuffix("P") }
+
+    /// Lage der Punkte auf der Achse: Notenwert (17 − P) / 3 wie im Kern, umgedreht → (4 + P) / 3
+    private static let pointTicks: [Double] = [0, 3, 6, 9, 12, 15].map { (4 + Double($0)) / 3 }
 
     private struct Point: Identifiable {
         let id: Int
@@ -146,9 +154,18 @@ struct GradeChart: View {
                 }
                 .chartYScale(domain: 0.6...6.5)
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: [1, 2, 3, 4, 5, 6]) { v in
-                        AxisGridLine()
-                        AxisValueLabel { Text("\(7 - (v.as(Int.self) ?? 0))") }
+                    if isPoints {
+                        AxisMarks(position: .leading, values: Self.pointTicks) { v in
+                            AxisGridLine()
+                            AxisValueLabel {
+                                Text("\(Int(((v.as(Double.self) ?? 0) * 3 - 4).rounded()))").monospacedDigit()
+                            }
+                        }
+                    } else {
+                        AxisMarks(position: .leading, values: [1, 2, 3, 4, 5, 6]) { v in
+                            AxisGridLine()
+                            AxisValueLabel { Text("\(7 - (v.as(Int.self) ?? 0))") }
+                        }
                     }
                 }
                 .chartXAxis {
@@ -160,6 +177,19 @@ struct GradeChart: View {
                 .chartLegend(position: .bottom, alignment: .leading)
                 .frame(height: 190)
                 .accessibilityLabel(Text("Verlauf der Leistungen"))
+                // Form der Punkte erklären: Kreis zählt, Quadrat zählt nicht
+                if data.contains(where: { !$0.counts }) {
+                    HStack(spacing: 14) {
+                        HStack(spacing: 4) {
+                            Circle().fill(Theme.text3).frame(width: 8, height: 8)
+                            Text("zählt")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text2)
+                        LegendItem(color: Theme.text3, text: "zählt nicht")
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
         .padding(.vertical, 6)

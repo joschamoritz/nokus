@@ -27,23 +27,7 @@ struct RetentionView: View {
                     Text("Keine Personen gespeichert.").foregroundStyle(.secondary)
                 }
                 ForEach(groups, id: \.deadline) { g in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(g.schoolYear.isEmpty ? "Ohne Lerngruppe" : "Schuljahr \(g.schoolYear)").font(.headline)
-                            Spacer()
-                            Text(g.due ? "fällig" : g.soon ? "bald fällig" : "Frist \(ISODay.short(g.deadline))")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 8).padding(.vertical, 2)
-                                .background(g.due ? Theme.negSoft : g.soon ? Theme.lateSoft : Theme.sunk, in: Capsule())
-                                .foregroundStyle(g.due ? Theme.neg : g.soon ? Theme.late : Theme.text2)
-                        }
-                        Text("\(g.persons) Personen · löschen spätestens am \(ISODay.short(g.deadline))")
-                            .font(.subheadline)
-                        if !g.courses.isEmpty {
-                            Text(g.courses.joined(separator: ", ")).font(.caption).foregroundStyle(Theme.text3)
-                        }
-                    }
-                    .padding(.vertical, 2)
+                    RetentionGroupRow(group: g)
                 }
             } header: {
                 Text("Fristen")
@@ -62,10 +46,7 @@ struct RetentionView: View {
                                     Text("\(h.lastName), \(h.firstName)").font(.headline)
                                     if h.expired {
                                         Spacer()
-                                        Text("Datum erreicht").font(.caption.weight(.semibold))
-                                            .padding(.horizontal, 8).padding(.vertical, 2)
-                                            .background(Theme.negSoft, in: Capsule())
-                                            .foregroundStyle(Theme.neg)
+                                        StatusPill(text: "Datum erreicht", kind: .neg)
                                     }
                                 }
                                 Text("bis \(ISODay.short(h.until)) · \(h.reason)")
@@ -89,9 +70,16 @@ struct RetentionView: View {
             } header: {
                 Text("Eigene Löschfrist")
             } footer: {
-                Text(noLand
-                     ? "Ohne Bundesland gilt deine eigene Frist; ohne sie erinnert NoKuS vorläufig wie in NRW. Stimme die Frist mit deiner Schulleitung ab."
-                     : "Du kannst früher löschen, als das Land verlangt, aber nicht später: Es gilt die frühere der beiden Fristen.")
+                VStack(alignment: .leading, spacing: 6) {
+                    // Ergebnis für das jüngste Schuljahr: die vom Kern gerechnete Frist (nach saveOwn neu)
+                    if ownOn, let latest = latestGroup {
+                        Text("Für das Schuljahr \(latest.schoolYear) heißt das: löschen bis \(RetentionDate.short(latest.deadline)).")
+                            .monospacedDigit()
+                    }
+                    Text(noLand
+                         ? "Ohne Bundesland gilt deine eigene Frist; ohne sie erinnert NoKuS vorläufig wie in NRW. Stimme die Frist mit deiner Schulleitung ab."
+                         : "Du kannst früher löschen, als das Land verlangt, aber nicht später: Es gilt die frühere der beiden Fristen.")
+                }
             }
             if dueCount > 0 {
                 Section {
@@ -107,8 +95,15 @@ struct RetentionView: View {
             if !log.isEmpty {
                 Section("Löschprotokoll") {
                     ForEach(Array(log.enumerated()), id: \.offset) { _, e in
-                        LabeledContent(ISODay.short(e.doneOn),
-                                       value: "\(e.persons) Personen, \(e.courses) Lerngruppen, \(e.schoolYears) Schuljahre")
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(RetentionDate.short(e.doneOn))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Theme.text2)
+                            Text(logSummary(e))
+                                .font(.subheadline.monospacedDigit())
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -120,6 +115,19 @@ struct RetentionView: View {
         } message: {
             Text("Das lässt sich nicht rückgängig machen.")
         }
+    }
+
+    /// Jüngstes Schuljahr mit Lerngruppe (für den Hinweis unter der eigenen Frist)
+    private var latestGroup: RetentionGroupInfo? {
+        groups.filter { !$0.schoolYear.isEmpty }
+            .max { ($0.schoolYearEnd ?? $0.deadline) < ($1.schoolYearEnd ?? $1.deadline) }
+    }
+
+    /// „23 Personen, 2 Lerngruppen“ (Schuljahre nur, wenn welche gelöscht wurden)
+    private func logSummary(_ e: DeletionLogInfo) -> String {
+        var s = "\(e.persons) \(e.persons == 1 ? "Person" : "Personen"), \(e.courses) \(e.courses == 1 ? "Lerngruppe" : "Lerngruppen")"
+        if e.schoolYears > 0 { s += ", \(e.schoolYears) \(e.schoolYears == 1 ? "Schuljahr" : "Schuljahre")" }
+        return s
     }
 
     private func refresh() {
@@ -152,6 +160,95 @@ struct RetentionView: View {
         result = "Gelöscht: \(r.persons) Personen, \(r.courses) Lerngruppen, \(r.schoolYears) Schuljahre."
         model.reload()
         refresh()
+    }
+}
+
+/// Anzeige „dd.mm.yy“ für Fristen und Protokoll
+private enum RetentionDate {
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "de_DE")
+        f.timeZone = TimeZone(identifier: "Europe/Berlin")
+        f.dateFormat = "dd.MM.yy"
+        return f
+    }()
+
+    static func short(_ iso: String) -> String {
+        guard let d = ISODay.date(iso) else { return iso }
+        return formatter.string(from: d)
+    }
+}
+
+/// Eine Frist (DESIGN.md „Übersichtlichkeit“): Schuljahr mit Status-Pill, darunter eine dünne
+/// Zeitleiste vom Schuljahresende bis zur Löschfrist (verstrichener Teil getönt), dann
+/// Anzahl der Personen und Lerngruppen.
+private struct RetentionGroupRow: View {
+    let group: RetentionGroupInfo
+
+    private var start: Date? { group.schoolYearEnd.flatMap(ISODay.date) }
+    private var end: Date? { ISODay.date(group.deadline) }
+
+    /// Tage bis zur Frist (negativ: überschritten)
+    private var daysLeft: Int? {
+        guard let end else { return nil }
+        let cal = Calendar(identifier: .gregorian)
+        return cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: cal.startOfDay(for: end)).day
+    }
+
+    private var pill: (String, StatusPill.Kind) {
+        if group.due { return ("fällig", .neg) }
+        if group.soon { return ("bald fällig", .late) }
+        guard let days = daysLeft, let end else { return ("Frist \(RetentionDate.short(group.deadline))", .neutral) }
+        if days < 60 { return ("noch \(days) \(days == 1 ? "Tag" : "Tage")", .neutral) }
+        let months = Calendar(identifier: .gregorian).dateComponents([.month], from: .now, to: end).month ?? 0
+        return ("noch \(months) \(months == 1 ? "Monat" : "Monate")", .neutral)
+    }
+
+    private var elapsedColor: Color {
+        group.due ? Theme.neg : group.soon ? Theme.late : Theme.accent.opacity(0.42)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.schoolYear.isEmpty ? "Ohne Lerngruppe" : "Schuljahr \(group.schoolYear)")
+                    .font(.headline)
+                Spacer()
+                StatusPill(text: pill.0, kind: pill.1)
+            }
+            if let start, let end, end > start {
+                let total = end.timeIntervalSince(start)
+                let elapsed = min(max(Date.now.timeIntervalSince(start), 0), total)
+                VStack(spacing: 4) {
+                    SegmentBar(parts: [.init(value: elapsed, color: elapsedColor),
+                                       .init(value: total - elapsed, color: Theme.lineStrong)],
+                               height: 4)
+                    HStack {
+                        Text("Schuljahresende \(RetentionDate.short(group.schoolYearEnd ?? ""))")
+                        Spacer()
+                        Text("löschen bis \(RetentionDate.short(group.deadline))")
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.text3)
+                }
+            } else {
+                Text("löschen bis \(RetentionDate.short(group.deadline))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.text3)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(group.persons) \(group.persons == 1 ? "Person" : "Personen")")
+                    .font(.subheadline.monospacedDigit())
+                if !group.courses.isEmpty {
+                    Text(group.courses.joined(separator: ", "))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text2)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

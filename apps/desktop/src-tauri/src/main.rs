@@ -845,6 +845,22 @@ fn call_on(
             return serde_json::to_value(nokus_ffi::preview_names(a.text, a.last_name_first))
                 .map_err(err);
         }
+        "curve_values" => {
+            #[derive(Deserialize)]
+            struct A {
+                kind: String,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            return serde_json::to_value(nokus_ffi::curve_values(a.kind)).map_err(err);
+        }
+        "grading_key_steps" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            return serde_json::to_value(nokus_ffi::grading_key_steps(a.text)).map_err(err);
+        }
         _ => {}
     }
     dispatch!(store, name, args;
@@ -927,6 +943,7 @@ fn call_on(
         setting(key: String),
         set_setting(key: String, value: Option<String>),
         grading_key(land: String),
+        course_grading_key(course_id: String),
         set_grading_key(text: Option<String>),
         retention_months(),
         set_retention_months(months: Option<u32>),

@@ -984,14 +984,26 @@ struct SyncConflictsView: View {
             if !decide.isEmpty {
                 Section {
                     ForEach(decide, id: \.id) { c in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(c.subject).font(.headline)
-                            Text(c.text).font(.subheadline).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Hier: \(c.localValue)") { resolve(c, keepLocal: true) }
-                                    .buttonStyle(.bordered)
-                                Button("Vom anderen Gerät: \(c.remoteValue)") { resolve(c, keepLocal: false) }
-                                    .buttonStyle(.bordered)
+                        VStack(alignment: .leading, spacing: 10) {
+                            ConflictHead(record: c)
+                            // Beide Werte nebeneinander, am iPhone untereinander
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    ConflictValueBox(title: "Hier", value: c.localValue)
+                                    ConflictValueBox(title: "Anderes Gerät", value: c.remoteValue)
+                                }
+                                VStack(spacing: 8) {
+                                    ConflictValueBox(title: "Hier", value: c.localValue)
+                                    ConflictValueBox(title: "Anderes Gerät", value: c.remoteValue)
+                                }
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                HStack {
+                                    keepButtons(c)
+                                }
+                                VStack(alignment: .leading, spacing: 8) {
+                                    keepButtons(c)
+                                }
                             }
                         }
                         .padding(.vertical, 4)
@@ -1005,10 +1017,7 @@ struct SyncConflictsView: View {
             if !notes.isEmpty {
                 Section("Hinweise") {
                     ForEach(notes, id: \.id) { c in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(c.subject).font(.headline)
-                            Text(c.text).font(.subheadline).foregroundStyle(.secondary)
-                        }
+                        ConflictHead(record: c)
                         .swipeActions {
                             Button("Ausblenden") { dismissNote(c) }
                         }
@@ -1023,6 +1032,13 @@ struct SyncConflictsView: View {
         .onAppear { model.refreshPcConflicts() }
     }
 
+    @ViewBuilder private func keepButtons(_ c: ConflictRecord) -> some View {
+        Button("Hier behalten") { resolve(c, keepLocal: true) }
+            .buttonStyle(.bordered)
+        Button("Vom anderen Gerät übernehmen") { resolve(c, keepLocal: false) }
+            .buttonStyle(.bordered)
+    }
+
     private func resolve(_ c: ConflictRecord, keepLocal: Bool) {
         model.perform { try $0.resolveConflict(id: c.id, keepLocal: keepLocal) }
         model.refreshPcConflicts()
@@ -1032,5 +1048,106 @@ struct SyncConflictsView: View {
     private func dismissNote(_ c: ConflictRecord) {
         model.perform { try $0.dismissConflict(id: c.id) }
         model.refreshPcConflicts()
+    }
+}
+
+/// Kopf eines Konflikts: Symbol und Kurztitel je Art, „seit …“, Betreff und Erklärung
+private struct ConflictHead: View {
+    let record: ConflictRecord
+
+    private var kind: (title: String, symbol: String) {
+        switch record.kind {
+        case "grade": ("Verschieden eingetragen", "arrow.triangle.branch")
+        case "changed_here_deleted_there": ("Hier geändert, dort gelöscht", "square.and.pencil")
+        case "deleted_here_changed_there": ("Hier gelöscht, dort geändert", "trash")
+        case "orphan": ("Ohne Zuordnung", "questionmark.folder")
+        case "duplicate": ("Doppelt", "square.on.square")
+        case "timetable": ("Stundenplan", "calendar")
+        default: ("Abgleich", "arrow.triangle.2.circlepath")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Label(kind.title, systemImage: kind.symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.text2)
+                Spacer(minLength: 8)
+                if let since = ConflictDate.since(record.created) {
+                    Text(since)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            Text(record.subject).font(.headline)
+            if !record.text.isEmpty {
+                Text(record.text).font(.subheadline).foregroundStyle(Theme.text2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Ein Wert in seinem Kasten („Hier“ | „Anderes Gerät“); kurze Werte in Mono
+private struct ConflictValueBox: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.text3)
+            if value.isEmpty {
+                Text("leer").font(.body).foregroundStyle(Theme.text3)
+            } else if value.count <= 12 {
+                // Notenzeichen mit echtem Minus, andere kurze Werte (Daten, Zahlen) unverändert
+                Text(value.count <= 3 ? Theme.glyph(value) : value)
+                    .font(.title3.monospaced().weight(.semibold))
+            } else {
+                Text(value).font(.subheadline)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// `created` aus dem Kern: `OffsetDateTime` in UTC, z. B. „2026-12-13 14:05:22.123 +00:00:00“
+/// (ältere Einträge auch nur „2026-10-01“). Anzeige „seit 13.12., 15:05“ in Ortszeit.
+private enum ConflictDate {
+    private static let parser: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+
+    private static func shower(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "de_DE")
+        f.timeZone = TimeZone(identifier: "Europe/Berlin")
+        f.dateFormat = format
+        return f
+    }
+
+    private static let withTime = shower("dd.MM., HH:mm")
+    private static let dayOnly = shower("dd.MM.")
+
+    static func since(_ raw: String) -> String? {
+        let s = raw.replacingOccurrences(of: "T", with: " ")
+        if s.count >= 19, let d = parser.date(from: String(s.prefix(19))) {
+            return "seit \(withTime.string(from: d))"
+        }
+        if s.count >= 10, let d = ISODay.date(String(s.prefix(10))) {
+            return "seit \(dayOnly.string(from: d))"
+        }
+        return nil
     }
 }

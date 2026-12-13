@@ -2368,6 +2368,15 @@ pub struct Noten42RowInfo {
     pub internal_id: Option<u32>,
     /// z. B. ["So1 11", "SoG 12", "Fehl 4"]
     pub fields: Vec<String>,
+    /// Dieselben Felder getrennt nach Spalte und Wert, in derselben Reihenfolge
+    pub cells: Vec<Noten42CellInfo>,
+}
+
+/// Ein Feld, das in die Noten42-Datei geschrieben wird: Spalte („So1“) und Wert („11“).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct Noten42CellInfo {
+    pub key: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -2460,7 +2469,7 @@ impl NokusStore {
                 .into_iter()
                 .map(|r| {
                     let v = r.values;
-                    let mut fields = Vec::new();
+                    let mut cells = Vec::new();
                     for (n, x) in [
                         ("So1", v.so1),
                         ("So2", v.so2),
@@ -2470,20 +2479,34 @@ impl NokusStore {
                         ("KG", v.kg),
                     ] {
                         if let Some(p) = x {
-                            fields.push(format!("{n} {p}"));
+                            cells.push(Noten42CellInfo {
+                                key: n.into(),
+                                value: p.to_string(),
+                            });
                         }
                     }
                     if let Some(f) = v.fehl1 {
-                        fields.push(format!("Fehl1 {f}"));
+                        cells.push(Noten42CellInfo {
+                            key: "Fehl1".into(),
+                            value: f.to_string(),
+                        });
                     }
                     if let Some(f) = v.fehl {
-                        fields.push(format!("Fehl {f}"));
+                        cells.push(Noten42CellInfo {
+                            key: "Fehl".into(),
+                            value: f.to_string(),
+                        });
                     }
+                    let fields = cells
+                        .iter()
+                        .map(|c| format!("{} {}", c.key, c.value))
+                        .collect();
                     Noten42RowInfo {
                         last_name: r.last_name,
                         first_name: r.first_name,
                         internal_id: r.internal_id,
                         fields,
+                        cells,
                     }
                 })
                 .collect(),
@@ -3860,6 +3883,37 @@ impl NokusStore {
         })
     }
 
+    /// Notenschlüssel, mit dem diese Lerngruppe Prozent umrechnet, als Stufen (absteigend).
+    /// In der Qualifikationsphase steht `grade` in Punkten („11“), sonst als Note („2−“).
+    pub fn course_grading_key(
+        &self,
+        course_id: String,
+    ) -> Result<CourseGradingKeyInfo, NokusError> {
+        let (key, stage) = self.lock()?.grading_key_with_stage(id(&course_id)?)?;
+        let points = stage == nokus_core::laender::Stage::Qualifikation;
+        let scale = if points {
+            grades::Scale::Points
+        } else {
+            grades::Scale::GradesTendency
+        };
+        Ok(CourseGradingKeyInfo {
+            label: key.label.clone(),
+            points,
+            steps: key
+                .thresholds
+                .iter()
+                .map(|(p, g)| GradingKeyStepInfo {
+                    min_percent: *p,
+                    grade: if points {
+                        grade_label(*g, scale)
+                    } else {
+                        grades::tendency_label(*g)
+                    },
+                })
+                .collect(),
+        })
+    }
+
     /// Eigenen Notenschlüssel setzen (je Zeile „ab Prozent Note“); `None` = Vorgabe nach Land.
     /// Ein fehlerhafter Text wird abgelehnt und nichts geändert.
     pub fn set_grading_key(&self, text: Option<String>) -> Result<(), NokusError> {
@@ -3882,6 +3936,62 @@ impl NokusStore {
     pub fn set_retention_months(&self, months: Option<u32>) -> Result<(), NokusError> {
         Ok(self.lock()?.set_retention_months(months)?)
     }
+}
+
+/// Eine Stufe des Notenschlüssels: ab `min_percent` gilt `grade` („1+“, „4−“).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct GradingKeyStepInfo {
+    pub min_percent: f64,
+    pub grade: String,
+}
+
+/// Notenschlüssel einer Lerngruppe für die Oberfläche.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CourseGradingKeyInfo {
+    pub label: String,
+    /// `grade` in Punkten (Qualifikationsphase)
+    pub points: bool,
+    pub steps: Vec<GradingKeyStepInfo>,
+}
+
+/// Vorschau eines Schlüsseltexts (je Zeile „ab Prozent Note“), absteigend nach Prozent.
+/// Nachsichtig: ungültige oder unpassende Zeilen fallen weg; ohne gültige Zeile leer.
+#[uniffi::export]
+pub fn grading_key_steps(text: String) -> Vec<GradingKeyStepInfo> {
+    nokus_core::grades::GradingKey::parse_lenient(&text)
+        .into_iter()
+        .map(|(p, g)| GradingKeyStepInfo {
+            min_percent: p,
+            grade: grades::tendency_label(g),
+        })
+        .collect()
+}
+
+/// Ein Zeichen der Kennlinie mit Notenwert und Note („++“, 0,67, „1+“).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CurveStepInfo {
+    /// "++", "+", "o", "-", "--"
+    pub symbol: String,
+    pub value: f64,
+    pub grade: String,
+}
+
+/// Werte der Kennlinie `kind` ("linear" oder "teachertool"; sonst linear) für ++ + o − −−.
+#[uniffi::export]
+pub fn curve_values(kind: String) -> Vec<CurveStepInfo> {
+    let curve = match kind.as_str() {
+        "teachertool" => grades::Curve::teachertool(),
+        _ => grades::Curve::linear(),
+    };
+    ["++", "+", "o", "-", "--"]
+        .iter()
+        .zip(curve.values)
+        .map(|(s, v)| CurveStepInfo {
+            symbol: (*s).into(),
+            value: v,
+            grade: grade_label(v, grades::Scale::GradesTendency),
+        })
+        .collect()
 }
 
 /// Notenschlüssel für die Oberfläche.
@@ -4669,6 +4779,22 @@ BEGIN:VEVENT\nUID:2\nSUMMARY:D 9b\nLOCATION:B104\nDTSTART;TZID=Europe/Berlin:202
 END:VCALENDAR\n";
 
     #[test]
+    fn schluessel_und_kennlinie_als_vorschau() {
+        let s = grading_key_steps("92 1\nunsinn\n45 4-\n0 6".into());
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[1].grade, "4\u{2212}");
+        assert_eq!(s[2].min_percent, 0.0);
+        assert!(grading_key_steps("".into()).is_empty());
+        let tt = curve_values("teachertool".into());
+        let g: Vec<&str> = tt.iter().map(|c| c.grade.as_str()).collect();
+        assert_eq!(g, ["1+", "2", "3", "4\u{2212}", "6"]);
+        assert_eq!(tt[0].symbol, "++");
+        let lin = curve_values("linear".into());
+        assert_eq!(lin[4].grade, "5");
+        assert_eq!(lin[4].value, 5.0);
+    }
+
+    #[test]
     fn einrichtung_ueber_die_schnittstelle() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.db").to_string_lossy().to_string();
@@ -4703,6 +4829,9 @@ END:VCALENDAR\n";
 
         let courses = store.courses(y.id.clone()).unwrap();
         assert_eq!(courses.len(), 1);
+        let k = store.course_grading_key(courses[0].id.clone()).unwrap();
+        assert!(!k.steps.is_empty());
+        assert_eq!(k.steps.last().unwrap().min_percent, 0.0);
         let names = preview_names("Muster, Anna\n".into(), true);
         assert_eq!(
             store

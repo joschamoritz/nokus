@@ -64,7 +64,7 @@ struct PrivacyPolicyView: View {
         ]),
         ("Berechtigungen", [
             "Face ID oder Touch ID: zum Entsperren. Gesichts- und Fingerabdruckdaten verarbeitet allein iOS; NoKuS erfährt nur „entsperrt“ oder „nicht entsperrt“.",
-            "Kamera: nur zum Scannen des QR-Codes beim Koppeln mit dem PC. Es werden keine Bilder gespeichert.",
+            "Kamera: nur zum Scannen des QR-Codes beim Koppeln mit dem PC oder einem anderen Gerät. Es werden keine Bilder gespeichert.",
             "Lokales Netzwerk: nur, um den gekoppelten PC im WLAN zu finden.",
             "Dateien und Ordner: nur, was du selbst auswählst. Notizen-Ordner werden nur gelesen, nie verändert.",
             "Texterkennung bei Bildschirmfotos von Namenslisten: läuft vollständig auf dem Gerät.",

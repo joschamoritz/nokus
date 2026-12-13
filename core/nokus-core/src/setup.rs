@@ -509,6 +509,16 @@ impl Store {
         self.grading_key_for(&land, &label)
     }
 
+    /// Wie [`Self::grading_key`], dazu die Stufe der Lerngruppe (für die Anzeige in Punkten).
+    pub fn grading_key_with_stage(
+        &self,
+        course: Uuid,
+    ) -> Result<(crate::grades::GradingKey, crate::laender::Stage), CoreError> {
+        let (land, label) = self.land_and_label(course)?;
+        let stage = crate::laender::stage(&land, &label);
+        Ok((self.grading_key_for(&land, &label)?, stage))
+    }
+
     /// Land (mit Startjahr, [`crate::laender::in_year`]) und Name einer Lerngruppe – für Stufe,
     /// Vorlage und Notenschlüssel.
     pub(crate) fn land_and_label(&self, course: Uuid) -> Result<(String, String), CoreError> {

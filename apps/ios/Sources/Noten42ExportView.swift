@@ -78,7 +78,7 @@ struct Noten42ExportSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Label("Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. Geschrieben werden So1, So2, SoG, K1, K2, KG, Fehl1 und Fehl. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein.",
+                    Label("Probe: Öffne die gefüllte Datei vor dem Weitergeben in Noten42 und prüfe die Werte. K1 und K2 sind die Punkte der ersten beiden Klausuren, KG setzt du im Notenbuch. Die Kursnote trägst du in Noten42 selbst ein.",
                           systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Theme.late)
                 }
@@ -104,13 +104,7 @@ struct Noten42ExportSheet: View {
                         }
                     }
                     Section("Was geschrieben wird") {
-                        ForEach(r.rows.filter { $0.internalId != nil }, id: \.internalId) { row in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(row.lastName), \(row.firstName)")
-                                Text(row.fields.isEmpty ? "nichts" : row.fields.joined(separator: " · "))
-                                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                        }
+                        Noten42Table(rows: r.rows.filter { $0.internalId != nil })
                     }
                     if !r.withoutId.isEmpty || !r.notInFile.isEmpty {
                         Section {
@@ -162,6 +156,57 @@ struct Noten42ExportSheet: View {
         output = nil
         result = model.app.perform {
             try $0.noten42Export(courseId: model.course.id, half: model.half, data: data, fileCourse: course)
+        }
+    }
+
+    /// Vorschau als Tabelle: Kopf mit den Spalten der Datei (in der Reihenfolge des ersten
+    /// Auftretens), je Person eine Zeile mit den Werten; leere Zelle „–“. Breit → seitlich scrollen.
+    private struct Noten42Table: View {
+        let rows: [Noten42RowInfo]
+
+        private var keys: [String] {
+            var out: [String] = []
+            for r in rows { for c in r.cells where !out.contains(c.key) { out.append(c.key) } }
+            return out
+        }
+
+        var body: some View {
+            let keys = keys
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                    GridRow {
+                        Text("Name")
+                        ForEach(keys, id: \.self) { k in
+                            Text(k).gridColumnAlignment(.trailing)
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.text3)
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            Text("\(row.lastName), \(row.firstName)")
+                                .lineLimit(1)
+                                .foregroundStyle(row.cells.isEmpty ? Theme.text3 : Color.primary)
+                            if row.cells.isEmpty {
+                                Text("nichts")
+                                    .foregroundStyle(Theme.text3)
+                                    .gridCellColumns(max(keys.count, 1))
+                            } else {
+                                ForEach(keys, id: \.self) { k in
+                                    if let v = row.cells.first(where: { $0.key == k })?.value {
+                                        Text(v).font(.subheadline.monospacedDigit())
+                                    } else {
+                                        Text("–").foregroundStyle(Theme.text3)
+                                    }
+                                }
+                            }
+                        }
+                        .font(.subheadline)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
         }
     }
 

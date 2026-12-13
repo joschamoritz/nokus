@@ -18,32 +18,45 @@ struct AbsencesSheet: View {
     let end: String
     let title: String
     @State private var rows: [AbsenceTotalsInfo] = []
+    @State private var sort: Sort = .name
     @Environment(\.dismiss) private var dismiss
+
+    /// Nur die Anzeige-Reihenfolge, lokal
+    enum Sort: String, CaseIterable {
+        case name = "Name"
+        case most = "Meiste Stunden"
+        case open = "Offen zuerst"
+    }
+
+    /// Reihenfolge nach Auswahl; bei Gleichstand bleibt die Namensreihenfolge (stabil)
+    private var sorted: [AbsenceTotalsInfo] {
+        let indexed = Array(rows.enumerated())
+        switch sort {
+        case .name:
+            return rows
+        case .most:
+            return indexed.sorted { a, b in
+                a.element.total != b.element.total ? a.element.total > b.element.total : a.offset < b.offset
+            }.map(\.element)
+        case .open:
+            return indexed.sorted { a, b in
+                if a.element.open != b.element.open { return a.element.open > b.element.open }
+                if a.element.total != b.element.total { return a.element.total > b.element.total }
+                return a.offset < b.offset
+            }.map(\.element)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             PrivacyGuard(app: app, what: "Die Fehlzeitenliste") {
             List {
                 Section {
-                    ForEach(rows, id: \.personId) { r in
+                    ForEach(sorted, id: \.personId) { r in
                         NavigationLink {
                             AbsenceDetail(app: app, course: course, person: r, start: start, end: end)
                         } label: {
-                            HStack {
-                                Text("\(r.lastName), \(r.firstName)")
-                                Spacer()
-                                if r.total == 0 {
-                                    Text("–").foregroundStyle(Theme.text3)
-                                } else {
-                                    Text("\(r.total) Std.").monospacedDigit().bold()
-                                    if r.open > 0 {
-                                        Text("\(r.open) offen").font(.caption).foregroundStyle(Theme.late)
-                                    }
-                                    if r.unexcused > 0 {
-                                        Text("\(r.unexcused) unent.").font(.caption).foregroundStyle(Theme.neg)
-                                    }
-                                }
-                            }
+                            row(r)
                         }
                     }
                 } footer: {
@@ -53,9 +66,52 @@ struct AbsencesSheet: View {
             }
             .navigationTitle("Fehlzeiten · \(title)")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Picker("Sortieren", selection: $sort) {
+                            ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                    } label: {
+                        Label("Sortieren", systemImage: "arrow.up.arrow.down")
+                    }
+                }
+            }
             .onAppear(perform: refresh)
         }
+    }
+
+    /// Name mit kleinen farbigen Teilzahlen darunter | Balken | Summe in Mono
+    private func row(_ r: AbsenceTotalsInfo) -> some View {
+        let parts = AbsenceParts(excused: Int(r.excused), unexcused: Int(r.unexcused), open: Int(r.open))
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(r.lastName), \(r.firstName)")
+                if r.total > 0 && !parts.shown.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(parts.shown, id: \.short) { p in
+                            HStack(spacing: 3) {
+                                Text("\(p.count)").fontWeight(.semibold).foregroundStyle(p.color)
+                                Text(p.short).foregroundStyle(Theme.text3)
+                            }
+                        }
+                    }
+                    .font(.caption.monospacedDigit())
+                }
+            }
+            Spacer(minLength: 8)
+            if r.total > 0 {
+                SegmentBar(parts: parts.bar, height: 6)
+                    .frame(width: 120)
+            }
+            Text(r.total == 0 ? "–" : "\(r.total) Std.")
+                .font(.body.monospacedDigit())
+                .foregroundStyle(r.total == 0 ? Theme.text3 : Color.primary)
+                .frame(minWidth: 56, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(r.firstName) \(r.lastName), " + parts.sentence(total: Int(r.total)))
     }
 
     private func refresh() {
@@ -71,10 +127,22 @@ private struct AbsenceDetail: View {
     let end: String
     @State private var entries: [AbsenceEntryInfo] = []
 
+    /// Summen aus den Einträgen, damit die Zusammenfassung nach einer Statusänderung stimmt
+    private var parts: AbsenceParts {
+        func sum(_ state: String) -> Int {
+            entries.filter { $0.excused == state }.reduce(0) { $0 + Int($1.periods) }
+        }
+        return AbsenceParts(excused: sum("yes"), unexcused: sum("no"),
+                            open: entries.filter { $0.excused != "yes" && $0.excused != "no" }
+                                .reduce(0) { $0 + Int($1.periods) })
+    }
+
     var body: some View {
         List {
             if entries.isEmpty {
                 Text("Keine Fehlzeiten in diesem Zeitraum.").foregroundStyle(.secondary)
+            } else {
+                Section { summary }
             }
             ForEach(entries, id: \.lessonId) { e in
                 HStack {
@@ -96,6 +164,29 @@ private struct AbsenceDetail: View {
         .onAppear(perform: refresh)
     }
 
+    /// Summe, Balken entschuldigt · unentschuldigt · offen, Legende ohne Nullen (wie im Schülerprofil)
+    private var summary: some View {
+        let p = parts
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text("\(p.total) Std.").font(.title3.monospacedDigit().weight(.semibold))
+                SegmentBar(parts: p.bar, height: 6)
+                    .frame(maxWidth: 200)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(p.shown, id: \.short) { x in LegendItem(color: x.color, text: "\(x.count) \(x.label)") }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(p.shown, id: \.short) { x in LegendItem(color: x.color, text: "\(x.count) \(x.label)") }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(p.sentence(total: p.total))
+    }
+
     private func set(_ e: AbsenceEntryInfo, _ state: String) {
         app.perform { try $0.setExcused(lessonId: e.lessonId, personId: person.personId, excused: state) }
         refresh()
@@ -105,6 +196,37 @@ private struct AbsenceDetail: View {
         entries = app.perform {
             try $0.absenceEntries(courseId: course.id, personId: person.personId, start: start, end: end)
         } ?? []
+    }
+}
+
+/// Zusammensetzung der Fehlzeiten: entschuldigt (pos) · unentschuldigt (neg) · offen (late), Nullen entfallen
+private struct AbsenceParts {
+    struct Part {
+        let count: Int
+        let color: Color
+        let label: String
+        let short: String
+    }
+    let excused: Int
+    let unexcused: Int
+    let open: Int
+
+    var total: Int { excused + unexcused + open }
+
+    var shown: [Part] {
+        [Part(count: excused, color: Theme.pos, label: "entschuldigt", short: "entsch."),
+         Part(count: unexcused, color: Theme.neg, label: "unentschuldigt", short: "unent."),
+         Part(count: open, color: Theme.late, label: "offen", short: "offen")]
+            .filter { $0.count > 0 }
+    }
+
+    var bar: [SegmentBar.Part] { shown.map { SegmentBar.Part(value: Double($0.count), color: $0.color) } }
+
+    /// Ein Satz für VoiceOver
+    func sentence(total: Int) -> String {
+        if total == 0 { return "keine Fehlzeiten" }
+        let detail = shown.map { "\($0.count) \($0.label)" }.joined(separator: ", ")
+        return detail.isEmpty ? "\(total) Stunden" : "\(total) Stunden, davon \(detail)"
     }
 }
 

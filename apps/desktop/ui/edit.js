@@ -111,8 +111,12 @@ async function periodsBlock(course) {
   const hints = course ? [] : await call("period_hints", { school_year_id: yearId() });
   const f = {};
   const inp = (k, v) => (f[k] = el("input", { type: "date", value: v ?? "" }));
+  // kleine Zeitleiste über den Feldern, läuft beim Ändern der Daten mit (nur Anzeige)
+  const tl = el("div", {});
+  const drawTl = () => tl.replaceChildren(periodsTimeline(Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value]))) ?? "");
   const form = el("form", {},
     ...hints.map((h) => el("p", { class: "note" }, h)),
+    tl,
     el("div", { class: "grid2" },
       el("label", {}, "1. Halbjahr von", inp("h1s", p.half1_start)), el("label", {}, "bis", inp("h1e", p.half1_end)),
       el("label", {}, "2. Halbjahr von", inp("h2s", p.half2_start)), el("label", {}, "bis", inp("h2e", p.half2_end)),
@@ -122,6 +126,8 @@ async function periodsBlock(course) {
     el("div", { class: "row" },
       el("button", { type: "submit", class: "primary" }, "Speichern"),
       course && p.course_specific && el("button", { type: "button", onclick: () => guarded(() => call("clear_course_periods", { course_id: course.id }), () => { $("#dlg").close(); render(); }) }, "Wieder wie die Schule")));
+  drawTl();
+  form.addEventListener("input", drawTl);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     guarded(async () => {
@@ -135,6 +141,35 @@ async function periodsBlock(course) {
     }, () => { toast("Zeiträume gespeichert."); if (course) $("#dlg").close(); render(); });
   });
   return section(course ? `Zeiträume · ${course.label}${p.course_specific ? "" : " (wie die Schule)"}` : "Halbjahre und Quartale", form);
+}
+
+/// Zeitleiste der Zeiträume (13.12.2026): Balken 1./2. Halbjahr in Abstufungen von --accent,
+/// Striche für Quartals- und Halbjahresende (obere Zeile) und Notenschluss (untere Zeile).
+/// v = { h1s, h1e, h2s, h2e, q1, q3, c1, c2 } als JJJJ-MM-TT; ohne Anfang/Ende nichts.
+function periodsTimeline(v) {
+  const t0 = Date.parse(v.h1s), t1 = Date.parse(v.h2e);
+  if (!(t1 > t0)) return null;
+  const mid = Date.parse(v.h2s);
+  const split = mid > t0 && mid < t1 ? mid : (Date.parse(v.h1e) > t0 && Date.parse(v.h1e) < t1 ? Date.parse(v.h1e) : null);
+  const bar = split
+    ? segBar([{ value: split - t0, tone: 0.42, label: "1. Halbjahr" }, { value: t1 - split, tone: 1, label: "2. Halbjahr" }])
+    : segBar([{ value: 1, tone: 0.42, label: "Schuljahr" }]);
+  const pos = (iso) => { const t = Date.parse(iso); return t >= t0 && t <= t1 ? (t - t0) / (t1 - t0) * 100 : null; };
+  const marks = [
+    [v.q1, "Ende Q1", 0], [v.h1e, "Ende 1. Hj.", 0], [v.q3, "Ende Q3", 0],
+    [v.c1, "Notenschluss", 1], [v.c2, "Notenschluss", 1],
+  ];
+  const ticks = [];
+  for (const [iso, label, rowNo] of marks) {
+    const p = iso ? pos(iso) : null;
+    if (p === null) continue;
+    const align = p < 8 ? "start" : p > 92 ? "end" : "mid";
+    ticks.push(el("span", { class: `ov-tick${rowNo ? " low" : ""}`, style: `left:${p}%` }),
+      el("span", { class: `ov-tlabel r${rowNo} ${align}`, style: `left:${p}%`, title: dateDe(iso) }, label));
+  }
+  return el("div", { class: "ov-periods" },
+    el("div", { class: "ov-tl" }, bar, ...ticks),
+    el("div", { class: "ov-cap mono" }, el("span", {}, dateDe(v.h1s)), el("span", {}, dateDe(v.h2e))));
 }
 
 async function calendarBlock(y) {
@@ -197,9 +232,20 @@ async function gradingKeyBlock() {
   const k = await call("grading_key", { land: sy?.land ?? "NW" });
   const area = el("textarea", { rows: 18, style: "font-variant-numeric: tabular-nums; width: 14em" });
   area.value = k.text;
+  // Band und Tabelle laufen beim Tippen mit (nur Anzeige, gespeichert wird erst mit dem Knopf)
+  // Stufen liest der Kern (`grading_key_steps`), der JS-Parser nur als Ersatz; späte Antworten verwerfen
+  const view = el("div", { class: "ov-keyside" });
+  let seq = 0;
+  const drawKey = async () => {
+    const n = ++seq;
+    const steps = await keyStepsOf(area.value);
+    if (n === seq) view.replaceChildren(gradingKeyView(steps));
+  };
+  area.addEventListener("input", drawKey);
+  drawKey();
   return section(k.custom ? "Eigener Schlüssel" : `Vorgabe: ${k.label}`,
     el("p", { class: "small" }, "Je Zeile die Prozentzahl, ab der eine Note gilt, und die Note, z. B. „45 4−“. Von oben nach unten absteigend, die letzte Zeile beginnt bei 0. Der Schlüssel gilt für alle Leistungen in Prozent der Sek I, auch bereits eingetragene, und wird mit dem iPad abgeglichen. Oberstufenkurse (EF, Q1, Q2) rechnen immer mit dem Abiturschlüssel: 5 Punkte ab 45 %, 4 ab 40 %, 15 ab 95 %."),
-    area,
+    el("div", { class: "ov-keyedit" }, area, view),
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => guarded(() => call("set_grading_key", { text: area.value }), () => { toast("Notenschlüssel gespeichert."); render(); }) }, "Als eigenen Schlüssel speichern"),
       k.custom ? el("button", { class: "ghost", onclick: () => guarded(() => call("set_grading_key", { text: null }), () => { toast("Vorgabe wiederhergestellt."); render(); }) }, "Vorgabe wiederherstellen") : null));
@@ -518,12 +564,33 @@ async function rosterView(lessonId) {
         class: "ghost", disabled: !state.undo.length, onclick: undoLast,
         title: state.undo.length ? `${state.undo.at(-1).label} zurücknehmen (Strg+Z)` : "Noch nichts zurückzunehmen",
       }, "Rückgängig")),
+    l.status === "cancelled" ? null : lessonCounters(r.entries),
     l.status === "cancelled" ? el("p", { class: "muted" }, `Entfällt${l.status_note ? ": " + l.status_note : ""}.`) :
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Anwesenheit"), el("th", {}, "Eindruck"), el("th", {}, "Vermerke"), el("th", {}, "zuletzt"))),
         el("tbody", {}, rows)),
     el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet; Rechtsklick setzt die Minuten. Eindruck erneut anklicken entfernt ihn."),
     l.status === "cancelled" ? null : el("p", { class: "muted small" },
       "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar, Strg+Z nimmt den letzten Eintrag zurück."));
+}
+
+/// Stundenkopf (13.12.2026): vier kleine Zähler statt „x da · y fehlt · …“. fehlt in neg und
+/// verspätet in late nur, wenn > 0; Eindrücke „5 von 14“ (von allen, die da sind) mit kleiner Leiste.
+function lessonCounters(entries) {
+  const n = (a) => entries.filter((e) => e.attendance === a).length;
+  const there = entries.filter((e) => e.attendance !== "absent");
+  const imp = there.filter((e) => e.impression).length;
+  const absent = n("absent"), late = n("late");
+  const counter = (value, label, cls = "") => el("div", { class: `ov-counter${cls ? " " + cls : ""}` },
+    el("span", { class: "mono ov-cnum" }, value), el("span", { class: "ov-clabel" }, label));
+  const share = there.length ? Math.round(imp / there.length * 100) : 0;
+  return el("div", { class: "ov-counters" },
+    counter(String(n("present")), "da"),
+    counter(String(absent), "fehlt", absent ? "neg" : ""),
+    counter(String(late), "verspätet", late ? "late" : ""),
+    el("div", { class: "ov-counter" },
+      el("span", { class: "mono ov-cnum" }, `${imp}`, el("span", { class: "ov-cof" }, ` von ${there.length}`)),
+      el("span", { class: "ov-clabel" }, "Eindrücke"),
+      el("span", { class: "ov-track ov-ctrack" }, el("span", { class: "ov-fill", style: `width:${share}%` }))));
 }
 
 /// Rückgabe des Kerns (Rückgängig-Kennung) für diese Stunde merken; höchstens 20 Schritte.
@@ -652,9 +719,19 @@ async function absenceDetail(row) {
   const d = $("#detail");
   d.classList.remove("hidden");
   const opts = [["open", "offen"], ["yes", "entschuldigt"], ["no", "unentschuldigt"]];
+  // Zusammenfassung wie im Schülerprofil: Balken, Legende ohne Nullen, Summe
+  // aus den Einträgen gezählt, damit die Summe nach dem Umstellen gleich stimmt
+  const sum = (k) => entries.filter((e) => e.excused === k).reduce((s, e) => s + (e.periods ?? 0), 0);
+  const t = { excused: sum("yes"), unexcused: sum("no"), open: sum("open") };
+  t.total = t.excused + t.unexcused + t.open;
+  const parts = absenceParts(t);
+  const summary = t.total ? el("div", { class: "ov-abs" },
+    segBar(parts.map((x) => ({ value: x.value, color: x.color, label: x.text }))),
+    el("div", { class: "ov-cap" }, legend(parts), el("span", { class: "mono" }, `${t.total} Std.`))) : null;
   d.replaceChildren(
     el("h3", {}, `${row.first_name} ${row.last_name}`),
     el("p", { class: "muted small" }, `Fehlzeiten ${state.half}. Halbjahr`),
+    summary,
     entries.length ? el("table", { class: "plain" }, el("tbody", {}, entries.map((e) => {
       const sel = el("select", {}, opts.map(([v, t]) => el("option", { value: v }, t)));
       sel.value = e.excused;
@@ -685,6 +762,16 @@ async function deadlinesLine() {
 }
 
 // ------------------------------------------------------------ Gewichte und Vorlage des Notenbuchs
+
+/// Kennlinie (13.12.2026): fünf Spalten, oben das Zeichen (++/+ pos, o text2, −/−− neg, echte
+/// Minuszeichen), darunter die Note aus dem Kern (`curve_values`).
+function curveRow(steps) {
+  const cls = (s) => (s.startsWith("+") ? "pos" : s.startsWith("-") ? "neg" : "muted");
+  return el("div", { class: "ov-curve", role: "table", "aria-label": "Kennlinie" },
+    ...steps.map((s) => el("div", { class: "ov-curvecol", role: "row" },
+      el("span", { class: `mono ov-cursym ${cls(s.symbol)}`, role: "cell" }, minus(s.symbol)),
+      el("span", { class: "mono ov-curgrade", role: "cell" }, minus(s.grade)))));
+}
 
 async function weightsDialog() {
   const b = await guarded(() => call("gradebook", { course_id: state.course.id, half: state.half, part: 0, today: isoToday() }));
@@ -760,6 +847,14 @@ async function weightsDialog() {
     min_count: Math.min(12, Math.max(1, Math.round(Number(minCount.value) || 1))),
   }));
   [kind, dampen, develop, minCount].forEach((x) => x.addEventListener("change", saveCurve));
+  // Kennlinie als Reihe aus fünf Spalten (Zeichen über Note), läuft mit der Auswahl mit
+  const curveBox = el("div", {});
+  const drawCurve = async () => {
+    const steps = await call("curve_values", { kind: kind.value }).catch(() => null);
+    curveBox.replaceChildren(steps ? curveRow(steps) : "");
+  };
+  kind.addEventListener("change", drawCurve);
+  drawCurve();
   const tpl = el("select", {}, [["deutsch_sek1", "Deutsch Sek I"], ["geschichte_sek1", "Geschichte Sek I"], ["oberstufe_schriftlich", "Oberstufe schriftlich"], ["oberstufe_muendlich", "Oberstufe mündlich"]].map(([v, t]) => el("option", { value: v }, t)));
   tpl.value = b.template;
   // Hinweis zu den Gewichten, z. B. Berlin: Klausuranteil nach Zahl der Klausuren
@@ -773,6 +868,7 @@ async function weightsDialog() {
     hint ? el("p", { class: "muted small" }, hint) : null,
     el("h4", {}, "Eindrücke"),
     el("label", {}, "Kennlinie", kind),
+    curveBox,
     el("label", { class: "check" }, dampen, " Ausreißer abfedern (ab 8 Eindrücken)"),
     el("label", { class: "check" }, develop, " Entwicklung berücksichtigen"),
     el("label", {}, "Unsicher unter … Eindrücken", minCount),

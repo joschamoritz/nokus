@@ -579,12 +579,26 @@ $("#addAssessment").addEventListener("click", () => {
     el("option", { value: b.scale }, b.scale === "Points" ? "Punkte (0–15)" : "Noten mit Tendenz"),
     b.scale !== "Points" && el("option", { value: "Percent" }, "Prozent (über den Notenschlüssel)"));
   const errP = el("p", { class: "error" });
+  // Bei „Prozent“ den Schlüssel zeigen, den diese Lerngruppe wirklich nutzt (nur Anzeige)
+  const keyBox = el("div", { class: "ov-keybox hidden" });
+  scale.addEventListener("change", async () => {
+    keyBox.classList.toggle("hidden", scale.value !== "Percent");
+    if (scale.value !== "Percent" || keyBox.childElementCount) return;
+    try {
+      const k = await call("course_grading_key", { course_id: state.course.id });
+      keyBox.replaceChildren(
+        el("span", { class: "muted small" }, k.points ? "Umrechnung in Punkte" : "Umrechnung in Noten"),
+        gradingKeyView(coreKeySteps(k.steps), k.points),
+        el("p", { class: "muted small" }, k.label));
+    } catch (_) { /* nur Anzeige */ }
+  });
   const form = el("form", { method: "dialog" },
     el("h3", {}, "Neue Leistung"),
     el("label", {}, "Bezeichnung", label),
     el("label", {}, "Datum", on),
     el("label", {}, "Bereich", node),
     el("label", {}, "Skala", scale),
+    keyBox,
     errP,
     el("div", { class: "row" },
       el("button", { type: "submit", class: "primary" }, "Anlegen"),
@@ -975,12 +989,12 @@ function pill(text, kind = "neutral") {
   return el("span", { class: `ov-pill ${kind}` }, text);
 }
 
-/// Fortschritt „X von Y erledigt“ mit dünner Leiste.
-function progress(done, total) {
+/// Fortschritt „X von Y erledigt“ mit dünner Leiste; `word` ersetzt „erledigt“ (z. B. „abgehakt“).
+function progress(done, total, word = "erledigt") {
   const share = total ? Math.min(1, done / total) : 0;
   return el("div", { class: "ov-progress" },
     el("span", { class: "ov-track" }, el("span", { class: "ov-fill", style: `width:${Math.round(share * 100)}%` })),
-    el("span", { class: "mono" }, `${done} von ${total} erledigt`));
+    el("span", { class: "mono" }, word ? `${done} von ${total} ${word}` : `${done} von ${total}`));
 }
 
 /// Legende: items = [{ text, color?, tone? }]; Einträge ohne Text fallen weg.
@@ -990,6 +1004,58 @@ function legend(items) {
 function legendItem(text, color = "var(--accent)", tone = null) {
   return el("span", { class: "ov-leg" },
     el("span", { class: "ov-sw", style: `background:${color}${tone != null ? `;opacity:${tone}` : ""}` }), text);
+}
+
+/// Notenschlüssel-Text („45 4−“ je Zeile) lesen: [{ from, grade }] absteigend; ungültige Zeilen fallen weg.
+/// Vorläufig im JS, bis der Kern die Stufen liefert.
+function parseGradingKey(text) {
+  const out = [];
+  for (const raw of (text ?? "").split(/\r?\n/)) {
+    const m = raw.trim().match(/^(?:ab\s+)?(\d{1,3}(?:[.,]\d+)?)\s*%?\s+(\S+)$/i);
+    if (!m) continue;
+    const from = Number(m[1].replace(",", "."));
+    if (!(from >= 0 && from <= 100)) continue;
+    out.push({ from, grade: minus(m[2]) });
+  }
+  return out.sort((a, b) => b.from - a.from);
+}
+
+/// Abstufung je Note: 1 kräftig … 5/6 hell; bei Punkten (0–15) in Dreierschritten.
+function keyTone(grade, points) {
+  const g = parseInt(grade, 10);
+  if (Number.isNaN(g)) return OV_TONES[4];
+  const i = points ? Math.min(4, Math.max(0, Math.floor((15 - g) / 3))) : Math.min(4, Math.max(0, g - 1));
+  return OV_TONES[i];
+}
+
+/// Stufen aus dem Kern ([{ min_percent, grade }]) in die Form von parseGradingKey bringen.
+const coreKeySteps = (list) => (list ?? []).map((s) => ({ from: s.min_percent, grade: minus(s.grade) })).sort((a, b) => b.from - a.from);
+
+/// Stufen eines Schlüsseltexts über den Kern (`grading_key_steps`); scheitert der Aufruf, der JS-Parser.
+async function keyStepsOf(text) {
+  try { return coreKeySteps(await call("grading_key_steps", { text })); } catch (_) { return parseGradingKey(text); }
+}
+
+/// Notenschlüssel als Band 0–100 % (Schwellen als Teilung, Note darunter) und kompakte Tabelle
+/// „ab 93 % → 1“. Nur Anzeige. `input` = Stufen [{ from, grade }] oder Text (dann JS-Parser);
+/// `points` = Punkte statt Noten (sonst aus den Werten geraten). Ohne gültige Stufe ein Hinweis.
+function gradingKeyView(input, points = null) {
+  const steps = typeof input === "string" ? parseGradingKey(input) : (input ?? []);
+  if (!steps.length) return el("p", { class: "muted small" }, "Keine gültige Zeile – Schema „45 4−“.");
+  if (points === null) points = steps.some((s) => parseInt(s.grade, 10) > 6);
+  // aufsteigend von 0 bis 100: je Stufe von ihrer Schwelle bis zur nächsthöheren
+  const asc = [...steps].reverse().map((s, i, a) => ({ ...s, to: i + 1 < a.length ? a[i + 1].from : 100 }))
+    .filter((s) => s.to > s.from);
+  const parts = asc.map((s) => ({ value: s.to - s.from, tone: keyTone(s.grade, points), label: `${s.grade} ab ${String(s.from).replace(".", ",")} %` }));
+  const labels = el("div", { class: "ov-keylabels", "aria-hidden": "true" },
+    ...asc.map((s) => el("span", { style: `flex:${s.to - s.from}`, title: `ab ${String(s.from).replace(".", ",")} % → ${s.grade}` }, s.grade)));
+  const scale = el("div", { class: "ov-cap mono" }, el("span", {}, "0 %"), el("span", {}, "100 %"));
+  const table = el("div", { class: "ov-keytable" },
+    ...steps.map((s) => el("div", { class: "ov-keyrow" },
+      el("span", { class: "mono muted" }, `ab ${String(s.from).replace(".", ",")} %`),
+      el("span", { class: "ov-arrow", "aria-hidden": "true" }, "→"),
+      el("strong", { class: "mono" }, s.grade))));
+  return el("div", { class: "ov-key" }, segBar(parts), labels, scale, table);
 }
 
 /// „So wurde gerechnet“ als Aufstellung (13.12.2026, wie am iPad): Ergebnis, Anteilsbalken,
@@ -1130,22 +1196,56 @@ async function renderMatrix() {
 
 // ------------------------------------------------------------ Fehlzeiten
 
+/// Teile der Fehlzeiten (entschuldigt pos, unentschuldigt neg, offen late); Nullen fallen weg.
+function absenceParts(t) {
+  return [
+    { value: t.excused, color: "var(--pos)", text: `entschuldigt ${t.excused}`, label: "entschuldigt" },
+    { value: t.unexcused, color: "var(--neg)", text: `unentschuldigt ${t.unexcused}`, label: "unentschuldigt" },
+    { value: t.open, color: "var(--late)", text: `offen ${t.open}`, label: "offen" },
+  ].filter((x) => (x.value ?? 0) > 0);
+}
+
+const ABS_SORTS = [["name", "Name"], ["hours", "meiste Stunden"], ["open", "offen zuerst"]];
+
+/// Fehlzeiten-Übersicht (13.12.2026): je Person Name, kleiner Balken aus drei Teilen, Summe.
+/// Balkenlänge im Verhältnis zur höchsten Summe, damit die Zeilen vergleichbar sind.
 async function renderAbsences() {
   const rows = await invoke("absences", { course: state.course.id, half: state.half });
   const csv = [["Name", "Vorname", "Stunden", "entschuldigt", "unentschuldigt", "offen"]];
-  const tr = rows.map((r, i) => {
+  for (const r of rows) {
     const t = r.totals;
     csv.push([r.last_name, r.first_name, t.total, t.excused, t.unexcused, t.open]);
-    const row = el("tr", { onclick: () => absenceDetail(r) }, el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
-      el("td", { class: "val" }, t.total || "–"), el("td", { class: "val" }, t.excused || ""),
-      el("td", { class: "val neg" }, t.unexcused || ""), el("td", { class: "val unc" }, t.open || ""));
-    return row;
+  }
+  const sort = state.absSort ?? "name";
+  const sorted = rows.map((r, i) => ({ r, i })).sort((a, b) => {
+    const ta = a.r.totals, tb = b.r.totals;
+    if (sort === "hours") return (tb.total - ta.total) || (a.i - b.i);
+    if (sort === "open") return (tb.open - ta.open) || (tb.total - ta.total) || (a.i - b.i);
+    return a.i - b.i;
+  }).map((x) => x.r);
+  const max = Math.max(1, ...rows.map((r) => r.totals.total || 0));
+  const tr = sorted.map((r, i) => {
+    const t = r.totals;
+    const bar = t.total
+      ? el("div", { class: "ov-absrow", style: `width:${Math.max(6, Math.round(t.total / max * 100))}%` },
+        segBar(absenceParts(t).map((x) => ({ value: x.value, color: x.color, label: x.text }))))
+      : null;
+    return el("tr", { onclick: () => absenceDetail(r) },
+      el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
+      el("td", { class: "ov-abscell" }, bar),
+      el("td", { class: "val mono" }, t.total ? `${t.total} Std.` : el("span", { class: "muted" }, "–")));
   });
   state.table = { name: `Fehlzeiten ${state.course.label} ${state.half}. Hj`, rows: csv };
+  const seg = el("div", { class: "seg" }, ABS_SORTS.map(([k, t]) => el("button", {
+    class: k === sort ? "on" : "", onclick: () => { state.absSort = k; renderAbsences(); },
+  }, t)));
   $("#view").replaceChildren(
-    el("p", { class: "muted small", style: "margin: 8px 16px" }, "Einzelstunden (Doppelstunde = 2). Zeile anklicken zum Entschuldigen. Gründe und Atteste speichert NoKuS nicht."),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Stunden"),
-      el("th", {}, "entschuldigt"), el("th", {}, "unentschuldigt"), el("th", {}, "offen"))), el("tbody", {}, tr)));
+    el("div", { class: "ov-head", style: "margin: 8px 16px" },
+      legend([{ text: "entschuldigt", color: "var(--pos)" }, { text: "unentschuldigt", color: "var(--neg)" }, { text: "offen", color: "var(--late)" }]),
+      el("span", { class: "row", style: "margin-top: 0" }, el("span", { class: "muted small" }, "Sortieren"), seg)),
+    el("table", { class: "ov-abstable" }, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "Zusammensetzung"),
+      el("th", {}, "Stunden"))), el("tbody", {}, tr)),
+    el("p", { class: "muted small", style: "margin: 8px 16px" }, "Einzelstunden (Doppelstunde = 2). Zeile anklicken zum Entschuldigen. Gründe und Atteste speichert NoKuS nicht."));
 }
 
 // ------------------------------------------------------------ Jahresnote

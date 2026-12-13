@@ -114,12 +114,66 @@ struct LessonView: View {
                 }
             }
             if !compact { Spacer() }
-            Text("\(model.presentCount) da · \(model.absentCount) fehlt · \(model.lateCount) verspätet · \(model.impressionCount) Eindrücke")
-                .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
+            counters
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Theme.sunk)
+    }
+
+    /// Vier ruhige Zähler nebeneinander: Zahl (Mono, Semibold) über Wort (caption, text-3).
+    /// „fehlt“ in `neg`, „verspätet“ in `late`, nur wenn > 0. Ohne Animation (DESIGN.md: Stunde).
+    private var counters: some View {
+        let present = model.presentCount
+        let absent = model.absentCount
+        let late = model.lateCount
+        let impressions = model.impressionCount
+        return ViewThatFits(in: .horizontal) {
+            counterRow(present: present, absent: absent, late: late, impressions: impressions, strip: true)
+            counterRow(present: present, absent: absent, late: late, impressions: impressions, strip: false)
+            // Große Schrift am iPhone: zwei Reihen
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                GridRow {
+                    counter("\(present)", "da")
+                    counter("\(absent)", "fehlt", color: absent > 0 ? Theme.neg : Color.primary)
+                }
+                GridRow {
+                    counter("\(late)", "verspätet", color: late > 0 ? Theme.late : Color.primary)
+                    counter("\(impressions) von \(present)", "Eindrücke")
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(present) da, \(absent) fehlt, \(late) verspätet, \(impressions) von \(present) mit Eindruck")
+    }
+
+    private func counterRow(present: Int, absent: Int, late: Int, impressions: Int, strip: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            counter("\(present)", "da")
+            counter("\(absent)", "fehlt", color: absent > 0 ? Theme.neg : Color.primary)
+            counter("\(late)", "verspätet", color: late > 0 ? Theme.late : Color.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(impressions)").font(.subheadline.monospacedDigit().weight(.semibold))
+                    Text("von \(present)").font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
+                }
+                HStack(spacing: 6) {
+                    Text("Eindrücke").font(.caption).foregroundStyle(Theme.text3)
+                    if strip && present > 0 {
+                        ProgressStrip(done: impressions, total: present, color: Theme.accent, height: 4)
+                            .frame(width: 40)
+                    }
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func counter(_ value: String, _ label: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(color)
+            Text(label).font(.caption).foregroundStyle(Theme.text3)
+        }
     }
 
     private var privacyBanner: some View {

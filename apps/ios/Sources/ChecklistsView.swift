@@ -78,9 +78,20 @@ struct ChecklistsSheet: View {
                             Text("\(l.label) (\(l.done)/\(l.total))").tag(l.id)
                         }
                     }
-                    if !list.due.isEmpty {
-                        LabeledContent("Frist", value: ISODay.short(list.due))
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ProgressStrip(done: Int(list.done), total: Int(list.total))
+                            Text("\(list.done) von \(list.total) abgehakt")
+                                .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text2)
+                        }
+                        if !list.due.isEmpty {
+                            Spacer(minLength: 8)
+                            let pill = duePill(list.due)
+                            StatusPill(text: pill.text, kind: pill.kind)
+                                .accessibilityLabel("Frist: \(pill.text)")
+                        }
                     }
+                    .accessibilityElement(children: .combine)
                     HStack {
                         Button("Ändern …") {
                             editing = ListDraft(id: list.id, label: list.label, hasDue: !list.due.isEmpty,
@@ -97,7 +108,9 @@ struct ChecklistsSheet: View {
                     .buttonStyle(.borderless)
                 }
                 Section {
-                    ForEach(Array(b.rows.enumerated()), id: \.element.personId) { idx, r in
+                    // Ohne Häkchen zuerst, dann abgehakte; innerhalb beider Gruppen die Reihenfolge der Lerngruppe.
+                    // Die Nummer bleibt die Position in der Lerngruppe.
+                    ForEach(ordered(b.rows, i), id: \.element.personId) { idx, r in
                         let mark = r.marks[i]
                         Button {
                             app.perform {
@@ -110,6 +123,7 @@ struct ChecklistsSheet: View {
                                 Text("\(idx + 1)").monospacedDigit().foregroundStyle(Theme.text3)
                                     .frame(minWidth: 24, alignment: .trailing)
                                 Text("\(r.lastName), \(r.firstName)")
+                                    .foregroundStyle(mark.isEmpty ? Color.primary : Theme.text2)
                                 Spacer()
                                 if !mark.isEmpty {
                                     Text(ISODay.short(mark)).font(.caption).foregroundStyle(.secondary)
@@ -126,6 +140,31 @@ struct ChecklistsSheet: View {
                 }
             }
         }
+    }
+
+    private func ordered(_ rows: [CheckRowInfo], _ i: Int) -> [(offset: Int, element: CheckRowInfo)] {
+        let all = rows.enumerated().map { (offset: $0.offset, element: $0.element) }
+        return all.filter { $0.element.marks[i].isEmpty } + all.filter { !$0.element.marks[i].isEmpty }
+    }
+
+    private var berlin: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .current
+        return c
+    }
+
+    /// Frist als Pill: überfällig `neg`, ≤ 3 Tage `late`, sonst neutral „bis 18.12.“
+    private func duePill(_ due: String) -> (text: String, kind: StatusPill.Kind) {
+        guard let d = ISODay.date(due), let today = ISODay.date(ISODay.string(.now)),
+              let n = berlin.dateComponents([.day], from: today, to: d).day else {
+            return ("bis \(ISODay.short(due))", .neutral)
+        }
+        if n < 0 {
+            return (n == -1 ? "seit 1 Tag überfällig" : "seit \(-n) Tagen überfällig", .neg)
+        }
+        if n == 0 { return ("heute", .late) }
+        if n <= 3 { return (n == 1 ? "noch 1 Tag" : "noch \(n) Tage", .late) }
+        return ("bis \(ISODay.short(due))", .neutral)
     }
 
     private func load() {

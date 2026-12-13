@@ -201,34 +201,56 @@ impl GradingKey {
 
     /// Eigener Schlüssel aus Text: je Zeile „ab Prozent“ und Note, z. B. „92 1“ oder „45 % 4−“.
     /// Die Prozente müssen absteigen, die letzte Zeile beginnt bei 0.
+    /// Eine Zeile des Schlüsseltexts: `Ok(None)` für Leerzeilen, sonst (ab Prozent, Notenwert).
+    fn parse_line(line: &str, nr: usize) -> Result<Option<(f64, f64)>, String> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(None);
+        }
+        let cleaned = line.replace('%', " ").replace(['\t', ':', ';'], " ");
+        let mut parts = cleaned.split_whitespace();
+        let (Some(p), Some(g)) = (parts.next(), parts.next()) else {
+            return Err(format!(
+                "Zeile {nr}: „Prozent Note“ erwartet, z. B. „45 4−“."
+            ));
+        };
+        let p: f64 = p
+            .replace(',', ".")
+            .parse()
+            .map_err(|_| format!("Zeile {nr}: „{p}“ ist keine Prozentzahl."))?;
+        let rest: String = std::iter::once(g).chain(parts).collect();
+        let g = parse_tendency(&rest)
+            .ok_or_else(|| format!("Zeile {nr}: „{rest}“ ist keine Note (1+ bis 6)."))?;
+        if !(0.0..=100.0).contains(&p) {
+            return Err(format!("Zeile {nr}: Prozente liegen zwischen 0 und 100."));
+        }
+        Ok(Some((p, g)))
+    }
+
+    /// Nachsichtig für die Vorschau beim Tippen: überspringt ungültige Zeilen und solche, die
+    /// die Reihenfolge brechen (Prozente fallend, Noten nicht besser). Ohne gültige Zeile leer.
+    pub fn parse_lenient(text: &str) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            let Ok(Some((p, g))) = Self::parse_line(line, i + 1) else {
+                continue;
+            };
+            if let Some((prev_p, prev_g)) = out.last() {
+                if p >= *prev_p || g < *prev_g {
+                    continue;
+                }
+            }
+            out.push((p, g));
+        }
+        out
+    }
+
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut thresholds: Vec<(f64, f64)> = Vec::new();
         for (i, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() {
+            let Some((p, g)) = Self::parse_line(line, i + 1)? else {
                 continue;
-            }
-            let cleaned = line.replace('%', " ").replace(['\t', ':', ';'], " ");
-            let mut parts = cleaned.split_whitespace();
-            let (Some(p), Some(g)) = (parts.next(), parts.next()) else {
-                return Err(format!(
-                    "Zeile {}: „Prozent Note“ erwartet, z. B. „45 4−“.",
-                    i + 1
-                ));
             };
-            let p: f64 = p
-                .replace(',', ".")
-                .parse()
-                .map_err(|_| format!("Zeile {}: „{p}“ ist keine Prozentzahl.", i + 1))?;
-            let rest: String = std::iter::once(g).chain(parts).collect();
-            let g = parse_tendency(&rest)
-                .ok_or_else(|| format!("Zeile {}: „{rest}“ ist keine Note (1+ bis 6).", i + 1))?;
-            if !(0.0..=100.0).contains(&p) {
-                return Err(format!(
-                    "Zeile {}: Prozente liegen zwischen 0 und 100.",
-                    i + 1
-                ));
-            }
             if let Some((prev_p, prev_g)) = thresholds.last() {
                 if p >= *prev_p || g < *prev_g {
                     return Err(format!(
@@ -1684,6 +1706,12 @@ mod tests {
             .unwrap_err()
             .contains("Zeile 1"));
         assert!(GradingKey::parse("50 4\n0 3").is_err());
+        // Vorschau beim Tippen: ungültige und unpassende Zeilen fallen weg
+        let l = GradingKey::parse_lenient("92 1\nxx 2\n75 2\n80 3\n50 7\n45 4-\n");
+        assert_eq!(l.len(), 3);
+        approx(l[2].0, 45.0);
+        approx(l[2].1, 4.0 + THIRD);
+        assert!(GradingKey::parse_lenient("abc\n\n").is_empty());
     }
 
     #[test]

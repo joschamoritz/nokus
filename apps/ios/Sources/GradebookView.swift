@@ -1237,6 +1237,8 @@ private struct AddAssessmentSheet: View {
     @State private var label = ""
     @State private var day = Date.now
     @State private var scale = "grades_tendency"
+    /// Schlüssel dieser Lerngruppe für Prozent (Vorschau unter „Skala“)
+    @State private var key: CourseGradingKeyInfo?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1252,11 +1254,15 @@ private struct AddAssessmentSheet: View {
                     Text("Punkte 0–15").tag("points")
                     Text("Prozent (Notenschlüssel)").tag("percent")
                 }
-                if scale == "percent" {
-                    Text(LandNames.code(model.app.schoolYear?.land ?? "NW") == "ST"
-                         ? "Prozent werden nach dem Bewertungsschlüssel des Landes umgerechnet: in den Schuljahrgängen 5 bis 10 ganze Noten, 1 ab 93 %, 2 ab 75 %, 3 ab 60 %, 4 ab 40 %, 5 ab 20 % (Nr. 6.3 RdErl. Leistungsbewertung); in der Qualifikationsphase Punkte, 15 ab 95 %, 5 ab 45 %, 1 ab 20 % (Nr. 6.5)."
-                         : "Prozent werden in der Sek I über den Notenschlüssel der Fachkonferenz umgerechnet (Bestehensgrenze 45 %), in der Oberstufe über den Abiturschlüssel (5 Punkte ab 45 %, 4 ab 40 %).")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if scale == "percent", let key, !key.steps.isEmpty {
+                    Section {
+                        GradingKeyBand(steps: key.steps)
+                            .padding(.vertical, 4)
+                    } header: {
+                        Text(key.points ? "Umrechnung in Punkte" : "Umrechnung in Noten")
+                    } footer: {
+                        Text(key.label)
+                    }
                 }
             }
             .navigationTitle("Neue Leistung")
@@ -1273,6 +1279,7 @@ private struct AddAssessmentSheet: View {
             .onAppear {
                 node = model.assessmentNodes.first?.id ?? ""
                 scale = model.book?.scale ?? "grades_tendency"
+                key = model.app.perform { try $0.courseGradingKey(courseId: model.course.id) }
             }
         }
     }
@@ -1539,9 +1546,10 @@ private struct GradebookSettings: View {
                 }
                 Section {
                     Picker("Kennlinie", selection: $kind) {
-                        Text("linear (++ = 1 … −− = 5)").tag("linear")
+                        Text("linear").tag("linear")
                         Text("wie TeacherTool").tag("teachertool")
                     }
+                    CurveStepsRow(steps: curveValues(kind: kind))
                     Toggle("Ausreißer abfedern (ab 8 Eindrücken)", isOn: $dampen)
                     Toggle("Entwicklung berücksichtigen", isOn: $develop)
                     Stepper("Unsicher unter \(minCount) Eindrücken", value: $minCount, in: 1...12)
@@ -1589,6 +1597,40 @@ private struct GradebookSettings: View {
                 }
                 hint = model.weightsHint()
             }
+        }
+    }
+}
+
+/// Kennlinie auf einen Blick: fünf Spalten, oben das Zeichen (++/+ in `pos`, o in `text2`,
+/// −/−− in `neg`), darunter die Note, die es zählt.
+private struct CurveStepsRow: View {
+    let steps: [CurveStepInfo]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(steps, id: \.symbol) { s in
+                VStack(spacing: 2) {
+                    Text(Theme.glyph(s.symbol))
+                        .font(.body.weight(.semibold).monospaced())
+                        .foregroundStyle(color(s.symbol))
+                    Text(Theme.glyph(s.grade))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Theme.text2)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(steps.map { "\(Theme.glyph($0.symbol)) zählt \(Theme.glyph($0.grade))" }
+            .joined(separator: ", "))
+    }
+
+    private func color(_ symbol: String) -> Color {
+        switch Theme.level(symbol) {
+        case 1...: Theme.pos
+        case ..<0: Theme.neg
+        default: Theme.text2
         }
     }
 }

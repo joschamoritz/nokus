@@ -113,7 +113,7 @@ struct PersonProfileView: View {
                 }
             }
             Section("Leistungen im Verlauf") {
-                GradeChart(points: p.gradePoints, areas: p.areas, total: p.total, shown: grade)
+                GradeChart(points: p.gradePoints, areas: p.areas, total: p.total, shown: grade, pointsScale: points)
             }
             Section {
                 if p.impressions.isEmpty {

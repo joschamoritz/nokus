@@ -117,6 +117,13 @@ struct GradingKeyView: View {
 
     var body: some View {
         Form {
+            let steps = gradingKeySteps(text: text)
+            if !steps.isEmpty {
+                Section("Vorschau") {
+                    GradingKeyBand(steps: steps)
+                        .padding(.vertical, 4)
+                }
+            }
             Section {
                 TextEditor(text: $text)
                     .font(.body.monospacedDigit())
@@ -157,5 +164,101 @@ struct GradingKeyView: View {
     private func load() {
         info = model.perform { try $0.gradingKey(land: land) }
         text = info?.text ?? ""
+    }
+}
+
+/// Notenschlüssel auf einen Blick: Band von 0 bis 100 %, an den Schwellen geteilt und je Teil mit
+/// der Note beschriftet, darunter die Stufen als Tabelle „ab 93 %  1“. `steps` absteigend nach
+/// Prozent, wie `gradingKeySteps(text:)` sie liefert.
+struct GradingKeyBand: View {
+    let steps: [GradingKeyStepInfo]
+    var showTable = true
+
+    /// Teile von links (0 %) nach rechts (100 %)
+    private var segments: [(from: Double, to: Double, grade: String?)] {
+        var out: [(from: Double, to: Double, grade: String?)] = []
+        var upper = 100.0
+        for s in steps {
+            let from = min(max(s.minPercent, 0), 100)
+            if upper > from { out.append((from, upper, s.grade)) }
+            upper = min(upper, from)
+        }
+        // Unter der letzten Schwelle ohne Stufe (Schlüssel endet nicht bei 0 %)
+        if upper > 0 { out.append((0, upper, nil)) }
+        return out.reversed()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 3) {
+                band
+                HStack {
+                    Text("0 %")
+                    Spacer()
+                    Text("100 %")
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Theme.text3)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(steps.map { "ab \(Self.percent($0.minPercent)) Prozent \(Theme.glyph($0.grade))" }
+                .joined(separator: ", "))
+            if showTable { table }
+        }
+    }
+
+    private var band: some View {
+        let segs = segments
+        return GeometryReader { geo in
+            let gap: CGFloat = 1
+            let width = geo.size.width - gap * CGFloat(max(segs.count - 1, 0))
+            HStack(spacing: gap) {
+                ForEach(Array(segs.enumerated()), id: \.offset) { i, s in
+                    let w = max(width * CGFloat((s.to - s.from) / 100), 1)
+                    ZStack {
+                        Rectangle().fill(s.grade == nil ? Theme.line : Tone.accent(i % 2 == 0 ? 3 : 4))
+                        if let g = s.grade, w >= 16 {
+                            Text(Theme.glyph(g))
+                                .font(.caption2.weight(.medium).monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .frame(width: w)
+                }
+            }
+        }
+        .frame(height: 24)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// Stufen spaltenweise: links die obere, rechts die untere Hälfte
+    private var table: some View {
+        let half = (steps.count + 1) / 2
+        let columns = [Array(steps.prefix(half)), Array(steps.dropFirst(half))]
+        return HStack(alignment: .top, spacing: 24) {
+            ForEach(0..<2, id: \.self) { c in
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(columns[c].enumerated()), id: \.offset) { _, s in
+                        HStack(spacing: 8) {
+                            Text("ab \(Self.percent(s.minPercent)) %")
+                                .foregroundStyle(Theme.text2)
+                                .frame(minWidth: 64, alignment: .trailing)
+                            Text(Theme.glyph(s.grade))
+                                .fontWeight(.medium)
+                                .frame(minWidth: 24, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.footnote.monospacedDigit())
+        .accessibilityHidden(true)
+    }
+
+    static func percent(_ p: Double) -> String {
+        p.rounded() == p ? String(Int(p)) : String(p).replacingOccurrences(of: ".", with: ",")
     }
 }

@@ -549,6 +549,9 @@ struct PeriodsForm: View {
     @Bindable var draft: PeriodsDraft
 
     var body: some View {
+        Section {
+            PeriodsTimeline(draft: draft)
+        }
         Section("1. Halbjahr") {
             DatePicker("Beginn", selection: $draft.h1Start, displayedComponents: .date)
             DatePicker("Ende", selection: $draft.h1End, displayedComponents: .date)
@@ -584,6 +587,97 @@ struct PeriodsForm: View {
         } footer: {
             Text("Notenschluss: letzter Tag der Noteneingabe vor der Zeugniskonferenz. Ohne Eintrag gilt das Halbjahresende minus 14 Tage. Drei Wochen vorher erscheint die Abschluss-Prüfliste unter „Offen“.")
         }
+    }
+}
+
+/// Kleine Zeitleiste über den Datumsfeldern: Schuljahr als ein Balken, 1. Halbjahr in voller,
+/// 2. Halbjahr in heller Akzentfarbe; oben Striche für die Quartalsgrenzen, unten für den
+/// Notenschluss (ohne Eintrag: Halbjahresende minus 14 Tage, wie im Kern). Nur Anzeige.
+private struct PeriodsTimeline: View {
+    let draft: PeriodsDraft
+
+    private struct Mark: Identifiable {
+        let id: String
+        let date: Date
+        let label: String
+        let top: Bool
+    }
+
+    private static let dayMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "de_DE")
+        f.timeZone = TimeZone(identifier: "Europe/Berlin")
+        f.dateFormat = "dd.MM."
+        return f
+    }()
+
+    private var start: Date { draft.h1Start }
+    private var end: Date { max(draft.h2End, draft.h1Start.addingTimeInterval(86_400)) }
+
+    /// Anteil 0…1 eines Datums auf der Leiste
+    private func frac(_ d: Date) -> CGFloat {
+        let total = end.timeIntervalSince(start)
+        return CGFloat(min(max(d.timeIntervalSince(start) / total, 0), 1))
+    }
+
+    private var marks: [Mark] {
+        var m: [Mark] = []
+        if draft.quarters {
+            m.append(Mark(id: "q1", date: draft.q1End, label: "Q1-Ende", top: true))
+            m.append(Mark(id: "q3", date: draft.q3End, label: "Q3-Ende", top: true))
+        }
+        let close1 = draft.close1On ? draft.close1 : max(draft.h1Start, draft.h1End.addingTimeInterval(-14 * 86_400))
+        let close2 = draft.close2On ? draft.close2 : max(draft.h2Start, draft.h2End.addingTimeInterval(-14 * 86_400))
+        m.append(Mark(id: "c1", date: close1, label: "Notenschluss", top: false))
+        m.append(Mark(id: "c2", date: close2, label: "Notenschluss", top: false))
+        return m
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let barY: CGFloat = 22
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(Theme.line)
+                        .frame(width: w, height: 8)
+                        .position(x: w / 2, y: barY)
+                    segment(from: draft.h1Start, to: draft.h1End, color: Tone.accent(0), width: w, y: barY)
+                    segment(from: draft.h2Start, to: draft.h2End, color: Tone.accent(2), width: w, y: barY)
+                    ForEach(marks) { mk in
+                        let x = w * frac(mk.date)
+                        Rectangle().fill(Theme.text2)
+                            .frame(width: 1, height: 14)
+                            .position(x: x, y: mk.top ? barY - 4 : barY + 4)
+                        Text(mk.label)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.text3)
+                            .fixedSize()
+                            .position(x: min(max(x, 34), max(w - 34, 34)), y: mk.top ? 6 : barY + 18)
+                    }
+                }
+            }
+            .frame(height: 48)
+            HStack(spacing: 14) {
+                LegendItem(color: Tone.accent(0),
+                           text: "1. Hj. \(Self.dayMonth.string(from: draft.h1Start))–\(Self.dayMonth.string(from: draft.h1End))")
+                LegendItem(color: Tone.accent(2),
+                           text: "2. Hj. \(Self.dayMonth.string(from: draft.h2Start))–\(Self.dayMonth.string(from: draft.h2End))")
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Zeitleiste: 1. Halbjahr \(Self.dayMonth.string(from: draft.h1Start)) bis \(Self.dayMonth.string(from: draft.h1End)), 2. Halbjahr \(Self.dayMonth.string(from: draft.h2Start)) bis \(Self.dayMonth.string(from: draft.h2End))"))
+    }
+
+    private func segment(from a: Date, to b: Date, color: Color, width w: CGFloat, y: CGFloat) -> some View {
+        let x0 = w * frac(a)
+        let x1 = w * frac(max(a, b))
+        let len = max(x1 - x0, 2)
+        return Capsule().fill(color)
+            .frame(width: len, height: 8)
+            .position(x: x0 + len / 2, y: y)
     }
 }
 
