@@ -324,7 +324,7 @@ private struct TodayView: View {
                         Text("Woche").tag("week")
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 200)
+                    .fixedSize()
                 }
             }
         }
@@ -436,9 +436,24 @@ private struct TodayView: View {
                     Button {
                         model.showOpenRequest += 1
                     } label: {
-                        Label("\(n) \(n == 1 ? "Frist" : "Fristen") offen (Mahnung, Zeugnisvermerk, Quartalsrückmeldung)",
-                              systemImage: "calendar.badge.exclamationmark")
+                        // Text neutral, die Zahl als Status-Kapsel, Chevron rechts
+                        // (DESIGN.md Status-Regeln; Design-Prüfung iOS 26, C4)
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar.badge.exclamationmark")
+                                .foregroundStyle(Theme.late)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Offene Fristen").foregroundStyle(.primary)
+                                Text("Mahnung, Zeugnisvermerk, Quartalsrückmeldung")
+                                    .font(.caption).foregroundStyle(Theme.text3)
+                            }
+                            Spacer(minLength: 8)
+                            StatusPill(text: "\(n)", kind: .late)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                        }
                     }
+                    .accessibilityLabel("\(n) \(n == 1 ? "Frist" : "Fristen") offen")
+                    .accessibilityHint("Öffnet die Übersicht Offen")
                 }
             }
             // Ohne Sicherung ist ein verlorenes Gerät ein Totalverlust (Datenbank nicht im iCloud-Backup)

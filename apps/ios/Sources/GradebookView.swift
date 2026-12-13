@@ -386,14 +386,16 @@ struct GradebookView: View {
                     Text("1. Halbjahr").tag(UInt8(1))
                     Text("2. Halbjahr").tag(UInt8(2))
                 }
-                .fitPicker(compact: compact, width: 240)
+                // Zeitraum ist ein Filter, kein Ansichtswechsel: auf allen Geräten ein Menü
+                // (Design-Prüfung iOS 26, B3; Guardrail 7)
+                .pickerStyle(.menu).fixedSize()
                 if model.quartersAvailable && page == "book" {
                     Picker("Zeitraum", selection: Binding(get: { model.part }, set: { model.part = $0; model.reload() })) {
                         Text("Halbjahr").tag(UInt8(0))
                         Text("\(model.half == 1 ? 1 : 3). Quartal").tag(UInt8(1))
                         Text("\(model.half == 1 ? 2 : 4). Quartal").tag(UInt8(2))
                     }
-                    .fitPicker(compact: compact, maxWidth: 360)
+                    .pickerStyle(.menu).fixedSize()
                 }
                 Spacer(minLength: 0)
                 if model.isOberstufe && page == "book" {
@@ -401,7 +403,7 @@ struct GradebookView: View {
                         Text("Punkte").tag(false)
                         Text("Noten").tag(true)
                     }
-                    .fitPicker(compact: compact, width: 170)
+                    .fitPicker(compact: compact)
                 }
             }
             .padding(.horizontal).padding(.vertical, 8)
@@ -442,7 +444,7 @@ struct GradebookView: View {
                     Text("Kursbuch").tag("course")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: compact ? 170 : 260)
+                .fixedSize()   // keine feste Breite: wächst mit Dynamic Type (Design-Prüfung, B2)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if page == "book" {
@@ -818,16 +820,17 @@ struct GradebookView: View {
                                     Button { explain = r } label: {
                                         HStack(spacing: 3) {
                                             GradeStack(
+                                                // Vorschlag mit ≈ in text-2, die Note daneben fett: Die Note
+                                                // hat Vorrang (DESIGN.md Guardrail 13; Design-Prüfung, C1)
                                                 grade: r.proposal.map { p in
                                                     let main = points ? shown(p) : Theme.glyph(p)
-                                                    return r.proposalAlternative.map { "\(main) / \(points ? shown($0) : Theme.glyph($0))" } ?? main
+                                                    return "≈ " + (r.proposalAlternative.map { "\(main) / \(points ? shown($0) : Theme.glyph($0))" } ?? main)
                                                 },
                                                 detail: r.totalDisplay,
-                                                tint: Theme.accent)
+                                                tint: Theme.text2)
                                             if r.uncertain { Text("!").bold().foregroundStyle(Theme.late) }
                                         }
                                         .frame(width: proposalWidth * k, height: rowHeight)
-                                        .background(Theme.accentSoft)
                                     }
                                     .accessibilityIdentifier("gradebook.proposal")
                                     ForEach([model.showsKg ? GradebookModel.kgKey : nil, model.partKey].compactMap { $0 }, id: \.self) { key in
@@ -1772,11 +1775,11 @@ private struct CourseBookLessonPager: View {
 extension View {
     /// Segmente mit fester Breite auf dem iPad, auf dem iPhone ein kompaktes Menü
     @ViewBuilder
-    func fitPicker(compact: Bool, width: CGFloat? = nil, maxWidth: CGFloat? = nil) -> some View {
+    func fitPicker(compact: Bool) -> some View {
         if compact {
             self.pickerStyle(.menu).fixedSize()
         } else {
-            self.pickerStyle(.segmented).frame(width: width).frame(maxWidth: maxWidth)
+            self.pickerStyle(.segmented).fixedSize()
         }
     }
 }

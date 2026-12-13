@@ -29,14 +29,20 @@ struct LessonView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            // Hinweis als Überlagerung: Liste und Sitzplan verschieben sich nicht
-            .overlay(alignment: .bottom) {
-                if let t = model.toast {
-                    toastView(t)
+            // Werteleiste als eigene Leiste am unteren Rand (Design-Prüfung iOS 26, B1): Liste und
+            // Sitzplan laufen darunter, das System liefert Abstand und den Scroll-Rand-Effekt.
+            // Keine Toolbar: zwölf Knöpfe in eigenen Glaskapseln wären zu viel Glas (Guardrail 2).
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
+            .safeAreaBar(edge: .bottom) {
+                VStack(spacing: 6) {
+                    // Hinweis über der Leiste: Liste und Sitzplan verschieben sich nicht
+                    if let t = model.toast {
+                        toastView(t)
+                    }
+                    ValueBar(model: model, privacyOn: privacyOn, comment: openComment)
                 }
+                .animation(.easeOut(duration: 0.2), value: model.toast)
             }
-            .animation(.easeOut(duration: 0.2), value: model.toast)
-            ValueBar(model: model, privacyOn: privacyOn, comment: openComment)
         }
         .navigationTitle(model.roster?.lesson.courseLabel ?? "Stunde")
         .navigationBarTitleDisplayMode(.inline)
@@ -46,7 +52,7 @@ struct LessonView: View {
                     ForEach(LessonModel.Layout.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: compact ? 150 : 240)
+                .fixedSize()   // keine feste Breite: wächst mit Dynamic Type (Design-Prüfung, B2)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -492,7 +498,8 @@ struct ValueBar: View {
             if sizeClass == .compact { compactBody } else { regularBody }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
+        // Kein eigener Hintergrund: Die Leiste sitzt in `safeAreaBar`, der Scroll-Rand-Effekt
+        // (hart) hält sie über der Liste lesbar.
     }
 
     /// iPhone (DESIGN.md, Breite < 700): alle fünf Werte immer sichtbar in voller Breite,
@@ -527,8 +534,9 @@ struct ValueBar: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
+                            .foregroundStyle(.primary)
                             .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                            .toolFrame()
                     }
                     .accessibilityLabel("Weitere Werkzeuge")
                 }
@@ -553,7 +561,7 @@ struct ValueBar: View {
             Image(systemName: stamp ? "seal.fill" : "person")
                 .frame(width: 44, height: 44)
                 .foregroundStyle(stamp ? Color(uiColor: .systemBackground) : .primary)
-                .background(RoundedRectangle(cornerRadius: 10).fill(stamp ? Color.primary : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 10).fill(stamp ? Color.primary : Color(uiColor: .systemBackground)))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
         }
         .buttonStyle(.plain)
@@ -563,7 +571,7 @@ struct ValueBar: View {
 
     private func compactIcon(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: icon).frame(width: 44, height: 44).toolFrame()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -642,7 +650,7 @@ struct ValueBar: View {
             }
             .frame(width: 66, height: 64)
             .foregroundStyle(active ? Color(uiColor: .systemBackground) : .primary)
-            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : Color(uiColor: .systemBackground)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
         }
         .buttonStyle(.plain)
@@ -657,7 +665,7 @@ struct ValueBar: View {
             }
             .frame(width: 64, height: 64)
             .foregroundStyle(active ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Theme.accent : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? Theme.accent : Color(uiColor: .systemBackground)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
         }
         .buttonStyle(.plain)
@@ -669,8 +677,21 @@ struct ValueBar: View {
                 Image(systemName: icon)
                 Text(title).font(.caption2).lineLimit(1)
             }
-            .frame(minWidth: 56, minHeight: 64)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 64, minHeight: 64)
+            .toolFrame()
         }
         .buttonStyle(.plain)
+    }
+}
+
+private extension View {
+    /// Einheitlicher Rahmen für alle Hilfsknöpfe der Werteleiste (Design-Prüfung, C3): gefüllt,
+    /// damit sie ohne Leistenhintergrund über der Liste lesbar bleiben.
+    func toolFrame() -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .systemBackground)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
     }
 }
