@@ -9,14 +9,17 @@ struct TreeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let layout = TreeLayout(model: model)
         NavigationStack {
             List {
                 Section {
-                    ForEach(model.topNodes, id: \.id) { n in
-                        nodeRow(n, depth: 0)
-                        ForEach(model.children(of: n.id), id: \.id) { c in
-                            nodeRow(c, depth: 1)
-                            ForEach(model.children(of: c.id), id: \.id) { g in nodeRow(g, depth: 2) }
+                    if layout.leaves.count >= 2 { shareRow(layout) }
+                    ForEach(layout.entries) { e in
+                        switch e {
+                        case let .node(n, depth, leaf, share):
+                            nodeRow(n, depth: depth, leaf: leaf, share: share)
+                        case let .sum(_, total, depth):
+                            sumRow(total: total, depth: depth)
                         }
                     }
                 } header: {
@@ -34,21 +37,145 @@ struct TreeSheet: View {
         }
     }
 
-    private func nodeRow(_ n: GradeNodeInfo, depth: Int) -> some View {
-        Button { editNode = n } label: {
-            HStack {
-                Text(n.label)
-                    .fontWeight(depth == 0 ? .semibold : .regular)
-                    .padding(.leading, CGFloat(depth) * 16)
-                if n.method == "mean_drop_worst" {
-                    Image(systemName: "arrow.down.to.line").font(.caption).foregroundStyle(Theme.text3)
-                }
-                Spacer()
-                if n.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.text3) }
-                Text(GradeLabels.weight(n.weight)).monospacedDigit().foregroundStyle(Theme.text2)
+    /// Breite der beiden Zahlenspalten (eigenes Gewicht, Anteil an der Note)
+    private static let weightColumn: CGFloat = 52
+    private static let shareColumn: CGFloat = 64
+
+    /// Oben: Balken mit dem tatsächlichen Anteil jedes Teils an der Note, darunter Unterschrift und Spaltenköpfe
+    private func shareRow(_ layout: TreeLayout) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SegmentBar(parts: layout.leaves.enumerated().map { i, l in
+                SegmentBar.Part(value: l.share, color: Tone.accent(i))
+            })
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("So viel zählt jeder Teil an der Note")
+                    .accessibilityLabel(Text("So viel zählt jeder Teil an der Note: "
+                        + layout.leaves.map { "\($0.label) \(TreeLayout.percent($0.share))" }.joined(separator: ", ")))
+                Spacer(minLength: 8)
+                Text("Gewicht")
+                    .frame(minWidth: Self.weightColumn, alignment: .trailing)
+                    .accessibilityHidden(true)
+                Text("an der Note")
+                    .frame(minWidth: Self.shareColumn, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
+            .font(.footnote)
+            .foregroundStyle(Theme.text3)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func nodeRow(_ n: GradeNodeInfo, depth: Int, leaf: Int?, share: Double?) -> some View {
+        let dropWorst = n.method == "mean_drop_worst"
+        return Button { editNode = n } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(leaf.map { Tone.accent($0) } ?? Color.clear)
+                    .frame(width: 8, height: 8)
+                    .alignmentGuide(.firstTextBaseline) { d in d[.bottom] }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(n.label)
+                            .fontWeight(depth == 0 ? .semibold : .regular)
+                        if dropWorst {
+                            Image(systemName: "arrow.down.to.line").font(.caption).foregroundStyle(Theme.text3)
+                        }
+                    }
+                    if dropWorst {
+                        Text("schlechteste zählt nicht")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.text3)
+                    }
+                }
+                Spacer(minLength: 8)
+                if n.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.text3) }
+                Text(TreeLayout.percent(n.weight))
+                    .font(.callout.monospaced())
+                    .foregroundStyle(Theme.text3)
+                    .frame(minWidth: Self.weightColumn, alignment: .trailing)
+                Text(share.map { TreeLayout.percent($0) } ?? "")
+                    .font(.body.monospaced())
+                    .frame(minWidth: Self.shareColumn, alignment: .trailing)
+            }
+            .padding(.leading, CGFloat(depth) * 16)
         }
         .foregroundStyle(.primary)
+        .accessibilityLabel(Text(rowLabel(n, share: share, dropWorst: dropWorst)))
+    }
+
+    private func rowLabel(_ n: GradeNodeInfo, share: Double?, dropWorst: Bool) -> String {
+        var parts = [n.label, "Gewicht \(TreeLayout.percent(n.weight))"]
+        if let share { parts.append("zählt \(TreeLayout.percent(share)) an der Note") }
+        if dropWorst { parts.append("schlechteste zählt nicht") }
+        if n.locked { parts.append("durch Vorschrift festgelegt") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Nach dem letzten Teil einer Ebene, nur wenn die Gewichte nicht 100 % ergeben
+    private func sumRow(total: Double, depth: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            StatusPill(text: "ergibt \(TreeLayout.percent(total))", kind: .late)
+            Text(total > 0 ? "wird anteilig auf 100\u{00A0}% hochgerechnet" : "Gewichte prüfen")
+                .font(.footnote)
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(.leading, CGFloat(depth) * 16 + 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Zeilen des Notenbaums in Baumreihenfolge mit dem tatsächlichen Anteil jedes Endteils an der Note.
+/// Anteil = Produkt aus Gewicht / Summe der Geschwister entlang des Pfads; eine Ebene mit Summe 0 gibt 0.
+private enum TreeEntry: Identifiable {
+    case node(GradeNodeInfo, depth: Int, leaf: Int?, share: Double?)
+    case sum(parent: String, total: Double, depth: Int)
+
+    var id: String {
+        switch self {
+        case let .node(n, _, _, _): "n-\(n.id)"
+        case let .sum(parent, _, _): "s-\(parent)"
+        }
+    }
+}
+
+private struct TreeLayout {
+    struct Leaf {
+        let label: String
+        let share: Double
+    }
+    private(set) var entries: [TreeEntry] = []
+    private(set) var leaves: [Leaf] = []
+
+    @MainActor init(model: GradebookModel) {
+        walk(model, parent: nil, depth: 0, factor: 1)
+    }
+
+    @MainActor private mutating func walk(_ model: GradebookModel, parent: String?, depth: Int, factor: Double) {
+        let kids = model.children(of: parent)
+        guard !kids.isEmpty else { return }
+        let sum = kids.reduce(0.0) { $0 + $1.weight }
+        for k in kids {
+            let part = sum > 0 ? factor * k.weight / sum : 0
+            // höchstens drei Ebenen, wie bisher angezeigt
+            let grand = depth < 2 ? model.children(of: k.id) : []
+            if grand.isEmpty {
+                entries.append(.node(k, depth: depth, leaf: leaves.count, share: part * 100))
+                leaves.append(Leaf(label: k.label, share: part * 100))
+            } else {
+                entries.append(.node(k, depth: depth, leaf: nil, share: nil))
+                walk(model, parent: k.id, depth: depth + 1, factor: part)
+            }
+        }
+        if abs(sum - 100) > 0.05 {
+            entries.append(.sum(parent: parent ?? "root", total: sum, depth: depth))
+        }
+    }
+
+    /// „50 %“, „12,5 %“: eine Nachkommastelle nur, wenn nötig; geschütztes Leerzeichen
+    static func percent(_ v: Double) -> String {
+        let r = (v * 10).rounded() / 10
+        if r == r.rounded() { return "\(Int(r))\u{00A0}%" }
+        return String(format: "%.1f", r).replacingOccurrences(of: ".", with: ",") + "\u{00A0}%"
     }
 }
 

@@ -38,12 +38,12 @@ async function openProfile(personId) {
       el("button", { class: "primary", onclick: () => $("#dlg").close() }, "Fertig")));
 
   const facts = el("div", { class: "facts" },
-    fact("Vorschlag", p.proposal ? `${pl(p.proposal)}${p.proposal_alternative ? " / " + pl(p.proposal_alternative) : ""}` : "–", p.total?.display ?? null),
-    fact("Note", p.set_grade ? pl(p.set_grade) : "–"),
+    fact("Vorschlag", p.proposal ? `≈ ${pl(p.proposal)}${p.proposal_alternative ? " / " + pl(p.proposal_alternative) : ""}` : "–",
+      p.total?.display ? `gerechnet ${p.total.display}` : null),
+    fact("Note", p.set_grade ? pl(p.set_grade) : "–", p.set_grade ? "gesetzt" : "noch nicht gesetzt"),
     fact("Eindrücke", p.impressions.length ? String(p.impressions.length) : "keine",
       dist.length ? dist.map(([v, n]) => `${n}× ${minus(v)}`).join("  ") : null),
-    fact("Fehlzeiten", p.absence_total ? `${p.absence_total} Std.` : "keine",
-      p.absence_total ? `entsch. ${p.absence_excused} · unentsch. ${p.absence_unexcused}${p.absence_open ? " · offen " + p.absence_open : ""}` : null),
+    fact("Fehlzeiten", p.absence_total ? `${p.absence_total} Std.` : "keine", null),
     fact("HA fehlt", String(marks("homework_missing").length)),
     fact("Material fehlt", String(marks("material_missing").length)),
     code === null ? null : fact("Dauerkürzel", code || "–", code ? null : "noch nicht vergeben"));
@@ -52,17 +52,46 @@ async function openProfile(personId) {
     ? p.impressions.map((i) => impressionRow(p, i, again))
     : [el("p", { class: "muted small" }, "Noch keine Eindrücke in diesem Halbjahr.")];
 
+  // Leistungen nach Bereich; der Kern schreibt nicht zählende als „<Bereich> (zählt nicht)“
+  const OFF = " (zählt nicht)";
+  const byArea = new Map();
+  for (const s of p.scores) {
+    const off = (s.detail ?? "").endsWith(OFF);
+    const area = off ? s.detail.slice(0, -OFF.length) : (s.detail ?? "");
+    if (!byArea.has(area)) byArea.set(area, []);
+    byArea.get(area).push({ s, off });
+  }
   const scores = p.scores.length
-    ? p.scores.map((s) => el("div", { class: "row person" },
-      el("span", {}, `${dateDe(s.date)} · ${s.title}`, el("span", { class: "muted small" }, ` · ${s.detail}`)),
-      el("strong", { class: "mono" }, s.value === "nachschreiben" || s.value === "befreit" ? s.value : minus(s.value))))
+    ? [...byArea.entries()].map(([area, list]) => {
+      const a = (p.areas ?? []).find((x) => x.label === area);
+      return el("div", { class: "ov-area" },
+        el("div", { class: "ov-head" }, el("strong", {}, area || "Ohne Bereich"),
+          a ? el("span", { class: "mono" }, pl(a.grade), el("span", { class: "muted small" }, ` ${a.display}`)) : null),
+        list.map(({ s, off }) => el("div", { class: `row person${off ? " ov-off" : ""}` },
+          el("span", {}, `${dateDe(s.date)} · ${s.title}`, off ? el("span", { class: "muted small" }, " · zählt nicht") : null),
+          el(off ? "s" : "strong", { class: "mono" }, s.value === "nachschreiben" || s.value === "befreit" ? s.value : minus(s.value)))));
+    })
     : [el("p", { class: "muted small" }, "Keine Leistungen.")];
 
+  // Fehlzeiten als Balken aus drei Teilen mit Legende (Nullen fallen weg), Zeilen mit Status-Pill
+  const absParts = [
+    { value: p.absence_excused, color: "var(--pos)", text: `entschuldigt ${p.absence_excused}` },
+    { value: p.absence_unexcused, color: "var(--neg)", text: `unentschuldigt ${p.absence_unexcused}` },
+    { value: p.absence_open, color: "var(--late)", text: `offen ${p.absence_open}` },
+  ].filter((x) => x.value > 0);
+  const absSummary = p.absence_total ? el("div", { class: "ov-abs" },
+    segBar(absParts.map((x) => ({ value: x.value, color: x.color, label: x.text }))),
+    el("div", { class: "ov-cap" }, legend(absParts), el("span", { class: "mono" }, `${p.absence_total} Std.`))) : null;
+  const EXCUSED = { yes: ["entschuldigt", "pos"], no: ["unentschuldigt", "neg"], open: ["offen", "late"] };
   const absences = p.absences.map((a) => el("div", { class: "row person" },
     el("span", {}, `${dateDe(a.date)} · ${a.start} · ${a.periods} Std.`),
-    el("span", { class: "muted small" }, a.excused === "yes" ? "entschuldigt" : a.excused === "no" ? "unentschuldigt" : "offen")));
-  const markRows = p.marks.map((m) => el("div", { class: "row person" },
-    el("span", {}, dateDe(m.date)), el("span", { class: "muted small" }, MARK_LABEL[m.kind] ?? m.kind)));
+    pill(...(EXCUSED[a.excused] ?? EXCUSED.open))));
+  // HA und Material: Anzahl je Art als Pill, darunter eine Zeile mit den Daten
+  const markRows = Object.keys(MARK_LABEL).concat([...new Set(p.marks.map((m) => m.kind))].filter((k) => !MARK_LABEL[k]))
+    .map((k) => [k, marks(k)]).filter(([, l]) => l.length)
+    .map(([k, l]) => el("div", { class: "ov-marks" },
+      pill(`${l.length}× ${MARK_LABEL[k] ?? k}`),
+      el("span", { class: "muted small mono" }, l.map((m) => dateDe(m.date).slice(0, 6)).join(" · "))));
 
   // openDialog flacht nicht ab: alle Teile vorher zu einer Liste machen
   openDialog(...[
@@ -76,7 +105,7 @@ async function openProfile(personId) {
     impressions,
     el("div", { class: "seclabel" }, "Leistungen"),
     scores,
-    absences.length ? [el("div", { class: "seclabel" }, "Fehlzeiten"), ...absences] : null,
+    absences.length || absSummary ? [el("div", { class: "seclabel" }, "Fehlzeiten"), absSummary, ...absences] : null,
     markRows.length ? [el("div", { class: "seclabel" }, "HA und Material"), ...markRows] : null,
     p.warnings.length ? [el("div", { class: "seclabel" }, "Fristen und Vermerke"), ...p.warnings.map((w) => el("p", { class: "small" }, w))] : null,
     profileTalk ? null : notesSection(p, again),

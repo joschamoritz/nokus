@@ -14,8 +14,79 @@ enum ClosingText {
         return "Notenschluss \(day)" + (c.gradeCloseSet ? "" : " (14 Tage vor Halbjahresende)")
     }
 
+    /// „13.12.“ für die Kopfzeile
+    static func closeShort(_ c: ClosingCourseInfo) -> String {
+        ISODay.date(c.gradeClose)?
+            .formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(Locale(identifier: "de_DE")))
+            ?? c.gradeClose
+    }
+
     static func who(_ i: ClosingItemInfo) -> String {
         i.personId == nil ? "Lerngruppe" : "\(i.lastName), \(i.firstName)"
+    }
+}
+
+/// Arten der Abschlusspunkte (Kern: closing.rs, `ClosingKind::as_str`) mit Titel, Symbol und Pill-Ton
+enum ClosingKindStyle {
+    static func title(_ kind: String) -> String {
+        switch kind {
+        case "grade_missing": "Note fehlt"
+        case "year_grade_missing": "Jahresnote fehlt"
+        case "part_missing": "Teilnote fehlt"
+        case "score_missing": "Wert fehlt"
+        case "makeup_pending": "Nachschreiben offen"
+        case "absence_open": "Fehlstunden offen"
+        case "vermerk": "Zeugnisvermerk"
+        case "noten42_not_filled": "Noten42 nicht gefüllt"
+        case "noten42_changed": "Noten42 geändert"
+        case "few_impressions": "Wenige Eindrücke"
+        case "deviation": "Weicht vom Vorschlag ab"
+        case "changed_after_close": "Nach Notenschluss geändert"
+        default: "Weitere"
+        }
+    }
+
+    static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "grade_missing", "year_grade_missing", "part_missing": "exclamationmark.circle"
+        case "score_missing": "square.dashed"
+        case "makeup_pending": "clock.arrow.circlepath"
+        case "absence_open": "calendar.badge.clock"
+        case "vermerk": "text.badge.checkmark"
+        case "noten42_not_filled": "tablecells"
+        case "noten42_changed": "arrow.triangle.2.circlepath"
+        case "few_impressions": "eye"
+        case "deviation": "arrow.up.arrow.down"
+        case "changed_after_close": "clock.badge.exclamationmark"
+        default: "ellipsis.circle"
+        }
+    }
+
+    static func tone(_ kind: String) -> StatusPill.Kind {
+        switch kind {
+        case "grade_missing", "year_grade_missing", "part_missing", "score_missing": .neg
+        case "makeup_pending", "absence_open": .late
+        default: .accent
+        }
+    }
+}
+
+/// Punkte einer Art, in der Reihenfolge des Kerns
+struct ClosingKindGroup: Identifiable {
+    let kind: String
+    var items: [ClosingItemInfo]
+    var id: String { kind }
+
+    static func make(_ items: [ClosingItemInfo]) -> [ClosingKindGroup] {
+        var groups: [ClosingKindGroup] = []
+        for i in items {
+            if let n = groups.firstIndex(where: { $0.kind == i.kind }) {
+                groups[n].items.append(i)
+            } else {
+                groups.append(ClosingKindGroup(kind: i.kind, items: [i]))
+            }
+        }
+        return groups
     }
 }
 
@@ -27,54 +98,104 @@ struct ClosingSections: View {
     let showTitle: Bool
     let onOpen: (ClosingItemInfo) -> Void
     let changed: () -> Void
+    /// Auf- und Zuklappen je Art; ohne Eintrag sind Arten mit offenen Punkten offen
+    @State private var expanded: [String: Bool] = [:]
 
     var body: some View {
         let must = course.items.filter { !$0.isCheck }
         let check = course.items.filter(\.isCheck)
+        let progress = progressCounts()
         Section {
+            if progress.total > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressStrip(done: progress.done, total: progress.total)
+                    Text(progress.persons ? "\(progress.done) von \(progress.total) fertig"
+                                          : "\(progress.done) von \(progress.total) Punkten erledigt")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text3)
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
+            }
             if must.isEmpty {
                 Text("Alles, was das Zeugnis braucht, ist erledigt.").foregroundStyle(Theme.text2)
             }
-            ForEach(Array(must.enumerated()), id: \.offset) { _, i in
-                HStack {
-                    line(i)
-                    Spacer()
-                    Button("Öffnen") { onOpen(i) }.buttonStyle(.borderless)
+            ForEach(ClosingKindGroup.make(must)) { g in
+                DisclosureGroup(isExpanded: expansion(g.kind, open: true)) {
+                    ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
+                        HStack {
+                            line(i)
+                            Spacer()
+                            Button("Öffnen") { onOpen(i) }.buttonStyle(.borderless)
+                        }
+                    }
+                } label: {
+                    groupLabel(g.kind, pill: "\(g.items.count) offen", tone: ClosingKindStyle.tone(g.kind))
                 }
             }
         } header: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(showTitle ? ClosingText.title(course) : ClosingText.close(course))
-                    Text(course.open > 0 ? "\(course.open) offen" : "alles erledigt")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Theme.accentSoft, in: Capsule())
-                        .foregroundStyle(Theme.accent)
+                    Text(showTitle ? ClosingText.title(course) : "Halbjahresabschluss")
+                    Spacer()
+                    Text("Notenschluss \(ClosingText.closeShort(course))")
+                        .monospacedDigit()
                 }
-                if showTitle {
-                    Text(ClosingText.close(course)).textCase(nil).font(.caption).foregroundStyle(Theme.text3)
+                if !course.gradeCloseSet {
+                    Text("14 Tage vor Halbjahresende").textCase(nil).font(.caption).foregroundStyle(Theme.text3)
                 }
             }
         }
         if !check.isEmpty {
             Section("Prüfen") {
-                ForEach(Array(check.enumerated()), id: \.offset) { _, i in
-                    Toggle(isOn: Binding(get: { i.seen }, set: { seen in
-                        if let p = i.personId {
-                            app.perform {
-                                try $0.setClosingSeen(courseId: course.courseId, half: course.half, personId: p,
-                                                      kind: i.kind, seen: seen, today: ISODay.string(.now))
+                ForEach(ClosingKindGroup.make(check)) { g in
+                    let open = g.items.filter { !$0.seen }.count
+                    DisclosureGroup(isExpanded: expansion(g.kind, open: open > 0)) {
+                        ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
+                            Toggle(isOn: Binding(get: { i.seen }, set: { seen in
+                                if let p = i.personId {
+                                    app.perform {
+                                        try $0.setClosingSeen(courseId: course.courseId, half: course.half, personId: p,
+                                                              kind: i.kind, seen: seen, today: ISODay.string(.now))
+                                    }
+                                }
+                                changed()
+                            })) {
+                                line(i)
                             }
+                            .foregroundStyle(i.seen ? Theme.text3 : .primary)
                         }
-                        changed()
-                    })) {
-                        line(i)
+                    } label: {
+                        groupLabel(g.kind, pill: open > 0 ? "\(open) offen" : "erledigt",
+                                   tone: open > 0 ? ClosingKindStyle.tone(g.kind) : .pos)
                     }
-                    .foregroundStyle(i.seen ? Theme.text3 : .primary)
                 }
             }
         }
+    }
+
+    private func expansion(_ kind: String, open: Bool) -> Binding<Bool> {
+        Binding(get: { expanded[kind] ?? open }, set: { expanded[kind] = $0 })
+    }
+
+    private func groupLabel(_ kind: String, pill: String, tone: StatusPill.Kind) -> some View {
+        HStack(spacing: 8) {
+            Label(ClosingKindStyle.title(kind), systemImage: ClosingKindStyle.symbol(kind))
+            Spacer()
+            StatusPill(text: pill, kind: tone)
+        }
+    }
+
+    /// Fortschritt: Personen ohne offenen Punkt von allen Personen der Lerngruppe.
+    /// Ohne Mitgliederliste (Lerngruppe nicht im geöffneten Schuljahr): erledigte von allen Punkten.
+    private func progressCounts() -> (done: Int, total: Int, persons: Bool) {
+        let members = app.courses.first { $0.id == course.courseId }.map { app.members(of: $0) } ?? []
+        if !members.isEmpty {
+            let open = Set(course.items.filter { !$0.isCheck || !$0.seen }.compactMap(\.personId))
+            let all = Set(members.map(\.personId)).union(course.items.compactMap(\.personId))
+            return (all.subtracting(open).count, all.count, true)
+        }
+        let done = course.items.filter { $0.isCheck && $0.seen }.count
+        return (done, course.items.count, false)
     }
 
     private func line(_ i: ClosingItemInfo) -> some View {
@@ -137,13 +258,14 @@ struct OpenListView: View {
                     if !o.deadlines.isEmpty {
                         DeadlinesSection(app: model) { model.refreshOpen() }
                     }
-                    if !o.followUps.isEmpty {
+                    let followGroups = CourseGroup<FollowUpInfo>.make(o.followUps) { $0.courseLabel }
+                    ForEach(followGroups) { g in
                         Section {
-                            ForEach(o.followUps, id: \.noteId) { f in
+                            ForEach(g.items, id: \.noteId) { f in
                                 HStack(alignment: .top) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("\(f.lastName), \(f.firstName)").bold()
-                                        Text("\(f.courseLabel) · Notiz vom \(ISODay.short(f.date))")
+                                        Text("Notiz vom \(ISODay.short(f.date))")
                                             .font(.subheadline).foregroundStyle(Theme.text2)
                                         Text(f.text).font(.subheadline)
                                     }
@@ -156,9 +278,11 @@ struct OpenListView: View {
                                 }
                             }
                         } header: {
-                            Text("Wiedervorlage")
+                            courseHeader("Wiedervorlage", g.id)
                         } footer: {
-                            Text("Gesprächsnotizen mit Wiedervorlage. „Erledigt“ nimmt nur die Wiedervorlage weg, die Notiz bleibt im Profil.")
+                            if g.id == followGroups.last?.id {
+                                Text("Gesprächsnotizen mit Wiedervorlage. „Erledigt“ nimmt nur die Wiedervorlage weg, die Notiz bleibt im Profil.")
+                            }
                         }
                     }
                     ForEach(o.closing, id: \.courseId) { c in
@@ -168,11 +292,16 @@ struct OpenListView: View {
                     if !o.makeups.isEmpty {
                         Section("Nachschreiben") {
                             ForEach(o.makeups, id: \.assessmentId) { m in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(m.assessmentLabel) · \(m.courseLabel) · \(ISODay.short(m.date))")
-                                        Text(m.persons.map { "\($0.lastName), \($0.firstName)" }.joined(separator: " · "))
-                                            .font(.subheadline).foregroundStyle(Theme.text2)
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("\(m.assessmentLabel) · \(ISODay.short(m.date))")
+                                        Text(m.courseLabel).font(.subheadline).foregroundStyle(Theme.text2)
+                                        FlowLayout(spacing: 4) {
+                                            ForEach(m.persons, id: \.personId) { p in
+                                                NameChip(text: "\(p.lastName), \(p.firstName)")
+                                            }
+                                        }
+                                        .padding(.top, 2)
                                     }
                                     Spacer()
                                     Button("Öffnen") { onMakeup(m) }.buttonStyle(.borderless)
@@ -197,14 +326,24 @@ struct OpenListView: View {
                                 }
                             }
                         } header: {
-                            Text("Häkchen · \(l.label) · \(l.courseLabel) · Frist \(ISODay.short(l.due))")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Häkchen · \(l.label)")
+                                HStack(spacing: 6) {
+                                    Text("\(l.courseLabel) · Frist \(ISODay.short(l.due))")
+                                        .font(.caption).foregroundStyle(Theme.text3)
+                                    StatusPill(text: overdueText(l.due), kind: .neg)
+                                    StatusPill(text: l.missing.count == 1 ? "1 fehlt" : "\(l.missing.count) fehlen")
+                                }
+                                .textCase(nil)
+                            }
                         }
                     }
-                    if !o.unrecorded.isEmpty {
+                    let unrecordedGroups = CourseGroup<OpenLessonInfo>.make(o.unrecorded) { $0.courseLabel }
+                    ForEach(unrecordedGroups) { g in
                         Section {
-                            ForEach(o.unrecorded, id: \.lessonId) { l in
+                            ForEach(g.items, id: \.lessonId) { l in
                                 HStack {
-                                    lessonLine(l)
+                                    lessonLine(l, showCourse: false)
                                     Spacer()
                                     Button("Öffnen") { openLesson(l) }.buttonStyle(.borderless)
                                     Button("Nichts einzutragen") {
@@ -217,9 +356,11 @@ struct OpenListView: View {
                                 }
                             }
                         } header: {
-                            Text("Stunden ohne Eintrag")
+                            courseHeader("Stunden ohne Eintrag", g.id)
                         } footer: {
-                            Text("Stunden der letzten sieben Tage ohne Eindruck, Fehlen oder Vermerk. NoKuS speichert nur Abweichungen – war nichts Besonderes, hake die Stunde ab.")
+                            if g.id == unrecordedGroups.last?.id {
+                                Text("Stunden der letzten sieben Tage ohne Eindruck, Fehlen oder Vermerk. NoKuS speichert nur Abweichungen – war nichts Besonderes, hake die Stunde ab.")
+                            }
                         }
                     }
                     if !o.courseBook.isEmpty {
@@ -297,17 +438,129 @@ struct OpenListView: View {
         return Date.now <= end
     }
 
-    private func lessonLine(_ l: OpenLessonInfo) -> some View {
+    private func lessonLine(_ l: OpenLessonInfo, showCourse: Bool = true) -> some View {
         HStack(spacing: 6) {
-            SubjectDot(color: model.color(forCourse: l.courseLabel))
-            Text(l.courseLabel)
-            Text("· \(ISODay.short(l.date)) · \(Labels.periods(l.periods)) Std.")
-                .font(.subheadline).foregroundStyle(Theme.text2)
+            if showCourse {
+                SubjectDot(color: model.color(forCourse: l.courseLabel))
+                Text(l.courseLabel)
+                Text("· \(ISODay.short(l.date)) · \(Labels.periods(l.periods)) Std.")
+                    .font(.subheadline).foregroundStyle(Theme.text2)
+            } else {
+                Text(ISODay.short(l.date)).monospacedDigit()
+                Text("· \(Labels.periods(l.periods)) Std.")
+                    .font(.subheadline).foregroundStyle(Theme.text2)
+            }
         }
+    }
+
+    /// Abschnittskopf „Bereich · Lerngruppe“ mit Fachfarbe statt der Lerngruppe in jeder Zeile
+    private func courseHeader(_ title: String, _ course: String) -> some View {
+        HStack(spacing: 6) {
+            SubjectDot(color: model.color(forCourse: course))
+            Text("\(title) · \(course)")
+        }
+    }
+
+    private var berlin: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .current
+        return c
+    }
+
+    /// „seit 3 Tagen überfällig“ aus der Frist (beide Tage als Mitternacht Europe/Berlin)
+    private func overdueText(_ due: String) -> String {
+        guard let d = ISODay.date(due), let today = ISODay.date(ISODay.string(.now)),
+              let n = berlin.dateComponents([.day], from: d, to: today).day, n > 0 else {
+            return "überfällig"
+        }
+        return n == 1 ? "seit 1 Tag überfällig" : "seit \(n) Tagen überfällig"
     }
 
     private func openLesson(_ l: OpenLessonInfo) {
         model.openLessonRequest = .init(lesson: l.lessonId, date: l.date)
+    }
+}
+
+/// Zeilen einer Lerngruppe, Lerngruppen in der Reihenfolge ihres ersten Auftretens
+private struct CourseGroup<Item>: Identifiable {
+    let id: String
+    var items: [Item]
+
+    static func make(_ items: [Item], _ course: (Item) -> String) -> [CourseGroup<Item>] {
+        var groups: [CourseGroup<Item>] = []
+        for i in items {
+            let c = course(i)
+            if let n = groups.firstIndex(where: { $0.id == c }) {
+                groups[n].items.append(i)
+            } else {
+                groups.append(CourseGroup(id: c, items: [i]))
+            }
+        }
+        return groups
+    }
+}
+
+/// Name als kleiner Chip (Nachschreiben)
+private struct NameChip: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.lineStrong, lineWidth: 1))
+    }
+}
+
+/// Einfacher Zeilenumbruch für Chips: von links nach rechts, neue Reihe, wenn die Breite nicht reicht
+private struct FlowLayout: SwiftUI.Layout {
+    var spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = arrange(width: bounds.width, subviews: subviews)
+        for row in rows {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var y: CGFloat = 0
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.indices.isEmpty && needed > maxWidth {
+                rows.append(current)
+                current = Row(y: current.y + current.height + spacing)
+            }
+            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.indices.append(index)
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
     }
 }
 

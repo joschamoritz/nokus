@@ -148,16 +148,23 @@ struct PersonProfileView: View {
             }
             Section("Leistungen") {
                 if p.scores.isEmpty { Text("Keine Leistungen.").foregroundStyle(.secondary) }
-                ForEach(Array(p.scores.enumerated()), id: \.offset) { _, s in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(s.title)
-                            Text("\(ISODay.short(s.date)) · \(s.detail)").font(.caption).foregroundStyle(.secondary)
+                // Nach Bereich gruppiert (Reihenfolge des ersten Auftretens), Einzelleistungen eingerückt
+                ForEach(Array(Self.scoreGroups(p.scores).enumerated()), id: \.offset) { _, g in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(g.area).font(.body.weight(.semibold))
+                            Spacer(minLength: 8)
+                            if let a = p.areas.first(where: { $0.label == g.area }) {
+                                Text(a.display).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.text3)
+                                Text(grade(a.grade)).font(.body.monospaced().weight(.semibold))
+                            }
                         }
-                        Spacer()
-                        Text(s.value == "nachschreiben" || s.value == "befreit" ? s.value : Theme.glyph(s.value))
-                            .font(.body.monospacedDigit().bold())
+                        .accessibilityElement(children: .combine)
+                        ForEach(Array(g.items.enumerated()), id: \.offset) { _, item in
+                            scoreRow(item)
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
             }
             if !p.absences.isEmpty {
@@ -166,15 +173,28 @@ struct PersonProfileView: View {
                         HStack {
                             Text("\(ISODay.short(a.date)) · \(a.start) · \(a.periods) Std.")
                             Spacer()
-                            Text(ExcusedLabels.text(a.excused)).foregroundStyle(.secondary)
+                            StatusPill(text: ExcusedLabels.text(a.excused), kind: Self.excusedKind(a.excused))
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
             if !p.marks.isEmpty {
                 Section("HA und Material") {
-                    ForEach(Array(p.marks.enumerated()), id: \.offset) { _, m in
-                        LabeledContent(ISODay.short(m.date), value: MarkLabels.text(m.kind))
+                    let kinds = Self.markKinds(p.marks)
+                    HStack(spacing: 6) {
+                        ForEach(kinds, id: \.kind) { k in
+                            StatusPill(text: "\(MarkLabels.text(k.kind)) \(k.dates.count)×", kind: .neg)
+                        }
+                    }
+                    ForEach(kinds, id: \.kind) { k in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(MarkLabels.text(k.kind)).font(.subheadline)
+                            Text(k.dates.map { ISODay.short($0) }.joined(separator: ", "))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Theme.text2)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -232,15 +252,13 @@ struct PersonProfileView: View {
         return Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
             GridRow {
                 fact("Vorschlag", p.proposal.map { "\(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–",
-                     sub: p.total?.display)
+                     sub: p.total.map { "Schnitt \($0.display)" })
                 fact("Note", p.setGrade.map(grade) ?? "–")
                 fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
                      sub: dist.isEmpty ? nil : dist.joined(separator: " "))
             }
             GridRow {
-                fact("Fehlzeiten", p.absenceTotal == 0 ? "keine" : "\(p.absenceTotal) Std.",
-                     sub: p.absenceTotal == 0 ? nil
-                        : "entsch. \(p.absenceExcused) · unentsch. \(p.absenceUnexcused)\(p.absenceOpen > 0 ? " · offen \(p.absenceOpen)" : "")")
+                absenceFact(p)
                 fact("HA fehlt", "\(hw)")
                 fact("Material fehlt", "\(mat)")
             }
@@ -259,6 +277,117 @@ struct PersonProfileView: View {
             Text(value).font(.title3.monospacedDigit().weight(.semibold))
             if let sub { Text(sub).font(.caption).foregroundStyle(.secondary) }
         }
+    }
+
+    /// Fehlzeiten: Summe, darunter ein Balken entschuldigt · unentschuldigt · offen mit Legende
+    private func absenceFact(_ p: PersonProfileInfo) -> some View {
+        let all: [AbsencePart] = [
+            AbsencePart(count: Int(p.absenceExcused), color: Theme.pos, label: "entschuldigt"),
+            AbsencePart(count: Int(p.absenceUnexcused), color: Theme.neg, label: "unentschuldigt"),
+            AbsencePart(count: Int(p.absenceOpen), color: Theme.late, label: "offen"),
+        ]
+        let parts = all.filter { $0.count > 0 }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Fehlzeiten").font(.caption).foregroundStyle(.secondary)
+            Text(p.absenceTotal == 0 ? "keine" : "\(p.absenceTotal) Std.")
+                .font(.title3.monospacedDigit().weight(.semibold))
+            if p.absenceTotal > 0 && !parts.isEmpty {
+                SegmentBar(parts: parts.map { SegmentBar.Part(value: Double($0.count), color: $0.color) }, height: 6)
+                    .frame(width: 140)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(parts, id: \.label) { x in
+                            LegendItem(color: x.color, text: "\(x.count) \(x.label)")
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(parts, id: \.label) { x in
+                            LegendItem(color: x.color, text: "\(x.count) \(x.label)")
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Eine Einzelleistung, eingerückt unter ihrem Bereich
+    private func scoreRow(_ item: ScoreItem) -> some View {
+        let s = item.line
+        let status = s.value == "nachschreiben" || s.value == "befreit"
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.title).strikethrough(!item.counts)
+                Text(item.counts ? ISODay.short(s.date) : "\(ISODay.short(s.date)) · zählt nicht")
+                    .font(.footnote).foregroundStyle(Theme.text3)
+            }
+            Spacer(minLength: 8)
+            if status {
+                Text(s.value).font(.footnote).foregroundStyle(Theme.text3)
+            } else {
+                Text(Theme.glyph(s.value)).font(.body.monospaced())
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(item.counts ? Color.primary : Theme.text3)
+        .padding(.leading, 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    struct ScoreItem {
+        let line: ReportLineInfo
+        let counts: Bool
+    }
+
+    struct ScoreGroup {
+        let area: String
+        var items: [ScoreItem]
+    }
+
+    /// `detail` ist der Bereich oder „<Bereich> (zählt nicht)“ (core, score_line_info)
+    static func scoreGroups(_ scores: [ReportLineInfo]) -> [ScoreGroup] {
+        let suffix = " (zählt nicht)"
+        var groups: [ScoreGroup] = []
+        for s in scores {
+            let counts = !s.detail.hasSuffix(suffix)
+            let area = counts ? s.detail : String(s.detail.dropLast(suffix.count))
+            let item = ScoreItem(line: s, counts: counts)
+            if let i = groups.firstIndex(where: { $0.area == area }) {
+                groups[i].items.append(item)
+            } else {
+                groups.append(ScoreGroup(area: area, items: [item]))
+            }
+        }
+        return groups
+    }
+
+    static func excusedKind(_ s: String) -> StatusPill.Kind {
+        switch s {
+        case "yes": .pos
+        case "no": .neg
+        default: .late
+        }
+    }
+
+    /// HA und Material je Art mit Daten, chronologisch; Arten in fester Reihenfolge
+    static func markKinds(_ marks: [ProfileMarkInfo]) -> [MarkKind] {
+        var order: [String] = ["homework_missing", "material_missing"]
+        for m in marks where !order.contains(m.kind) { order.append(m.kind) }
+        return order.compactMap { k -> MarkKind? in
+            let dates = marks.filter { $0.kind == k }.map { $0.date }.sorted()
+            return dates.isEmpty ? nil : MarkKind(kind: k, dates: dates)
+        }
+    }
+
+    struct MarkKind {
+        let kind: String
+        let dates: [String]
+    }
+
+    struct AbsencePart {
+        let count: Int
+        let color: Color
+        let label: String
     }
 }
 

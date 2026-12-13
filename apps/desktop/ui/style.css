@@ -86,6 +86,61 @@ body.privacy .mark-head { display: none; }
 .bd details summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .note { font-size: 12px; color: var(--text2); border-left: 3px solid var(--accent); padding-left: 8px; }
 
+/* Bausteine der Übersichten (13.12.2026, segBar/pill/progress/legend in app.js): gleiche Sprache
+   wie .bd*, Bedeutung immer auch als Text, nie nur über Farbe */
+.ov-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: transparent; }
+.ov-bar.thin { height: 4px; gap: 0; border-radius: 2px; background: var(--line); }
+.ov-bar span { min-width: 2px; }
+.ov-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; font-size: 12px; color: var(--text2); }
+.ov-pill { display: inline-flex; align-items: center; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--text2); background: var(--bg); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-pill.neg { color: var(--neg); background: var(--neg-soft); border-color: color-mix(in srgb, var(--neg) 35%, var(--bg)); }
+.ov-pill.late { color: var(--late); background: color-mix(in srgb, var(--late) 10%, var(--bg)); border-color: color-mix(in srgb, var(--late) 35%, var(--bg)); }
+.ov-pill.pos { color: var(--pos); background: var(--pos-soft); border-color: color-mix(in srgb, var(--pos) 35%, var(--bg)); }
+.ov-pill.accent { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--bg)); }
+.ov-progress { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text2); }
+.ov-track { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ov-fill { display: block; height: 100%; background: var(--accent); }
+.ov-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text2); }
+.ov-leg { display: inline-flex; align-items: center; gap: 6px; }
+.ov-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.ov-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ov-pills { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ov-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ov-chip { display: inline-block; padding: 1px 9px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 12.5px; background: var(--bg); }
+/* Fristen: je Person Kopf mit Dringlichkeit, Werte, 4-px-Zeitleiste, Knopf */
+.ov-dl { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ov-dl:first-of-type { border-top: none; }
+.ov-dl.dim { color: var(--text3); }
+.ov-dl .row { margin-top: 2px; }
+/* Halbjahresabschluss: Gruppen je Art, aufklappbar */
+.item .ov-progress { margin: 6px 0 4px; max-width: 420px; }
+.ov-group { border-top: 1px solid var(--line); }
+.ov-group > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; cursor: pointer; font-weight: 600; list-style: none; }
+.ov-group > summary::-webkit-details-marker { display: none; }
+.ov-group > summary::before { content: "▸"; color: var(--text3); margin-right: 6px; font-weight: 400; }
+.ov-group[open] > summary::before { content: "▾"; }
+.ov-group > summary > span:first-child { flex: 1; }
+.ov-group > .row { padding-left: 16px; }
+/* Gewichte: Summe je Ebene, Anteil an der Note */
+.ov-weights { margin: 4px 0 10px; }
+table.weights th { position: static; }
+table.weights th.left { text-align: left; }
+td.ov-share { text-align: right; }
+tr.ov-sumrow td { border-bottom: 1px solid var(--line-strong); }
+/* Profil: Fehlzeitenbalken, Leistungen nach Bereich, HA/Material */
+.ov-abs { margin: 4px 0 6px; }
+.ov-area { padding: 6px 0 2px; border-top: 1px solid var(--line); }
+.ov-area:first-of-type { border-top: none; }
+.ov-area > .row { padding-left: 12px; }
+.row.ov-off { color: var(--text3); }
+.ov-marks { display: flex; align-items: baseline; gap: 10px; margin: 4px 0; }
+/* Jahresnote: Anteilsbalken, Halbjahre „4− → 3“, Vorschlag im 2. Hj. „≈ 2+“ in text-3, leere Note gestrichelt */
+.ov-year { max-width: 420px; margin: 4px 0 8px; }
+table.year td.ov-trend { text-align: left; min-width: 9em; }
+.ov-arrow { color: var(--text3); margin: 0 6px; }
+.ov-prop3 { color: var(--text3); }
+.ov-empty { display: inline-block; width: 40px; height: 22px; border: 1px dashed var(--line-strong); border-radius: 6px; vertical-align: middle; }
+
 /* Tabellen */
 table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }

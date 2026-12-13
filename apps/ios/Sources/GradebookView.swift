@@ -1404,9 +1404,8 @@ struct NodeEditor: View {
                         Slider(value: $weight, in: 0...100, step: 5)
                     } header: {
                         Text("Gewicht")
-                    } footer: {
-                        Text("Die Gewichte einer Ebene sollten zusammen 100 % ergeben; sonst rechnet NoKuS anteilig.")
                     }
+                    siblingsSection
                 }
                 if node.kind == "assessments" {
                     Toggle("Schlechteste Leistung zählt nicht", isOn: $dropWorst)
@@ -1442,6 +1441,46 @@ struct NodeEditor: View {
                 dropWorst = node.method == "mean_drop_worst"
                 color = node.color >= 0 ? Int(node.color) : nil
             }
+        }
+    }
+
+    /// Die Teile derselben Ebene mit ihren Gewichten; der bearbeitete Teil zeigt den Wert des Reglers.
+    private var siblingsSection: some View {
+        let siblings = model.children(of: node.parent)
+        let total = siblings.reduce(0.0) { $0 + ($1.id == node.id ? weight : $1.weight) }
+        let complete = abs(total - 100) < 0.05
+        return Section {
+            ForEach(siblings, id: \.id) { s in
+                let current = s.id == node.id
+                HStack(spacing: 8) {
+                    Text(s.label)
+                        .fontWeight(current ? .semibold : .regular)
+                    Spacer(minLength: 8)
+                    if s.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.text3) }
+                    Text(GradeLabels.weight(current ? weight : s.weight))
+                        .font(.body.monospacedDigit())
+                        .fontWeight(current ? .semibold : .regular)
+                        .foregroundStyle(current ? Color.primary : Theme.text2)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("Zusammen")
+                    Spacer(minLength: 8)
+                    StatusPill(text: GradeLabels.weight(total), kind: complete ? .pos : .late)
+                }
+                if !complete {
+                    Text("wird anteilig hochgerechnet")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } header: {
+            Text("Diese Ebene")
+        } footer: {
+            Text("Die Gewichte einer Ebene sollten zusammen 100 % ergeben.")
         }
     }
 }

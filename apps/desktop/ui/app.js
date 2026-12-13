@@ -953,6 +953,45 @@ async function renderBook() {
     slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Noch keine Personen in dieser Lerngruppe. Sie kommen über den Abgleich vom iPad oder iPhone."));
 }
 
+// ------------------------------------------------------------ Bausteine der Übersichten (13.12.2026)
+// Gleiche Sprache wie „So wurde gerechnet“: Anteilsbalken in Abstufungen von --accent, Pills mit
+// Text (Bedeutung nie nur über Farbe), Fortschritt, Legende. CSS-Klassen mit Präfix .ov-.
+
+/// Abstufungen von --accent für Anteile (100/65/42/28/18 % Deckkraft, DESIGN.md „Rechenweg“).
+const OV_TONES = [1, 0.65, 0.42, 0.28, 0.18];
+
+/// Anteilsbalken: parts = [{ value, color?, tone?, label? }]; Teile ohne Wert fallen weg.
+/// `thin` = 4 px statt 8 px (Zeitleiste). `color` ist eine CSS-Farbe, Vorgabe var(--accent).
+function segBar(parts, thin = false) {
+  const shown = parts.filter((p) => (p.value ?? 0) > 0);
+  const total = shown.reduce((s, p) => s + p.value, 0) || 1;
+  return el("div", { class: `ov-bar${thin ? " thin" : ""}`, role: "img",
+    "aria-label": shown.filter((p) => p.label).map((p) => `${p.label} ${Math.round(p.value / total * 100)} %`).join(", ") || null },
+  ...shown.map((p) => el("span", { style: `flex:${p.value / total};background:${p.color ?? "var(--accent)"}${p.tone != null ? `;opacity:${p.tone}` : ""}` })));
+}
+
+/// Kapsel mit Text; kind = "neg" | "late" | "pos" | "accent" | "neutral".
+function pill(text, kind = "neutral") {
+  return el("span", { class: `ov-pill ${kind}` }, text);
+}
+
+/// Fortschritt „X von Y erledigt“ mit dünner Leiste.
+function progress(done, total) {
+  const share = total ? Math.min(1, done / total) : 0;
+  return el("div", { class: "ov-progress" },
+    el("span", { class: "ov-track" }, el("span", { class: "ov-fill", style: `width:${Math.round(share * 100)}%` })),
+    el("span", { class: "mono" }, `${done} von ${total} erledigt`));
+}
+
+/// Legende: items = [{ text, color?, tone? }]; Einträge ohne Text fallen weg.
+function legend(items) {
+  return el("div", { class: "ov-legend" }, ...items.filter((i) => i.text).map((i) => legendItem(i.text, i.color, i.tone)));
+}
+function legendItem(text, color = "var(--accent)", tone = null) {
+  return el("span", { class: "ov-leg" },
+    el("span", { class: "ov-sw", style: `background:${color}${tone != null ? `;opacity:${tone}` : ""}` }), text);
+}
+
 /// „So wurde gerechnet“ als Aufstellung (13.12.2026, wie am iPad): Ergebnis, Anteilsbalken,
 /// je Bereich Gewicht und Wert, Hinweise als Sätze, die Formeln nur aufgeklappt.
 function breakdownView(r, disp, big) {
@@ -1122,31 +1161,83 @@ async function renderYear() {
     const prop = r.proposal ? minus(r.proposal.label) + (r.proposal.alternative ? " / " + minus(r.proposal.alternative) : "") : "";
     csv.push([r.last_name, r.first_name, r.half1 ?? "", r.half2 ?? "", prop, r.year_grade ?? ""]);
     const tr = el("tr", {}, el("td", { class: "name" }, nr(i), `${r.last_name}, ${r.first_name}`),
-      el("td", { class: "val" }, minus(r.half1 ?? "–")),
-      el("td", { class: "val" }, minus(r.half2 ?? "–"), r.half2_is_set ? "" : el("span", { class: "muted" }, "*")),
+      el("td", { class: "val ov-trend" },
+        el("span", { class: r.half1 ? "" : "muted" }, minus(r.half1 ?? "–")),
+        el("span", { class: "ov-arrow", "aria-hidden": "true" }, "→"),
+        yearHalf2(r)),
       el("td", { class: "prop" }, prop ? `≈ ${prop}` : ""), (() => {
-        const td = el("td", { class: "grade" }, minus(r.year_grade ?? ""));
-        editable(td, r.year_grade ?? "", (v) => invoke("set_year_grade", { course: state.course.id, person: r.person_id, value: v || null }), "Doppelklick: Jahresnote setzen (leer = löschen)");
+        const td = el("td", { class: "grade" }, r.year_grade ? minus(r.year_grade) : el("span", { class: "ov-empty", "aria-label": "noch keine Jahresnote" }));
+        editable(td, r.year_grade ?? "", (v) => invoke("set_year_grade", { course: state.course.id, person: r.person ?? r.person_id, value: v || null }), "Doppelklick: Jahresnote setzen (leer = löschen)");
         return td;
       })());
     tr.addEventListener("click", () => {
+      document.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+      tr.classList.add("sel");
       const d = $("#detail");
       d.classList.remove("hidden");
-      d.replaceChildren(el("h3", {}, `${r.first_name} ${r.last_name}`), el("pre", {}, r.explanation.join("\n")),
-        el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
+      d.replaceChildren(el("h3", {}, `${r.first_name} ${r.last_name}`), el("p", { class: "muted small" }, "So wird die Jahresnote gerechnet"),
+        yearDetail(r, o), el("button", { class: "ghost", onclick: closeDetail }, "Schließen"));
     });
     return tr;
   });
   state.table = { name: `Jahresnoten ${state.course.label}`, rows: csv };
+  const s2 = o.uses_share && o.share ? o.share[0] : null;
   const share = o.share ? `Anteil 2. Halbjahr: ${Math.round(o.share[0] * 100)} % (festgelegt am ${dateDe(o.share[1])})` : "Anteil 2. Halbjahr noch nicht festgelegt.";
+  const shareBar = s2 !== null ? el("div", { class: "ov-year" },
+    segBar([{ value: 1 - s2, tone: 0.42, label: "1. Halbjahr" }, { value: s2, tone: 1, label: "2. Halbjahr" }]),
+    el("div", { class: "ov-cap" },
+      legend([{ text: "1. Hj.", tone: 0.42 }, { text: "2. Hj.", tone: 1 }]),
+      el("span", { class: "mono" }, `${Math.round((1 - s2) * 100)} % · ${Math.round(s2 * 100)} %`))) : null;
+  const foot = o.rows.some((r) => !r.half2_is_set) ? "≈ beim 2. Halbjahr: noch keine gesetzte Note, es zählt der Vorschlag." : "";
   $("#view").replaceChildren(
     el("div", { class: "list" }, el("p", { class: "note" }, el("strong", {}, o.norm_title), el("br"), o.norm_text),
       o.uses_share
         ? el("p", {}, share, " ", el("button", { onclick: () => yearShareDialog(o.share?.[0], o.min_share) }, o.share ? "Ändern …" : "Festlegen …"))
         : el("p", {}, "Vorschlag aus allen Leistungen beider Halbjahre (Zeile anklicken für die Rechnung)."),
-      el("p", { class: "muted small" }, "* 2. Halbjahr noch ohne gesetzte Note – es zählt der Vorschlag.")),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. Halbjahr"),
-      el("th", {}, "2. Halbjahr"), el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)));
+      shareBar),
+    el("table", { class: "year" }, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. → 2. Halbjahr"),
+      el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)),
+    foot ? el("p", { class: "muted small", style: "margin: 8px 16px" }, foot) : null);
+}
+
+/// 2. Halbjahr in der Jahresübersicht: gesetzt = gepunktet unterstrichen, sonst Vorschlag mit ≈.
+function yearHalf2(r) {
+  if (!r.half2) return el("span", { class: "muted" }, "–");
+  return r.half2_is_set
+    ? el("span", { title: "Halbjahresnote gesetzt" }, minus(r.half2))
+    : el("span", { class: "ov-prop3", title: "noch keine gesetzte Note – es zählt der Vorschlag" }, `≈ ${minus(r.half2)}`);
+}
+
+/// Rechenweg der Jahresnote wie „So wurde gerechnet“: Ergebnis, zwei Zeilen mit Anteil, Balken,
+/// die Rechnung des Kerns nur aufgeklappt.
+function yearDetail(r, o) {
+  const s2 = o.uses_share && o.share ? o.share[0] : null;
+  const pct = (v) => `${Math.round(v * 100)} %`;
+  const alt = r.proposal?.alternative ? " / " + minus(r.proposal.alternative) : "";
+  const prop = r.proposal ? `≈ ${minus(r.proposal.label)}${alt}` : "";
+  const head = el("div", { class: "bd-result" },
+    el("span", { class: "muted small" }, r.year_grade ? "Jahresnote" : "Vorschlag"),
+    el("span", {},
+      el("strong", { class: "bd-total" }, r.year_grade ? minus(r.year_grade) : prop || "–"),
+      r.year_grade && prop ? el("span", { class: "mono muted" }, ` ${prop}`) : null));
+  const line = (label, share, tone, value, hint) => el("div", { class: "bd-row" },
+    el("div", { class: "bd-line" },
+      el("span", { class: "bd-label" }, share !== null ? el("span", { class: "bd-sw", style: `opacity:${tone}` }) : null, label),
+      el("span", { class: "muted mono" }, share !== null ? pct(share) : ""),
+      el("span", { class: "mono bd-val" }, value)),
+    hint ? el("div", { class: "muted small bd-sub" }, hint) : null);
+  const h2Hint = !r.half2 ? "noch ohne Wert" : r.half2_is_set ? "gesetzt" : "Vorschlag, noch nicht gesetzt";
+  const lines = [
+    line("1. Halbjahr", s2 !== null ? 1 - s2 : null, 0.42, r.half1 ? minus(r.half1) : "–", r.half1 ? "Halbjahreszeugnis" : "noch nicht gesetzt"),
+    line("2. Halbjahr", s2, 1, yearHalf2(r), h2Hint),
+  ];
+  const bar = s2 !== null ? el("div", {},
+    segBar([{ value: 1 - s2, tone: 0.42, label: "1. Halbjahr" }, { value: s2, tone: 1, label: "2. Halbjahr" }]),
+    el("p", { class: "muted small" }, `So viel zählt jedes Halbjahr: ${pct(1 - s2)} · ${pct(s2)}`))
+    : el("p", { class: "muted small" }, o.uses_share ? "Anteil des 2. Halbjahres noch nicht festgelegt." : "Vorschlag aus allen Leistungen beider Halbjahre.");
+  const formula = (r.explanation ?? []).length
+    ? el("details", {}, el("summary", {}, "Rechnung zeigen"), el("pre", {}, r.explanation.map(minus).join("\n"))) : null;
+  return el("div", { class: "bd" }, head, bar, ...lines, formula);
 }
 
 // ------------------------------------------------------------ Abgleich mit iPad und iPhone

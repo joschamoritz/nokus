@@ -98,7 +98,31 @@ function vermerkLabel(i) {
   return null;
 }
 
-/// Fristen je Lerngruppe und Art mit „erledigt“.
+/// „N Tag(e)“ mit Einzahl.
+const daysText = (n) => `${n} ${n === 1 ? "Tag" : "Tagen"}`;
+/// Tage seit einem Datum (JJJJ-MM-TT), negativ = liegt in der Zukunft.
+const daysSince = (iso) => Math.round((Date.parse(isoToday()) - Date.parse(iso)) / 86400000);
+
+/// Dringlichkeit einer Frist als Pill (Text trägt die Bedeutung, Farbe nur leise dazu).
+function deadlinePill(i) {
+  if (i.done_on) return pill("erledigt", "pos");
+  const d = i.days_left;
+  if (d < 0) return pill(`seit ${daysText(-d)} überfällig`, "neg");
+  const txt = d === 0 ? "heute fällig" : `noch ${d} ${d === 1 ? "Tag" : "Tage"}`;
+  return pill(txt, d <= 14 ? "late" : "neutral");
+}
+
+/// Werte einer Frist: „Halbjahr 4− → jetzt 5“ (jetzt in neg), bei der Rückmeldung der Vorschlag.
+function deadlineValues(i) {
+  if (i.kind === "rueckmeldung") {
+    return el("span", { class: "mono" }, `Vorschlag ≈ ${minus(i.current)}${/^\d+$/.test(i.current ?? "") ? " P" : ""}`);
+  }
+  return el("span", { class: "mono" },
+    i.first_half ? [el("span", { class: "muted" }, "Halbjahr "), minus(i.first_half), el("span", { class: "ov-arrow", "aria-hidden": "true" }, "→")] : null,
+    el("span", { class: "muted" }, "jetzt "), el("span", { class: "neg" }, minus(i.current)));
+}
+
+/// Fristen je Lerngruppe und Art; je Person Dringlichkeit, Werte, Zeitleiste und „erledigt“.
 function deadlineBlocks(items, after) {
   const kind = { mahnung: "Mahnung", vermerk: "Zeugnisvermerk prüfen", rueckmeldung: "Quartalsrückmeldung" };
   const groups = new Map();
@@ -110,16 +134,25 @@ function deadlineBlocks(items, after) {
   return [...groups.values()].map((g) => {
     const first = g[0];
     const open = g.filter((i) => !i.done_on);
-    const over = open.length && first.days_left < 0;
     return el("div", { class: "item" },
-      el("div", { class: "h" }, `${vermerkLabel(first) ?? kind[first.kind] ?? first.kind} · ${first.course_label}`,
-        open.length === 0 ? el("span", { class: "badge done" }, "alle erledigt")
-          : el("span", { class: `badge${over ? " over" : ""}` }, over ? `Frist ${dateDe(first.deadline)} überschritten` : `Frist ${dateDe(first.deadline)}`)),
-      g.map((i) => el("div", { class: `row person${i.done_on ? " dim" : ""}` },
-        el("span", {}, `${i.last_name}, ${i.first_name}`, i.kind !== "rueckmeldung" ? el("span", { class: "muted small" }, ` (${minus(i.current)}${i.first_half ? ", Hj. " + minus(i.first_half) : ""})`) : null),
-        i.done_on
-          ? el("button", { class: "ghost", onclick: () => guarded(() => call("remove_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind }), after) }, `erledigt ${dateDe(i.done_on)} – zurücknehmen`)
-          : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), after) }, "erledigt"))),
+      el("div", { class: "ov-head" },
+        el("span", {}, el("strong", {}, vermerkLabel(first) ?? kind[first.kind] ?? first.kind), el("span", { class: "muted" }, ` · ${first.course_label}`)),
+        open.length === 0 ? pill("alle erledigt", "pos") : g.length > 1 ? pill(`${open.length} von ${g.length} offen`) : null),
+      g.map((i) => {
+        // Zeitleiste nur für offene, nicht überfällige Fristen in den letzten 28 Tagen
+        const bar = !i.done_on && i.days_left >= 0 && i.days_left <= 28
+          ? segBar([{ value: 28 - i.days_left, color: i.days_left <= 14 ? "var(--late)" : "var(--accent)" }, { value: i.days_left, color: "transparent" }], true) : null;
+        return el("div", { class: `ov-dl${i.done_on ? " dim" : ""}` },
+          el("div", { class: "ov-head" },
+            el("strong", {}, `${i.last_name}, ${i.first_name}`),
+            deadlinePill(i)),
+          el("div", { class: "ov-head small" }, deadlineValues(i), el("span", { class: "muted mono" }, `Frist ${dateDe(i.deadline).slice(0, 6)}`)),
+          bar,
+          el("div", { class: "row end" },
+            i.done_on
+              ? el("button", { class: "ghost", onclick: () => guarded(() => call("remove_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind }), after) }, `erledigt ${dateDe(i.done_on)} – zurücknehmen`)
+              : el("button", { onclick: () => guarded(() => call("record_warning", { course_id: i.course_id, person_id: i.person_id, half: i.half, kind: i.kind, done_on: isoToday() }), after) }, "erledigt")));
+      }),
       el("div", { class: "muted small" }, `${first.norm} · NoKuS vermerkt nur, dass du gehandelt hast – den Brief schreibst du selbst.`));
   });
 }
@@ -143,8 +176,14 @@ function followUpBlock(items, after) {
 
 /// Häkchen-Liste nach ihrer Frist: wer fehlt, direkt abhaken.
 function checklistBlock(l, after) {
+  const late = daysSince(l.due);
+  const n = l.missing.length;
   return el("div", { class: "item" },
-    el("div", { class: "h" }, `${l.label} · ${l.course_label}`, el("span", { class: "badge over" }, `Frist ${dateDe(l.due)}`)),
+    el("div", { class: "ov-head" },
+      el("span", {}, el("strong", {}, l.label), el("span", { class: "muted" }, ` · ${l.course_label} · Frist ${dateDe(l.due)}`)),
+      el("span", { class: "ov-pills" },
+        late > 0 ? pill(`seit ${daysText(late)} überfällig`, "neg") : pill("heute fällig", "late"),
+        pill(`${n} ${n === 1 ? "fehlt" : "fehlen"}`))),
     l.missing.map((p) => el("div", { class: "row person" },
       el("span", {}, `${p.last_name}, ${p.first_name}`),
       el("button", { onclick: () => guarded(() => call("set_check", { checklist_id: l.checklist_id, person_id: p.person_id, on: true, today: isoToday() }), after) }, "abhaken"))),
@@ -154,9 +193,11 @@ function checklistBlock(l, after) {
 /// Eine Leistung mit offenem Nachschreiben.
 function makeupBlock(m) {
   return el("div", { class: "item" },
-    el("div", { class: "h" }, `${m.assessment_label} · ${m.course_label}`, el("span", { class: "badge" }, dateDe(m.date))),
+    el("div", { class: "ov-head" },
+      el("span", {}, el("strong", {}, m.assessment_label), el("span", { class: "muted" }, ` · ${m.course_label} · ${dateDe(m.date)}`)),
+      pill(`${m.persons.length} offen`)),
     el("div", { class: "row person" },
-      el("span", {}, m.persons.map((p) => `${p.last_name}, ${p.first_name}`).join(" · ")),
+      el("span", { class: "ov-chips" }, m.persons.map((p) => el("span", { class: "ov-chip" }, `${p.last_name}, ${p.first_name}`))),
       el("button", { class: "ghost", onclick: () => openCourse(m.course_id, m.half, "book") }, "Öffnen")));
 }
 
@@ -239,13 +280,48 @@ function closingBlock(c, title) {
         return box;
       })(), " gesehen")
       : el("button", { class: "ghost", onclick: () => closingGo(c, i) }, "Öffnen"));
+  // Je Art eine aufklappbare Gruppe mit Anzahl; offen, solange darin etwas offen ist
+  const groups = (list) => {
+    const byKind = new Map();
+    for (const i of list) {
+      if (!byKind.has(i.kind)) byKind.set(i.kind, []);
+      byKind.get(i.kind).push(i);
+    }
+    return [...byKind.entries()].map(([kind, g]) => {
+      const open = g.filter((i) => !i.is_check || !i.seen).length;
+      const d = el("details", { class: "ov-group" },
+        el("summary", {}, el("span", {}, CLOSING_KIND[kind] ?? kind),
+          open ? pill(String(open), g[0].is_check ? "neutral" : "late") : pill("erledigt", "pos")),
+        g.map(row));
+      d.open = open > 0;
+      return d;
+    });
+  };
+  const total = c.items.length;
   return el("div", { class: "item" },
-    el("div", { class: "h" }, title ?? closeLabel(c),
-      el("span", { class: "badge" }, c.open ? `${c.open} offen` : "alles erledigt")),
+    el("div", { class: "ov-head" }, el("strong", {}, title ?? closeLabel(c)),
+      c.open ? pill(`${c.open} offen`, "late") : pill("alles erledigt", "pos")),
     title ? el("div", { class: "muted small" }, closeLabel(c)) : null,
-    must.length ? must.map(row) : el("p", { class: "small" }, "Alles, was das Zeugnis braucht, ist erledigt."),
-    check.length ? [el("div", { class: "seclabel" }, "Prüfen"), ...check.map(row)] : null);
+    total ? progress(total - c.open, total) : null,
+    must.length ? groups(must) : el("p", { class: "small" }, "Alles, was das Zeugnis braucht, ist erledigt."),
+    check.length ? [el("div", { class: "seclabel" }, "Prüfen"), ...groups(check)] : null);
 }
+
+/// Arten der Abschluss-Prüfliste (`ClosingKind` im Kern) als Gruppentitel.
+const CLOSING_KIND = {
+  grade_missing: "Note fehlt",
+  makeup_pending: "Nachschreiben offen",
+  score_missing: "Wert fehlt",
+  vermerk: "Zeugnisvermerk offen",
+  absence_open: "Fehlstunden offen",
+  noten42_not_filled: "Noten42 nicht gefüllt",
+  noten42_changed: "Noten42 nach dem Füllen geändert",
+  year_grade_missing: "Jahresnote fehlt",
+  part_missing: "Teilnote fehlt",
+  few_impressions: "Wenige Eindrücke",
+  deviation: "Weicht vom Vorschlag ab",
+  changed_after_close: "Nach dem Notenschluss geändert",
+};
 
 /// Führt zur Stelle, an der der Punkt erledigt wird.
 async function closingGo(c, i) {

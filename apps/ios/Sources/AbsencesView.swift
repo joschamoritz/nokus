@@ -229,20 +229,93 @@ struct DeadlinesSection: View {
         return i.kind == "mahnung" ? "schulg-50-4" : i.kind == "rueckmeldung" ? "gost-13-3" : "apos1-7-3"
     }
 
-    private func row(_ i: DeadlineInfo) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: i.kind == "mahnung" ? "envelope.badge" : i.kind == "rueckmeldung" ? "bubble.left.and.text.bubble.right" : "doc.text.magnifyingglass")
-                    .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
-                Text(i.kind == "mahnung" ? "Mahnung"
-                     : i.kind == "rueckmeldung" ? (i.norm.contains("LeistBewVO") ? "Information über die Leistungen" : "Quartalsrückmeldung")
-                     : i.norm.contains("gesonderte Mitteilung") ? "Gesonderte Mitteilung prüfen"
-                     : i.norm.contains("besonderes Blatt") ? "Vermerk auf besonderem Blatt prüfen"
-                     : i.norm.contains("NVO") ? "Hinweis in der Halbjahresinformation prüfen"
-                     : "Zeugnisvermerk prüfen").font(.headline)
-                Text("· \(i.courseLabel) · \(i.lastName), \(i.firstName)")
+    private func title(_ i: DeadlineInfo) -> String {
+        i.kind == "mahnung" ? "Mahnung"
+            : i.kind == "rueckmeldung" ? (i.norm.contains("LeistBewVO") ? "Information über die Leistungen" : "Quartalsrückmeldung")
+            : i.norm.contains("gesonderte Mitteilung") ? "Gesonderte Mitteilung prüfen"
+            : i.norm.contains("besonderes Blatt") ? "Vermerk auf besonderem Blatt prüfen"
+            : i.norm.contains("NVO") ? "Hinweis in der Halbjahresinformation prüfen"
+            : "Zeugnisvermerk prüfen"
+    }
+
+    /// Dringlichkeit als Pill: überfällig = neg, bis 14 Tage = late, sonst neutral
+    @ViewBuilder
+    private func urgency(_ i: DeadlineInfo) -> some View {
+        if i.doneOn == nil {
+            if i.daysLeft < 0 {
+                StatusPill(text: "seit \(-i.daysLeft) \(-i.daysLeft == 1 ? "Tag" : "Tagen") überfällig", kind: .neg)
+            } else if i.daysLeft == 0 {
+                StatusPill(text: "heute", kind: .late)
+            } else {
+                StatusPill(text: "noch \(i.daysLeft) \(i.daysLeft == 1 ? "Tag" : "Tage")",
+                           kind: i.daysLeft <= 14 ? .late : .neutral)
             }
-            Text(detail(i)).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Werte: Halbjahr → jetzt (Mahnung, Vermerk) bzw. Vorschlag (Rückmeldung), rechts die Frist
+    private func values(_ i: DeadlineInfo) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if i.kind == "rueckmeldung" {
+                Text("Vorschlag").foregroundStyle(Theme.text3)
+                if i.current.isEmpty {
+                    Text("keiner").foregroundStyle(Theme.text3)
+                } else {
+                    Text("≈ \(Theme.glyph(i.current))\(i.norm.contains("LeistBewVO") ? "" : " P")")
+                        .monospaced().foregroundStyle(Theme.text2)
+                }
+            } else {
+                Text("Halbjahr").foregroundStyle(Theme.text3)
+                if let f = i.firstHalf {
+                    Text(Theme.glyph(f)).monospaced().foregroundStyle(Theme.text2)
+                } else {
+                    Text("nicht gesetzt").foregroundStyle(Theme.text3)
+                }
+                Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.text3)
+                Text("jetzt").foregroundStyle(Theme.text3)
+                Text(i.current.isEmpty ? "–" : Theme.glyph(i.current))
+                    .monospaced().fontWeight(.semibold)
+                    .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text2)
+            }
+            Spacer()
+            Text("Frist \(ISODay.short(i.deadline))").monospacedDigit().foregroundStyle(Theme.text3)
+        }
+        .font(.subheadline)
+    }
+
+    /// Zeitbalken für offene, nicht überfällige Fristen. Einen Starttermin liefert der Kern
+    /// nicht; angenommen wird ein festes Fenster von 28 Tagen vor der Frist. Liegt die Frist
+    /// weiter weg, entfällt der Balken.
+    @ViewBuilder
+    private func timeBar(_ i: DeadlineInfo) -> some View {
+        if i.doneOn == nil && i.daysLeft >= 0 && i.daysLeft <= 28 {
+            SegmentBar(parts: [
+                .init(value: Double(max(0, 28 - i.daysLeft)),
+                      color: i.daysLeft <= 14 ? Theme.late : Theme.accent.opacity(0.42)),
+                .init(value: Double(max(i.daysLeft, 0)), color: Theme.lineStrong),
+            ], height: 4)
+        }
+    }
+
+    private func row(_ i: DeadlineInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: i.kind == "mahnung" ? "envelope.badge" : i.kind == "rueckmeldung" ? "bubble.left.and.text.bubble.right" : "doc.text.magnifyingglass")
+                        .foregroundStyle(i.doneOn == nil ? Theme.neg : Theme.text3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title(i)).font(.headline)
+                        Text("\(i.courseLabel) · \(i.lastName), \(i.firstName)")
+                            .font(.subheadline).foregroundStyle(Theme.text2)
+                    }
+                    Spacer()
+                    urgency(i)
+                }
+                values(i)
+                timeBar(i)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title(i)), \(i.courseLabel), \(i.firstName) \(i.lastName): \(detail(i))")
             HStack {
                 if let d = i.doneOn {
                     Label("erledigt am \(ISODay.short(d))", systemImage: "checkmark.circle").foregroundStyle(Theme.pos)

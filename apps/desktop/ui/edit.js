@@ -671,10 +671,17 @@ async function absenceDetail(row) {
 async function deadlinesLine() {
   if (!yearId()) return null;
   const items = await call("deadlines", { school_year_id: yearId(), today: isoToday() });
-  const open = items.filter((i) => !i.done_on).length;
+  const openItems = items.filter((i) => !i.done_on);
+  const open = openItems.length;
   if (!open) return null;
+  const over = openItems.filter((i) => i.days_left < 0).length;
+  const soon = openItems.filter((i) => i.days_left >= 0 && i.days_left <= 14).length;
   return el("div", { class: "item" }, el("div", { class: "h" }, "Fristen"),
-    el("button", { class: "linkrow", onclick: goOpen }, `${open} ${open === 1 ? "Frist" : "Fristen"} offen (Mahnung, Zeugnisvermerk, Quartalsrückmeldung) ›`));
+    el("div", { class: "ov-head" },
+      el("button", { class: "linkrow", onclick: goOpen }, `${open} ${open === 1 ? "Frist" : "Fristen"} offen ›`),
+      el("span", { class: "ov-pills" },
+        over ? pill(`${over} überfällig`, "neg") : null,
+        soon ? pill(`${soon} in 14 Tagen`, "late") : null)));
 }
 
 // ------------------------------------------------------------ Gewichte und Vorlage des Notenbuchs
@@ -685,16 +692,61 @@ async function weightsDialog() {
   const errP = el("p", { class: "error" });
   const kids = (p) => b.nodes.filter((n) => (n.parent ?? null) === p).sort((a, c) => a.position - c.position);
   const rows = [];
-  const walk = (p, depth) => kids(p).forEach((n) => {
-    const w = el("input", { type: "number", step: "0.05", min: "0", value: n.weight, disabled: n.locked, style: "width: 6em" });
-    w.addEventListener("change", () => guarded(() => call("set_node_weight", { node_id: n.id, weight: Number(w.value) })));
-    const m = el("select", { disabled: n.kind !== "assessments" }, el("option", { value: "mean" }, "Mittelwert"), el("option", { value: "mean_drop_worst" }, "Mittelwert ohne schlechtesten"));
-    m.value = n.method;
-    m.addEventListener("change", () => guarded(() => call("set_node_method", { node_id: n.id, method: m.value })));
-    rows.push(el("tr", {}, el("td", { style: `padding-left: ${8 + depth * 18}px` }, n.label, n.locked ? el("span", { class: "muted small" }, " (Vorschrift)") : null), el("td", {}, w), el("td", {}, m)));
-    walk(n.id, depth + 1);
-  });
+  // Live-Anzeige: Summe je Ebene und Anteil an der Note (Produkt aus Gewicht / Summe der
+  // Geschwister entlang des Pfads), gerechnet aus den Eingabefeldern; gespeichert wird wie bisher.
+  const inputs = new Map();
+  const shareCells = new Map();
+  const sumCells = [];
+  const wOf = (n) => { const v = Number(inputs.get(n.id)?.value ?? n.weight); return Number.isFinite(v) && v > 0 ? v : 0; };
+  const sumOf = (p) => kids(p).reduce((s, c) => s + wOf(c), 0);
+  const shareOf = (n) => {
+    let s = 1;
+    for (let x = n, g = 0; x && g < 8; x = b.nodes.find((y) => y.id === x.parent), g++) {
+      const sum = sumOf(x.parent ?? null);
+      s *= sum ? wOf(x) / sum : 0;
+    }
+    return s;
+  };
+  const leaves = b.nodes.filter((n) => !kids(n.id).length);
+  const barBox = el("div", { class: "ov-weights" });
+  const refresh = () => {
+    for (const [id, cell] of shareCells) cell.textContent = `${Math.round(shareOf(b.nodes.find((n) => n.id === id)) * 100)} %`;
+    for (const [p, cell] of sumCells) {
+      const sum = Math.round(sumOf(p) * 10) / 10;
+      cell.replaceChildren(Math.abs(sum - 100) < 0.05
+        ? pill("ergibt 100 %", "pos")
+        : el("span", {}, pill(`ergibt ${String(sum).replace(".", ",")} %`, "late"), el("span", { class: "muted small" }, " wird anteilig auf 100 % hochgerechnet")));
+    }
+    const shown = leaves.filter((n) => shareOf(n) > 0);
+    barBox.replaceChildren(shown.length > 1 ? el("div", {},
+      segBar(shown.map((n, i) => ({ value: shareOf(n), tone: OV_TONES[i % OV_TONES.length], label: n.label }))),
+      el("div", { class: "ov-cap" }, legend(shown.map((n, i) => ({ text: `${n.label} ${Math.round(shareOf(n) * 100)} %`, tone: OV_TONES[i % OV_TONES.length] })))),
+      el("p", { class: "muted small" }, "So viel zählt jeder Teil an der Note")) : "");
+  };
+  const walk = (p, depth) => {
+    const sib = kids(p);
+    sib.forEach((n) => {
+      const w = el("input", { type: "number", step: "0.05", min: "0", value: n.weight, disabled: n.locked, style: "width: 6em" });
+      inputs.set(n.id, w);
+      w.addEventListener("input", refresh);
+      w.addEventListener("change", () => guarded(() => call("set_node_weight", { node_id: n.id, weight: Number(w.value) })));
+      const m = el("select", { disabled: n.kind !== "assessments" }, el("option", { value: "mean" }, "Mittelwert"), el("option", { value: "mean_drop_worst" }, "Mittelwert ohne schlechtesten"));
+      m.value = n.method;
+      m.addEventListener("change", () => guarded(() => call("set_node_method", { node_id: n.id, method: m.value })));
+      const share = el("span", { class: "mono muted" });
+      shareCells.set(n.id, share);
+      rows.push(el("tr", {}, el("td", { style: `padding-left: ${8 + depth * 18}px` }, depth === 0 ? el("strong", {}, n.label) : n.label, n.locked ? el("span", { class: "muted small" }, " (Vorschrift)") : null),
+        el("td", {}, w, el("span", { class: "muted" }, " %")), el("td", { class: "ov-share" }, share), el("td", {}, m)));
+      walk(n.id, depth + 1);
+    });
+    if (sib.length) {
+      const cell = el("td", { colspan: "3" });
+      sumCells.push([p, cell]);
+      rows.push(el("tr", { class: "ov-sumrow" }, el("td", { class: "muted small", style: `padding-left: ${8 + depth * 18}px` }, p === null ? "Summe oberste Ebene" : `Summe in ${b.nodes.find((n) => n.id === p)?.label ?? ""}`), cell));
+    }
+  };
   walk(null, 0);
+  refresh();
   // Eindrücke: Kennlinie, Ausreißer, Entwicklung, Schwelle „unsicher“ (B30, wie am iPad)
   const cv = b.curve;
   const kind = el("select", {}, el("option", { value: "linear" }, "linear (++ = 1 … −− = 5)"), el("option", { value: "teachertool" }, "wie TeacherTool"));
@@ -714,7 +766,10 @@ async function weightsDialog() {
   const hint = await call("weights_hint", { course_id: state.course.id, half: state.half }).catch(() => null);
   openDialog(
     el("h3", {}, `Notenbuch · ${state.course.label}, ${state.half}. Halbjahr`),
-    el("table", { class: "plain" }, el("tbody", {}, rows)),
+    barBox,
+    el("table", { class: "plain weights" },
+      el("thead", {}, el("tr", {}, el("th", { class: "left" }, "Bereich"), el("th", {}, "Gewicht"), el("th", { title: "Anteil an der Note: Gewicht im Verhältnis zur Summe der Ebene, entlang des Pfads" }, "an der Note"), el("th", { class: "left" }, "Rechenart"))),
+      el("tbody", {}, rows)),
     hint ? el("p", { class: "muted small" }, hint) : null,
     el("h4", {}, "Eindrücke"),
     el("label", {}, "Kennlinie", kind),

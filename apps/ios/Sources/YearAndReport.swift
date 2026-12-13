@@ -38,6 +38,7 @@ struct YearGradeSheet: View {
                                 Spacer()
                                 Text("\(Int((share * 100).rounded())) %").monospacedDigit().bold()
                             }
+                            shareBar
                             Slider(value: $share, in: o.minShare...(2.0 / 3.0))
                             Button(o.share == nil ? "Anteil festlegen" : "Anteil ändern") {
                                 app.perform { try $0.setYearShare(courseId: course.id, share: share, today: ISODay.string(.now)) }
@@ -54,18 +55,15 @@ struct YearGradeSheet: View {
                                  : "Unter 1/2 wäre das 2. Halbjahr nicht mehr Grundlage, über 2/3 würde das 1. Halbjahr kaum noch berücksichtigt (eigene Auslegung als Leitplanke).")
                         }
                         }
-                        Section("Jahresnoten") {
+                        Section {
                             ForEach(o.rows, id: \.personId) { r in
-                                Button { editing = r } label: {
-                                    HStack {
-                                        Text("\(r.lastName), \(r.firstName)").foregroundStyle(.primary)
-                                        Spacer()
-                                        Text("1. Hj. \(r.half1.map(Theme.glyph) ?? "–")").font(.caption).foregroundStyle(.secondary)
-                                        Text("2. Hj. \(r.half2.map(Theme.glyph) ?? "–")\(r.half2IsSet ? "" : "*")").font(.caption).foregroundStyle(.secondary)
-                                        Text(r.proposal.map { "≈ \(Theme.glyph($0))" } ?? "").font(.callout).foregroundStyle(Theme.text2)
-                                        Text(r.yearGrade.map(Theme.glyph) ?? "").bold().frame(width: 36)
-                                    }
-                                }
+                                Button { editing = r } label: { YearRowView(row: r) }
+                            }
+                        } header: {
+                            Text("Jahresnoten")
+                        } footer: {
+                            if o.rows.contains(where: { !$0.half2IsSet && $0.half2 != nil }) {
+                                Text("≈ beim 2. Halbjahr: noch keine gesetzte Note, es zählt der Vorschlag.")
                             }
                         }
                     }
@@ -78,9 +76,32 @@ struct YearGradeSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .onAppear(perform: refresh)
             .sheet(item: Binding(get: { editing.map { YearRowBox(row: $0) } }, set: { editing = $0?.row }), onDismiss: refresh) { box in
-                YearGradeEditor(app: app, course: course, row: box.row)
+                YearGradeEditor(app: app, course: course, row: box.row,
+                                share: overview.flatMap { $0.usesShare ? $0.share : nil })
             }
         }
+    }
+
+    /// Anteile der Halbjahre am Regler: 1. Hj. heller, 2. Hj. volle Akzentfarbe
+    private var shareBar: some View {
+        let p2 = Int((share * 100).rounded())
+        let p1 = 100 - p2
+        return VStack(alignment: .leading, spacing: 6) {
+            SegmentBar(parts: [.init(value: Double(p1), color: Tone.accent(2)),
+                               .init(value: Double(p2), color: Tone.accent(0))])
+            HStack {
+                Text("1. Hj.")
+                Spacer()
+                Text("2. Hj.")
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.text2)
+            Text("\(Pct.text(Double(p1))) · \(Pct.text(Double(p2)))")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Theme.text3)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("1. Halbjahr \(Pct.text(Double(p1))), 2. Halbjahr \(Pct.text(Double(p2)))")
     }
 
     private func refresh() {
@@ -95,20 +116,120 @@ private struct YearRowBox: Identifiable {
     var id: String { row.personId }
 }
 
+/// Eine Zeile der Jahresnotenliste in festen Spalten:
+/// Name | 1. Hj. → 2. Hj. | ≈ Vorschlag | Jahresnote (leer: gestrichelter Platz)
+private struct YearRowView: View {
+    let row: YearRowInfo
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(row.lastName), \(row.firstName)")
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                glyph(row.half1, proposal: false)
+                    .frame(width: 30, alignment: .trailing)
+                Image(systemName: "arrow.right")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.text3)
+                glyph(row.half2, proposal: !row.half2IsSet)
+                    .frame(width: 44, alignment: .leading)
+            }
+            .font(.callout.monospaced())
+            Group {
+                if let p = row.proposal {
+                    Text("≈ " + Theme.glyph(p)).foregroundStyle(Theme.text3)
+                } else {
+                    Text("–").foregroundStyle(Theme.text3)
+                }
+            }
+            .font(.callout.monospaced())
+            .frame(width: 44, alignment: .leading)
+            Group {
+                if let y = row.yearGrade {
+                    Text(Theme.glyph(y))
+                        .font(.body.monospaced().weight(.semibold))
+                        .foregroundStyle(.primary)
+                } else {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: 34, height: 22)
+                }
+            }
+            .frame(width: 40, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// `proposal`: 2. Halbjahr noch ohne gesetzte Note, es zählt der Vorschlag → „≈ 2+“ wie überall
+    @ViewBuilder private func glyph(_ v: String?, proposal: Bool) -> some View {
+        if let v {
+            Text((proposal ? "≈\u{00A0}" : "") + Theme.glyph(v))
+                .foregroundStyle(proposal ? Theme.text3 : Theme.text2)
+        } else {
+            Text("–").foregroundStyle(Theme.text3)
+        }
+    }
+
+    private var accessibilityText: String {
+        var parts = ["\(row.firstName) \(row.lastName)",
+                     "1. Halbjahr \(row.half1.map(Theme.glyph) ?? "keine Note")",
+                     "2. Halbjahr \(row.half2.map(Theme.glyph) ?? "keine Note")" + (row.half2IsSet || row.half2 == nil ? "" : ", Vorschlag")]
+        if let p = row.proposal { parts.append("Vorschlag \(Theme.glyph(p))") }
+        parts.append(row.yearGrade.map { "Jahresnote \(Theme.glyph($0))" } ?? "Jahresnote noch nicht gesetzt")
+        return parts.joined(separator: ", ")
+    }
+}
+
 private struct YearGradeEditor: View {
     let app: AppModel
     let course: CourseInfo
     let row: YearRowInfo
+    /// festgelegter Anteil 2. Halbjahr (0…1), nil ohne Regler oder noch nicht festgelegt
+    let share: Double?
     @State private var value = ""
+    @State private var showFormula = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("So wurde gerechnet") {
-                    ForEach(row.explanation, id: \.self) { ExplanationLine(line: $0) }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Vorschlag").font(.subheadline).foregroundStyle(Theme.text3)
+                        Spacer()
+                        Text(row.proposal.map(Theme.glyph) ?? "–")
+                            .font(.title2.monospaced().weight(.semibold))
+                        if let alt = row.proposalAlternative {
+                            Text("/ " + Theme.glyph(alt))
+                                .font(.body.monospaced())
+                                .foregroundStyle(Theme.text2)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    halfRow("1. Halbjahr", weight: share.map { Double(100 - Int(($0 * 100).rounded())) }, value: row.half1, tone: 2)
+                    halfRow("2. Halbjahr", weight: share.map { Double(Int(($0 * 100).rounded())) }, value: row.half2, tone: 0)
+                    if let s = share {
+                        let p2 = Int((s * 100).rounded())
+                        VStack(alignment: .leading, spacing: 6) {
+                            SegmentBar(parts: [.init(value: Double(100 - p2), color: Tone.accent(2)),
+                                               .init(value: Double(p2), color: Tone.accent(0))])
+                            Text("So viel zählt jedes Halbjahr an der Jahresnote")
+                                .font(.footnote).foregroundStyle(Theme.text3)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("1. Halbjahr \(Pct.text(Double(100 - p2))), 2. Halbjahr \(Pct.text(Double(p2)))")
+                    }
                     if !row.half2IsSet {
-                        Text("* 2. Halbjahr: noch keine gesetzte Note, es zählt der Vorschlag.").font(.footnote).foregroundStyle(.secondary)
+                        Text("2. Halbjahr: noch keine gesetzte Note, es zählt der Vorschlag.")
+                            .font(.footnote).foregroundStyle(Theme.text2)
+                    }
+                    if !row.explanation.isEmpty {
+                        DisclosureGroup("Rechnung zeigen", isExpanded: $showFormula) {
+                            ForEach(row.explanation, id: \.self) { ExplanationLine(line: $0) }
+                        }
                     }
                 }
                 Section {
@@ -142,6 +263,36 @@ private struct YearGradeEditor: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
             .onAppear { value = row.yearGrade ?? "" }
         }
+    }
+
+    /// Halbjahreszeile wie im Rechenweg: Tonquadrat, Name, Gewicht (in Prozent), Note
+    private func halfRow(_ label: String, weight: Double?, value: String?, tone: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if weight != nil {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Tone.accent(tone))
+                        .frame(width: 8, height: 8)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                }
+                Text(label)
+            }
+            Spacer(minLength: 8)
+            if let w = weight {
+                Text(Pct.text(w))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Theme.text3)
+            }
+            Group {
+                if let v = value {
+                    Text(Theme.glyph(v)).monospaced()
+                } else {
+                    Text("–").foregroundStyle(Theme.text3)
+                }
+            }
+            .frame(minWidth: 40, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
