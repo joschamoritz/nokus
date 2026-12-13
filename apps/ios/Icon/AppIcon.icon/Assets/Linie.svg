@@ -1,4 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<line x1="62" y1="632" x2="962" y2="632" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="12"/>
-<polyline points="172,512 342,632 512,392 682,512 852,392" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- Linien enden am Ring (Mitte 342/632, außen r = 60), damit der Ring innen leer bleibt -->
+<g stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="12">
+<line x1="62" y1="632" x2="282" y2="632"/>
+<line x1="402" y1="632" x2="962" y2="632"/>
+</g>
+<g fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+<line x1="172" y1="512" x2="293" y2="597.4"/>
+<polyline points="376.7,583 512,392 682,512 852,392"/>
+</g>
 </svg>

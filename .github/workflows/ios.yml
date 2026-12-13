@@ -39,6 +39,14 @@ jobs:
         run: |
           brew install xcodegen
           cd apps/ios && xcodegen generate
+          # App-Symbol (.icon) muss als Icon-Composer-Datei im Projekt stehen, sonst wird es nur kopiert
+          PBX=NoKuS.xcodeproj/project.pbxproj
+          grep -n "AppIcon.icon" "$PBX" | head -3
+          if ! grep -q "folder.iconcomposer.icon" "$PBX"; then
+            echo "Dateityp für AppIcon.icon nachtragen"
+            perl -0pi -e 's/(lastKnownFileType = )[^;]+(; (?:name = AppIcon\.icon; )?path = (?:Icon\/)?AppIcon\.icon;)/$1folder.iconcomposer.icon$2/g' "$PBX"
+            grep -n "AppIcon.icon" "$PBX" | head -3
+          fi
 
       - name: Tests im iPad-Simulator
         run: |
@@ -56,6 +64,11 @@ jobs:
           echo "App: $APP"
           test -f "$APP/PrivacyInfo.xcprivacy" || { echo "PrivacyInfo.xcprivacy fehlt im App-Bundle"; exit 1; }
           plutil -lint "$APP/PrivacyInfo.xcprivacy"
+          # App-Symbol aus AppIcon.icon übersetzt (Assets.car, CFBundleIconName)?
+          test -f "$APP/Assets.car" || { echo "Assets.car fehlt"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$APP/Info.plist" \
+            || { echo "CFBundleIconName fehlt: App-Symbol nicht übersetzt"; exit 1; }
+          test ! -d "$APP/AppIcon.icon" || { echo "AppIcon.icon wurde nur kopiert, nicht übersetzt"; exit 1; }
           # Required Reason APIs im Rust-Kern (Dateizeitstempel, Speicherplatz, Systemstart):
           # Treffer außer stat/fstat/lstat/fstatat → Kategorie im Manifest ergänzen
           LIB=$(find apps/ios/Generated/NokusCore.xcframework -name "*.a" -path "*ios-arm64/*" | head -1)

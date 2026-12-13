@@ -26,6 +26,11 @@ targets:
       # Privacy Manifest (App Store, Required Reason APIs) ausdrücklich als Ressource
       - path: Sources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # App-Symbol für Liquid Glass (Icon Composer, zwei Ebenen); ersetzt AppIcon.appiconset.
+      # Papier und Tafel bleiben flache Symbole im Asset-Katalog. Geprüft mit .github/workflows/icon.yml.
+      - path: Icon/AppIcon.icon
+        type: file
+        buildPhase: resources
       - path: Generated/Swift
     dependencies:
       - framework: Generated/NokusCore.xcframework
