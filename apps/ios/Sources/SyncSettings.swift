@@ -474,6 +474,7 @@ struct SyncSettingsView: View {
     @State private var folderName = SyncFolder.resolve()?.lastPathComponent
     @State private var unpairing: PairingRecord?
     @State private var confirmRestore = false
+    @State private var confirmJoin = false
     @AppStorage(CloudKitSync.enabledKey) private var cloudKitRaw = false
     /// iCloud-Schalter wartet auf die Bestätigung des Cloud-Hinweises
     @State private var cloudKitAfterHint = false
@@ -616,11 +617,22 @@ struct SyncSettingsView: View {
                     LabeledContent("Bitte entscheiden und Hinweise", value: "\(model.pcConflicts.count)")
                 }
                 Button("Stand vor dem letzten Abgleich zurückholen …", role: .destructive) { confirmRestore = true }
+                // Wie am PC jederzeit, nicht erst, wenn dieses Gerät „Getrennt eingerichtet“ bemerkt
+                // hat: Welches Gerät seine Daten behält, entscheidet die Lehrkraft.
+                if model.separateSetup == nil {
+                    Button("Daten vom anderen Gerät übernehmen …", role: .destructive) { confirmJoin = true }
+                }
             } header: {
                 Text("Wenn etwas nicht passt")
             } footer: {
-                Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem \(Device.name) durch diese Kopie und schaltet den Abgleich aus.")
+                Text("Vor jedem Zusammenführen legt NoKuS eine Kopie des eigenen Stands an. Zurückholen ersetzt alles auf diesem \(Device.name) durch diese Kopie und schaltet den Abgleich aus. „Daten vom anderen Gerät übernehmen“ leert dieses \(Device.name); danach koppelst du es neu, und das andere Gerät schickt alles. Nötig, wenn beide Geräte getrennt eingerichtet wurden.")
             }
+        }
+        .alert("Alles auf diesem \(Device.name) löschen?", isPresented: $confirmJoin) {
+            Button("Löschen und neu koppeln", role: .destructive) { model.joinOtherDevice() }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Was nur auf diesem \(Device.name) steht, geht verloren. Leg vorher bei Bedarf eine Sicherung an (Einstellungen › Sicherung erstellen). Danach koppelst du dieses \(Device.name) neu mit dem anderen Gerät.")
         }
         .navigationTitle("Abgleich")
         .onAppear {

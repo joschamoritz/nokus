@@ -6,7 +6,7 @@ import SwiftUI
 
 private enum SeparateSetupText {
     static let title = "Getrennt eingerichtet"
-    static let explain = "NoKuS hat nichts zusammengeführt, damit nichts doppelt entsteht. Entscheide, welches Gerät seine Daten behält. Auf dem anderen wählst du „Daten vom anderen Gerät übernehmen“: Es wird geleert und neu gekoppelt."
+    static let explain = "NoKuS hat nichts zusammengeführt, damit nichts doppelt entsteht. Entscheide, welches Gerät seine Daten behält. Auf dem anderen wählst du „Daten vom anderen Gerät übernehmen“: Es wird geleert und neu gekoppelt. Die Wahl erscheint dort, sobald es die Daten von hier geholt hat – über iCloud kann das ein paar Minuten dauern; „Jetzt abgleichen“ dort beschleunigt es."
     static let take = "Daten vom anderen Gerät übernehmen …"
     static var confirmTitle: String { "Alles auf diesem \(Device.name) löschen?" }
     static var confirmText: String {

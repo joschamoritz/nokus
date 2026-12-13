@@ -914,12 +914,18 @@ impl Store {
                 )
                 .optional()?;
             if let Some(mine) = mine {
-                return Err(CoreError::SeparateSetup {
-                    detail: format!(
-                        "zwei Schuljahre für denselben Zeitraum: „{mine}“ und „{}“",
-                        text(r, "label")
-                    ),
-                });
+                let theirs = text(r, "label");
+                // Gleicher Name, aber andere Kennung: Ein Schuljahr wurde umbenannt (die Kennung
+                // folgt dem Namen beim Anlegen, nicht beim Umbenennen). Das sonst rätselhafte
+                // „„2026/27“ und „2026/27““ erklären.
+                let detail = if mine.trim() == theirs.trim() {
+                    format!(
+                        "zwei Schuljahre „{mine}“ für denselben Zeitraum, getrennt angelegt; mindestens eins wurde später umbenannt"
+                    )
+                } else {
+                    format!("zwei Schuljahre für denselben Zeitraum: „{mine}“ und „{theirs}“")
+                };
+                return Err(CoreError::SeparateSetup { detail });
             }
         }
         // Personen haben nur mit Kennung aus einer Liste eine feste ID. Von Hand angelegte
@@ -1768,6 +1774,42 @@ mod tests {
             p.a.apply_changes(&pkg),
             Err(CoreError::SeparateSetup { .. })
         ));
+    }
+
+    /// Gleicher Name nach Umbenennen: andere Kennung, also getrennt – mit verständlicher Meldung.
+    #[test]
+    fn gleicher_name_nach_umbenennen_wird_erklaert() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        let y =
+            p.b.create_school_year(
+                "Schuljahr 26/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NW",
+            )
+            .unwrap();
+        p.b.update_school_year(
+            y.id,
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            None,
+        )
+        .unwrap();
+        let pkg = p.a.export_changes(&p.idb).unwrap();
+        let err = p.b.apply_changes(&pkg).unwrap_err();
+        assert!(
+            matches!(&err, CoreError::SeparateSetup { detail }
+                if detail.contains("umbenannt") && !detail.contains("und „2026/27“")),
+            "{err}"
+        );
     }
 
     /// Gleiche Bezeichnungen fließen zusammen; nur von Hand angelegte Namen wären doppelt.
