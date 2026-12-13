@@ -456,7 +456,9 @@ struct DotTrack: View {
         Canvas { ctx, size in
             let items = Array(history.suffix(maxDots))
             let mid = size.height / 2
-            let step = size.height / 5
+            // ++/−− liegen zwei Stufen von der Mitte; der Punktradius (3,5) plus Rand für den
+            // Ring muss noch in die Fläche passen, sonst schneidet der Canvas oben und unten ab.
+            let step = max(0, (mid - 4.5) / 2)
             ctx.stroke(Path { p in p.move(to: CGPoint(x: 0, y: mid)); p.addLine(to: CGPoint(x: size.width, y: mid)) },
                        with: .color(Theme.line), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             let gap = items.count > 1 ? min(10, size.width / CGFloat(items.count)) : 10
