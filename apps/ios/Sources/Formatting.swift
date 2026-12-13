@@ -2,6 +2,14 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// Notenfelder zeigen echte Minuszeichen (DESIGN.md), der Kern bekommt weiter den Bindestrich.
+extension Binding where Value == String {
+    var gradeGlyphs: Binding<String> {
+        Binding(get: { wrappedValue.replacingOccurrences(of: "-", with: "\u{2212}") },
+                set: { wrappedValue = $0.replacingOccurrences(of: "\u{2212}", with: "-") })
+    }
+}
+
 /// Kernfehler lesbar anzeigen (C-Punkt, zweite Runde): Die erzeugte Bindung (uniffi 0.28,
 /// ErrorTemplate.swift) setzt `errorDescription = String(reflecting: self)`, das zeigte
 /// „NokusError.InvalidInput(message: …)“. `String(reflecting:)` nimmt diese Beschreibung, also

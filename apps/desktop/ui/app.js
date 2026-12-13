@@ -936,7 +936,7 @@ async function renderBook() {
     tr.addEventListener("click", () => {
       document.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
       tr.classList.add("sel");
-      showExplanation(b, r);
+      showExplanation(b, r, disp, big);
     });
     return tr;
   });
@@ -953,15 +953,58 @@ async function renderBook() {
     slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Noch keine Personen in dieser Lerngruppe. Sie kommen über den Abgleich vom iPad oder iPhone."));
 }
 
-async function showExplanation(b, r) {
+/// „So wurde gerechnet“ als Aufstellung (13.12.2026, wie am iPad): Ergebnis, Anteilsbalken,
+/// je Bereich Gewicht und Wert, Hinweise als Sätze, die Formeln nur aufgeklappt.
+function breakdownView(r, disp, big) {
+  const ev = r.evaluation;
+  const rows = ev.breakdown ?? [];
+  const pct = (v) => `${Math.round(v)} %`;
+  const leaves = rows.filter((x) => !x.group && (x.total_share ?? 0) > 0);
+  const tones = [1, 0.65, 0.42, 0.28, 0.18];
+  const toneOf = (x) => { const i = leaves.indexOf(x); return i < 0 ? null : tones[i % tones.length]; };
+  const swatch = (t) => el("span", { class: "bd-sw", style: `opacity:${t}` });
+  const alt = r.proposal?.alternative ? " / " + minus(r.proposal.alternative) : "";
+  const head = el("div", { class: "bd-result" },
+    el("span", { class: "muted small" }, "Ergebnis"),
+    el("span", {}, el("strong", { class: "bd-total" }, disp(ev.value) || "–"),
+      r.proposal ? el("span", { class: "mono muted" }, ` ≈ ${minus(r.proposal.label)}${alt}`) : null));
+  const total = leaves.reduce((s, x) => s + x.total_share, 0) || 1;
+  const bar = leaves.length > 1 ? el("div", {},
+    el("div", { class: "bd-bar", title: leaves.map((x) => `${x.label} ${pct(x.total_share)}`).join(", ") },
+      ...leaves.map((x) => el("span", { style: `flex:${x.total_share / total};opacity:${toneOf(x)}` }))),
+    el("p", { class: "muted small" }, "So viel zählt jeder Teil an der Note")) : null;
+  const weight = (x) => {
+    if (x.share === null || x.share === undefined) return el("s", { class: "muted mono" }, pct(x.weight));
+    return el("span", { class: "muted mono" }, Math.abs(x.share - x.weight) >= 0.5 ? `${Math.round(x.weight)} → ${pct(x.share)}` : pct(x.weight));
+  };
+  const lines = rows.map((x) => {
+    const t = toneOf(x);
+    const showGrade = x.depth === 0 || x.group;
+    return el("div", { class: `bd-row${x.depth === 0 ? " top" : ""}${x.share == null ? " off" : ""}`, style: `padding-left:${x.depth * 16}px` },
+      el("div", { class: "bd-line" },
+        el("span", { class: "bd-label" }, t !== null ? swatch(t) : null, x.label),
+        weight(x),
+        el("span", { class: "mono bd-val" }, x.value == null ? "–" : disp(x.value), showGrade && x.value != null ? el("span", { class: "muted" }, ` ${big(x.value)}`) : null)),
+      x.detail ? el("div", { class: "muted small bd-sub" }, x.fixed ? `${x.detail}: ${minus(x.fixed)}` : x.detail) : null,
+      ...x.items.map((it) => el("div", { class: `bd-item small${it.counts ? "" : " off"}` },
+        el("span", {}, it.label),
+        el("span", {}, it.note ? el("span", { class: "muted" }, it.note + " ") : null,
+          it.value != null ? el(it.counts ? "span" : "s", { class: "mono" }, disp(it.value)) : null))));
+  });
+  const notes = (ev.notes ?? []).map((n) => el("p", { class: "muted small" }, n));
+  const formula = ev.explanation.length ? el("details", {}, el("summary", {}, "Rechnung zeigen"), el("pre", {}, ev.explanation.map(minus).join("\n"))) : null;
+  if (!rows.length) return el("p", { class: "muted" }, "Noch keine Werte.");
+  return el("div", { class: "bd" }, head, bar, ...lines, ...notes, formula);
+}
+
+async function showExplanation(b, r, disp, big) {
   const d = $("#detail");
   d.classList.remove("hidden");
-  const lines = r.evaluation.explanation.map(minus).join("\n");
   const prop = r.proposal ? `${minus(r.proposal.label)}${r.proposal.alternative ? " / " + minus(r.proposal.alternative) + " (Grenzfall – du entscheidest)" : ""}` : "–";
   d.replaceChildren(
     el("h3", {}, `${r.first_name} ${r.last_name}`),
     el("p", { class: "muted small" }, "So wurde gerechnet"),
-    el("pre", {}, lines || "Noch keine Werte."),
+    breakdownView(r, disp, big),
     el("p", {}, "Vorschlag: ", el("strong", { class: "mono" }, prop)),
     el("p", {}, "Gesetzte Note: ", el("strong", { class: "mono" }, minus(r.set_grade ?? "–"))),
     el("p", { class: "note" }, "Die Note setzt die Lehrkraft. NoKuS speichert nur die gesetzte Note, nie den Vorschlag."),

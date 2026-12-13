@@ -122,7 +122,7 @@ private struct YearGradeEditor: View {
                             }
                         }
                     }
-                    TextField("Jahresnote, z. B. 2-", text: $value)
+                    TextField("Jahresnote, z. B. 2\u{2212}", text: $value.gradeGlyphs)
                     Button("Jahresnote setzen") {
                         if app.perform({ try $0.setYearGrade(courseId: course.id, personId: row.personId, value: value) }) != nil { dismiss() }
                     }

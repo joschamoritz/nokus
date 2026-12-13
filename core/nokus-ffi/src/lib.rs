@@ -1444,6 +1444,65 @@ pub struct NodeValueInfo {
     pub uncertain: bool,
 }
 
+/// Ein Bereich in „So wurde gerechnet“ (Aufstellung, 13.12.2026)
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct BreakdownRowInfo {
+    pub node_id: String,
+    pub label: String,
+    pub depth: u32,
+    pub group: bool,
+    /// eingestelltes Gewicht in Prozent
+    pub weight: f64,
+    /// tatsächlicher Anteil auf seiner Ebene, leer: zählt (noch) nicht
+    pub share: Option<f64>,
+    /// Anteil an der Gesamtnote, leer: zählt (noch) nicht
+    pub total_share: Option<f64>,
+    /// „1,67“ bzw. „11,0 P“
+    pub display: Option<String>,
+    /// „2+“ bzw. „11“
+    pub grade: Option<String>,
+    /// von Hand gesetzte Teilnote
+    pub fixed: Option<String>,
+    pub detail: Option<String>,
+    pub items: Vec<BreakdownItemInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct BreakdownItemInfo {
+    pub label: String,
+    pub display: Option<String>,
+    pub counts: bool,
+    pub note: Option<String>,
+}
+
+fn breakdown_info(rows: &[grades::BreakdownRow], scale: grades::Scale) -> Vec<BreakdownRowInfo> {
+    rows.iter()
+        .map(|r| BreakdownRowInfo {
+            node_id: r.node.to_string(),
+            label: r.label.clone(),
+            depth: r.depth,
+            group: r.group,
+            weight: r.weight,
+            share: r.share,
+            total_share: r.total_share,
+            display: r.value.map(|v| grade_display(v, scale)),
+            grade: r.value.map(|v| grade_label(v, scale)),
+            fixed: r.fixed.clone(),
+            detail: r.detail.clone(),
+            items: r
+                .items
+                .iter()
+                .map(|i| BreakdownItemInfo {
+                    label: i.label.clone(),
+                    display: i.value.map(|v| grade_display(v, scale)),
+                    counts: i.counts,
+                    note: i.note.clone(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct GradeRowInfo {
     pub person_id: String,
@@ -1464,6 +1523,12 @@ pub struct GradeRowInfo {
     pub uncertain: bool,
     /// „So wurde gerechnet“
     pub explanation: Vec<String>,
+    /// „So wurde gerechnet“ als Aufstellung für die Ansicht
+    #[serde(default)]
+    pub breakdown: Vec<BreakdownRowInfo>,
+    /// Hinweise in ganzen Sätzen
+    #[serde(default)]
+    pub breakdown_notes: Vec<String>,
     pub set_grade: Option<String>,
     /// Gesetzte Teilnoten (SoMi je Quartal und Halbjahr)
     pub part_grades: Vec<PartGradeInfo>,
@@ -1696,6 +1761,8 @@ impl NokusStore {
                     proposal: r.proposal.as_ref().map(|p| p.label.clone()),
                     proposal_alternative: r.proposal.as_ref().and_then(|p| p.alternative.clone()),
                     uncertain: r.evaluation.uncertain,
+                    breakdown: breakdown_info(&r.evaluation.breakdown, b.scale),
+                    breakdown_notes: r.evaluation.notes.clone(),
                     explanation: r.evaluation.explanation,
                     left: r.left.map(|d| d.to_string()),
                     joined: r.joined.map(|d| d.to_string()),

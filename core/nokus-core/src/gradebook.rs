@@ -1093,6 +1093,11 @@ impl Store {
                     0,
                     "mündlich: Klausuren entfallen, nur Sonstige Mitarbeit".into(),
                 );
+                evaluation.notes.insert(
+                    0,
+                    "Mündlich: Die Klausuren entfallen, es zählt nur die Sonstige Mitarbeit."
+                        .into(),
+                );
             }
             let proposal = (!ungraded)
                 .then_some(())

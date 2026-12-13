@@ -908,7 +908,7 @@ private struct ScoreEntrySheet: View {
                     Text("\(r.firstName) \(r.lastName)").font(.title2.weight(.semibold))
                     Text("Bisher: \(GradeLabels.score(model.score(r, target.assessment)).isEmpty ? "–" : GradeLabels.score(model.score(r, target.assessment)))")
                         .foregroundStyle(.secondary)
-                    TextField(scale == "points" ? "Punkte" : scale == "percent" ? "Prozent" : "Note, z. B. 2-", text: $raw)
+                    TextField(scale == "points" ? "Punkte" : scale == "percent" ? "Prozent" : "Note, z. B. 2\u{2212}", text: $raw.gradeGlyphs)
                         .font(.title.monospacedDigit())
                         .multilineTextAlignment(.center)
                         .textFieldStyle(.roundedBorder)
@@ -1020,12 +1020,7 @@ private struct ExplanationSheet: View {
         NavigationStack {
             Form {
                 if let r = row {
-                    Section("So wurde gerechnet") {
-                        ForEach(Array(r.explanation.enumerated()), id: \.offset) { _, line in
-                            ExplanationLine(line: line.replacingOccurrences(of: "-", with: "\u{2212}"))
-                        }
-                        if let t = r.totalDisplay { LabeledContent("Ergebnis", value: t) }
-                    }
+                    BreakdownSection(row: r)
                     Section {
                         if let p = r.proposal {
                             HStack {
@@ -1043,7 +1038,7 @@ private struct ExplanationSheet: View {
                                 Text("Zu wenige Eindrücke – der Vorschlag ist unsicher.").font(.footnote).foregroundStyle(Theme.late)
                             }
                         }
-                        TextField(model.book?.scale == "points" ? "Punkte" : "Note, z. B. 2-", text: $grade)
+                        TextField(model.book?.scale == "points" ? "Punkte" : "Note, z. B. 2\u{2212}", text: $grade.gradeGlyphs)
                             .font(.title3.monospacedDigit())
                         HStack {
                             Button("Note setzen") {

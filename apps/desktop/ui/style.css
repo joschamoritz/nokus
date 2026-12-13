@@ -68,6 +68,22 @@ body.privacy .mark-head { display: none; }
 .detail { width: 380px; border-left: 1px solid var(--line); overflow: auto; padding: 16px; background: var(--bg); }
 .detail h3 { margin-top: 0; }
 .detail pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--sunk); padding: 10px; border-radius: 8px; }
+/* „So wurde gerechnet“ als Aufstellung (13.12.2026) */
+.bd { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.bd-result { display: flex; justify-content: space-between; align-items: baseline; }
+.bd-total { font: 600 20px var(--mono); font-variant-numeric: tabular-nums; }
+.bd-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.bd-bar span { background: var(--accent); }
+.bd-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); margin-right: 6px; }
+.bd-row { border-top: 1px solid var(--line); padding-top: 6px; }
+.bd-line { display: grid; grid-template-columns: 1fr auto 72px; gap: 10px; align-items: baseline; }
+.bd-row.top .bd-label, .bd-row.top .bd-val { font-weight: 600; }
+.bd-row.off .bd-label { color: var(--text3); }
+.bd-val { text-align: right; font-variant-numeric: tabular-nums; }
+.bd-sub { padding-left: 14px; }
+.bd-item { display: flex; justify-content: space-between; padding-left: 14px; color: var(--text2); }
+.bd-item.off { color: var(--text3); }
+.bd details summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .note { font-size: 12px; color: var(--text2); border-left: 3px solid var(--accent); padding-left: 8px; }
 
 /* Tabellen */

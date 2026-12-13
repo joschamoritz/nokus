@@ -503,8 +503,48 @@ pub struct Evaluation {
     pub value: Option<f64>,
     pub nodes: Vec<NodeResult>,
     pub uncertain: bool,
-    /// „So wurde gerechnet“, Zeile für Zeile
+    /// „So wurde gerechnet“, Zeile für Zeile (Bericht, Export, Jahresnote)
     pub explanation: Vec<String>,
+    /// „So wurde gerechnet“ als Aufstellung für die Ansicht (Entscheidung 13.12.2026):
+    /// Bereiche in Baumreihenfolge, jeder mit Gewicht, tatsächlichem Anteil und Wert
+    pub breakdown: Vec<BreakdownRow>,
+    /// Hinweise in ganzen Sätzen (Umverteilung, Gewicht 0, mündlich)
+    pub notes: Vec<String>,
+}
+
+/// Ein Bereich des Notenbaums im Rechenweg.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BreakdownRow {
+    pub node: Uuid,
+    pub label: String,
+    /// 0 = oberste Ebene
+    pub depth: u32,
+    /// Bereich mit Unterbereichen
+    pub group: bool,
+    /// eingestelltes Gewicht in Prozent auf seiner Ebene
+    pub weight: f64,
+    /// tatsächlicher Anteil auf seiner Ebene in Prozent; `None`: zählt (noch) nicht
+    pub share: Option<f64>,
+    /// Anteil an der Gesamtnote in Prozent; `None`: zählt (noch) nicht
+    pub total_share: Option<f64>,
+    pub value: Option<f64>,
+    /// von Hand gesetzte Teilnote (Rohwert)
+    pub fixed: Option<String>,
+    /// kurze Angabe unter dem Namen, z. B. „8 Eindrücke, ohne besten und schlechtesten“
+    pub detail: Option<String>,
+    /// Einzelleistungen (nur Leistungsbereiche)
+    pub items: Vec<BreakdownItem>,
+}
+
+/// Eine Leistung im Rechenweg.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BreakdownItem {
+    pub label: String,
+    pub value: Option<f64>,
+    /// zählt in den Mittelwert
+    pub counts: bool,
+    /// z. B. „noch offen“, „nachschreiben“, „schlechteste, zählt nicht“
+    pub note: Option<String>,
 }
 
 fn fmt2(v: f64) -> String {
@@ -544,6 +584,8 @@ pub fn evaluate_fixed(
 ) -> Evaluation {
     let mut results = Vec::new();
     let mut lines = Vec::new();
+    let mut rows = Vec::new();
+    let mut notes = Vec::new();
     let (value, uncertain) = eval_level(
         nodes,
         None,
@@ -555,12 +597,40 @@ pub fn evaluate_fixed(
         0,
         &mut results,
         &mut lines,
+        &mut rows,
+        &mut notes,
     );
+    // Anteil an der Gesamtnote: Anteil auf der Ebene × Anteil des übergeordneten Bereichs
+    let mut parents: Vec<Option<f64>> = Vec::new();
+    for r in rows.iter_mut() {
+        parents.truncate(r.depth as usize);
+        let above = if r.depth == 0 {
+            Some(100.0)
+        } else {
+            parents.last().copied().flatten()
+        };
+        r.total_share = match (r.share, above) {
+            (Some(s), Some(a)) => Some(s * a / 100.0),
+            _ => None,
+        };
+        parents.push(r.total_share);
+    }
     Evaluation {
         value,
         nodes: results,
         uncertain,
         explanation: lines,
+        breakdown: rows,
+        notes,
+    }
+}
+
+/// „A“, „A und B“, „A, B und C“
+fn and_list(labels: &[&str]) -> String {
+    match labels {
+        [] => String::new(),
+        [a] => a.to_string(),
+        [rest @ .., last] => format!("{} und {last}", rest.join(", ")),
     }
 }
 
@@ -576,6 +646,8 @@ fn eval_level(
     depth: usize,
     results: &mut Vec<NodeResult>,
     lines: &mut Vec<String>,
+    rows: &mut Vec<BreakdownRow>,
+    notes: &mut Vec<String>,
 ) -> (Option<f64>, bool) {
     let indent = "  ".repeat(depth);
     let mut children: Vec<&Node> = nodes.iter().filter(|n| n.parent == parent).collect();
@@ -583,15 +655,35 @@ fn eval_level(
     let mut parts: Vec<(&Node, f64)> = Vec::new();
     let mut uncertain = false;
     let mut no_impressions = false;
+    // Zeile je Kind in `rows`, Anteil und Wert werden unten nachgetragen
+    let mut row_of: Vec<(Uuid, usize)> = Vec::new();
 
     for n in &children {
+        row_of.push((n.id, rows.len()));
+        rows.push(BreakdownRow {
+            node: n.id,
+            label: n.label.clone(),
+            depth: depth as u32,
+            group: n.kind == NodeKind::Group && !fixed.contains_key(&n.id),
+            weight: n.weight,
+            share: None,
+            total_share: None,
+            value: None,
+            fixed: None,
+            detail: None,
+            items: Vec::new(),
+        });
+        let me = rows.len() - 1;
         if let Some((raw, v)) = fixed.get(&n.id) {
+            rows[me].fixed = Some(raw.clone());
+            rows[me].detail = Some("von Hand gesetzt".into());
             lines.push(format!(
                 "{indent}{} ({}): von Hand gesetzt {raw} → {}",
                 n.label,
                 fmt_weight(n.weight),
                 fmt2(*v)
             ));
+            rows[me].value = Some(*v);
             results.push(NodeResult {
                 node: n.id,
                 value: Some(*v),
@@ -614,6 +706,8 @@ fn eval_level(
                     depth + 1,
                     results,
                     lines,
+                    rows,
+                    notes,
                 )
             }
             NodeKind::Impressions => match impressions {
@@ -624,9 +718,21 @@ fn eval_level(
                         fmt_weight(n.weight),
                         r.explanation.join(" · ")
                     ));
+                    let mut d = vec![format!("{} Eindrücke", r.count)];
+                    if !r.dropped.is_empty() {
+                        d.push("ohne besten und schlechtesten".into());
+                    }
+                    if r.explanation.iter().any(|l| l.starts_with("Entwicklung")) {
+                        d.push("spätere zählen stärker".into());
+                    }
+                    if r.below_threshold {
+                        d.push("zu wenige, unsicher".into());
+                    }
+                    rows[me].detail = Some(d.join(", "));
                     (Some(r.value), r.below_threshold)
                 }
                 None => {
+                    rows[me].detail = Some("keine Eindrücke".into());
                     lines.push(format!(
                         "{indent}{} ({}): keine Eindrücke – Gewicht anteilig umverteilt",
                         n.label,
@@ -644,23 +750,50 @@ fn eval_level(
                 own.sort_by_key(|a| a.position);
                 let mut vals: Vec<(&Assessment, f64)> = Vec::new();
                 let mut notes = Vec::new();
+                let item =
+                    |a: &Assessment, value: Option<f64>, counts: bool, note: Option<&str>| {
+                        BreakdownItem {
+                            label: a.label.clone(),
+                            value,
+                            counts,
+                            note: note.map(str::to_string),
+                        }
+                    };
                 for a in own {
                     if !a.counts {
                         notes.push(format!("{} zählt nicht", a.label));
+                        rows[me]
+                            .items
+                            .push(item(a, None, false, Some("zählt nicht")));
                         continue;
                     }
                     match score(a.id) {
                         Some((raw, ScoreStatus::Value)) => match score_value(&raw, a.scale, key) {
-                            Some(v) => vals.push((a, v)),
-                            None => notes.push(format!("{}: „{raw}“ unlesbar", a.label)),
+                            Some(v) => {
+                                vals.push((a, v));
+                                rows[me].items.push(item(a, Some(v), true, None));
+                            }
+                            None => {
+                                notes.push(format!("{}: „{raw}“ unlesbar", a.label));
+                                rows[me].items.push(item(a, None, false, Some("unlesbar")));
+                            }
                         },
                         Some((_, ScoreStatus::MakeupPending)) => {
-                            notes.push(format!("{}: nachschreiben, zählt noch nicht", a.label))
+                            notes.push(format!("{}: nachschreiben, zählt noch nicht", a.label));
+                            rows[me]
+                                .items
+                                .push(item(a, None, false, Some("nachschreiben")));
                         }
                         Some((_, ScoreStatus::Exempt)) => {
-                            notes.push(format!("{}: befreit", a.label))
+                            notes.push(format!("{}: befreit", a.label));
+                            rows[me].items.push(item(a, None, false, Some("befreit")));
                         }
-                        None => notes.push(format!("{}: noch offen", a.label)),
+                        None => {
+                            notes.push(format!("{}: noch offen", a.label));
+                            rows[me]
+                                .items
+                                .push(item(a, None, false, Some("noch offen")));
+                        }
                     }
                 }
                 let mut dropped = None;
@@ -671,6 +804,20 @@ fn eval_level(
                         .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
                         .map(|(i, _)| i)
                         .unwrap();
+                    let (a, _) = vals[worst];
+                    let pos = vals[..worst]
+                        .iter()
+                        .filter(|(x, _)| x.label == a.label)
+                        .count();
+                    if let Some(it) = rows[me]
+                        .items
+                        .iter_mut()
+                        .filter(|it| it.counts && it.label == a.label)
+                        .nth(pos)
+                    {
+                        it.counts = false;
+                        it.note = Some("schlechteste, zählt nicht".into());
+                    }
                     dropped = Some(vals.remove(worst));
                 }
                 let v = (!vals.is_empty())
@@ -701,9 +848,13 @@ fn eval_level(
                         desc.join(" · ")
                     }
                 ));
+                if rows[me].items.is_empty() {
+                    rows[me].detail = Some("keine Leistungen".into());
+                }
                 (v, false)
             }
         };
+        rows[me].value = v;
         results.push(NodeResult {
             node: n.id,
             value: v,
@@ -729,6 +880,12 @@ fn eval_level(
                 "{indent}Gewicht 0, zählt nicht: {}",
                 zero.join(", ")
             ));
+            notes.push(format!(
+                "{} {} Gewicht 0 und {} nicht.",
+                and_list(&zero),
+                if zero.len() == 1 { "hat" } else { "haben" },
+                if zero.len() == 1 { "zählt" } else { "zählen" }
+            ));
             parts.retain(|(n, _)| n.weight > 0.0);
         }
     }
@@ -745,6 +902,30 @@ fn eval_level(
         lines.push(format!(
             "{indent}Noch ohne Wert: {} – Gewicht anteilig umverteilt",
             missing.join(", ")
+        ));
+    }
+    // Tatsächliche Anteile für die Aufstellung
+    for (id, i) in &row_of {
+        rows[*i].share = parts.iter().find(|(n, _)| n.id == *id).map(|(n, _)| {
+            if total > 0.0 {
+                n.weight * 100.0 / total
+            } else {
+                100.0 / parts.len() as f64
+            }
+        });
+    }
+    let unvalued: Vec<&str> = children
+        .iter()
+        .filter(|c| c.weight > 0.0 && !parts.iter().any(|(n, _)| n.id == c.id))
+        .map(|c| c.label.as_str())
+        .collect();
+    if !unvalued.is_empty() && total > 0.0 {
+        let takers: Vec<&str> = parts.iter().map(|(n, _)| n.label.as_str()).collect();
+        notes.push(format!(
+            "{} {} noch keinen Wert. Das Gewicht geht anteilig an {}.",
+            and_list(&unvalued),
+            if unvalued.len() == 1 { "hat" } else { "haben" },
+            and_list(&takers)
         ));
     }
     let value = if total > 0.0 {
@@ -1739,6 +1920,51 @@ mod tests {
         b.scores.insert(ka2, ("3+".into(), ScoreStatus::Value));
         let e3 = b.eval(Some(&imp));
         approx(e3.value.unwrap(), (2.5 + somi) / 2.0);
+    }
+
+    /// Rechenweg als Aufstellung (13.12.2026): Anteile auf der Ebene und an der Gesamtnote,
+    /// Einzelleistungen mit Status, Umverteilung als ganzer Satz.
+    #[test]
+    fn rechenweg_als_aufstellung() {
+        let mut b = Book::new(Template::DeutschSek1);
+        b.add("Schriftlich", "KA 1", Scale::GradesTendency, Some("2-"));
+        b.add("Schriftlich", "KA 2", Scale::GradesTendency, None);
+        b.add("Abgaben/SÜ", "SÜ 1", Scale::GradesTendency, Some("2"));
+        let imp = evaluate_impressions(&["+", "+", "o", "+", "++"], &Curve::linear()).unwrap();
+        let e = b.eval(Some(&imp));
+        let row = |l: &str| e.breakdown.iter().find(|r| r.label == l).unwrap();
+
+        let schr = row("Schriftlich");
+        assert_eq!(schr.depth, 0);
+        approx(schr.share.unwrap(), 50.0);
+        approx(schr.total_share.unwrap(), 50.0);
+        assert_eq!(schr.items.len(), 2);
+        assert!(schr.items[0].counts);
+        assert_eq!(schr.items[1].note.as_deref(), Some("noch offen"));
+
+        let somi = row("Sonstige Mitarbeit");
+        assert!(somi.group);
+        let eindr = row("Eindrücke");
+        assert_eq!(eindr.depth, 1);
+        approx(eindr.share.unwrap(), 60.0 * 100.0 / 85.0);
+        approx(eindr.total_share.unwrap(), 60.0 * 50.0 / 85.0);
+        assert_eq!(eindr.detail.as_deref(), Some("5 Eindrücke"));
+        let weitere = row("Weitere");
+        assert!(weitere.share.is_none() && weitere.total_share.is_none());
+        assert_eq!(weitere.detail.as_deref(), Some("keine Leistungen"));
+        assert!(e
+            .notes
+            .iter()
+            .any(|n| n == "Weitere hat noch keinen Wert. Das Gewicht geht anteilig an Eindrücke und Abgaben/SÜ."));
+
+        // Anteile an der Gesamtnote ergeben zusammen 100 %
+        let leaves: f64 = e
+            .breakdown
+            .iter()
+            .filter(|r| !r.group)
+            .filter_map(|r| r.total_share)
+            .sum();
+        approx(leaves, 100.0);
     }
 
     /// Testreihe 2: Geschichte Sek I – nur SoMi mit Mappe.
