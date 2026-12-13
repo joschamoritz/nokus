@@ -358,11 +358,28 @@ struct GradebookView: View {
     private var compact: Bool { sizeClass == .compact }
 
     private let rowHeight: CGFloat = 46
-    private var nameWidth: CGFloat { compact ? 136 : 190 }
+    private var nameWidth: CGFloat { compact ? 140 : 190 }
     private let colWidth: CGFloat = 76
+
+    /// iPhone: standardmäßig nur Übersicht (Name, Eindrücke, Vorschlag, Note), die Einzelleistungen
+    /// auf Wunsch über „Mehr“ oder im Profil (DESIGN.md Responsive < 700; Design-Prüfung iOS 26, A2).
+    @AppStorage("gradebookCompactAllColumns") private var compactAllColumns = false
+    private var overview: Bool { compact && !compactAllColumns }
+    private var impWidth: CGFloat { overview ? 110 : 170 }
+    private var proposalWidth: CGFloat { overview ? 80 : 104 }
+    private var noteWidth: CGFloat { overview ? 60 : 80 }
 
     var body: some View {
         VStack(spacing: 0) {
+            // iPhone: Das Segment in der Titelleiste verdrängt den Titel, der Kurs steht deshalb hier
+            if compact {
+                Text(model.course.label)
+                    .font(.title3.weight(.semibold)).kerning(-0.2)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal).padding(.top, 6)
+                    .accessibilityAddTraits(.isHeader)
+            }
             // Zeitraum und Anzeige: Halbjahr, Quartal, Punkte/Noten
             HStack(spacing: 12) {
                 Picker("Halbjahr", selection: Binding(get: { model.half }, set: { model.half = $0; model.reload() })) {
@@ -432,6 +449,13 @@ struct GradebookView: View {
                     Button { adding = true } label: { Label("Leistung", systemImage: "plus") }
                 }
                 Menu {
+                    if compact && page == "book" {
+                        Picker("Spalten", selection: $compactAllColumns) {
+                            Label("Übersicht", systemImage: "rectangle.split.3x1").tag(false)
+                            Label("Alle Leistungen", systemImage: "tablecells").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                    }
                     // Reihenfolge nach Häufigkeit im Schulalltag
                     Section {
                         Button { showAbsences = true } label: { Label("Fehlzeiten …", systemImage: "person.fill.xmark") }
@@ -619,9 +643,10 @@ struct GradebookView: View {
         // Gerechnet wird in Punkten; in der Notenansicht nur anders angezeigt
         let shown: (String) -> String = { grades ? PointsGrade.display($0) : Theme.glyph($0) }
         // Natürliche Breite der rechten Spalten; reicht der Platz, wird alles gleichmäßig gestreckt
-        let natural = (impNode != nil ? 170 : 0) + CGFloat(visibleCount) * colWidth + 44
-            + CGFloat(model.topNodes.count) * 96 + 104
-            + (model.showsKg ? 90 : 0) + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? 80 : 0)
+        let natural = (impNode != nil ? impWidth : 0)
+            + (overview ? 0 : CGFloat(visibleCount) * colWidth + 44 + CGFloat(model.topNodes.count) * 96)
+            + proposalWidth
+            + (model.showsKg ? 90 : 0) + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? noteWidth : 0)
         return GeometryReader { geo in
             let k = max(1, (geo.size.width - nameWidth - 1) / natural)
             ScrollView(.vertical) {
@@ -676,7 +701,8 @@ struct GradebookView: View {
                         VStack(spacing: 0) {
                             // Kopfzeile
                             HStack(alignment: .top, spacing: 0) {
-                                if impNode != nil { headerCell("Eindrücke", width: 170 * k, height: headHeight) }
+                                if impNode != nil { headerCell("Eindrücke", width: impWidth * k, height: headHeight) }
+                                if !overview {
                                 ForEach(groups, id: \.node.id) { g in
                                     let isShut = shut.contains(g.node.id)
                                     let areaColor = model.nodeColor(g.node.id)
@@ -732,10 +758,11 @@ struct GradebookView: View {
                                 }
                                 .accessibilityLabel(Text("Leistung hinzufügen"))
                                 ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k, height: headHeight) }
-                                headerCell("Vorschlag", width: 104 * k, height: headHeight)
+                                }
+                                headerCell("Vorschlag", width: proposalWidth * k, height: headHeight)
                                 if model.showsKg { headerCell("KG", width: 90 * k, height: headHeight) }
                                 if model.partKey != nil { headerCell(model.partTitle, width: 90 * k, height: headHeight) }
-                                if model.part == 0 { headerCell("Note", width: 80 * k, height: headHeight) }
+                                if model.part == 0 { headerCell("Note", width: noteWidth * k, height: headHeight) }
                             }
                             .background(Theme.sunk)
                             ForEach(slots(book)) { slot in
@@ -744,14 +771,15 @@ struct GradebookView: View {
                                 HStack(spacing: 0) {
                                     if impNode != nil {
                                         HStack(spacing: 6) {
-                                            DotTrack(history: r.impressions, maxDots: 12).frame(width: 96, height: 26)
+                                            DotTrack(history: r.impressions, maxDots: overview ? 7 : 12).frame(width: overview ? 56 : 96, height: 26)
                                             GradeStack(grade: r.impressionGrade.map(shown), detail: r.impressionDisplay)
                                             if r.impressionsBelowThreshold {
                                                 Text("!").font(.footnote.bold()).foregroundStyle(Theme.late)
                                             }
                                         }
-                                        .frame(width: 170 * k, height: rowHeight)
+                                        .frame(width: impWidth * k, height: rowHeight)
                                     }
+                                    if !overview {
                                     ForEach(groups, id: \.node.id) { g in
                                         if shut.contains(g.node.id) {
                                             // eingeklappt: nur der Wert des Bereichs
@@ -786,6 +814,7 @@ struct GradebookView: View {
                                                 .frame(width: 96 * k, height: rowHeight)
                                         }
                                     }
+                                    }
                                     Button { explain = r } label: {
                                         HStack(spacing: 3) {
                                             GradeStack(
@@ -797,7 +826,7 @@ struct GradebookView: View {
                                                 tint: Theme.accent)
                                             if r.uncertain { Text("!").bold().foregroundStyle(Theme.late) }
                                         }
-                                        .frame(width: 104 * k, height: rowHeight)
+                                        .frame(width: proposalWidth * k, height: rowHeight)
                                         .background(Theme.accentSoft)
                                     }
                                     .accessibilityIdentifier("gradebook.proposal")
@@ -822,7 +851,7 @@ struct GradebookView: View {
                                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(
                                                     r.setGrade == nil ? Theme.lineStrong : Color.clear,
                                                     style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                                                .frame(width: 80 * k, height: rowHeight)
+                                                .frame(width: noteWidth * k, height: rowHeight)
                                         }
                                         .foregroundStyle(.primary)
                                     }

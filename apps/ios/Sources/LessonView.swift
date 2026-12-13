@@ -98,6 +98,13 @@ struct LessonView: View {
         return layout {
             if let l = model.roster?.lesson {
                 VStack(alignment: .leading, spacing: 2) {
+                    // Kurs immer sichtbar: Das Segment in der Titelleiste verdrängt den Titel
+                    // (Design-Prüfung iOS 26, A3). Kein Personenbezug, bleibt auch im Sichtschutz.
+                    Text(l.courseLabel)
+                        .font(.title3.weight(.semibold))   // ≈ 19–20 pt, wächst mit Dynamic Type
+                        .kerning(-0.2)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
                     Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
                         .font(.subheadline).foregroundStyle(Theme.text2)
                     // Kursbuch in NoKuS: Thema von Hand, sonst nur Anzeige
@@ -476,9 +483,93 @@ struct ValueBar: View {
     let privacyOn: Bool
     let comment: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     private let values = ["++", "+", "o", "-", "--"]
 
     var body: some View {
+        Group {
+            if sizeClass == .compact { compactBody } else { regularBody }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    /// iPhone (DESIGN.md, Breite < 700): alle fünf Werte immer sichtbar in voller Breite,
+    /// Modus und Werkzeuge als knappe Reihe darüber, Seltenes im Menü (Design-Prüfung iOS 26, A1).
+    private var compactBody: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Text(contextLine)
+                    .font(.footnote).foregroundStyle(Theme.text2)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if isMarking {
+                    // Schnellmarkierung: „Fertig“ ist die eine Akzentaktion (DESIGN.md)
+                    Button("Fertig") { model.mode = .person }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                } else {
+                    compactModeToggle
+                    compactIcon("Kommentar", "text.bubble") { comment() }
+                    compactIcon("Entfernen", "delete.left") { model.clearImpression() }
+                    Menu {
+                        Button { model.mode = .mark("homework_missing") } label: { Label("HA fehlt markieren", systemImage: "book.closed") }
+                        Button { model.mode = .mark("material_missing") } label: { Label("Material fehlt markieren", systemImage: "backpack") }
+                        Divider()
+                        Button { model.privacyManual.toggle() } label: {
+                            Label(model.privacyManual ? "Sichtschutz aus" : "Sichtschutz", systemImage: model.privacyManual ? "eye" : "eye.slash")
+                        }
+                        if model.layout == .seats {
+                            Button { model.toggleRearrange() } label: {
+                                Label(model.rearranging ? "Umsetzen beenden" : "Umsetzen", systemImage: "arrow.left.arrow.right")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Weitere Werkzeuge")
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                    valueButton(v, key: i + 1, width: nil)
+                }
+            }
+        }
+    }
+
+    private var isMarking: Bool {
+        if case .mark = model.mode { return true }
+        return false
+    }
+
+    /// Person | Stempel als ein Knopf mit zwei Zuständen; der aktive Modus steht im Symbol.
+    private var compactModeToggle: some View {
+        let stamp = model.mode == .stamp
+        return Button { model.mode = stamp ? .person : .stamp } label: {
+            Image(systemName: stamp ? "seal.fill" : "person")
+                .frame(width: 44, height: 44)
+                .foregroundStyle(stamp ? Color(uiColor: .systemBackground) : .primary)
+                .background(RoundedRectangle(cornerRadius: 10).fill(stamp ? Color.primary : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(stamp ? "Modus: Stempel" : "Modus: Person")
+        .accessibilityHint("Wechselt zwischen Person und Stempel")
+    }
+
+    private func compactIcon(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    private var regularBody: some View {
         VStack(spacing: 4) {
             Text(contextLine)
                 .font(.footnote).foregroundStyle(Theme.text2)
@@ -490,7 +581,7 @@ struct ValueBar: View {
                 modeButton("Stempel", systemImage: "seal", active: model.mode == .stamp) { model.mode = .stamp }
                 Divider().frame(height: 44)
                 ForEach(Array(values.enumerated()), id: \.offset) { i, v in
-                    valueButton(v, key: i + 1)
+                    valueButton(v, key: i + 1, width: 82)
                 }
                 Divider().frame(height: 44)
                 iconButton("Kommentar", "text.bubble") { comment() }
@@ -507,8 +598,6 @@ struct ValueBar: View {
             }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
     }
 
     private var contextLine: String {
@@ -525,7 +614,8 @@ struct ValueBar: View {
         }
     }
 
-    private func valueButton(_ v: String, key: Int) -> some View {
+    /// `width: nil` = teilt sich die Breite mit den anderen Werten (iPhone).
+    private func valueButton(_ v: String, key: Int, width: CGFloat?) -> some View {
         let active = model.mode == .stamp && model.stampValue == v
         let lv = Theme.level(v)
         return Button { model.tapValue(v) } label: {
@@ -533,7 +623,8 @@ struct ValueBar: View {
                 Text(Theme.glyph(v)).font(.system(size: 24, weight: .semibold, design: .monospaced))
                 Text("\(key)").font(.caption2.monospacedDigit()).foregroundStyle(active ? Color.white.opacity(0.8) : Theme.text3)
             }
-            .frame(width: 82, height: 64)
+            .frame(minWidth: width ?? 44, maxWidth: width ?? .infinity, minHeight: 64, maxHeight: 64)
+            .contentShape(Rectangle())
             .foregroundStyle(active ? .white : (lv > 0 ? Theme.pos : lv < 0 ? Theme.neg : Theme.text2))
             .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : (v == "++" ? Theme.posSoft : v == "--" ? Theme.negSoft : Color(uiColor: .systemBackground))))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(lv > 0 ? Theme.posLine : lv < 0 ? Theme.negLine : Theme.lineStrong, lineWidth: 1))
