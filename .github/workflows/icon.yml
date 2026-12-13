@@ -31,11 +31,13 @@ jobs:
 
       - name: Vorschaubilder rendern (ictool)
         run: |
-          XCODE=$(xcode-select -p)
-          ICTOOL=$(find "$XCODE/.." /Applications -name ictool -type f 2>/dev/null | head -1)
+          # Das echte ictool liegt in Icon Composer.app; usr/bin/ictool ist nur ein actool-Alias
+          XCODE_APP=$(xcode-select -p | sed 's#/Contents/Developer##')
+          echo "Xcode: $XCODE_APP"
+          find "$XCODE_APP" /Applications -maxdepth 6 -name "Icon Composer.app" -type d 2>/dev/null || true
+          ICTOOL=$(find "$XCODE_APP" /Applications -maxdepth 8 -path "*Icon Composer.app/Contents/Executables/ictool" -type f 2>/dev/null | head -1)
           echo "ictool: $ICTOOL"
           if [ -z "$ICTOOL" ]; then echo "ictool nicht gefunden"; exit 0; fi
-          "$ICTOOL" --help || true
           mkdir -p out/preview
           for R in Default Dark TintedLight TintedDark ClearLight ClearDark; do
             "$ICTOOL" apps/ios/Icon/AppIcon.icon --export-image \
