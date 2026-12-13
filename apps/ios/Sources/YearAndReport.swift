@@ -106,7 +106,7 @@ private struct YearGradeEditor: View {
         NavigationStack {
             Form {
                 Section("So wurde gerechnet") {
-                    ForEach(row.explanation, id: \.self) { Text($0).font(.callout.monospaced()) }
+                    ForEach(row.explanation, id: \.self) { ExplanationLine(line: $0) }
                     if !row.half2IsSet {
                         Text("* 2. Halbjahr: noch keine gesetzte Note, es zählt der Vorschlag.").font(.footnote).foregroundStyle(.secondary)
                     }

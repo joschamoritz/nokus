@@ -989,6 +989,25 @@ private struct ScoreEntrySheet: View {
 
 // MARK: - Rechenweg und Note
 
+/// Eine Zeile des Rechenwegs. Führende Leerzeichen aus dem Kern werden zur Einrückung des
+/// ganzen Absatzes (nicht nur der ersten Zeile); Fließtext mit tabellarischen Ziffern statt
+/// Festbreite, damit am iPhone weniger umbricht. „Ø 1,67“, „→ Ø“ und „50 %“ bleiben zusammen.
+struct ExplanationLine: View {
+    let line: String
+
+    var body: some View {
+        let depth = line.prefix { $0 == " " }.count
+        let text = line.drop { $0 == " " }
+            .replacingOccurrences(of: "Ø ", with: "Ø\u{00A0}")
+            .replacingOccurrences(of: " %", with: "\u{00A0}%")
+            .replacingOccurrences(of: " → ", with: "\u{00A0}→ ")
+        Text(text)
+            .font(.callout.monospacedDigit())
+            .padding(.leading, CGFloat(depth) * 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct ExplanationSheet: View {
     let model: GradebookModel
     let personId: String
@@ -1003,8 +1022,7 @@ private struct ExplanationSheet: View {
                 if let r = row {
                     Section("So wurde gerechnet") {
                         ForEach(Array(r.explanation.enumerated()), id: \.offset) { _, line in
-                            Text(line.replacingOccurrences(of: "-", with: "\u{2212}"))
-                                .font(.callout.monospaced())
+                            ExplanationLine(line: line.replacingOccurrences(of: "-", with: "\u{2212}"))
                         }
                         if let t = r.totalDisplay { LabeledContent("Ergebnis", value: t) }
                     }

@@ -521,7 +521,12 @@ private struct TodayView: View {
         .sheet(isPresented: $backingUp) {
             PasswordExportSheet(model: model, kind: .backup)
         }
-        .navigationTitle(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
+        // iPhone: kurzer Titel in der Leiste. Der große Titel überlagerte dort neben
+        // „Heute“ die erste Abschnittsüberschrift und stand zusätzlich gekürzt in der Leiste.
+        .navigationTitle(compact
+            ? day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
+            : day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
+        .navigationBarTitleDisplayMode(compact ? .inline : .large)
         .refreshable { await model.syncWebUntis(force: true) }
         .toolbar {
             if !model.webUntisLink.isEmpty {
