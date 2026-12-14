@@ -43,7 +43,9 @@ final class LessonModel {
     var rearranging = false
     var rearrangeSource: String?
 
-    private(set) var undoStack: [(token: String, label: String)] = []
+    /// Rückgängig-Stapel. Der Text entsteht erst beim Anzeigen (`undoText`): Person und Wert stehen
+    /// getrennt, damit „Rückgängig: …“ nach dem Einschalten des Sichtschutzes keinen Namen nennt (M1).
+    private(set) var undoStack: [(token: String, label: String, personId: String?, value: String?)] = []
     private(set) var toast: String?
     /// Zähler für die Haptik (DESIGN.md, Haptik): gespeichert → `.selection`, abgewiesen → `.warning`
     private(set) var saved = 0
@@ -150,8 +152,22 @@ final class LessonModel {
         }
         // Im Sichtschutz weder Name noch Wert: beides zusammen ordnet einer Person einen Eindruck zu
         push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: value, comment: nil) },
-             label: nameHidden(id) ? "Eindruck gespeichert" : "\(Theme.glyph(value)) für \(e.firstName)")
+             label: "Eindruck gespeichert", personId: id, value: value)
         reload()
+    }
+
+    /// Text eines Rückgängig-Eintrags, gebaut zum Zeitpunkt der Anzeige: Name und Wert nur ohne
+    /// Sichtschutz (bzw. für die sichtbar bleibende ausgewählte Person), sonst der neutrale Text.
+    private func undoText(_ label: String, personId: String?, value: String?) -> String {
+        guard let personId, let value, !nameHidden(personId), let e = entry(personId) else { return label }
+        return "\(Theme.glyph(value)) für \(e.firstName)"
+    }
+
+    /// Sichtschutz geht an (aus `LessonView`): Hinweis mit Namen sofort weg, offene Rückfrage
+    /// mit Namen im Titel schließen (M1, L4).
+    func privacyStarted() {
+        toast = nil
+        confirmAbsent = nil
     }
 
     /// Wie die Liste: Im Sichtschutz bleibt nur die ausgewählte Person sichtbar, wenn gewünscht.
@@ -215,20 +231,21 @@ final class LessonModel {
     func undo() {
         guard let last = undoStack.popLast() else { return }
         app.perform { try $0.undo(token: last.token) }
-        show("Rückgängig: \(last.label)")
+        show("Rückgängig: \(undoText(last.label, personId: last.personId, value: last.value))")
         reload()
     }
 
-    private func push(_ token: String?, label: String) {
+    private func push(_ token: String?, label: String, personId: String? = nil, value: String? = nil) {
         guard let token else {
             // Fehler aus dem Kern sichtbar machen (vorher scheiterte z. B. „fehlt“ still)
-            if let m = app.message { show(m) }
+            // Im Sichtschutz ohne Kerntext, der einen Namen enthalten kann (L3)
+            if let m = app.message { show(privacyActive ? "Nicht gespeichert" : m) }
             rejected += 1
             return
         }
         saved += 1
-        undoStack.append((token, label))
-        show(label)
+        undoStack.append((token, label, personId, value))
+        show(undoText(label, personId: personId, value: value))
     }
 
     private func show(_ text: String) {

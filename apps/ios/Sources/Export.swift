@@ -86,43 +86,55 @@ enum Export {
     /// „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
     /// Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
     /// Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
-    /// (Sicherheitsprüfung 14.12.2026, X-1df8269cbb).
+    /// (Sicherheitsprüfung 14.12.2026, X-1df8269cbb). Ebenso nach jedem Zeilenumbruch; davor
+    /// übersprungen werden Anführungszeichen und `csvBlank` (zweite Prüfung 14.12.2026).
     static func csvField(_ raw: String) -> String {
         let formula: Set<Unicode.Scalar> = ["=", "+", "-", "@"]
         let special: Set<Unicode.Scalar> = [";", ",", "\"", "\n", "\r"]
+        /// Leerraum (White_Space), Steuerzeichen (Cc), Formatzeichen (Cf, u. a. U+FEFF) als feste
+        /// Liste (Unicode 16), gleich wie `csv_blank` in archive.rs und `CSV_BLANK` in app.js
+        let csvBlank: [ClosedRange<UInt32>] = [
+            0x0000...0x0020, 0x007F...0x00A0, 0x00AD...0x00AD, 0x0600...0x0605, 0x061C...0x061C,
+            0x06DD...0x06DD, 0x070F...0x070F, 0x0890...0x0891, 0x08E2...0x08E2, 0x1680...0x1680,
+            0x180E...0x180E, 0x2000...0x200F, 0x2028...0x202F, 0x205F...0x2064, 0x2066...0x206F,
+            0x3000...0x3000, 0xFEFF...0xFEFF, 0xFFF9...0xFFFB, 0x110BD...0x110BD,
+            0x110CD...0x110CD, 0x13430...0x1343F, 0x1BCA0...0x1BCA3, 0x1D173...0x1D17A,
+            0xE0001...0xE0001, 0xE0020...0xE007F,
+        ]
+        func skip(_ s: Unicode.Scalar) -> Bool {
+            s == "\"" || csvBlank.contains(where: { $0.contains(s.value) })
+        }
         let scalars = Array(raw.unicodeScalars)
-        func blank(_ s: Unicode.Scalar) -> Bool {
-            s.properties.isWhitespace || CharacterSet.controlCharacters.contains(s)
-        }
-        /// Index des ersten Zeichens ab `i`, das kein Leerraum und kein Steuerzeichen ist
-        func lead(_ i: Int) -> Int {
-            var j = i
-            while j < scalars.count && blank(scalars[j]) { j += 1 }
-            return j
-        }
         var out = String.UnicodeScalarView()
-        let first = lead(0)
-        if (first < scalars.count && formula.contains(scalars[first]))
-            || scalars.first == "\t" || scalars.first == "\r" {
+        if let first = scalars.first(where: { !skip($0) }), formula.contains(first) {
+            out.append("'")
+        } else if scalars.first == "\t" || scalars.first == "\r" {
             out.append("'")
         }
-        var i = 0
-        while i < scalars.count {
-            let s = scalars[i]
-            out.append(s)
-            i += 1
-            if s == "," {
-                let j = lead(i)
-                if j < scalars.count && formula.contains(scalars[j]) {
-                    out.append(contentsOf: scalars[i..<j])
+        // nach Komma oder Zeilenumbruch: Apostroph vor das erste Zeichen, das nicht übersprungen
+        // wird, wenn es ein Formelzeichen ist
+        var pending = false
+        for s in scalars {
+            if pending {
+                if formula.contains(s) {
                     out.append("'")
-                    i = j
+                    pending = false
+                } else if !skip(s) {
+                    pending = false
                 }
             }
+            out.append(s)
+            if s == "," || s == "\n" || s == "\r" { pending = true }
         }
-        let v = String(out)
-        return v.unicodeScalars.contains(where: { special.contains($0) })
-            ? "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : v
+        guard out.contains(where: { special.contains($0) }) else { return String(out) }
+        var quoted = String.UnicodeScalarView()
+        quoted.append("\"")
+        for s in out {
+            quoted.append(s)
+            if s == "\"" { quoted.append("\"") }
+        }
+        quoted.append("\"")
+        return String(quoted)
     }
 
     /// CSV mit Semikolon (deutsches Excel) und BOM, damit Umlaute stimmen.
@@ -250,7 +262,8 @@ struct StatsSection: View {
 struct GradeListExportSheet: View {
     let model: GradebookModel
     @State private var file: URL?
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { model.app.privacy }
     @Environment(\.dismiss) private var dismiss
 
     private var title: String {

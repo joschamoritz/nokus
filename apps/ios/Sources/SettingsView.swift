@@ -244,7 +244,14 @@ struct PasswordExportSheet: View {
     @State private var file: URL?
     @Environment(\.dismiss) private var dismiss
 
-    private var valid: Bool { password.count >= 8 && password == repeated }
+    /// Mindestlänge wie im Kern: Sicherung 8 Zeichen, Export (ZIP, entpackt Klartext) 12 Zeichen
+    /// und mindestens 6 verschiedene (archive.rs, MIN_EXPORT_PASSWORD_*). Gezählt wie in Rust
+    /// nach Unicode-Zeichen; die verbindliche Prüfung bleibt im Kern.
+    private var minLength: Int { kind == .backup ? 8 : 12 }
+    private var minDistinct: Int { kind == .backup ? 1 : 6 }
+    private var tooShort: Bool { password.unicodeScalars.count < minLength }
+    private var tooUniform: Bool { Set(password.unicodeScalars).count < minDistinct }
+    private var valid: Bool { !tooShort && !tooUniform && password == repeated }
 
     var body: some View {
         NavigationStack {
@@ -264,11 +271,13 @@ struct PasswordExportSheet: View {
                     }
                 } else {
                     Section {
-                        SecureField("Passwort (mind. 8 Zeichen)", text: $password)
+                        SecureField("Passwort (mind. \(minLength) Zeichen)", text: $password)
                         SecureField("Passwort wiederholen", text: $repeated)
                     } footer: {
                         Text(password.isEmpty || valid ? kind.hint :
-                             password.count < 8 ? "Mindestens 8 Zeichen." : "Die Passwörter stimmen nicht überein.")
+                             tooShort ? "Mindestens \(minLength) Zeichen." :
+                             tooUniform ? "Mindestens \(minDistinct) verschiedene Zeichen, keine Wiederholung wie „aaaa…“." :
+                             "Die Passwörter stimmen nicht überein.")
                     }
                     Section {
                         Button(kind.action) {

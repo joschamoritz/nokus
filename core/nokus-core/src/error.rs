@@ -22,6 +22,11 @@ pub enum CoreError {
     /// `detail` nennt keine Namen: Die Meldung geht im WLAN unverschlüsselt zurück.
     #[error("Beide Geräte wurden getrennt eingerichtet ({detail}). Zusammengeführt gäbe es Einträge doppelt, deshalb hat NoKuS nichts übernommen. Ein Gerät sollte die Daten des anderen übernehmen.")]
     SeparateSetup { detail: String },
+
+    /// Abgleichpaket ist nicht neuer als das zuletzt übernommene dieses Absenders (aufbewahrte
+    /// alte Datei, wieder eingespieltes Paket). Der Ordner-Weg überspringt es still.
+    #[error("Dieses Abgleichpaket ist nicht neuer als das zuletzt übernommene und wird nicht noch einmal eingespielt.")]
+    StalePackage,
 }
 
 /// SQLite-Meldungen auf Deutsch (C-Punkt, zweite Runde: sie kamen englisch bis in die

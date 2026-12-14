@@ -189,10 +189,14 @@ extension AppModel {
                 let scoped = dir.startAccessingSecurityScopedResource()
                 defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
                 for p in pairings where !cloudKit || !applePeers.contains(p.peer) {
-                    // Erst nach dem Schreiben vergessen, sonst schließt die Kopplung nie ab
-                    if let hello = PendingHello.all[p.peer] {
-                        try writeSyncHello(dir: dir.path, hello: hello)
+                    // Hallo behalten, bis der Prüfcode hier bestätigt ist: Erst dann steht fest,
+                    // dass das andere Gerät es bekommen hat (es zeigte denselben Code). Erneut
+                    // schreiben schadet nicht (L3, Gegenprüfung 14.12.2026).
+                    guard let hello = PendingHello.all[p.peer] else { continue }
+                    if p.confirmed {
                         _ = PendingHello.take(for: p.peer)
+                    } else {
+                        try writeSyncHello(dir: dir.path, hello: hello)
                     }
                 }
                 let only: [String]? = cloudKit ? otherPeers : nil
@@ -214,11 +218,14 @@ extension AppModel {
                     let peer = pc.peer
                     do {
                         let (host, port) = try await PcFinder.find(peer: peer)
-                        let hello = PendingHello.all[peer]
+                        // Hallo nur, solange der Prüfcode hier unbestätigt ist, und bis dahin
+                        // behalten: Ein Gerät, das sich als PC ausgibt, könnte es sonst schlucken
+                        // (L3, Gegenprüfung 14.12.2026). Erneut schicken schadet nicht.
+                        if pc.confirmed { _ = PendingHello.take(for: peer) }
+                        let hello = pc.confirmed ? nil : PendingHello.all[peer]
                         let r = try await Task.detached {
                             try store.syncWlan(host: host, port: port, peer: peer, hello: hello, snapshot: snap)
                         }.value
-                        _ = PendingHello.take(for: peer)
                         Self.add(r, to: &result)
                     } catch NokusError.SeparateSetup(let message) {
                         result.separateSetup = true
@@ -561,7 +568,12 @@ struct SyncSettingsView: View {
                             Text("Prüfcode noch nicht bestätigt – es wird nicht abgeglichen. Steht auf dem anderen Gerät derselbe Prüfcode, bestätige ihn hier und dort.")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button("Prüfcode stimmt überein") {
-                                model.perform { _ = try $0.confirmPairing(peer: p.peer) }
+                                // Angezeigten Prüfcode mitschicken: Hat sich der Schlüssel
+                                // inzwischen geändert, bestätigt der Kern nicht (F3)
+                                if model.perform({ try $0.confirmPairing(peer: p.peer, checkCode: p.checkCode) }) != nil {
+                                    // Der andere zeigte denselben Code, hat das Hallo also bekommen
+                                    _ = PendingHello.take(for: p.peer)
+                                }
                                 pairings = model.syncPairings
                                 if AppModel.autoSyncOn {
                                     Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
@@ -816,11 +828,15 @@ private struct CheckCodeConfirmSection: View {
                     Label("Prüfcode bestätigt", systemImage: "checkmark")
                 } else {
                     Button("Prüfcode stimmt überein") {
-                        if let fresh = model.perform({ try $0.confirmPairing(peer: p.peer) }) {
+                        if let fresh = model.perform({ try $0.confirmPairing(peer: p.peer, checkCode: p.checkCode) }) {
+                            _ = PendingHello.take(for: p.peer)
                             pairing = fresh
                             if AppModel.autoSyncOn {
                                 Task { await model.syncWithPc(manual: true) }
                             }
+                        } else if let now = model.syncPairings.first(where: { $0.peer == p.peer }) {
+                            // Prüfcode hat sich geändert: den jetzigen zeigen
+                            pairing = now
                         }
                     }
                     .bold()

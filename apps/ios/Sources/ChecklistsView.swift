@@ -8,7 +8,8 @@ struct ChecklistsSheet: View {
     @State private var board: CheckBoardInfo?
     @State private var selected: String?
     @State private var editing: ListDraft?
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { app.privacy }
     @Environment(\.dismiss) private var dismiss
 
     struct ListDraft: Identifiable {

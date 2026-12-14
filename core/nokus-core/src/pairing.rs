@@ -71,6 +71,17 @@ const NAME_MAX: usize = 40;
 
 /// Meldung, solange der Prüfcode einer Kopplung nicht bestätigt ist.
 pub const NOT_CONFIRMED: &str = "Die Kopplung ist noch nicht bestätigt. Vergleiche den Prüfcode auf beiden Geräten und bestätige ihn auf beiden unter Einstellungen → Abgleich.";
+/// Beim Bestätigen steht ein anderer Schlüssel hinter der Kopplung als beim Anzeigen.
+pub const CHECK_CODE_CHANGED: &str = "Prüfcode hat sich geändert – bitte neu vergleichen.";
+/// Hallo-Nachricht, aber hier läuft keine Kopplung (mehr).
+pub(crate) const NO_PAIRING_RUNNING: &str =
+    "Hier läuft keine Kopplung. Bitte den QR-Code neu anzeigen.";
+/// Hallo-Nachricht nach Ablauf des QR-Codes.
+pub(crate) const QR_EXPIRED: &str =
+    "Der QR-Code ist abgelaufen. Bitte neu anzeigen und erneut scannen.";
+/// Hallo-Nachricht passt nicht zum angezeigten QR-Code (anderer Code, anderer Schlüssel).
+pub(crate) const HELLO_MISMATCH: &str =
+    "Die Kopplungsnachricht passt nicht zum angezeigten QR-Code.";
 
 fn invalid(msg: &str) -> CoreError {
     CoreError::Data(msg.to_string())
@@ -468,18 +479,13 @@ impl Store {
             )
             .optional()?;
         let Some((secret, pair_secret, label, created)) = pending else {
-            return Err(invalid(
-                "Hier läuft keine Kopplung. Bitte den QR-Code neu anzeigen.",
-            ));
+            return Err(invalid(NO_PAIRING_RUNNING));
         };
         if now_secs() - created.parse::<i64>().unwrap_or(0) > PAIRING_VALID_SECS {
             self.cancel_pairing()?;
-            return Err(invalid(
-                "Der QR-Code ist abgelaufen. Bitte neu anzeigen und erneut scannen.",
-            ));
+            return Err(invalid(QR_EXPIRED));
         }
-        let plain = open(&pair_key(&pair_secret), &env)
-            .map_err(|_| invalid("Die Kopplungsnachricht passt nicht zum angezeigten QR-Code."))?;
+        let plain = open(&pair_key(&pair_secret), &env).map_err(|_| invalid(HELLO_MISMATCH))?;
         let h: Hello = serde_json::from_slice(&plain)
             .map_err(|_| invalid("Die Kopplungsnachricht ist unlesbar."))?;
         if h.device != env.from || h.device == me || !is_device_id(&h.device) {
@@ -542,19 +548,54 @@ impl Store {
     /// Die Lehrkraft bestätigt, dass auf beiden Geräten derselbe Prüfcode steht. Erst danach
     /// gehen Pakete an dieses Gerät, und seine Pakete werden übernommen. Bestätigen muss man
     /// auf jedem der beiden Geräte.
-    pub fn confirm_pairing(&mut self, peer: &str) -> Result<PairingInfo, CoreError> {
+    ///
+    /// `shown_code` ist der Prüfcode, den die Oberfläche beim Bestätigen angezeigt hat. Bestätigt
+    /// wird nur, wenn der gespeicherte Schlüssel noch genau diesen Code ergibt: Eine unbestätigte
+    /// Kopplung kann inzwischen durch ein neues Hallo einen anderen Schlüssel bekommen haben, und
+    /// die Lehrkraft hätte sonst einen Code bestätigt, den sie nie gesehen hat (Gegenprüfung
+    /// 14.12.2026, F3).
+    pub fn confirm_pairing(
+        &mut self,
+        peer: &str,
+        shown_code: &str,
+    ) -> Result<PairingInfo, CoreError> {
         self.refuse_in_demo("das Koppeln")?;
+        let key: Option<Vec<u8>> = self
+            .conn()
+            .query_row(
+                "SELECT key FROM sync_pairing WHERE peer = ?1",
+                [peer],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let key = key.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?;
+        if check_code(&key) != shown_code.trim() {
+            return Err(invalid(CHECK_CODE_CHANGED));
+        }
+        // Nur genau diesen Schlüssel bestätigen (falls er sich zwischendurch ändert)
         let n = self.conn().execute(
-            "UPDATE sync_pairing SET confirmed = 1 WHERE peer = ?1",
-            [peer],
+            "UPDATE sync_pairing SET confirmed = 1 WHERE peer = ?1 AND key = ?2",
+            params![peer, key],
         )?;
         if n == 0 {
-            return Err(invalid("Mit diesem Gerät besteht keine Kopplung."));
+            return Err(invalid(CHECK_CODE_CHANGED));
         }
         self.pairings()?
             .into_iter()
             .find(|p| p.peer == peer)
             .ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))
+    }
+
+    /// Tests: mit dem Prüfcode bestätigen, den das Gerät gerade anzeigt.
+    #[cfg(test)]
+    pub(crate) fn confirm_shown(&mut self, peer: &str) -> Result<PairingInfo, CoreError> {
+        let code = self
+            .pairings()?
+            .into_iter()
+            .find(|p| p.peer == peer)
+            .map(|p| p.check_code)
+            .unwrap_or_default();
+        self.confirm_pairing(peer, &code)
     }
 
     /// Gekoppelte Geräte (auch unbestätigte, siehe `PairingInfo::confirmed`).
@@ -704,8 +745,8 @@ mod tests {
     /// Prüfcode auf beiden Geräten bestätigen.
     fn confirm_both(t: &mut Two) {
         let (pc_id, ipad_id) = (t.pc.device_id().unwrap(), t.ipad.device_id().unwrap());
-        t.pc.confirm_pairing(&ipad_id).unwrap();
-        t.ipad.confirm_pairing(&pc_id).unwrap();
+        t.pc.confirm_shown(&ipad_id).unwrap();
+        t.ipad.confirm_shown(&pc_id).unwrap();
     }
 
     #[test]
@@ -732,16 +773,44 @@ mod tests {
         assert!(attacker.export_sealed(&pc_id).is_err());
         // Der echte Prüfcode des iPads wäre ein anderer: Die Lehrkraft bestätigt nicht.
         // Bestätigt nur eine Seite, bleibt die andere gesperrt.
-        attacker.confirm_pairing(&pc_id).unwrap();
+        attacker.confirm_shown(&pc_id).unwrap();
         let from_attacker = attacker.export_sealed(&pc_id).unwrap();
         assert!(t.pc.apply_sealed(&from_attacker).is_err());
         assert!(t.pc.export_sealed(&att_id).is_err());
         assert!(!t.pc.pairings().unwrap()[0].confirmed);
         // erst mit der Bestätigung am PC
-        assert!(t.pc.confirm_pairing(&att_id).unwrap().confirmed);
+        assert!(t.pc.confirm_shown(&att_id).unwrap().confirmed);
         assert!(t.pc.apply_sealed(&from_attacker).is_ok());
         assert!(t.pc.export_sealed(&att_id).is_ok());
-        assert!(t.pc.confirm_pairing("unbekannt").is_err());
+        assert!(t.pc.confirm_shown("unbekannt").is_err());
+    }
+
+    #[test]
+    fn bestaetigt_wird_nur_der_angezeigte_pruefcode() {
+        // Gegenprüfung 14.12.2026 (F3): Ein neues Hallo kann den Schlüssel einer unbestätigten
+        // Kopplung ersetzen, während die Oberfläche noch den alten Prüfcode zeigt.
+        let mut t = two();
+        let qr = t.pc.start_pairing("iPad").unwrap();
+        let (_, hello) = t.ipad.accept_pairing(&qr, "PC").unwrap();
+        let shown = t.pc.complete_pairing(&hello).unwrap();
+        let ipad_id = t.ipad.device_id().unwrap();
+        // neuer Schlüssel für dieselbe Kennung (z. B. zweites Hallo)
+        t.pc.conn()
+            .execute(
+                "UPDATE sync_pairing SET key = ?2 WHERE peer = ?1",
+                params![ipad_id, vec![7u8; 32]],
+            )
+            .unwrap();
+        let err =
+            t.pc.confirm_pairing(&ipad_id, &shown.check_code)
+                .unwrap_err()
+                .to_string();
+        assert!(err.contains("Prüfcode hat sich geändert"), "{err}");
+        assert!(!t.pc.pairings().unwrap()[0].confirmed);
+        // mit dem jetzt angezeigten Code geht es
+        let now = t.pc.pairings().unwrap()[0].check_code.clone();
+        assert_ne!(now, shown.check_code);
+        assert!(t.pc.confirm_pairing(&ipad_id, &now).unwrap().confirmed);
     }
 
     #[test]

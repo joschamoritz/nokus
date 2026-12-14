@@ -214,7 +214,8 @@ struct OpenListView: View {
     let onOpen: (ClosingCourseInfo, ClosingItemInfo) -> Void
     /// Nachschreiben: Notenbuch der Lerngruppe im Halbjahr der Leistung
     let onMakeup: (MakeupGroupInfo) -> Void
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { model.privacy }
     /// „<Schuljahr>-<Halbjahr>“, dessen Abschluss zuletzt unter „Offen“ stand bzw. schon gewürdigt wurde
     @AppStorage("closingPending") private var closingPending = ""
     @AppStorage("closingCelebrated") private var closingCelebrated = ""

@@ -16,6 +16,9 @@ jobs:
     steps:
       # Fremde Actions fest auf einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
+        with:
+          # Kein GitHub-Token in .git/config für spätere Schritte (Sicherheitsprüfung 14.12.2026)
+          persist-credentials: false
 
       - name: Keine Schuldaten im Repository
         working-directory: .
@@ -37,7 +40,8 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        # --locked: genau die Versionen aus Cargo.lock (Sicherheitsprüfung 14.12.2026)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace

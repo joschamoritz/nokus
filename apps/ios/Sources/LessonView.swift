@@ -3,7 +3,6 @@ import SwiftUI
 /// Stundenansicht (UX-Konzept 3A–3B, DESIGN.md: Personenzeile, Werteleiste, Anwesenheit, Sichtschutz).
 struct LessonView: View {
     @State private var model: LessonModel
-    @State private var privacy = PrivacyMonitor()
     @State private var commenting = false
     @State private var commentText = ""
     @State private var editingRoom = false
@@ -16,6 +15,8 @@ struct LessonView: View {
         _model = State(initialValue: LessonModel(app: app, lessonId: lessonId))
     }
 
+    /// App-weiter Bildschirmwächter (M3)
+    private var privacy: PrivacyMonitor { model.app.privacy }
     private var privacyOn: Bool { model.privacyManual || privacy.screenShared }
 
     /// Name dieser Person im Sichtschutz verbergen? Wie in der Liste: nur die ausgewählte Person
@@ -97,7 +98,11 @@ struct LessonView: View {
         }
         .onAppear { privacy.refresh() }
         // Hinweise (Toast) nennen im Sichtschutz keine Namen (Audit F-7c48d02812)
-        .onChange(of: privacyOn, initial: true) { _, on in model.privacyActive = on }
+        // Beim Einschalten verschwinden Hinweis und Rückfrage, die schon einen Namen zeigen (M1, L4)
+        .onChange(of: privacyOn, initial: true) { _, on in
+            model.privacyActive = on
+            if on { model.privacyStarted() }
+        }
         // Haptik mit fester Bedeutung: leises Tippen für jeden gespeicherten Eintrag, Warnung bei Abweisung.
         // Unsichtbar für die Klasse, auch bei Spiegelung; folgt der Systemeinstellung.
         .sensoryFeedback(.selection, trigger: model.saved)

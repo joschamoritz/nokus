@@ -419,7 +419,12 @@ struct PersonReportButton: View {
 
     var body: some View {
         Group {
-            if let file {
+            // Im Sichtschutz nicht teilen: Mail und Dateien zeigen eine Vorschau mit Namen und
+            // Noten (wie die Notenliste, Sicherheitsprüfung 14.12.2026, M4)
+            if app.privacyOn {
+                Label("Teilen ist während des Sichtschutzes aus", systemImage: "eye.slash")
+                    .foregroundStyle(.secondary)
+            } else if let file {
                 ShareLink(item: file, preview: Export.preview(file)) { Label("Auskunft teilen", systemImage: "square.and.arrow.up") }
             } else {
                 Button {

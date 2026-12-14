@@ -46,7 +46,7 @@ impl From<nokus_core::CoreError> for NokusError {
             C::InvalidKeyLength { .. } => NokusError::InvalidKey { message },
             C::WrongKeyOrCorrupt => NokusError::WrongKeyOrCorrupt { message },
             C::SchemaTooNew { .. } => NokusError::SchemaTooNew { message },
-            C::Data(_) => NokusError::InvalidInput { message },
+            C::Data(_) | C::StalePackage => NokusError::InvalidInput { message },
             C::Sqlite(_) => NokusError::Storage { message },
             C::SeparateSetup { .. } => NokusError::SeparateSetup { message },
         }
@@ -510,13 +510,15 @@ impl NokusStore {
     /// Für die Desktop-App: eine angenommene WLAN-Verbindung bedienen. Die Datenbank ist dabei
     /// nur für einzelne Schritte gesperrt, nie während auf das Netz gewartet wird
     /// (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d). Der Fehler sagt, ob sich das Gerät schon
-    /// angemeldet hatte; Fehler davor zeigt die Desktop-App nicht an.
+    /// angemeldet hatte; Fehler davor zeigt die Desktop-App nicht an. `authenticated` wird
+    /// gesetzt, sobald die Anmeldung gelungen ist (Plätze vor/nach der Anmeldung getrennt zählen).
     pub fn serve_wlan(
         &self,
         stream: &mut std::net::TcpStream,
         snapshot: Option<&std::path::Path>,
+        authenticated: &std::sync::atomic::AtomicBool,
     ) -> Result<nokus_core::wlan::WlanReport, nokus_core::wlan::ServeError> {
-        nokus_core::wlan::serve_connection_checked(&self.inner, stream, snapshot)
+        nokus_core::wlan::serve_connection_flagged(&self.inner, stream, snapshot, authenticated)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, nokus_core::Store>, NokusError> {
@@ -682,10 +684,13 @@ impl NokusStore {
         ics_text: String,
     ) -> Result<u32, NokusError> {
         let y = id(&school_year_id)?;
+        // Datei lesen, bevor die Datenbank gesperrt wird: Ein Fehler beim Lesen soll die Sperre
+        // nicht berühren (Sicherheitsprüfung 14.12.2026)
+        let parsed = import::holidays_from_ics(&ical::parse(&ics_text)?);
         let mut store = self.lock()?;
         let year = find_year(&store, y)?;
         // Nur Ferien, die das Schuljahr berühren; ersetzt bisher gespeicherte Ferien
-        let holidays: Vec<_> = import::holidays_from_ics(&ical::parse(&ics_text)?)
+        let holidays: Vec<_> = parsed
             .into_iter()
             .filter(|h| h.end >= year.start && h.start <= year.end)
             .collect();
@@ -4554,8 +4559,14 @@ impl NokusStore {
 
     /// Die Lehrkraft bestätigt, dass auf beiden Geräten derselbe Prüfcode steht. Erst danach
     /// gehen Daten an dieses Gerät und kommen von ihm an (auf beiden Geräten nötig).
-    pub fn confirm_pairing(&self, peer: String) -> Result<PairingRecord, NokusError> {
-        Ok(self.lock()?.confirm_pairing(&peer)?.into())
+    /// `check_code`: der Prüfcode, den die Oberfläche dabei angezeigt hat. Ergibt der
+    /// gespeicherte Schlüssel inzwischen einen anderen, wird nicht bestätigt.
+    pub fn confirm_pairing(
+        &self,
+        peer: String,
+        check_code: String,
+    ) -> Result<PairingRecord, NokusError> {
+        Ok(self.lock()?.confirm_pairing(&peer, &check_code)?.into())
     }
 
     pub fn unpair(&self, peer: String) -> Result<(), NokusError> {

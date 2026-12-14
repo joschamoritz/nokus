@@ -167,18 +167,22 @@ pub fn write_hello(dir: &Path, hello: &[u8]) -> Result<PathBuf, CoreError> {
 ///
 /// Kopplungen kommen **nicht** aus der Sicherung, sondern bleiben, wie sie jetzt sind: Eine
 /// inzwischen aufgehobene Kopplung (z. B. verlorenes Gerät) lebte sonst wieder auf
-/// (Sicherheitsprüfung 14.12.2026, X-794ef8fee2). Lässt sich die jetzige Datenbank nicht
-/// lesen, enthält der zurückgeholte Stand gar keine Kopplung. Ebenso bleiben Zähler und
-/// Paketstempel auf dem jetzigen Stand, damit nichts doppelt vergeben wird.
+/// (Sicherheitsprüfung 14.12.2026, X-794ef8fee2). Ebenso bleiben Zähler und Paketstempel auf dem
+/// jetzigen Stand, damit nichts doppelt vergeben wird. Lässt sich die jetzige Datenbank nicht
+/// lesen, bricht das Zurückholen ab: Sonst gingen Kopplungen, Zähler und Paketstempel still
+/// verloren, und eigene Änderungen gälten danach als schon bestätigt (Gegenprüfung 14.12.2026,
+/// F5). Gibt es gar keine jetzige Datenbank, enthält der zurückgeholte Stand keine Kopplung.
 pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), CoreError> {
-    drop(Store::open(snapshot, key)?);
-    let live = current_sync_state(db, key);
+    drop(Store::open_with(snapshot, key, false)?);
+    let live = current_sync_state(db, key)?;
     // Erst daneben kopieren, dann in einem Schritt ersetzen
     let tmp = PathBuf::from(format!("{}.restore", db.display()));
     remove_db_files(&tmp)?;
     std::fs::copy(snapshot, &tmp).map_err(io)?;
     {
-        let mut restored = Store::open(&tmp, key)?;
+        // Erst Zähler und Stempel übernehmen, dann neu stempeln: Neu gestempelte Einträge
+        // bekommen so Nummern über allem, was Partner schon bestätigt haben
+        let mut restored = Store::open_with(&tmp, key, false)?;
         let tx = restored.conn_mut().transaction()?;
         tx.execute_batch("DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;")?;
         if let Some(live) = &live {
@@ -206,6 +210,11 @@ pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), Co
             }
         }
         tx.commit()?;
+        if let Some(issued) = live.as_ref().and_then(|l| l.issued.as_deref()) {
+            restored.observe_hlc(issued);
+        }
+        // Unplausible Versionen neu stempeln (F1)
+        restored.restamp_implausible()?;
         // Alles in die Hauptdatei, bevor sie umbenannt wird
         restored
             .conn()
@@ -223,39 +232,44 @@ struct LiveSyncState {
     issued: Option<String>,
 }
 
-fn current_sync_state(db: &Path, key: &[u8]) -> Option<LiveSyncState> {
+/// Abgleichstand der jetzigen Datenbank; `None`, wenn es keine gibt. Lässt sie sich nicht lesen,
+/// ein Fehler (F5).
+fn current_sync_state(db: &Path, key: &[u8]) -> Result<Option<LiveSyncState>, CoreError> {
     if !db.exists() {
-        return None;
+        return Ok(None);
     }
-    let s = Store::open(db, key).ok()?;
+    read_sync_state(db, key).map(Some).map_err(|e| {
+        CoreError::Data(format!(
+            "Der Stand vor dem Abgleich wurde nicht zurückgeholt: Die jetzige Datenbank lässt sich nicht lesen, und ihre Kopplungen gingen sonst verloren ({e})."
+        ))
+    })
+}
+
+fn read_sync_state(db: &Path, key: &[u8]) -> Result<LiveSyncState, CoreError> {
+    let s = Store::open_with(db, key, false)?;
     let c = s.conn();
     let pairings = c
-        .prepare("SELECT peer, label, key, created, confirmed FROM sync_pairing")
-        .ok()?
+        .prepare("SELECT peer, label, key, created, confirmed FROM sync_pairing")?
         .query_map([], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-        })
-        .ok()?
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     let pending = c
         .query_row(
             "SELECT secret, pair_secret, label, created FROM sync_pairing_pending WHERE id = 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .optional()
-        .ok()?;
-    let counter = crate::syncmeta::current_seq(c).ok()?;
+        .optional()?;
+    let counter = crate::syncmeta::current_seq(c)?;
     let issued = c
         .query_row(
             "SELECT value FROM meta WHERE key = 'last_issued'",
             [],
             |r| r.get(0),
         )
-        .optional()
-        .ok()?;
-    Some(LiveSyncState {
+        .optional()?;
+    Ok(LiveSyncState {
         pairings,
         pending,
         counter,
@@ -375,11 +389,50 @@ impl Store {
             if last.as_deref() == Some(hash.as_str()) {
                 continue;
             }
+            // Dieselbe Datei wurde schon abgelehnt: Meldung wiederholen, nichts erneut prüfen
+            if let Some((h, code, msg)) = self.rejected.get(&p.peer) {
+                if *h == hash && *code == p.check_code {
+                    rep.errors.push(format!("{}: {msg}", p.label));
+                    continue;
+                }
+            }
+            // Öffnen und prüfen, bevor die Sicherung „vor dem Abgleich“ überschrieben wird
+            // (Gegenprüfung 14.12.2026, F2)
+            let checked = self.open_sealed(&bytes).and_then(|pkg| {
+                self.check_package(&pkg)?;
+                Ok(pkg)
+            });
+            let pkg = match checked {
+                Ok(pkg) => pkg,
+                Err(CoreError::StalePackage) => {
+                    // Nicht neuer als das zuletzt übernommene (aufbewahrte alte Datei): still
+                    // übergehen und als gelesen merken, kein Fehler (F4)
+                    self.conn().execute(
+                        "INSERT INTO sync_peer(device, last_read) VALUES (?1, ?2)
+                         ON CONFLICT(device) DO UPDATE SET last_read = excluded.last_read",
+                        params![p.peer, hash],
+                    )?;
+                    continue;
+                }
+                Err(e) => {
+                    if matches!(e, CoreError::SeparateSetup { .. }) {
+                        // hängt vom eigenen Stand ab: beim nächsten Mal wieder prüfen
+                        rep.separate_setup = true;
+                    } else {
+                        self.rejected.insert(
+                            p.peer.clone(),
+                            (hash.clone(), p.check_code.clone(), e.to_string()),
+                        );
+                    }
+                    rep.errors.push(format!("{}: {e}", p.label));
+                    continue;
+                }
+            };
             if let (Some(snap), false) = (snapshot, rep.snapshot) {
                 self.snapshot_to(snap)?;
                 rep.snapshot = true;
             }
-            match self.apply_sealed(&bytes) {
+            match self.apply_changes(&pkg) {
                 Ok(r) => {
                     crate::replica::drop_snapshot_after_deletions(snapshot, &r, &mut rep.snapshot)?;
                     self.conn().execute(
@@ -634,8 +687,8 @@ mod tests {
     /// Prüfcode auf beiden Geräten bestätigen.
     fn confirm(a: &mut Store, b: &mut Store) {
         let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
-        a.confirm_pairing(&idb).unwrap();
-        b.confirm_pairing(&ida).unwrap();
+        a.confirm_shown(&idb).unwrap();
+        b.confirm_shown(&ida).unwrap();
     }
 
     #[test]
@@ -717,13 +770,91 @@ mod tests {
             s.pc.sync_folder(&cloud, None).unwrap();
         }
         assert_eq!(count(&s.pc), before - 1);
-        // alte Datei zurücklegen
+        // alte Datei zurücklegen: still übergangen, ohne Fehler und ohne die Sicherung „vor dem
+        // Abgleich“ anzufassen (Gegenprüfung 14.12.2026, F2/F4)
         std::fs::write(&file, &old).unwrap();
-        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        let snap = s.snap("pc");
+        std::fs::write(&snap, b"alte Sicherung").unwrap();
+        let r = s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
         assert!(r.received.is_empty());
-        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
-        assert!(r.errors[0].contains("nicht neuer"), "{:?}", r.errors);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(!r.snapshot);
+        assert_eq!(std::fs::read(&snap).unwrap(), b"alte Sicherung");
         assert_eq!(count(&s.pc), before - 1);
+        // als gelesen gemerkt: beim nächsten Mal nicht einmal mehr geöffnet
+        let hash = sha_hex(&old);
+        let last: String =
+            s.pc.conn()
+                .query_row(
+                    "SELECT last_read FROM sync_peer WHERE device = ?1",
+                    [&ipad_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        assert_eq!(last, hash);
+    }
+
+    #[test]
+    fn abgelehntes_paket_ueberschreibt_die_sicherung_nicht() {
+        // Gegenprüfung 14.12.2026 (F2): Ein Paket, das die Prüfung nicht besteht (hier: Uhr des
+        // Absenders weit voraus), legt keine Sicherung an; dieselbe Datei wird nicht erneut
+        // geprüft, die Meldung bleibt.
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        let mut pkg = s.ipad.export_changes(&pc_id).unwrap();
+        pkg.issued = format!("9999999999999-0000-{ipad_id}");
+        let file = cloud.join(format!("{ipad_id}__{pc_id}.nokus-sync"));
+        std::fs::write(&file, s.ipad.seal_package(&pkg).unwrap()).unwrap();
+        let snap = s.snap("pc");
+        std::fs::write(&snap, b"alte Sicherung").unwrap();
+        for _ in 0..2 {
+            let r = s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+            assert!(!r.snapshot);
+            assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+            assert!(r.errors[0].contains("Uhr"), "{:?}", r.errors);
+            assert_eq!(std::fs::read(&snap).unwrap(), b"alte Sicherung");
+        }
+        assert_eq!(s.pc.rejected.len(), 1);
+        // neue, gültige Datei geht durch
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let r = s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.received.len(), 1);
+    }
+
+    #[test]
+    fn zurueckholen_bricht_ab_wenn_die_jetzige_datenbank_unlesbar_ist() {
+        // Gegenprüfung 14.12.2026 (F5): sonst gingen Kopplungen und Zähler still verloren
+        let mut s = paired();
+        let cloud = s.cloud();
+        let snap = s.snap("pc");
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+        let db = s.tmp.path().join("pc.db");
+        let Setup {
+            tmp,
+            pc,
+            ipad: _ipad,
+        } = s;
+        drop(pc);
+        // falscher Schlüssel = jetzige Datenbank nicht lesbar
+        let before = std::fs::read(&db).unwrap();
+        let err = restore_snapshot(&db, &snap, &[1u8; 32]);
+        assert!(err.is_err());
+        // mit dem richtigen Schlüssel ist die Sicherung lesbar, nur die jetzige Datenbank nicht
+        std::fs::write(&db, b"kaputt").unwrap();
+        let err = restore_snapshot(&db, &snap, &[7u8; 32])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("nicht zurückgeholt"), "{err}");
+        assert_eq!(std::fs::read(&db).unwrap(), b"kaputt");
+        std::fs::write(&db, &before).unwrap();
+        let pc = Store::open(&db, &[7u8; 32]).unwrap();
+        assert_eq!(pc.pairings().unwrap().len(), 1);
+        drop(tmp);
     }
 
     fn files(dir: &Path) -> Vec<String> {

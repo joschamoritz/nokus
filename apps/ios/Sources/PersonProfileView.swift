@@ -29,7 +29,8 @@ struct PersonProfileView: View {
     @State private var talk = false
     @State private var editing: ProfileImpressionInfo?
     @State private var editingNote: NoteDraft?
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { app.privacy }
     @Environment(\.dismiss) private var dismiss
 
     private static let values = ["++", "+", "o", "-", "--"]

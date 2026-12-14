@@ -25,6 +25,11 @@ final class AppModel {
     private(set) var status: StoreStatus?
     /// Sichtschutz von Hand (gilt in Übersicht, Stunde und Notenbuch)
     var privacyManual = false
+    /// Erkennt geteilten Bildschirm (Spiegelung, Aufnahme, externer Bildschirm). Genau eine Instanz
+    /// für die ganze App; die Ansichten lesen sie über `app.privacy` (M3, keine Beobachter je Ansicht).
+    let privacy = PrivacyMonitor()
+    /// Sichtschutz an: von Hand oder weil der Bildschirm geteilt wird
+    var privacyOn: Bool { privacyManual || privacy.screenShared }
     /// Letzte Fehlermeldung für einen Hinweis in der Oberfläche
     var message: String?
     /// Obsidian-Ordner wird gerade im Hintergrund gelesen (nicht doppelt starten)

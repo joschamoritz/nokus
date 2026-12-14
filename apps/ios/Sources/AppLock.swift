@@ -1,6 +1,7 @@
 import LocalAuthentication
 import Observation
 import SwiftUI
+import UIKit
 
 /// App-Sperre (v0.1 Umfang, Sicherheit): Face ID oder Gerätecode beim Start und nach einer
 /// einstellbaren Zeit im Hintergrund (höchstens 15 Minuten).
@@ -37,11 +38,17 @@ final class AppLock {
         if backgroundAt == nil { backgroundAt = (ContinuousClock.now, .now) }
     }
 
-    func becameActive() {
+    /// Sperre fällig? Schon beim Zurückkommen in den Vordergrund entscheiden (aus `CoverWindows`,
+    /// bevor die Szene aktiv wird), damit die Abdeckung kein einziges Bild lang fehlt (L2).
+    func relockIfDue() {
         if let t = backgroundAt, Self.lockRequired(since: t) {
             locked = true
         }
         backgroundAt = nil
+    }
+
+    func becameActive() {
+        relockIfDue()
         if locked { Task { await unlock() } }
     }
 
@@ -145,5 +152,145 @@ struct LockCover: View {
             .padding()
         }
         .ignoresSafeArea()
+    }
+}
+
+// MARK: - Abdeckung in eigenem Fenster (Sicherheitsprüfung 14.12.2026, H1)
+
+/// Abdeckung bei Sperre und beim Verlassen der App in einem eigenen Fenster über allem.
+/// Vorher lag `LockCover` als Overlay in `RootView` und damit unter Blättern, Dialogen, Popovers
+/// und dem Teilen-Blatt: Die blieben bedienbar und standen im Vorschaubild des App-Umschalters.
+/// Je Fenster-Szene ein Fenster auf Stufe `.alert + 1`, sichtbar solange gesperrt oder die Szene
+/// nicht aktiv ist. Ein- und Ausblenden geschieht direkt in den Szenen-Meldungen, nicht erst im
+/// nächsten SwiftUI-Durchlauf, damit beim Verlassen und Zurückkehren kein Bild ohne Abdeckung entsteht (L2).
+@MainActor
+final class CoverWindows {
+    private var lock: AppLock?
+    private var model: AppModel?
+    /// Je Szene Fenster und Aktiv-Zustand; geschlossene Szenen fallen heraus
+    private let covers = NSMapTable<UIWindowScene, LockCoverEntry>.weakToStrongObjects()
+    private let observers = ObserverBag()
+
+    /// Die Sperre verlangt Abdeckung. Ohne Gerätecode bleibt nur das erfundene Beispiel offen.
+    private var lockCovers: Bool {
+        guard let lock, let model else { return true }
+        return lock.locked && !(model.isDemo && lock.passcodeMissing)
+    }
+
+    /// Einmal beim ersten Erscheinen der App (`NoKuSApp`); danach nur noch `update()`.
+    func start(lock: AppLock, model: AppModel) {
+        guard self.lock == nil else { update(); return }
+        self.lock = lock
+        self.model = model
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            UIScene.willConnectNotification,
+            UIScene.didActivateNotification,
+            UIScene.willDeactivateNotification,
+            UIScene.didEnterBackgroundNotification,
+            UIScene.willEnterForegroundNotification,
+            UIScene.didDisconnectNotification,
+        ]
+        for name in names {
+            observers.tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let scene = note.object as? UIWindowScene
+                let noteName = note.name
+                MainActor.assumeIsolated { self?.sceneChanged(noteName, scene) }
+            })
+        }
+        update()
+    }
+
+    /// Nach Änderungen an Sperre oder Beispiel (aus `NoKuSApp`): alle Szenen neu setzen
+    func update() {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            _ = entry(for: scene)
+            apply(scene)
+        }
+    }
+
+    private func sceneChanged(_ name: Notification.Name, _ scene: UIWindowScene?) {
+        guard let scene else { return }
+        if name == UIScene.didDisconnectNotification {
+            covers.object(forKey: scene)?.window.isHidden = true
+            covers.removeObject(forKey: scene)
+            return
+        }
+        if name == UIScene.willEnterForegroundNotification {
+            // Sperre entscheiden, bevor die Szene aktiv wird (L2)
+            lock?.relockIfDue()
+        }
+        if let e = entry(for: scene) {
+            if name == UIScene.didActivateNotification {
+                e.state.active = true
+            } else if name != UIScene.willConnectNotification {
+                e.state.active = false
+            }
+        }
+        apply(scene)
+    }
+
+    private func entry(for scene: UIWindowScene) -> LockCoverEntry? {
+        if let e = covers.object(forKey: scene) { return e }
+        guard let lock, let model else { return nil }
+        let state = LockCoverState(active: scene.activationState == .foregroundActive)
+        let window = LockCoverWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        let host = UIHostingController(rootView: LockCoverContent(lock: lock, model: model, state: state))
+        // Deckend, auch bevor SwiftUI das erste Mal gezeichnet hat
+        host.view.backgroundColor = .systemBackground
+        // VoiceOver bleibt in der Abdeckung (L1)
+        host.view.accessibilityViewIsModal = true
+        window.rootViewController = host
+        window.isHidden = true
+        let e = LockCoverEntry(window: window, state: state)
+        covers.setObject(e, forKey: scene)
+        return e
+    }
+
+    private func apply(_ scene: UIWindowScene) {
+        guard let e = covers.object(forKey: scene) else { return }
+        let locked = lockCovers
+        let show = locked || !e.state.active
+        if show && locked {
+            // Keine Tastatur über der Sperre: Eingaben in Blättern darunter beenden (L1)
+            for w in scene.windows where w !== e.window { w.endEditing(true) }
+        }
+        if show == !e.window.isHidden { return }
+        e.window.isHidden = !show
+    }
+}
+
+/// Fenster der Abdeckung: wird nie Schlüsselfenster, Tastatur und Fokus bleiben bei der App.
+final class LockCoverWindow: UIWindow {
+    override var canBecomeKey: Bool { false }
+}
+
+/// Aktiv-Zustand einer Szene für die Abdeckung (Entsperren-Knopf nur in der aktiven Szene)
+@MainActor
+@Observable
+final class LockCoverState {
+    var active: Bool
+    init(active: Bool) { self.active = active }
+}
+
+final class LockCoverEntry {
+    let window: UIWindow
+    let state: LockCoverState
+    init(window: UIWindow, state: LockCoverState) {
+        self.window = window
+        self.state = state
+    }
+}
+
+/// Inhalt des Abdeckfensters: dieselbe `LockCover` wie bisher, mit Entsperren und Beispiel.
+private struct LockCoverContent: View {
+    let lock: AppLock
+    let model: AppModel
+    let state: LockCoverState
+
+    var body: some View {
+        LockCover(lock: lock, showUnlock: lock.locked && state.active,
+                  onDemo: { Task { await model.startDemo() } })
     }
 }

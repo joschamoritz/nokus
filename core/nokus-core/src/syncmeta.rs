@@ -500,13 +500,51 @@ fn migration_sql_for(tables: &[(&str, &[&str])]) -> String {
     sql
 }
 
-/// Größte gespeicherte HLC (um die Uhr nach dem Öffnen nicht zurücklaufen zu lassen).
+/// SQL-Bedingung „`col` ist eine plausible Version“, wie `plausible_hlc`: Aufbau
+/// `<13 Ziffern>-<4 Ziffern>-<Gerät>` und höchstens `MAX_SKEW_MS` vor der eigenen Uhr.
+fn plausible_sql(col: &str) -> String {
+    let bound = now_ms().saturating_add(MAX_SKEW_MS).min(MAX_MS);
+    format!(
+        "({col} GLOB '{}-{}-?*' AND substr({col}, 1, 13) <= '{bound:013}')",
+        "[0-9]".repeat(13),
+        "[0-9]".repeat(4)
+    )
+}
+
+/// Versionen, die nicht plausibel sind (unlesbar, alter fünfstelliger Zähler oder mehr als
+/// `MAX_SKEW_MS` in der Zukunft), neu stempeln: Die Zeile bzw. Löschmarke bekommt eine frische
+/// Version dieses Geräts und eine neue Änderungsnummer und geht so beim nächsten Abgleich neu
+/// hinaus. Sonst lehnte jeder Partner sie für immer ab, und die Uhr dieses Geräts liefe nie an ihr
+/// vorbei (Gegenprüfung 14.12.2026, F1: z. B. Uhr war über einen Tag vorgestellt und wurde
+/// zurückgestellt, oder eine Sicherung mit solchen Versionen).
+///
+/// Läuft beim Öffnen und nach dem Wiederherstellen (Sicherung, Stand vor dem Abgleich). Braucht
+/// das Schema ab Migration 23 (Trigger mit Änderungsnummer). Ergebnis: Anzahl neu gestempelter
+/// Einträge.
+pub fn restamp_implausible(conn: &Connection) -> Result<usize, CoreError> {
+    let ok = plausible_sql("hlc");
+    let mut n = 0;
+    for (t, _) in SYNC_TABLES {
+        // `hlc = hlc` löst den Trigger `sync_{t}_upd` aus: neue Version, Gerät, Nummer
+        n += conn.execute(&format!("UPDATE {t} SET hlc = hlc WHERE NOT {ok}"), [])?;
+    }
+    n += conn.execute(
+        &format!("UPDATE tombstone SET hlc = nokus_hlc(), origin = nokus_origin() WHERE NOT {ok}"),
+        [],
+    )?;
+    Ok(n)
+}
+
+/// Größte gespeicherte **plausible** HLC (um die Uhr nach dem Öffnen nicht zurücklaufen zu
+/// lassen, und als `upto` eines Pakets). Unplausible zählen nicht: Die Uhr übernähme sie ohnehin
+/// nicht, und ein Paket mit ihnen als `upto` lehnte der Partner früher ganz ab.
 pub fn max_hlc(conn: &Connection) -> Result<Option<String>, CoreError> {
+    let ok = plausible_sql("hlc");
     let mut parts: Vec<String> = SYNC_TABLES
         .iter()
-        .map(|(t, _)| format!("SELECT max(hlc) AS h FROM {t}"))
+        .map(|(t, _)| format!("SELECT max(hlc) AS h FROM {t} WHERE {ok}"))
         .collect();
-    parts.push("SELECT max(hlc) AS h FROM tombstone".into());
+    parts.push(format!("SELECT max(hlc) AS h FROM tombstone WHERE {ok}"));
     let sql = format!("SELECT max(h) FROM ({})", parts.join(" UNION ALL "));
     Ok(conn.query_row(&sql, [], |r| r.get::<_, Option<String>>(0))?)
 }
@@ -683,6 +721,71 @@ mod tests {
             .execute("UPDATE school_year SET land = 'NRW' WHERE id = ?1", [&id])
             .unwrap();
         assert!(row(&s, &id).0 > ahead);
+    }
+
+    #[test]
+    fn unplausible_versionen_werden_beim_oeffnen_neu_gestempelt() {
+        // Gegenprüfung 14.12.2026 (F1)
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(&dir, "a.db");
+        let device = s.device_id().unwrap();
+        let ahead = format!("{:013}-0000-X", now_ms() + 3_600_000);
+        for (k, h) in [
+            ("zukunft", "9999999999999-0000-X".to_string()),
+            ("fuenfstellig", "0000000000001-12345-X".to_string()),
+            ("kaputt", "abc".to_string()),
+            ("ok", ahead.clone()),
+        ] {
+            s.conn()
+                .execute(
+                    "INSERT INTO app_setting(key, value, hlc, origin) VALUES (?1, '1', ?2, 'X')",
+                    [k, &h],
+                )
+                .unwrap();
+        }
+        s.conn()
+            .execute(
+                "INSERT INTO tombstone(tbl, pk, hlc, origin)
+                 VALUES ('app_setting', '[\"weg\"]', '9999999999999-0000-X', 'X')",
+                [],
+            )
+            .unwrap();
+        // Höchste Version zählt nur Plausibles
+        assert_eq!(max_hlc(s.conn()).unwrap().as_deref(), Some(ahead.as_str()));
+        let seq = current_seq(s.conn()).unwrap();
+        drop(s);
+        let s = open(&dir, "a.db");
+        let get = |k: &str| -> (String, String, i64) {
+            s.conn()
+                .query_row(
+                    "SELECT hlc, origin, lseq FROM app_setting WHERE key = ?1",
+                    [k],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap()
+        };
+        for k in ["zukunft", "fuenfstellig", "kaputt"] {
+            let (h, origin, lseq) = get(k);
+            assert!(plausible_hlc(&h), "{k}: {h}");
+            assert!(h > ahead, "{k}: neue Version nach allem Plausiblen");
+            assert_eq!(origin, device);
+            assert!(lseq > seq, "{k}: neue Änderungsnummer");
+        }
+        // Plausible bleibt unberührt
+        assert_eq!(get("ok").0, ahead);
+        let (th, tseq): (String, i64) = s
+            .conn()
+            .query_row("SELECT hlc, lseq FROM tombstone", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert!(plausible_hlc(&th), "{th}");
+        assert!(tseq > seq);
+        // Beim nächsten Öffnen ändert sich nichts mehr
+        let before = current_seq(s.conn()).unwrap();
+        drop(s);
+        let s = open(&dir, "a.db");
+        assert_eq!(current_seq(s.conn()).unwrap(), before);
     }
 
     fn ids(store: &Store, table: &str) -> Vec<String> {

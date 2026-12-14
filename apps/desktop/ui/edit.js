@@ -1212,6 +1212,8 @@ function archiveDialog() {
     // ZIP-Verschlüsselung leitet den Schlüssel nur schwach ab: längeres Passwort als bei der
     // Sicherung (Kern prüft dasselbe, archive.rs, Sicherheitsprüfung 14.12.2026, X-1fee3964a9)
     minLength: 12,
+    // wie MIN_EXPORT_PASSWORD_DISTINCT im Kern: „aaaaaaaaaaaa“ und „121212121212“ reichen nicht
+    minDistinct: 6,
     pwHint: "Wähle einen Satz aus vier, fünf Wörtern, den sonst niemand kennt. Die ZIP-Verschlüsselung schützt schwächer als die Sicherung: Ein kurzes Passwort ließe sich an einer kopierten Datei durchprobieren.",
     file: `NoKuS-Export ${isoToday()}.zip`,
     filter: { name: "ZIP", extensions: ["zip"] },
@@ -1223,7 +1225,7 @@ function archiveDialog() {
 }
 
 /// Passwort zweimal, Speicherort wählen, `run` ausführen.
-function passwordFileDialog({ title, hint, file, filter, run, minLength = 8, pwHint = null }) {
+function passwordFileDialog({ title, hint, file, filter, run, minLength = 8, minDistinct = 0, pwHint = null }) {
   const pw = el("input", { type: "password", autocomplete: "new-password", required: true, minlength: String(minLength) });
   const pw2 = el("input", { type: "password", autocomplete: "new-password", required: true });
   const errP = el("p", { class: "error" });
@@ -1240,6 +1242,10 @@ function passwordFileDialog({ title, hint, file, filter, run, minLength = 8, pwH
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if ([...pw.value].length < minLength) { errP.textContent = `Mindestens ${minLength} Zeichen.`; return; }
+    if (new Set(pw.value).size < minDistinct) {
+      errP.textContent = `Das Passwort darf sich nicht nur wiederholen (mindestens ${minDistinct} verschiedene Zeichen).`;
+      return;
+    }
     if (pw.value !== pw2.value) { errP.textContent = "Die Passwörter stimmen nicht überein."; return; }
     const path = await dialog.save({ defaultPath: file, filters: [filter] });
     if (!path) return;

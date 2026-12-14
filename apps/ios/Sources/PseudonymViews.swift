@@ -58,7 +58,8 @@ struct CourseCodesSheet: View {
     let course: CourseInfo
     @State private var list: CodeListInfo?
     @State private var prefix = ""
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { app.privacy }
     @Environment(\.dismiss) private var dismiss
 
     private var missing: Int { list?.entries.filter { $0.code.isEmpty }.count ?? 0 }

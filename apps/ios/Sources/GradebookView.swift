@@ -329,7 +329,8 @@ struct GradebookView: View {
     @State private var exportList = false
     @State private var partEntry: PartTarget?
     @State private var noten42 = false
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { model.app.privacy }
     @State private var showMembers = false
     @State private var showCodes = false
     @State private var showChecks = false
@@ -491,7 +492,8 @@ struct GradebookView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let m = model.app.message {
+            // Fehlermeldungen können Namen enthalten: im Sichtschutz nicht zeigen (L3)
+            if let m = model.app.message, !model.app.privacyOn {
                 Text(m).font(.callout).foregroundStyle(Theme.neg)
                     .padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
             }
@@ -927,6 +929,7 @@ private struct ScoreEntrySheet: View {
     let model: GradebookModel
     @State var target: GradebookView.EntryTarget
     @State private var raw = ""
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
     private var rows: [GradeRowInfo] { model.book?.rows ?? [] }
@@ -970,7 +973,13 @@ private struct ScoreEntrySheet: View {
             .navigationTitle(target.assessment.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .onAppear(perform: loadCurrent)
+            // Nur beim ersten Erscheinen laden: Der Sichtschutz tauscht den Inhalt aus, beim
+            // Zurückkehren bliebe sonst die getippte Eingabe nicht stehen (L5). Weiter/Zurück lädt selbst.
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                loadCurrent()
+            }
         }
         .presentationDetents([.large])
     }

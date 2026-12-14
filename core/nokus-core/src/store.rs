@@ -5,7 +5,7 @@
 //! - Der Schlüssel kommt von der Plattform (Schlüsselbund bzw. DPAPI), nie aus dem Kern.
 //! - Jede Schreiboperation wird ab v0.1 im Änderungsprotokoll `ops` festgehalten.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -248,11 +248,22 @@ pub struct StoreStatus {
 pub struct Store {
     conn: Connection,
     clock: Arc<Mutex<Hlc>>,
+    /// Im Ordner abgelehnte Pakete je Partner (nur im Speicher): Datei-Prüfsumme, Prüfcode der
+    /// Kopplung, Meldung. Dieselbe Datei wird bis zum nächsten Start nicht
+    /// erneut entschlüsselt und geprüft, ihre Meldung erscheint aber weiter.
+    pub(crate) rejected: HashMap<String, (String, String, String)>,
 }
 
 impl Store {
     /// Öffnet (oder erzeugt) die verschlüsselte Datenbank und bringt das Schema auf den aktuellen Stand.
     pub fn open(path: &Path, key: &[u8]) -> Result<Self, CoreError> {
+        Self::open_with(path, key, true)
+    }
+
+    /// Wie `open`; `restamp = false` lässt unplausible Versionen stehen. Nur für das
+    /// Wiederherstellen, das erst Zähler und Gerätestand in Ordnung bringt und dann selbst neu
+    /// stempelt (sonst bekämen die Einträge Nummern, die Partner schon bestätigt haben).
+    pub(crate) fn open_with(path: &Path, key: &[u8], restamp: bool) -> Result<Self, CoreError> {
         if key.len() != KEY_LEN {
             return Err(CoreError::InvalidKeyLength {
                 expected: KEY_LEN,
@@ -278,6 +289,7 @@ impl Store {
         let mut store = Store {
             conn,
             clock: Arc::new(Mutex::new(Hlc::default())),
+            rejected: HashMap::new(),
         };
         // Uhr und Gerät als SQL-Funktionen, bevor Migration und Trigger sie brauchen
         let device = store.device_id()?;
@@ -309,7 +321,34 @@ impl Store {
         if let Some(h) = issued {
             store.observe_hlc(&h);
         }
+        if restamp {
+            store.restamp_implausible()?;
+        }
         Ok(store)
+    }
+
+    /// Unplausible Versionen neu stempeln (`syncmeta::restamp_implausible`), in einer Transaktion.
+    pub(crate) fn restamp_implausible(&mut self) -> Result<usize, CoreError> {
+        let tx = self.conn.transaction()?;
+        // Stand einer eingespielten Sicherung (`restored_hlc`, geht als `old_hlc` mit jedem
+        // Paket hinaus): unplausibel hielte er jede Zeile beim Partner für „alt“
+        let restored: Option<String> = tx
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'restored_hlc'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if restored.is_some_and(|h| !h.is_empty() && !syncmeta::plausible_hlc(&h)) {
+            let max = syncmeta::max_hlc(&tx)?.unwrap_or_default();
+            tx.execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'restored_hlc'",
+                [max],
+            )?;
+        }
+        let n = syncmeta::restamp_implausible(&tx)?;
+        tx.commit()?;
+        Ok(n)
     }
 
     fn schema_version(&self) -> Result<u32, CoreError> {
@@ -338,11 +377,11 @@ impl Store {
 }
 
 /// Anlegen der Tabelle `meta` (vor jeder Migration, auch in der Vergleichsdatenbank).
-const META_SQL: &str =
+pub(crate) const META_SQL: &str =
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
 /// Führt die Migrationen `from + 1 ..= to` aus, jede in eigener Transaktion.
-fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Result<(), CoreError> {
+pub(crate) fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Result<(), CoreError> {
     for (i, sql) in MIGRATIONS
         .iter()
         .enumerate()

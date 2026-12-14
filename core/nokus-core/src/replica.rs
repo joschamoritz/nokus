@@ -148,6 +148,10 @@ pub struct ApplyReport {
     /// davon gelöschte Personen (z. B. Löschfrist auf dem anderen Gerät): Die Sicherung „vor dem
     /// Abgleich“ enthielte sie noch und wird deshalb verworfen
     pub persons_deleted: u32,
+    /// Zeilen und Löschmarken mit unplausibler Zeitangabe (unlesbar oder mehr als einen Tag in
+    /// der Zukunft): nicht übernommen und nicht bestätigt. Der Absender stempelt sie beim
+    /// nächsten Öffnen neu und schickt sie dann erneut.
+    pub held_back: u32,
 }
 
 /// Nach einem Abgleich, der Personen gelöscht hat, die Sicherung „vor dem Abgleich“ verwerfen:
@@ -991,8 +995,15 @@ impl Store {
         Ok(())
     }
 
-    /// Paket eines anderen Geräts übernehmen.
-    pub fn apply_changes(&mut self, pkg: &Package) -> Result<ApplyReport, CoreError> {
+    /// Paket prüfen, ohne etwas zu ändern: Fassung und Datenstand, Empfänger und Absender,
+    /// Paketstempel (plausibel und neuer als das zuletzt übernommene Paket), Bestätigung und
+    /// getrennte Einrichtung. Die Abgleichwege rufen das nach dem Öffnen und **vor** der Sicherung
+    /// „vor dem Abgleich“ auf: Ein Paket, das ohnehin abgelehnt wird, überschreibt sie so nicht
+    /// (Gegenprüfung 14.12.2026, M2/F2). `apply_changes` prüft dasselbe noch einmal.
+    ///
+    /// Ein Paket, das nicht neuer ist als das zuletzt übernommene, ergibt
+    /// `CoreError::StalePackage`; der Ordner-Weg überspringt es dann still.
+    pub fn check_package(&self, pkg: &Package) -> Result<(), CoreError> {
         let me = self.device_id()?;
         if pkg.format != PACKAGE_FORMAT {
             return Err(invalid(
@@ -1019,18 +1030,13 @@ impl Store {
         if pkg.from == me {
             return Err(invalid("Das Abgleichpaket stammt von diesem Gerät."));
         }
-        // Zeitangaben prüfen: lesbar und höchstens einen Tag vor der eigenen Uhr. Sonst verlöre
-        // jede spätere Änderung gegen diese Zeilen (Sicherheitsprüfung 14.12.2026, F-06c53df3f9).
-        let plausible = syncmeta::plausible_hlc(&pkg.issued)
-            && (pkg.upto.is_empty() || syncmeta::plausible_hlc(&pkg.upto))
-            && pkg.rows.iter().all(|r| syncmeta::plausible_hlc(&r.hlc))
-            && pkg
-                .tombstones
-                .iter()
-                .all(|t| syncmeta::plausible_hlc(&t.hlc));
-        if !plausible {
+        // Paketstempel: lesbar und höchstens einen Tag vor der eigenen Uhr. Er kommt von der Uhr
+        // des Absenders (die unplausible Versionen nie übernimmt); liegt er weiter voraus, geht
+        // dessen Uhr falsch. Übernommen würde er als „zuletzt übernommen“ und sperrte jedes
+        // spätere Paket. Zeilen, Löschmarken und `upto` prüft `apply_changes` einzeln (F1).
+        if !syncmeta::plausible_hlc(&pkg.issued) {
             return Err(CoreError::Data(
-                "Abgleich angehalten: Das Paket enthält eine ungültige Zeitangabe oder eine, die mehr als einen Tag in der Zukunft liegt. Bitte Datum und Uhrzeit auf beiden Geräten prüfen.".into(),
+                "Abgleich angehalten: Die Uhr des anderen Geräts geht mehr als einen Tag vor (oder das Paket ist beschädigt). Bitte Datum und Uhrzeit auf beiden Geräten prüfen.".into(),
             ));
         }
         // Wieder eingespieltes altes Paket (z. B. eine aufbewahrte Datei im Ordner): nicht
@@ -1046,9 +1052,7 @@ impl Store {
             .optional()?
             .unwrap_or_default();
         if pkg.issued <= last_issued {
-            return Err(invalid(
-                "Dieses Abgleichpaket ist nicht neuer als das zuletzt übernommene und wird nicht noch einmal eingespielt.",
-            ));
+            return Err(CoreError::StalePackage);
         }
         let own_seq = syncmeta::current_seq(self.conn())?;
         if pkg.ack_seq < 0 || pkg.ack_seq > own_seq.saturating_add(MAX_ACK_AHEAD) {
@@ -1056,21 +1060,56 @@ impl Store {
                 "Das Abgleichpaket bestätigt Änderungen, die es auf diesem Gerät nie gab.",
             ));
         }
-        // Getrennt eingerichtet? Dann nichts übernehmen, sonst gäbe es alles doppelt.
-        self.refuse_separate_setup(pkg)?;
-        // Uhr nachziehen, damit spätere eigene Änderungen neuer sind als alles Empfangene
-        let newest = pkg
+        // Nur bekannte Tabellen (auch bei Zeilen, die wegen ihrer Version zurückgestellt würden)
+        for t in pkg
             .rows
             .iter()
+            .map(|r| r.table.as_str())
+            .chain(pkg.tombstones.iter().map(|t| t.table.as_str()))
+        {
+            key_cols(t)?;
+        }
+        // Getrennt eingerichtet? Dann nichts übernehmen, sonst gäbe es alles doppelt.
+        self.refuse_separate_setup(pkg)
+    }
+
+    /// Paket eines anderen Geräts übernehmen.
+    ///
+    /// Zeilen und Löschmarken mit unplausibler Zeitangabe (unlesbar oder mehr als einen Tag vor
+    /// der eigenen Uhr) werden einzeln zurückgestellt, nicht das ganze Paket abgelehnt
+    /// (Gegenprüfung 14.12.2026, F1): Sie würden sonst gegen jede spätere Änderung gewinnen.
+    /// Zurückgestellt heißt: nicht übernommen und das Paket nicht bestätigt, wie bei einer Lücke.
+    /// Der Absender schickt dann alles noch einmal; was schon übernommen ist, bleibt gleich (gleiche
+    /// Version wird übersprungen). Sobald er die Einträge neu gestempelt hat (beim nächsten
+    /// Öffnen), kommen sie mit gültiger Version an. Ein unplausibles `upto` wird nur nicht in die
+    /// Uhr übernommen.
+    pub fn apply_changes(&mut self, pkg: &Package) -> Result<ApplyReport, CoreError> {
+        self.check_package(pkg)?;
+        let mut rep = ApplyReport::default();
+        let rows: Vec<&RowChange> = pkg
+            .rows
+            .iter()
+            .filter(|r| syncmeta::plausible_hlc(&r.hlc))
+            .collect();
+        let tombstones: Vec<&Tombstone> = pkg
+            .tombstones
+            .iter()
+            .filter(|t| syncmeta::plausible_hlc(&t.hlc))
+            .collect();
+        rep.held_back =
+            (pkg.rows.len() - rows.len() + pkg.tombstones.len() - tombstones.len()) as u32;
+        // Uhr nachziehen, damit spätere eigene Änderungen neuer sind als alles Empfangene
+        // (`observe` übergeht ohnehin, was nicht plausibel ist)
+        let newest = rows
+            .iter()
             .map(|r| r.hlc.as_str())
-            .chain(pkg.tombstones.iter().map(|t| t.hlc.as_str()))
-            .chain(std::iter::once(pkg.upto.as_str()))
+            .chain(tombstones.iter().map(|t| t.hlc.as_str()))
+            .chain(std::iter::once(pkg.upto.as_str()).filter(|u| syncmeta::plausible_hlc(u)))
             .max()
             .unwrap_or("")
             .to_string();
         self.observe_hlc(&newest);
 
-        let mut rep = ApplyReport::default();
         let tx = self.conn_mut().transaction()?;
         tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
         tx.execute(
@@ -1101,7 +1140,7 @@ impl Store {
         let sent = sent.max(base_seq);
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
 
-        for rc in &pkg.rows {
+        for &rc in &rows {
             if local_only(&rc.table, &rc.data) {
                 continue;
             }
@@ -1248,7 +1287,7 @@ impl Store {
 
         let mut deleted_persons: Vec<String> = Vec::new();
         let protected = protected_by_local_changes(&tx, pkg, sent_before)?;
-        for tb in &pkg.tombstones {
+        for &tb in &tombstones {
             let keys = key_cols(&tb.table)?;
             let pkv: Vec<Value> = serde_json::from_str(&tb.pk)
                 .map_err(|_| invalid("Löschmarke im Abgleichpaket ist unlesbar."))?;
@@ -1360,8 +1399,9 @@ impl Store {
         rep.persons_deleted = deleted_persons.len() as u32;
         merge_timetables(&tx, &mut rep)?;
         // Lücke (Paket beginnt nach dem, was hier angekommen ist): nicht weiter bestätigen, dann
-        // schickt der Absender ab der alten Bestätigung nach
-        let upto = if pkg.base_seq > received {
+        // schickt der Absender ab der alten Bestätigung nach. Ebenso bei zurückgestellten
+        // Einträgen (F1): Er schickt sie dann erneut, neu gestempelt.
+        let upto = if pkg.base_seq > received || rep.held_back > 0 {
             received
         } else {
             pkg.upto_seq
@@ -2776,35 +2816,69 @@ mod tests {
     }
 
     #[test]
-    fn zeitangaben_weit_in_der_zukunft_werden_abgelehnt() {
-        // Sicherheitsprüfung 14.12.2026 (F-06c53df3f9)
+    fn zeitangaben_weit_in_der_zukunft_werden_zurueckgestellt() {
+        // Sicherheitsprüfung 14.12.2026 (F-06c53df3f9); Gegenprüfung F1: einzelne Zeilen und
+        // Löschmarken werden zurückgestellt, nicht das ganze Paket abgelehnt
         let mut p = pair();
         p.a.conn()
             .execute(
-                "INSERT INTO app_setting(key, value) VALUES ('probe', '1')",
+                "INSERT INTO app_setting(key, value) VALUES ('probe', '1'), ('zweite', '2')",
                 [],
             )
             .unwrap();
-        let good = p.a.export_changes(&p.idb).unwrap();
         let far = format!("9999999999999-9999-{}", p.ida);
-        let mut bad = good.clone();
-        bad.rows[0].hlc = far.clone();
-        let err = p.b.apply_changes(&bad).unwrap_err().to_string();
-        assert!(err.contains("Zukunft"), "{err}");
-        let mut bad = good.clone();
-        bad.upto = far.clone();
-        assert!(p.b.apply_changes(&bad).is_err());
-        let mut bad = good.clone();
+        let fresh = |p: &Pair| p.a.export_changes(&p.idb).unwrap();
+        let recv = |p: &Pair| -> i64 {
+            p.b.conn()
+                .query_row(
+                    "SELECT recv_seq FROM sync_peer WHERE device = ?1",
+                    [&p.ida],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap()
+                .unwrap_or(0)
+        };
+        // eine Zeile unplausibel: die andere kommt an, das Paket wird nicht bestätigt
+        let mut bad = fresh(&p);
+        let i = bad
+            .rows
+            .iter()
+            .position(|r| r.data.get("key") == Some(&Value::from("probe")))
+            .unwrap();
+        bad.rows[i].hlc = far.clone();
+        let r = p.b.apply_changes(&bad).unwrap();
+        assert_eq!(r.held_back, 1);
+        let probe = "SELECT count(*) FROM app_setting WHERE key = 'probe'";
+        let zweite = "SELECT count(*) FROM app_setting WHERE key = 'zweite'";
+        assert_eq!(count(&p.b, probe), 0);
+        assert_eq!(count(&p.b, zweite), 1);
+        assert_eq!(recv(&p), 0);
+        // unplausible Löschmarke und leere Version ebenso
+        let mut bad = fresh(&p);
         bad.tombstones.push(Tombstone {
             table: "app_setting".into(),
-            pk: "[\"x\"]".into(),
+            pk: "[\"zweite\"]".into(),
             hlc: far.clone(),
             origin: p.ida.clone(),
         });
-        assert!(p.b.apply_changes(&bad).is_err());
-        let mut bad = good.clone();
         bad.rows[0].hlc = String::new();
-        assert!(p.b.apply_changes(&bad).is_err());
+        let r = p.b.apply_changes(&bad).unwrap();
+        assert_eq!(r.held_back, 2);
+        assert_eq!(count(&p.b, zweite), 1);
+        assert_eq!(recv(&p), 0);
+        // unplausibles `upto` allein hält nichts an
+        let mut bad = fresh(&p);
+        bad.upto = far.clone();
+        let r = p.b.apply_changes(&bad).unwrap();
+        assert_eq!(r.held_back, 0);
+        assert_eq!(count(&p.b, probe), 1);
+        assert!(recv(&p) > 0);
+        // unplausibler Paketstempel: Uhr des Absenders falsch, ganzes Paket abgelehnt
+        let mut bad = fresh(&p);
+        bad.issued = far.clone();
+        let err = p.b.apply_changes(&bad).unwrap_err().to_string();
+        assert!(err.contains("Uhr des anderen Geräts"), "{err}");
         // Die Uhr des PCs ist unberührt: eigene Änderungen bleiben dreizehnstellig und aktuell
         p.b.conn()
             .execute("INSERT INTO app_setting(key, value) VALUES ('pc', '1')", [])
@@ -2812,10 +2886,61 @@ mod tests {
         let h = one(&p.b, "SELECT hlc FROM app_setting WHERE key = 'pc'");
         assert!(h < far && h.split('-').next().unwrap().len() == 13, "{h}");
         // ein Gerät mit leicht vorgehender Uhr (eine Stunde) gleicht weiter ab
-        let mut ahead = good.clone();
+        p.a.conn()
+            .execute(
+                "UPDATE app_setting SET value = '3' WHERE key = 'zweite'",
+                [],
+            )
+            .unwrap();
+        let mut ahead = fresh(&p);
         let ms = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000 + 3_600_000;
-        ahead.rows[0].hlc = format!("{ms:013}-0000-{}", p.ida);
-        assert!(p.b.apply_changes(&ahead).is_ok());
+        for r in &mut ahead.rows {
+            r.hlc = format!("{ms:013}-0000-{}", p.ida);
+        }
+        let r = p.b.apply_changes(&ahead).unwrap();
+        assert_eq!(r.held_back, 0);
+        assert_eq!(
+            one(&p.b, "SELECT value FROM app_setting WHERE key = 'zweite'"),
+            "3"
+        );
+    }
+
+    #[test]
+    fn unplausible_version_beim_absender_haelt_den_abgleich_nicht_an() {
+        // Gegenprüfung 14.12.2026 (F1): Uhr war über einen Tag vorgestellt und ist wieder richtig.
+        // Beim nächsten Öffnen bekommt die Zeile eine frische Version und geht durch.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ipad.db");
+        let a = Store::open(&path, &[1u8; 32]).unwrap();
+        let mut b = Store::open(&dir.path().join("pc.db"), &[2u8; 32]).unwrap();
+        let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
+        a.conn()
+            .execute(
+                "INSERT INTO app_setting(key, value) VALUES ('probe', '1')",
+                [],
+            )
+            .unwrap();
+        let far = format!("9999999999999-0000-{ida}");
+        a.conn()
+            .execute(
+                "UPDATE app_setting SET hlc = ?1, lseq = lseq WHERE key = 'probe'",
+                [&far],
+            )
+            .unwrap();
+        // ohne neues Öffnen: Zeile zurückgestellt, `upto` stört nicht
+        let pkg = a.export_changes(&idb).unwrap();
+        assert!(pkg.upto.is_empty() || syncmeta::plausible_hlc(&pkg.upto));
+        assert_eq!(b.apply_changes(&pkg).unwrap().held_back, 1);
+        drop(a);
+        let a = Store::open(&path, &[1u8; 32]).unwrap();
+        let h = one(&a, "SELECT hlc FROM app_setting WHERE key = 'probe'");
+        assert!(syncmeta::plausible_hlc(&h), "{h}");
+        let r = send(&a, &mut b, &idb);
+        assert_eq!(r.held_back, 0);
+        assert_eq!(
+            count(&b, "SELECT count(*) FROM app_setting WHERE key = 'probe'"),
+            1
+        );
     }
 
     #[test]

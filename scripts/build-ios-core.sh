@@ -16,18 +16,20 @@ FLAG=$([ "$PROFILE" = "release" ] && echo "--release" || echo "")
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
 
 cd "$CORE"
+# --locked: genau die Versionen aus Cargo.lock, keine stillen Aktualisierungen
+# (Sicherheitsprüfung 14.12.2026)
 echo "== Rust für iOS-Gerät und -Simulator bauen ($PROFILE)"
-cargo build -p nokus-ffi $FLAG --target aarch64-apple-ios
-cargo build -p nokus-ffi $FLAG --target aarch64-apple-ios-sim
+cargo build --locked -p nokus-ffi $FLAG --target aarch64-apple-ios
+cargo build --locked -p nokus-ffi $FLAG --target aarch64-apple-ios-sim
 
 echo "== Host-Bibliothek für die Binding-Erzeugung bauen"
-cargo build -p nokus-ffi $FLAG
+cargo build --locked -p nokus-ffi $FLAG
 
 rm -rf "$OUT"
 mkdir -p "$OUT/headers"
 
 echo "== Swift-Bindings erzeugen"
-cargo run -q -p uniffi-bindgen -- generate \
+cargo run --locked -q -p uniffi-bindgen -- generate \
   --library "target/$PROFILE/libnokus_ffi.dylib" \
   --language swift \
   --out-dir "$OUT/bindings"

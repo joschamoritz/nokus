@@ -459,6 +459,40 @@ for (const [sel, key] of segs) {
   });
 }
 
+// Leerraum (Unicode White_Space), Steuerzeichen (Cc) und Formatzeichen (Cf, u. a. U+FEFF) als
+// feste Liste (Unicode 16), gleich wie `csv_blank` in archive.rs und `csvBlank` in Export.swift.
+const CSV_BLANK = [
+  [0x0000, 0x0020], [0x007F, 0x00A0], [0x00AD, 0x00AD], [0x0600, 0x0605], [0x061C, 0x061C],
+  [0x06DD, 0x06DD], [0x070F, 0x070F], [0x0890, 0x0891], [0x08E2, 0x08E2], [0x1680, 0x1680],
+  [0x180E, 0x180E], [0x2000, 0x200F], [0x2028, 0x202F], [0x205F, 0x2064], [0x2066, 0x206F],
+  [0x3000, 0x3000], [0xFEFF, 0xFEFF], [0xFFF9, 0xFFFB], [0x110BD, 0x110BD], [0x110CD, 0x110CD],
+  [0x13430, 0x1343F], [0x1BCA0, 0x1BCA3], [0x1D173, 0x1D17A], [0xE0001, 0xE0001],
+  [0xE0020, 0xE007F],
+];
+
+// Ein CSV-Feld, gleiche Regeln wie `csv_field` in archive.rs (dort beschrieben).
+function csvField(v) {
+  const formula = "=+-@";
+  const skip = (c) => {
+    if (c === '"') return true;
+    const n = c.codePointAt(0);
+    return CSV_BLANK.some(([a, b]) => n >= a && n <= b);
+  };
+  const chars = [...v];
+  const first = chars.find((c) => !skip(c));
+  let out = (first !== undefined && formula.includes(first)) || /^[\t\r]/.test(v) ? "'" : "";
+  let pending = false;
+  for (const c of chars) {
+    if (pending) {
+      if (formula.includes(c)) { out += "'"; pending = false; }
+      else if (!skip(c)) pending = false;
+    }
+    out += c;
+    if (c === "," || c === "\n" || c === "\r") pending = true;
+  }
+  return /[;,"\n\r]/.test(out) ? `"${out.replaceAll('"', '""')}"` : out;
+}
+
 async function saveCsv() {
   if (state.tab !== "book" && !state.table) { state.tab = "book"; await render(); }
   if (!state.table) return;
@@ -471,12 +505,9 @@ async function saveCsv() {
   // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
   // Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
   // Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
-  // (Sicherheitsprüfung 14.12.2026, F-7dbd9cc723).
-  const esc = (v) => {
-    if (/^[\s\p{Cc}]*[=+\-@]/u.test(v) || /^[\t\r]/.test(v)) v = "'" + v;
-    v = v.replace(/,([\s\p{Cc}]*)(?=[=+\-@])/gu, ",$1'");
-    return /[;,"\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  };
+  // (Sicherheitsprüfung 14.12.2026, F-7dbd9cc723). Ebenso nach jedem Zeilenumbruch; davor
+  // übersprungen werden Anführungszeichen und CSV_BLANK (zweite Prüfung 14.12.2026).
+  const esc = csvField;
   // BOM, damit Excel die Umlaute als UTF-8 liest
   const text = "\uFEFF" + state.table.rows.map((r) => r.map((v) => esc(String(v ?? ""))).join(";")).join("\r\n");
   try {
@@ -1394,7 +1425,9 @@ async function startPairing() {
 /// Prüfcode stimmt auf beiden Geräten: Kopplung hier bestätigen. Erst dann gehen Daten hin und her.
 async function confirmPairing(p) {
   try {
-    apply(await invoke("confirm_pairing", { peer: p.peer }));
+    // Den angezeigten Prüfcode mitschicken: Hat sich der Schlüssel inzwischen geändert, bestätigt
+    // der Kern nicht (Gegenprüfung 14.12.2026, F3)
+    apply(await invoke("confirm_pairing", { peer: p.peer, checkCode: p.check_code }));
     if (state.justPaired && state.justPaired.peer === p.peer) {
       state.justPaired = state.overview.pairings.find((q) => q.peer === p.peer) || null;
     }
@@ -1402,14 +1435,26 @@ async function confirmPairing(p) {
     autoSync();
   } catch (e) {
     showError("#error", e);
+    // neuen Prüfcode zeigen
+    try {
+      apply(await invoke("init"));
+      if (state.justPaired && state.justPaired.peer === p.peer) {
+        state.justPaired = state.overview.pairings.find((q) => q.peer === p.peer) || null;
+      }
+      renderSync();
+    } catch (_) { /* Fehler steht schon da */ }
   }
 }
 
 async function unpairDevice(p) {
   if (!confirm(`Kopplung mit ${p.label} aufheben? Danach gleicht dieser PC nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.`)) return;
-  apply(await invoke("unpair", { peer: p.peer }));
-  if (state.justPaired && state.justPaired.peer === p.peer) state.justPaired = null;
-  renderSync();
+  try {
+    apply(await invoke("unpair", { peer: p.peer }));
+    if (state.justPaired && state.justPaired.peer === p.peer) state.justPaired = null;
+    renderSync();
+  } catch (e) {
+    showError("#error", e);
+  }
 }
 
 async function cancelPairing() {

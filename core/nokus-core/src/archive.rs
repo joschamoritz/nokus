@@ -132,33 +132,76 @@ fn status_de(s: &str) -> &str {
 /// - Dasselbe nach jedem Komma: Ein Programm, das Komma statt Semikolon als Trenner nimmt,
 ///   machte aus dem Teil nach dem Komma eine eigene Zelle (Sicherheitsprüfung 14.12.2026,
 ///   F-7dbd9cc723, X-1df8269cbb).
+/// - Ebenso nach jedem Zeilenumbruch (`\n`, `\r`): Im Komma-Modus beginnt dort ein neuer
+///   Datensatz (zweite Prüfung 14.12.2026).
+/// - Übersprungen werden davor Leerraum, Steuer- und Formatzeichen (`csv_blank`, dieselbe feste
+///   Liste in allen drei Fassungen) und Anführungszeichen (`a,"=2+3,b`).
 /// - In Anführungszeichen, sobald Semikolon, Komma, Anführungszeichen oder Zeilenumbruch vorkommt.
 pub(crate) fn csv_field(v: &str) -> String {
     const FORMULA: [char; 4] = ['=', '+', '-', '@'];
-    fn lead(s: &str) -> &str {
-        s.trim_start_matches(|c: char| c.is_whitespace() || c.is_control())
-    }
+    let skip = |c: char| c == '"' || csv_blank(c);
     let mut out = String::with_capacity(v.len() + 2);
-    if lead(v).starts_with(FORMULA) || v.starts_with(['\t', '\r']) {
+    if v.trim_start_matches(skip).starts_with(FORMULA) || v.starts_with(['\t', '\r']) {
         out.push('\'');
     }
-    let mut rest = v;
-    while let Some(i) = rest.find(',') {
-        out.push_str(&rest[..=i]);
-        rest = &rest[i + 1..];
-        let l = lead(rest);
-        if l.starts_with(FORMULA) {
-            out.push_str(&rest[..rest.len() - l.len()]);
-            out.push('\'');
-            rest = l;
+    // nach Komma oder Zeilenumbruch: Apostroph vor das erste Zeichen, das nicht übersprungen wird,
+    // wenn es ein Formelzeichen ist
+    let mut pending = false;
+    for c in v.chars() {
+        if pending {
+            if FORMULA.contains(&c) {
+                out.push('\'');
+                pending = false;
+            } else if !skip(c) {
+                pending = false;
+            }
+        }
+        out.push(c);
+        if matches!(c, ',' | '\n' | '\r') {
+            pending = true;
         }
     }
-    out.push_str(rest);
     if out.contains([';', ',', '"', '\n', '\r']) {
         format!("\"{}\"", out.replace('"', "\"\""))
     } else {
         out
     }
+}
+
+/// Leerraum (Unicode White_Space), Steuerzeichen (Cc) und Formatzeichen (Cf, u. a. U+FEFF,
+/// U+200B–U+200F) als feste Liste (Unicode 16). Dieselben Bereiche stehen in `app.js`
+/// (`CSV_BLANK`) und `Export.swift` (`csvBlank`), damit alle drei Fassungen gleich entscheiden,
+/// unabhängig von der Unicode-Version der Laufzeit.
+fn csv_blank(c: char) -> bool {
+    const RANGES: [(u32, u32); 25] = [
+        (0x0000, 0x0020),
+        (0x007F, 0x00A0),
+        (0x00AD, 0x00AD),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x1680, 0x1680),
+        (0x180E, 0x180E),
+        (0x2000, 0x200F),
+        (0x2028, 0x202F),
+        (0x205F, 0x2064),
+        (0x2066, 0x206F),
+        (0x3000, 0x3000),
+        (0xFEFF, 0xFEFF),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+    ];
+    let c = c as u32;
+    RANGES.iter().any(|&(a, b)| (a..=b).contains(&c))
 }
 
 fn csv(rows: &[Vec<String>]) -> Vec<u8> {
@@ -673,12 +716,41 @@ mod tests {
         assert_eq!(csv_field("a;b"), "\"a;b\"");
         assert_eq!(csv_field("Sie sagte \"ja\""), "\"Sie sagte \"\"ja\"\"\"");
         assert_eq!(csv_field("Zeile\nzwei"), "\"Zeile\nzwei\"");
-        // Mit Komma als Trenner gelesen beginnt kein Teil mit einem Formelzeichen
-        let line = format!("{};{}", csv_field("a,=1"), csv_field("b, -2,@3"));
-        for part in line.split([',', ';']) {
-            let p = part.trim_start_matches(|c: char| c.is_whitespace() || c == '"');
+        // zweite Prüfung 14.12.2026: Anführungszeichen, Zeilenumbruch, Formatzeichen
+        assert_eq!(csv_field("a,\"=2+3,b"), "\"a,\"\"'=2+3,b\"");
+        assert_eq!(csv_field("x\n=1+1,"), "\"x\n'=1+1,\"");
+        assert_eq!(csv_field("\u{FEFF}=1"), "'\u{FEFF}=1");
+        assert_eq!(csv_field("x\r\n -1"), "\"x\r\n '-1\"");
+        assert_eq!(csv_field("\"@a"), "\"'\"\"@a\"");
+        assert_eq!(csv_field("a,\u{200B}+1"), "\"a,\u{200B}'+1\"");
+        assert_eq!(csv_field("a,=1"), "\"a,'=1\"");
+        assert_eq!(csv_field("b, -2,@3"), "\"b, '-2,'@3\"");
+        assert_eq!(csv_field(""), "");
+        assert_eq!(csv_field("\u{E0020}=x"), "'\u{E0020}=x");
+        // Mit Komma als Trenner oder zeilenweise gelesen beginnt kein Teil mit einem Formelzeichen
+        let line = format!(
+            "{};{};{};{}",
+            csv_field("a,=1"),
+            csv_field("b, -2,@3"),
+            csv_field("a,\"=2+3,b"),
+            csv_field("x\n=1+1,")
+        );
+        for part in line.split([',', ';', '\n', '\r']) {
+            let p = part.trim_start_matches(|c: char| c == '"' || csv_blank(c));
             assert!(!p.starts_with(['=', '+', '-', '@']), "{line}");
         }
+    }
+
+    #[test]
+    fn csv_leerraum_liste_vollstaendig() {
+        // Die feste Liste deckt alles ab, was Rust als Leerraum oder Steuerzeichen kennt
+        for c in (0..=0x10FFFF).filter_map(char::from_u32) {
+            if c.is_whitespace() || c.is_control() {
+                assert!(csv_blank(c), "U+{:04X}", c as u32);
+            }
+        }
+        assert!(csv_blank('\u{FEFF}') && csv_blank('\u{200B}') && csv_blank('\u{00AD}'));
+        assert!(!csv_blank('a') && !csv_blank('=') && !csv_blank('"'));
     }
 
     #[test]

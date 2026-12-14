@@ -22,6 +22,9 @@ jobs:
     steps:
       # Fremde Actions fest auf einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
+        with:
+          # Kein GitHub-Token in .git/config für spätere Schritte (Sicherheitsprüfung 14.12.2026)
+          persist-credentials: false
 
       - name: Keine Schuldaten im Repository
         run: bash scripts/check-no-schooldata.sh
@@ -47,8 +50,11 @@ jobs:
           cd apps/ios && "$XCODEGEN" generate
 
       - name: Simulator vorbereiten (${{ inputs.geraet }}, Statusleiste 9:41)
+        # Eingabe über env statt ${{ }} im Skript (Sicherheitsprüfung 14.12.2026)
+        env:
+          GERAET: ${{ inputs.geraet }}
         run: |
-          if [ "${{ inputs.geraet }}" = "ipad" ]; then MUSTER="iPad Pro 13-inch"; else MUSTER="iPhone [0-9]+ Pro Max"; fi
+          if [ "$GERAET" = "ipad" ]; then MUSTER="iPad Pro 13-inch"; else MUSTER="iPhone [0-9]+ Pro Max"; fi
           xcrun simctl list devices available | grep -E "iPad Pro 13|iPhone [0-9]+ Pro Max" || true
           # Das neueste passende Gerät (höchste Nummer)
           LINE=$(xcrun simctl list devices available | grep -E "$MUSTER" | sort -V | tail -1)
@@ -77,6 +83,8 @@ jobs:
 
       - name: Bilder aus dem Ergebnis holen
         if: always()
+        env:
+          GERAET: ${{ inputs.geraet }}
         run: |
           mkdir -p $RUNNER_TEMP/raw $RUNNER_TEMP/shots
           xcrun xcresulttool export attachments --path $RUNNER_TEMP/Screenshots.xcresult --output-path $RUNNER_TEMP/raw
@@ -100,7 +108,7 @@ jobs:
           PY
           # iPad: XCUIScreen liefert Hochformat-Pixel mit gedrehtem Inhalt → ins Querformat drehen (2752 × 2064).
           # iPhone bleibt hoch (1320 × 2868).
-          if [ "${{ inputs.geraet }}" = "ipad" ]; then
+          if [ "$GERAET" = "ipad" ]; then
             for f in $RUNNER_TEMP/shots/*.png; do
               W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
               H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')

@@ -1,13 +1,14 @@
 //! WLAN-Abgleich am PC: wartet im Hintergrund auf das iPad und ist per Bonjour
 //! (`_nokus._tcp`) im Netz sichtbar. Im TXT-Eintrag steht nur die zufällige Gerätekennung.
 //!
-//! Jede Verbindung läuft in einem eigenen Thread (höchstens `MAX_CONNECTIONS` zugleich); die
+//! Jede Verbindung läuft in einem eigenen Thread (höchstens `MAX_CONNECTIONS` zugleich, davon
+//! höchstens `MAX_PREAUTH` vor der Anmeldung und `MAX_PREAUTH_PER_IP` je Adresse); die
 //! Datenbank ist dabei nur für einzelne Schritte gesperrt (`NokusStore::serve_wlan`). Eine
 //! langsame oder fremde Verbindung hält also weder die App noch das echte iPad auf.
 //! `stop` trennt offene Verbindungen, bevor es auf die Threads wartet, und hängt deshalb nicht
 //! (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d).
 
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -20,7 +21,13 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::App;
 
 /// Höchstens so viele Verbindungen zugleich; weitere werden sofort geschlossen.
-const MAX_CONNECTIONS: usize = 4;
+const MAX_CONNECTIONS: usize = 8;
+/// Plätze vor der Anmeldung (insgesamt und je Absender-Adresse). Ist einer voll, schließt der
+/// PC die älteste noch nicht angemeldete Verbindung statt die neue abzuweisen: Stille
+/// Verbindungen können so das echte iPad nicht aussperren; jede lebt ohnehin höchstens
+/// `SERVE_AUTH_DEADLINE` (5 s) bis zur Anmeldung (Gegenprüfung 14.12.2026, WLAN M1).
+const MAX_PREAUTH: usize = 4;
+const MAX_PREAUTH_PER_IP: usize = 2;
 
 pub struct Server {
     stop: Arc<AtomicBool>,
@@ -34,8 +41,36 @@ pub struct Server {
 #[derive(Default)]
 struct Conns {
     next: u64,
-    open: Vec<(u64, TcpStream)>,
+    open: Vec<Slot>,
     threads: Vec<JoinHandle<()>>,
+}
+
+/// Eine offene Verbindung: Kennung, Kopie zum Trennen, Absender, angemeldet?
+struct Slot {
+    id: u64,
+    stream: TcpStream,
+    ip: IpAddr,
+    authenticated: Arc<AtomicBool>,
+}
+
+impl Conns {
+    /// Älteste nicht angemeldete Verbindung (optional nur von `ip`) trennen und austragen.
+    fn evict_oldest_preauth(&mut self, ip: Option<IpAddr>) {
+        let pos = self.open.iter().position(|s| {
+            !s.authenticated.load(Ordering::SeqCst) && ip.is_none_or(|ip| s.ip == ip)
+        });
+        if let Some(i) = pos {
+            let slot = self.open.remove(i);
+            let _ = slot.stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn preauth(&self, ip: Option<IpAddr>) -> usize {
+        self.open
+            .iter()
+            .filter(|s| !s.authenticated.load(Ordering::SeqCst) && ip.is_none_or(|ip| s.ip == ip))
+            .count()
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -50,7 +85,7 @@ pub struct Synced {
 /// Kopplungen, fehlgeschlagenes Hallo), gehen nur ins Protokoll (stderr), nicht in die
 /// Oberfläche: Sonst könnte jedes Gerät im WLAN am PC Fehlermeldungen auslösen (Offene Punkte
 /// nach der Sicherheitsprüfung 14.12.2026, A6). Fehler angemeldeter Geräte erscheinen weiter.
-fn serve_one(app: &AppHandle, mut stream: TcpStream) {
+fn serve_one(app: &AppHandle, mut stream: TcpStream, authenticated: &AtomicBool) {
     let _ = stream.set_nodelay(true);
     let peer = stream
         .peer_addr()
@@ -66,7 +101,7 @@ fn serve_one(app: &AppHandle, mut stream: TcpStream) {
         };
         match ffi {
             Some(f) => f
-                .serve_wlan(&mut stream, Some(&snapshot))
+                .serve_wlan(&mut stream, Some(&snapshot), authenticated)
                 .map_err(|e| (e.error.to_string(), e.authenticated)),
             None => Err(("Datenbank nicht geöffnet.".into(), false)),
         }
@@ -128,11 +163,20 @@ impl Server {
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((stream, _)) => {
+                    Ok((stream, addr)) => {
                         let Ok(mut c) = shared.lock() else { break };
                         c.threads.retain(|t| !t.is_finished());
+                        let ip = addr.ip();
+                        // Plätze vor der Anmeldung: bei Vollstand die älteste unangemeldete
+                        // Verbindung schließen, nicht die neue (M1)
+                        if c.preauth(Some(ip)) >= MAX_PREAUTH_PER_IP {
+                            c.evict_oldest_preauth(Some(ip));
+                        }
+                        if c.preauth(None) >= MAX_PREAUTH {
+                            c.evict_oldest_preauth(None);
+                        }
                         if c.open.len() >= MAX_CONNECTIONS {
-                            // zu viele zugleich: diese gleich wieder schließen
+                            // zu viele angemeldete zugleich: diese gleich wieder schließen
                             continue;
                         }
                         if stream.set_nonblocking(false).is_err() {
@@ -143,12 +187,18 @@ impl Server {
                         };
                         let id = c.next;
                         c.next += 1;
-                        c.open.push((id, clone));
+                        let authenticated = Arc::new(AtomicBool::new(false));
+                        c.open.push(Slot {
+                            id,
+                            stream: clone,
+                            ip,
+                            authenticated: authenticated.clone(),
+                        });
                         let (app, done) = (app.clone(), shared.clone());
                         let t = std::thread::spawn(move || {
-                            serve_one(&app, stream);
+                            serve_one(&app, stream, &authenticated);
                             if let Ok(mut c) = done.lock() {
-                                c.open.retain(|(i, _)| *i != id);
+                                c.open.retain(|s| s.id != id);
                             }
                         });
                         c.threads.push(t);
@@ -182,7 +232,7 @@ impl Server {
         }
         let threads = match self.conns.lock() {
             Ok(mut c) => {
-                for (_, s) in &c.open {
+                for s in c.open.iter().map(|s| &s.stream) {
                     let _ = s.shutdown(Shutdown::Both);
                 }
                 std::mem::take(&mut c.threads)

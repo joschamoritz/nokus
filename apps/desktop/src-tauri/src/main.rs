@@ -322,8 +322,50 @@ fn init(app: State<App>) -> Result<Overview, String> {
 
 /// Sicherung vom iPad übernehmen: ersetzt den Stand auf diesem PC.
 #[tauri::command]
-fn import_backup(app: State<App>, path: String, password: String) -> Result<Overview, String> {
+fn import_backup(
+    app: State<App>,
+    handle: tauri::AppHandle,
+    path: String,
+    password: String,
+) -> Result<Overview, String> {
     refuse_in_demo(&app, "das Übernehmen einer Sicherung")?;
+    // WLAN-Abgleich anhalten, solange die Datenbank ersetzt wird (L4); danach mit der neuen
+    // Gerätekennung wieder starten
+    let was_running = stop_wlan(&app)?;
+    let res = import_backup_inner(&app, &path, &password);
+    restart_wlan(&app, handle, was_running);
+    res?;
+    overview(&app)
+}
+
+/// WLAN-Abgleich beenden (vor dem Ersetzen der Datenbank). Ergebnis: lief er?
+fn stop_wlan(app: &State<App>) -> Result<bool, String> {
+    Ok(match app.server.lock().map_err(err)?.take() {
+        Some(s) => {
+            s.stop();
+            true
+        }
+        None => false,
+    })
+}
+
+/// WLAN-Abgleich wieder starten, wenn er vorher lief und weiter eingestellt ist.
+fn restart_wlan(app: &State<App>, handle: tauri::AppHandle, was_running: bool) {
+    if !was_running || load_settings(&app.paths).mode != "wlan" {
+        return;
+    }
+    let device = match with(app, |s| s.store.device_id().map_err(err)) {
+        Ok(d) => d,
+        Err(_) => return,
+    };
+    if let Ok(mut server) = app.server.lock() {
+        if server.is_none() {
+            *server = Server::start(handle, device).ok();
+        }
+    }
+}
+
+fn import_backup_inner(app: &App, path: &str, password: &str) -> Result<(), String> {
     {
         let mut guard = app.session.lock().map_err(err)?;
         guard.take(); // Datenbank schließen
@@ -337,8 +379,13 @@ fn import_backup(app: State<App>, path: String, password: String) -> Result<Over
                 keystore::data_key(&app.paths.key())?
             }
         };
-        let res = backup::restore_backup(&PathBuf::from(&path), &password, &app.paths.db(), &key)
-            .map_err(err);
+        let res = backup::restore_backup(
+            PathBuf::from(path).as_path(),
+            password,
+            &app.paths.db(),
+            &key,
+        )
+        .map_err(err);
         match open_session(&app.paths) {
             Ok(s) => *guard = Some(s),
             Err(e) => {
@@ -346,23 +393,27 @@ fn import_backup(app: State<App>, path: String, password: String) -> Result<Over
                 return Err(e);
             }
         }
-        res?;
+        res
     }
-    overview(&app)
 }
 
 /// Startfehler: Datenbank (und einen unlesbaren Schlüssel) zur Seite legen und leer beginnen.
 /// Gelöscht wird nichts.
 #[tauri::command]
-fn start_fresh(app: State<App>) -> Result<Overview, String> {
+fn start_fresh(app: State<App>, handle: tauri::AppHandle) -> Result<Overview, String> {
     refuse_in_demo(&app, "das Neubeginnen")?;
-    {
+    // WLAN-Abgleich anhalten, solange die Datenbank wechselt (L4)
+    let was_running = stop_wlan(&app)?;
+    let res = (|| -> Result<(), String> {
         let mut guard = app.session.lock().map_err(err)?;
         guard.take();
         let key_broken = keystore::data_key(&app.paths.key()).is_err();
         keystore::set_aside(&app.paths, key_broken)?;
         *guard = Some(open_session(&app.paths)?);
-    }
+        Ok(())
+    })();
+    restart_wlan(&app, handle, was_running);
+    res?;
     overview(&app)
 }
 
@@ -471,9 +522,12 @@ fn cancel_pairing(app: State<App>) -> Result<(), String> {
 
 /// Prüfcode stimmt auf beiden Geräten: Kopplung hier bestätigen (erst dann wird abgeglichen).
 #[tauri::command]
-fn confirm_pairing(app: State<App>, peer: String) -> Result<Overview, String> {
+fn confirm_pairing(app: State<App>, peer: String, check_code: String) -> Result<Overview, String> {
     with(&app, |s| {
-        s.store.confirm_pairing(&peer).map(|_| ()).map_err(err)
+        s.store
+            .confirm_pairing(&peer, &check_code)
+            .map(|_| ())
+            .map_err(err)
     })?;
     overview(&app)
 }
@@ -1146,6 +1200,18 @@ struct WebUntisOut {
     fetched_at: String,
 }
 
+/// Fehlertext ohne Adresse: Der WebUntis-Link enthält den persönlichen Zugangsschlüssel, und
+/// ureq nennt in seiner Meldung die ganze Adresse (Sicherheitsprüfung 14.12.2026). Nur
+/// Statuscode bzw. Fehlerart.
+fn webuntis_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, _) => {
+            format!("WebUntis nicht erreichbar: Der Server antwortet mit Status {code}.")
+        }
+        ureq::Error::Transport(t) => format!("WebUntis nicht erreichbar: {}.", t.kind()),
+    }
+}
+
 /// WebUntis-Kalender abrufen (Link aus den abgeglichenen Einstellungen) und mit den
 /// gespeicherten Stunden vergleichen – wie am iPad. Nichts wird ohne Bestätigung geändert.
 #[tauri::command]
@@ -1173,7 +1239,7 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
             .build()
             .get(&url)
             .call()
-            .map_err(|e| format!("WebUntis nicht erreichbar: {e}"))?
+            .map_err(webuntis_error)?
             .into_string()
             .map_err(err)
     })

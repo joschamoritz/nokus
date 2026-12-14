@@ -22,9 +22,11 @@
 //! Verbindung, wenn der Prüfcode auf beiden Geräten bestätigt ist.
 //!
 //! **Vor der Anmeldung** ist jede Nachricht höchstens `MAX_AUTH_FRAME` groß, und die Anmeldung
-//! muss in `AUTH_DEADLINE` abgeschlossen sein. Lehnt der PC ab, schickt er nur `NKER` und einen
+//! muss am PC in `SERVE_AUTH_DEADLINE` (5 s) abgeschlossen sein. Lehnt der PC ab, schickt er nur `NKER` und einen
 //! Grund als Zahl, keinen Text: Was unverschlüsselt kommt, könnte jeder im Netz geschickt
-//! haben. Das iPad zeigt dafür feste Texte und bietet daraufhin nie etwas an, das Daten löscht.
+//! haben. Das iPad zeigt dafür feste Texte (je Grund einer, seit 14.12.2026 auch abgelaufener
+//! QR-Code, keine laufende Kopplung, falscher Schlüssel, Beispiel) und fordert damit nie zum
+//! Aufheben oder Löschen auf.
 //!
 //! **Sperre:** Die Datenbank ist nur für die einzelnen Schritte gesperrt (Anmeldung prüfen,
 //! Paket übernehmen und Antwort bauen), nie während auf das Netz gewartet wird. Jede Nachricht
@@ -39,11 +41,13 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::pairing::{
-    control_header, open_control, random32, seal_control, Control, PairingInfo, NOT_CONFIRMED,
+    control_header, open_control, random32, seal_control, Control, PairingInfo, HELLO_MISMATCH,
+    NOT_CONFIRMED, NO_PAIRING_RUNNING, QR_EXPIRED,
 };
 use crate::replica::ApplyReport;
 use crate::store::Store;
@@ -57,8 +61,12 @@ pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 pub const MAX_AUTH_FRAME: usize = 4 * 1024;
 /// So lange wartet jede Seite höchstens auf einen einzelnen Lese- oder Schreibschritt.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
-/// Bis dahin muss die Anmeldung abgeschlossen sein (ab Verbindungsaufbau).
+/// Bis dahin muss die Anmeldung abgeschlossen sein (ab Verbindungsaufbau), aus Sicht des iPads.
 pub const AUTH_DEADLINE: Duration = Duration::from_secs(15);
+/// Frist des PCs bis zur Anmeldung: kurz, damit stille Verbindungen die Plätze vor der Anmeldung
+/// nicht lange belegen (Gegenprüfung 14.12.2026, WLAN M1). Im selben Netz dauert die Anmeldung
+/// Bruchteile einer Sekunde.
+pub const SERVE_AUTH_DEADLINE: Duration = Duration::from_secs(5);
 /// Mindestrate nach der Anmeldung (Byte je Sekunde): Frist einer Nachricht = `TIMEOUT` +
 /// Länge / Rate, bei 64 MB also gut 17 Minuten.
 pub const MIN_RATE: usize = 64 * 1024;
@@ -92,13 +100,31 @@ const LIMITS: Limits = Limits {
     min_rate: MIN_RATE,
 };
 
+/// Fristen am PC: kürzere Frist bis zur Anmeldung.
+const SERVE_LIMITS: Limits = Limits {
+    auth: SERVE_AUTH_DEADLINE,
+    ..LIMITS
+};
+
 /// Grund einer Ablehnung vor der Anmeldung. Das iPad zeigt dafür feste Texte; ein Gerät, das
-/// sich als PC ausgibt, kann damit nichts anderes auslösen als eine dieser Meldungen.
+/// sich als PC ausgibt, kann damit nichts anderes auslösen als eine dieser Meldungen. Deshalb
+/// fordert keiner der Texte dazu auf, etwas aufzuheben oder zu löschen (Gegenprüfung 14.12.2026,
+/// L1). Die Gründe sind fein genug, dass das iPad selbst sagen kann, was los ist; der PC zeigt
+/// Fehler vor der Anmeldung nicht an (L2). Unbekannte Zahlen (neuere Fassung) gelten als
+/// `Refused`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refusal {
     NotPaired = 1,
     NotConfirmed = 2,
     Refused = 3,
+    /// Hallo: Der QR-Code am PC ist abgelaufen.
+    QrExpired = 4,
+    /// Hallo: Am PC läuft gerade keine Kopplung (kein QR-Code angezeigt).
+    NoPairingRunning = 5,
+    /// Hallo: passt nicht zum QR-Code, den der PC gerade zeigt.
+    KeyMismatch = 6,
+    /// Am PC ist das Beispiel geöffnet.
+    Demo = 7,
 }
 
 impl Refusal {
@@ -109,20 +135,39 @@ impl Refusal {
         Some(match bytes[4] {
             1 => Refusal::NotPaired,
             2 => Refusal::NotConfirmed,
+            4 => Refusal::QrExpired,
+            5 => Refusal::NoPairingRunning,
+            6 => Refusal::KeyMismatch,
+            7 => Refusal::Demo,
             _ => Refusal::Refused,
         })
     }
 
+    /// Fester Text auf dem iPad.
     fn text(self) -> &'static str {
         match self {
-            Refusal::NotPaired => "Der PC kennt dieses Gerät nicht: Dort besteht keine Kopplung (mehr). Hebe die Kopplung hier auf und kopple neu.",
+            Refusal::NotPaired => "Der PC meldet, dass er dieses Gerät nicht kennt. Sieh am PC unter „Abgleich“ nach, ob dieses Gerät dort gekoppelt ist.",
             Refusal::NotConfirmed => "Die Kopplung ist am PC noch nicht bestätigt. Vergleiche dort den Prüfcode und bestätige ihn.",
-            Refusal::Refused => "Der PC hat den Abgleich abgelehnt. Den Grund zeigt NoKuS am PC.",
+            Refusal::Refused => "Der PC hat den Abgleich abgelehnt. Sind beide Geräte auf dem neuesten Stand von NoKuS?",
+            Refusal::QrExpired => "Der QR-Code am PC ist abgelaufen. Zeige ihn dort neu an und scanne ihn erneut.",
+            Refusal::NoPairingRunning => "Am PC läuft gerade keine Kopplung. Steht dort schon ein Prüfcode, vergleiche ihn und bestätige ihn hier; sonst zeige am PC den QR-Code neu an und scanne ihn.",
+            Refusal::KeyMismatch => "Die Kopplung passt nicht zum QR-Code, den der PC gerade zeigt. Scanne den angezeigten QR-Code erneut.",
+            Refusal::Demo => "Am PC ist gerade das Beispiel geöffnet. Beende es dort, dann gleiche erneut ab.",
         }
     }
 
     fn error(self) -> CoreError {
         CoreError::Data(self.text().into())
+    }
+
+    /// Grund für eine abgelehnte Hallo-Nachricht (`complete_pairing`).
+    fn for_hello(e: &CoreError) -> Self {
+        match e {
+            CoreError::Data(m) if m == QR_EXPIRED => Refusal::QrExpired,
+            CoreError::Data(m) if m == NO_PAIRING_RUNNING => Refusal::NoPairingRunning,
+            CoreError::Data(m) if m == HELLO_MISMATCH => Refusal::KeyMismatch,
+            _ => Refusal::Refused,
+        }
     }
 }
 
@@ -422,7 +467,7 @@ pub fn serve_connection<A: StoreAccess, S: Conn>(
     s: &mut S,
     snapshot: Option<&Path>,
 ) -> Result<WlanReport, CoreError> {
-    serve_with(store, s, snapshot, &LIMITS)
+    serve_with(store, s, snapshot, &SERVE_LIMITS)
 }
 
 /// Fehler einer Verbindung am PC. `authenticated`: Das Gerät hatte sich vorher mit einer
@@ -441,10 +486,21 @@ pub fn serve_connection_checked<A: StoreAccess, S: Conn>(
     s: &mut S,
     snapshot: Option<&Path>,
 ) -> Result<WlanReport, ServeError> {
-    let mut authenticated = false;
-    serve_traced(store, s, snapshot, &LIMITS, &mut authenticated).map_err(|error| ServeError {
+    serve_connection_flagged(store, s, snapshot, &AtomicBool::new(false))
+}
+
+/// Wie `serve_connection_checked`; `authenticated` wird gesetzt, sobald sich das Gerät
+/// angemeldet hat. Die Desktop-App zählt damit die Plätze vor und nach der Anmeldung getrennt
+/// (Gegenprüfung 14.12.2026, WLAN M1).
+pub fn serve_connection_flagged<A: StoreAccess, S: Conn>(
+    store: &A,
+    s: &mut S,
+    snapshot: Option<&Path>,
+    authenticated: &AtomicBool,
+) -> Result<WlanReport, ServeError> {
+    serve_traced(store, s, snapshot, &SERVE_LIMITS, authenticated).map_err(|error| ServeError {
         error,
-        authenticated,
+        authenticated: authenticated.load(Ordering::SeqCst),
     })
 }
 
@@ -454,7 +510,7 @@ fn serve_with<A: StoreAccess, S: Conn>(
     snapshot: Option<&Path>,
     lim: &Limits,
 ) -> Result<WlanReport, CoreError> {
-    serve_traced(store, s, snapshot, lim, &mut false)
+    serve_traced(store, s, snapshot, lim, &AtomicBool::new(false))
 }
 
 /// `authenticated` wird gesetzt, sobald die Anmeldung geprüft ist.
@@ -463,15 +519,16 @@ fn serve_traced<A: StoreAccess, S: Conn>(
     s: &mut S,
     snapshot: Option<&Path>,
     lim: &Limits,
-    authenticated: &mut bool,
+    authenticated: &AtomicBool,
 ) -> Result<WlanReport, CoreError> {
     let start = Instant::now();
     let auth_by = start + lim.auth;
-    let me = match store.with_store(|st| {
-        st.refuse_in_demo("der Abgleich")?;
-        st.device_id()
-    }) {
-        Ok(me) => me,
+    let me = match store.with_store(|st| Ok((st.is_demo()?, st.device_id()?))) {
+        Ok((false, me)) => me,
+        Ok((true, _)) => {
+            let e = CoreError::Data("Im Beispiel ist der Abgleich gesperrt.".into());
+            return Err(refuse(s, Refusal::Demo, auth_by, lim, e));
+        }
         Err(e) => return Err(refuse(s, Refusal::Refused, auth_by, lim, e)),
     };
     let challenge = random32();
@@ -486,7 +543,7 @@ fn serve_traced<A: StoreAccess, S: Conn>(
         // bestätigt ist (Sicherheitsprüfung 14.12.2026, F-5bac5b3e06)
         let info = match store.with_store(|st| st.complete_pairing(&first)) {
             Ok(info) => info,
-            Err(e) => return Err(refuse(s, Refusal::Refused, auth_by, lim, e)),
+            Err(e) => return Err(refuse(s, Refusal::for_hello(&e), auth_by, lim, e)),
         };
         rep.peer = info.peer.clone();
         rep.paired = Some(info);
@@ -497,7 +554,7 @@ fn serve_traced<A: StoreAccess, S: Conn>(
         Ok(x) => x,
         Err((why, e)) => return Err(refuse(s, why, auth_by, lim, e)),
     };
-    *authenticated = true;
+    authenticated.store(true, Ordering::SeqCst);
     rep.peer = from.clone();
     write_frame(
         s,
@@ -517,6 +574,8 @@ fn serve_traced<A: StoreAccess, S: Conn>(
                 "Die Verbindung wechselte das Gerät.".into(),
             ));
         }
+        // Format, Stempel, Bestätigung, getrennte Einrichtung: vor der Sicherung (M2)
+        st.check_package(&pkg)?;
         let mut taken = false;
         if let Some(snap) = snapshot {
             st.snapshot_to(snap)?;
@@ -658,6 +717,8 @@ fn sync_with<A: StoreAccess, S: Conn>(
                 "Geantwortet hat ein anderes Gerät als das gekoppelte.".into(),
             ));
         }
+        // Format, Stempel, Bestätigung, getrennte Einrichtung: vor der Sicherung (M2)
+        st.check_package(&pkg)?;
         let mut taken = false;
         if let Some(snap) = snapshot {
             st.snapshot_to(snap)?;
@@ -682,6 +743,7 @@ fn add(a: &mut ApplyReport, b: ApplyReport) {
     a.older += b.older;
     a.conflicts += b.conflicts;
     a.notices += b.notices;
+    a.held_back += b.held_back;
 }
 
 impl Store {
@@ -788,8 +850,8 @@ mod tests {
         let on_pc = results[0].as_ref().unwrap().paired.clone().unwrap();
         assert!(!on_pc.confirmed);
         assert_eq!(on_pc.check_code, on_ipad.check_code);
-        pc.confirm_pairing(&on_pc.peer).unwrap();
-        ipad.confirm_pairing(&pc_id).unwrap();
+        pc.confirm_shown(&on_pc.peer).unwrap();
+        ipad.confirm_shown(&pc_id).unwrap();
         (pc, on_pc)
     }
 
@@ -799,6 +861,62 @@ mod tests {
         let ch = read_frame(&mut s, MAX_AUTH_FRAME, soon(), &LIMITS).unwrap();
         assert_eq!(&ch[..4], CHALLENGE_MAGIC);
         (s, ch[4..].to_vec())
+    }
+
+    #[test]
+    fn ablehnungen_haben_feste_gruende() {
+        // Gegenprüfung 14.12.2026 (L1, L2, L3): Das iPad sagt selbst, warum; kein Text fordert
+        // zum Aufheben auf. Ein zweites Hallo (das iPad behält es bis zur Bestätigung) schadet nicht.
+        let (_dir, mut pc, mut ipad) = stores();
+        let pc_id = pc.device_id().unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        let (_, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
+        let (l, addr) = listener();
+        let server = serve(pc, l, 2);
+        ipad.sync_wlan(addr, &pc_id, Some(&hello), None).unwrap();
+        let err = ipad
+            .sync_wlan(addr, &pc_id, Some(&hello), None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("keine Kopplung"), "{err}");
+        assert!(err.contains(Refusal::NoPairingRunning.text()), "{err}");
+        let (pc, results) = server.join().unwrap();
+        assert!(results[0].is_ok() && results[1].is_err());
+        // die Kopplung am PC ist geblieben, unbestätigt
+        assert_eq!(pc.pairings().unwrap().len(), 1);
+        for r in [
+            Refusal::NotPaired,
+            Refusal::NotConfirmed,
+            Refusal::Refused,
+            Refusal::QrExpired,
+            Refusal::NoPairingRunning,
+            Refusal::KeyMismatch,
+            Refusal::Demo,
+        ] {
+            let mut f = REFUSED_MAGIC.to_vec();
+            f.push(r as u8);
+            assert_eq!(Refusal::from_frame(&f), Some(r));
+            assert!(!r.text().contains("aufheben"), "{}", r.text());
+            assert!(!r.text().contains("Hebe"), "{}", r.text());
+        }
+        assert_eq!(
+            Refusal::for_hello(&CoreError::Data(QR_EXPIRED.into())),
+            Refusal::QrExpired
+        );
+        assert_eq!(
+            Refusal::for_hello(&CoreError::Data(HELLO_MISMATCH.into())),
+            Refusal::KeyMismatch
+        );
+        // Beispiel am PC
+        let dir = tempfile::tempdir().unwrap();
+        let mut demo = Store::open(&dir.path().join("demo.db"), &[4u8; 32]).unwrap();
+        crate::demo::build(&mut demo, date!(2026 - 11 - 30)).unwrap();
+        let (l, addr) = listener();
+        let server = thread::spawn(move || demo.serve_once(&l, None).map_err(|e| e.to_string()));
+        let mut s = TcpStream::connect(addr).unwrap();
+        let f = read_frame(&mut s, MAX_AUTH_FRAME, soon(), &LIMITS).unwrap();
+        assert_eq!(Refusal::from_frame(&f), Some(Refusal::Demo));
+        assert!(server.join().unwrap().is_err());
     }
 
     #[test]
@@ -820,7 +938,7 @@ mod tests {
             PAIRED_MAGIC.to_vec()
         );
         // Die eigene Seite bestätigt der Angreifer selbst; der PC hat nicht bestätigt
-        attacker.confirm_pairing(&pc_id).unwrap();
+        attacker.confirm_shown(&pc_id).unwrap();
         let err = attacker
             .sync_wlan(addr, &pc_id, None, None)
             .unwrap_err()
@@ -943,7 +1061,7 @@ mod tests {
         let qr = pc.start_pairing("iPad").unwrap();
         let (_, hello) = ipad.accept_pairing(&qr, "PC").unwrap();
         pc.complete_pairing(&hello).unwrap();
-        ipad.confirm_pairing(&pc_id).unwrap();
+        ipad.confirm_shown(&pc_id).unwrap();
         pc.unpair(&ipad.device_id().unwrap()).unwrap();
         let (l, addr) = listener();
         let server = serve(pc, l, 1);
@@ -951,7 +1069,7 @@ mod tests {
             .sync_wlan(addr, &pc_id, None, None)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("keine Kopplung"), "{err}");
+        assert!(err.contains("nicht kennt"), "{err}");
         server.join().unwrap();
     }
 

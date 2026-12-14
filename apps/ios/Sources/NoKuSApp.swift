@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct NoKuSApp: App {
     @State private var model = AppModel()
     @State private var lock = AppLock()
+    /// Abdeckung bei Sperre und beim Verlassen in eigenem Fenster über Blättern und Dialogen (H1)
+    @State private var cover = CoverWindows()
     /// Sicherung, die aus Dateien, Mail oder AirDrop geöffnet wurde (Dateityp de.nokus.backup)
     @State private var openedBackup: URL?
     @Environment(\.scenePhase) private var scenePhase
@@ -16,16 +18,29 @@ struct NoKuSApp: App {
         if let berlin = TimeZone(identifier: "Europe/Berlin") { NSTimeZone.default = berlin }
     }
 
+    /// Gesperrt im Sinne der Abdeckung. Ohne Gerätecode bleibt nur das erfundene Beispiel offen;
+    /// eigene Daten bleiben gesperrt.
+    private var coverLocked: Bool { lock.locked && !(model.isDemo && lock.passcodeMissing) }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
+                // Unter der Sperre weder Tasten (Werteleiste 1–5) noch VoiceOver (L1)
+                .disabled(coverLocked)
+                .accessibilityHidden(coverLocked)
                 .overlay {
-                    // Ohne Gerätecode bleibt nur das erfundene Beispiel offen; eigene Daten bleiben gesperrt
-                    let demoWithoutCode = model.isDemo && lock.passcodeMissing
-                    if (lock.locked && !demoWithoutCode) || scenePhase != .active {
+                    // Rückfall, falls das Abdeckfenster fehlt; das Fenster (CoverWindows) liegt darüber
+                    // und deckt auch Blätter, Dialoge und das Teilen-Blatt ab (H1)
+                    if coverLocked || scenePhase != .active {
                         LockCover(lock: lock, showUnlock: lock.locked && scenePhase == .active,
                                   onDemo: { Task { await model.startDemo() } })
                     }
+                }
+                .onAppear { cover.start(lock: lock, model: model) }
+                .onChange(of: coverLocked) { _, _ in cover.update() }
+                // Sichtschutz geht an: offenes Teilen-Blatt schließen (M4)
+                .onChange(of: model.privacyOn) { _, on in
+                    if on { SharePresentations.dismissAll() }
                 }
                 .task {
                     if ScreenshotMode.isOn {
@@ -46,7 +61,9 @@ struct NoKuSApp: App {
                     guard url.pathExtension.lowercased() == "nokus-backup" else { return }
                     openedBackup = url
                 }
-                .sheet(isPresented: Binding(get: { openedBackup != nil && !lock.locked && scenePhase == .active },
+                // Ohne scenePhase-Bedingung (L6): Beim Wechsel in eine andere App (z. B. Passwort holen)
+                // bleibt das Blatt offen; das Abdeckfenster verdeckt es, solange die App nicht aktiv ist.
+                .sheet(isPresented: Binding(get: { openedBackup != nil && !lock.locked },
                                             set: { if !$0 { closeOpenedBackup() } })) {
                     if let url = openedBackup {
                         BackupRestoreSheet(model: model, file: url)
@@ -62,6 +79,7 @@ struct NoKuSApp: App {
                         if !lock.locked { model.syncBeforeBackground() }
                     case .active:
                         lock.becameActive()
+                        cover.update()
                         // Gesperrt wartet der Abgleich auf das Entsperren (onChange(of: lock.locked))
                         if !lock.locked { afterUnlock() }
                     default:

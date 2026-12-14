@@ -7,6 +7,7 @@ struct PartGradeSheet: View {
     let personId: String
     let key: String
     @State private var value = ""
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
     private var row: GradeRowInfo? { model.book?.rows.first { $0.personId == personId } }
@@ -53,7 +54,12 @@ struct PartGradeSheet: View {
             .navigationTitle(row.map { "\($0.firstName) \($0.lastName) · \(title)" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .onAppear { value = row.flatMap { model.partGrade($0, key: key) } ?? "" }
+            // Nur beim ersten Erscheinen: nach dem Sichtschutz bleibt die getippte Eingabe stehen (L5)
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                value = row.flatMap { model.partGrade($0, key: key) } ?? ""
+            }
         }
         .presentationDetents([.medium])
     }

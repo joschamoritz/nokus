@@ -313,6 +313,8 @@ impl Store {
             .setting(&key)?
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
+        // einzeln vergebene Nummern und die Grenze für ältere Daten mitnehmen (vor dem Erhöhen)
+        self.carry_issued_codes(from, target, now)?;
         if high > now {
             self.set_setting(&key, Some(&high.to_string()))?;
         }
@@ -557,6 +559,15 @@ mod tests {
         let long: Vec<_> = codes.entries.iter().map(|e| e.long.as_str()).collect();
         assert_eq!(long, ["9b_K01", "9b_K02"]);
         assert_eq!(codes.high, 3, "K03 (Udo) bleibt gesperrt");
+        // einzeln vergebene Nummern wandern mit (K03 gesperrt), Grenze aus der alten Lerngruppe
+        assert_eq!(
+            s.setting(&format!("code_used:{t}:3")).unwrap().as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            s.setting(&format!("code_floor:{t}")).unwrap().as_deref(),
+            Some("0")
+        );
         // Neue Person im neuen Jahr bekommt K04
         s.add_people(t, &[p("Neu", "Nina")], date!(2027 - 08 - 20))
             .unwrap();

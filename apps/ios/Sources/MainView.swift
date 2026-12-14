@@ -23,7 +23,8 @@ struct MainView: View {
     @State private var day = Date.now
     @State private var pickedStartDay = false
     @State private var columns: NavigationSplitViewVisibility = .automatic
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { model.privacy }
     @AppStorage(StartView.key) private var startView = StartView.lesson.rawValue
     @AppStorage("todayMode") private var todayMode = "day"
 
@@ -271,7 +272,8 @@ private struct TodayView: View {
     @Binding var columns: NavigationSplitViewVisibility
     @AppStorage("todayMode") private var mode = "day"
     @State private var openLesson: String?
-    @State private var monitor = PrivacyMonitor()
+    /// App-weiter Bildschirmwächter (M3)
+    private var monitor: PrivacyMonitor { model.privacy }
     @State private var prompt: LessonPrompt?
     @State private var addingLesson = false
     @State private var extraLesson: DeviationInfo?

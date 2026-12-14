@@ -184,16 +184,15 @@ pub fn restore_backup(
     exported?;
 
     {
-        // Prüfen, dass die Kopie mit dem Geräteschlüssel lesbar ist, und neue Gerätekennung
+        // Prüfen, dass die Kopie mit dem Geräteschlüssel lesbar ist; Gerätestand zurücksetzen,
+        // bevor irgendetwas neu gestempelt wird
+        let mut restored = Store::open_with(&tmp, key, false)?;
+        reset_device_state(&mut restored)?;
+    }
+    {
+        // Neu öffnen: neue Gerätekennung, unplausible Versionen bekommen eine frische dieses
+        // Geräts (Gegenprüfung 14.12.2026, F1)
         let restored = Store::open(&tmp, key)?;
-        restored
-            .conn()
-            .execute("DELETE FROM meta WHERE key = 'device_id'", [])?;
-        // Neues Gerät: Kopplungen und Abgleichstand gehören zum alten und gelten nicht mehr
-        restored.conn().execute_batch(
-            "DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;
-             DELETE FROM sync_peer; DELETE FROM sync_conflict;",
-        )?;
         // Stand der Sicherung merken: Beim Koppeln gilt er als alt, nicht als hier geändert
         // (sonst wiese dieses Gerät die Löschungen des Partners ab, und der Partner bekäme
         // längst Gelöschtes zurück)
@@ -205,6 +204,31 @@ pub fn restore_backup(
         )?;
     }
     replace_db(&tmp, target)
+}
+
+/// Nach dem Wiederherstellen ist die Datenbank ein neues Gerät: Gerätekennung, Kopplungen,
+/// Abgleichstand und Paketstempel gehören zum alten. Änderungsnummern und Zähler beginnen neu
+/// bei 1 (wie Migration 23): Ohne Partner hängt nichts an ihnen, und eine präparierte Sicherung
+/// mit einem Zähler nahe am Höchstwert legte sonst jede spätere Änderung lahm (Gegenprüfung
+/// 14.12.2026, F6).
+fn reset_device_state(store: &mut Store) -> Result<(), CoreError> {
+    let tx = store.conn_mut().transaction()?;
+    tx.execute_batch(
+        "DELETE FROM meta WHERE key IN ('device_id', 'last_issued', 'restored_seq', 'restored_hlc');
+         DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;
+         DELETE FROM sync_peer; DELETE FROM sync_conflict;",
+    )?;
+    // `lseq` ändern löst keinen Trigger aus (sie greifen nur bei unveränderter Nummer); Zeilen,
+    // die schon 1 haben, bleiben unberührt, sonst bekämen sie eine neue Version
+    for (t, _) in crate::syncmeta::SYNC_TABLES {
+        tx.execute(&format!("UPDATE {t} SET lseq = 1 WHERE lseq IS NOT 1"), [])?;
+    }
+    tx.execute_batch(
+        "UPDATE tombstone SET lseq = 1 WHERE lseq IS NOT 1;
+         DELETE FROM sync_counter; INSERT INTO sync_counter(id, n) VALUES (1, 1);",
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -355,5 +379,139 @@ mod tests {
         let file = dir.path().join("ok.nokus-backup");
         s.export_backup(&file, "Ein langes Passwort").unwrap();
         restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+    }
+
+    fn one_i64(s: &Store, sql: &str) -> i64 {
+        s.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    /// Gegenprüfung 14.12.2026 (F6, F1): Eine präparierte Sicherung mit Zähler am Höchstwert,
+    /// riesigen Änderungsnummern, Paketstempel und unplausiblen Versionen legt das Gerät nach dem
+    /// Wiederherstellen nicht lahm.
+    #[test]
+    fn praeparierte_sicherung_mit_zaehler_am_hoechstwert() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store_with_year(&dir.path().join("a.db"));
+        let file = dir.path().join("s.nokus-backup");
+        s.export_backup(&file, "Ein langes Passwort").unwrap();
+        {
+            let b = open_backup(&file, "Ein langes Passwort");
+            crate::syncmeta::register(
+                &b,
+                "x".into(),
+                std::sync::Arc::new(std::sync::Mutex::new(crate::syncmeta::Hlc::default())),
+            )
+            .unwrap();
+            b.execute_batch(&format!(
+                "UPDATE sync_counter SET n = {max};
+                 UPDATE school_year SET lseq = {max}, hlc = '9999999999999-9999-x';
+                 INSERT INTO meta(key, value) VALUES ('last_issued', '9999999999999-9999-x');
+                 INSERT INTO meta(key, value) VALUES ('restored_seq', '{max}');",
+                max = i64::MAX
+            ))
+            .unwrap();
+        }
+        let target = dir.path().join("b.db");
+        restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+        let mut r = Store::open(&target, &[2; 32]).unwrap();
+        let n = one_i64(&r, "SELECT n FROM sync_counter");
+        assert!(n < 1000, "Zähler {n}");
+        assert!(one_i64(&r, "SELECT max(lseq) FROM school_year") <= n);
+        let h: String = r
+            .conn()
+            .query_row("SELECT hlc FROM school_year", [], |x| x.get(0))
+            .unwrap();
+        assert!(crate::syncmeta::plausible_hlc(&h), "{h}");
+        let issued: Option<String> = r
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'last_issued'",
+                [],
+                |x| x.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert!(issued.is_none());
+        let restored_seq: String = r
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'restored_seq'",
+                [],
+                |x| x.get(0),
+            )
+            .unwrap();
+        assert_eq!(restored_seq, n.to_string());
+        // Weiterarbeiten geht
+        r.create_school_year(
+            "2027/28",
+            date!(2027 - 08 - 01),
+            date!(2028 - 07 - 31),
+            "NRW",
+        )
+        .unwrap();
+        assert!(one_i64(&r, "SELECT n FROM sync_counter") > n);
+    }
+
+    /// Schema-Lücke (Gegenprüfung 14.12.2026): echte Sicherung aus `testdata/` wiederherstellen.
+    #[test]
+    fn testdaten_sicherung_laesst_sich_wiederherstellen() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/NoKuS-Testdaten (erfunden).nokus-backup");
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("b.db");
+        restore_backup(&file, "NoKuS-Probe", &target, &[2; 32]).unwrap();
+        let r = Store::open(&target, &[2; 32]).unwrap();
+        assert!(!r.school_years().unwrap().is_empty());
+        assert!(one_i64(&r, "SELECT count(*) FROM person") > 0);
+        assert!(one_i64(&r, "SELECT n FROM sync_counter") >= 1);
+    }
+
+    /// Sicherungen aus älteren Schema-Fassungen (hier mit denselben Migrationen bis dahin
+    /// gebaut) lassen sich wiederherstellen und werden auf den jetzigen Stand gebracht.
+    #[test]
+    fn sicherung_aelterer_fassung_wird_hochgezogen() {
+        for version in [16u32, 22, 26] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("alt.nokus-backup");
+            {
+                let mut c = open_backup(&file, "Ein langes Passwort");
+                c.execute_batch(crate::store::META_SQL).unwrap();
+                crate::syncmeta::register(
+                    &c,
+                    "alt".into(),
+                    std::sync::Arc::new(std::sync::Mutex::new(crate::syncmeta::Hlc::default())),
+                )
+                .unwrap();
+                crate::store::run_migrations(&mut c, 0, version).unwrap();
+                c.execute_batch(
+                    "INSERT INTO app_setting(key, value) VALUES ('probe', 'alt');
+                     INSERT INTO meta(key, value) VALUES ('device_id', 'altes-geraet');",
+                )
+                .unwrap();
+            }
+            let target = dir.path().join("b.db");
+            restore_backup(&file, "Ein langes Passwort", &target, &[2; 32])
+                .unwrap_or_else(|e| panic!("Fassung {version}: {e}"));
+            let r = Store::open(&target, &[2; 32]).unwrap();
+            let v: String = r
+                .conn()
+                .query_row(
+                    "SELECT value FROM meta WHERE key = 'schema_version'",
+                    [],
+                    |x| x.get(0),
+                )
+                .unwrap();
+            assert_eq!(v, SCHEMA_VERSION.to_string(), "Fassung {version}");
+            let probe: String = r
+                .conn()
+                .query_row(
+                    "SELECT value FROM app_setting WHERE key = 'probe'",
+                    [],
+                    |x| x.get(0),
+                )
+                .unwrap();
+            assert_eq!(probe, "alt");
+            assert_ne!(r.device_id().unwrap(), "altes-geraet");
+        }
     }
 }

@@ -176,11 +176,24 @@ fn parse_time(params: &[String], value: &str, line: usize) -> Result<IcsTime, Ic
     let s: u8 = t.get(4..6).and_then(|x| x.parse().ok()).unwrap_or(0);
     let time = Time::from_hms(h, mi, s).map_err(|_| bad())?;
     let pdt = PrimitiveDateTime::new(day, time);
-    Ok(IcsTime::Local(if utc { utc_to_berlin(pdt) } else { pdt }))
+    // 99991231T233000Z läge nach der Umrechnung im Jahr 10000: Fehler statt Absturz
+    // (Sicherheitsprüfung 14.12.2026)
+    Ok(IcsTime::Local(if utc {
+        checked_utc_to_berlin(pdt).ok_or_else(bad)?
+    } else {
+        pdt
+    }))
 }
 
 /// Umrechnung UTC → Europe/Berlin (MEZ/MESZ, EU-Regel: letzter Sonntag im März bzw. Oktober, 01:00 UTC).
+/// Am Rand des darstellbaren Bereichs (31.12.9999 ab 23:00 UTC) bleibt die Zeit unverändert;
+/// für Werte von außen `checked_utc_to_berlin` nehmen.
 pub fn utc_to_berlin(utc: PrimitiveDateTime) -> PrimitiveDateTime {
+    checked_utc_to_berlin(utc).unwrap_or(utc)
+}
+
+/// Wie `utc_to_berlin`, aber `None`, wenn das Ergebnis nach dem Jahr 9999 läge.
+pub fn checked_utc_to_berlin(utc: PrimitiveDateTime) -> Option<PrimitiveDateTime> {
     let year = utc.year();
     let switch = |month: Month| -> PrimitiveDateTime {
         let last = Date::from_calendar_date(year, month, 31).expect("März/Oktober haben 31 Tage");
@@ -190,8 +203,8 @@ pub fn utc_to_berlin(utc: PrimitiveDateTime) -> PrimitiveDateTime {
     };
     let summer = utc >= switch(Month::March) && utc < switch(Month::October);
     let offset = UtcOffset::from_hms(if summer { 2 } else { 1 }, 0, 0).expect("gültig");
-    let odt: OffsetDateTime = utc.assume_utc().to_offset(offset);
-    PrimitiveDateTime::new(odt.date(), odt.time())
+    let odt: OffsetDateTime = utc.assume_utc().checked_to_offset(offset)?;
+    Some(PrimitiveDateTime::new(odt.date(), odt.time()))
 }
 
 /// Heutiges Datum in Deutschland (nicht UTC: zwischen 0 und 2 Uhr wäre das noch der Vortag).
@@ -270,6 +283,25 @@ DTSTART;VALUE=DATE:20261223\nDTEND;VALUE=DATE:20270107\nEND:VEVENT\nEND:VCALENDA
         ));
         let bad = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:2026-11-02\nEND:VEVENT\nEND:VCALENDAR";
         assert!(matches!(parse(bad), Err(IcsError::BadDate { .. })));
+    }
+
+    #[test]
+    fn utc_am_ende_des_jahres_9999_ohne_absturz() {
+        // Sicherheitsprüfung 14.12.2026: nach Berliner Zeit läge das im Jahr 10000
+        let ics =
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:99991231T233000Z\nEND:VEVENT\nEND:VCALENDAR";
+        assert_eq!(
+            parse(ics),
+            Err(IcsError::BadDate {
+                value: "99991231T233000Z".into(),
+                line: 3
+            })
+        );
+        assert_eq!(checked_utc_to_berlin(datetime!(9999 - 12 - 31 23:30)), None);
+        assert_eq!(
+            checked_utc_to_berlin(datetime!(9999 - 12 - 31 22:30)),
+            Some(datetime!(9999 - 12 - 31 23:30))
+        );
     }
 
     #[test]

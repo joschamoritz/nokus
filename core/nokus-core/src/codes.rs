@@ -26,6 +26,19 @@ fn high_key(course: Uuid) -> String {
     format!("code_high:{course}")
 }
 
+/// Je vergebene Nummer ein eigener Schlüssel (nur hinzufügen, nie ändern): So geht beim Abgleich
+/// keine Nummer verloren, wenn beide Geräte gleichzeitig vergeben.
+fn used_key(course: Uuid, n: u32) -> String {
+    format!("code_used:{course}:{n}")
+}
+
+/// Bis zu dieser Nummer gilt jede als vergeben: `code_high` zu dem Zeitpunkt, an dem die
+/// Lerngruppe erstmals einzeln vergebene Nummern (`code_used`) bekam (14.12.2026). Vorher
+/// gespeicherte Lücken lassen sich nicht von gelöschten Personen unterscheiden.
+fn floor_key(course: Uuid) -> String {
+    format!("code_floor:{course}")
+}
+
 /// „K07“ aus einer Nummer.
 pub fn code_of(n: u32) -> String {
     format!("K{n:02}")
@@ -114,6 +127,62 @@ impl Store {
     fn raise_code_high(&mut self, course: Uuid, n: u32) -> Result<(), CoreError> {
         if n > self.code_high(course)? {
             self.set_setting(&high_key(course), Some(&n.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Fortführung ins neue Schuljahr: vergebene Nummern der alten Lerngruppe gelten auch in der
+    /// neuen. `target_high_before` = `code_high` der neuen Lerngruppe vor der Fortführung.
+    /// Läuft vor dem Erhöhen von `code_high` der neuen Lerngruppe.
+    pub(crate) fn carry_issued_codes(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        target_high_before: u32,
+    ) -> Result<(), CoreError> {
+        if self.setting(&floor_key(to))?.is_none() {
+            let floor = self.code_floor(from)?.max(target_high_before);
+            self.set_setting(&floor_key(to), Some(&floor.to_string()))?;
+        }
+        let prefix = format!("code_used:{from}:");
+        let used: Vec<u32> = {
+            let mut st = self
+                .conn()
+                .prepare("SELECT key FROM app_setting WHERE substr(key, 1, length(?1)) = ?1")?;
+            let rows = st.query_map([&prefix], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|k| k.ok()?.strip_prefix(&prefix)?.parse().ok())
+                .collect()
+        };
+        for n in used {
+            self.set_setting(&used_key(to, n), Some("1"))?;
+        }
+        Ok(())
+    }
+
+    /// Grenze, bis zu der jede Nummer als vergeben gilt (ohne `code_floor`: `code_high`).
+    fn code_floor(&self, course: Uuid) -> Result<u32, CoreError> {
+        match self.setting(&floor_key(course))? {
+            Some(v) => Ok(v.parse().unwrap_or(u32::MAX)),
+            None => self.code_high(course),
+        }
+    }
+
+    /// War die Nummer in der Lerngruppe je vergeben (auch an eine inzwischen gelöschte Person)?
+    fn code_was_issued(&self, course: Uuid, n: u32) -> Result<bool, CoreError> {
+        Ok(n <= self.code_floor(course)? || self.setting(&used_key(course, n))?.is_some())
+    }
+
+    /// Merkt vergebene Nummern. Beim ersten Mal wird die Grenze für ältere Daten festgehalten.
+    fn mark_codes_issued(&mut self, course: Uuid, numbers: &[u32]) -> Result<(), CoreError> {
+        if numbers.is_empty() {
+            return Ok(());
+        }
+        if self.setting(&floor_key(course))?.is_none() {
+            let high = self.code_high(course)?;
+            self.set_setting(&floor_key(course), Some(&high.to_string()))?;
+        }
+        for &n in numbers {
+            self.set_setting(&used_key(course, n), Some("1"))?;
         }
         Ok(())
     }
@@ -209,13 +278,17 @@ impl Store {
             .collect();
         open.sort();
         let n = open.len() as u32;
+        let mut issued = Vec::with_capacity(open.len());
         for (_, m) in open {
             self.conn().execute(
                 "UPDATE membership SET permanent_code = ?2 WHERE id = ?1",
                 params![m.to_string(), code_of(next)],
             )?;
+            issued.push(next);
             next += 1;
         }
+        // erst merken (hält die Grenze mit dem bisherigen `code_high` fest), dann erhöhen
+        self.mark_codes_issued(course, &issued)?;
         if n > 0 {
             self.raise_code_high(course, next - 1)?;
         }
@@ -316,9 +389,11 @@ impl Store {
                             o.first_name,
                             o.last_name
                         );
-                    } else if n <= list.high && number_of(&e.code) != Some(n) {
+                    } else if number_of(&e.code) != Some(n) && self.code_was_issued(course, n)? {
                         // Nummer war schon vergeben (Person inzwischen gelöscht): nie neu
-                        // vergeben, siehe `Datenformat.md`
+                        // vergeben, siehe `Datenformat.md`. Nie vergebene Lücken (z. B. nach
+                        // einer übernommenen Liste mit K05, aber ohne K02) sind frei
+                        // (Sicherheitsprüfung 14.12.2026).
                         row.problem = format!("{} war schon vergeben", code_of(n));
                     } else if !seen_codes.insert(n) {
                         row.problem = format!("{} doppelt in der Liste", code_of(n));
@@ -342,6 +417,7 @@ impl Store {
         let rows = self.preview_code_import(course, text, today)?;
         let mut n = 0;
         let mut high = 0;
+        let mut issued = Vec::new();
         for r in rows.iter().filter(|r| r.problem.is_empty()) {
             let (Some(p), Some(num)) = (r.person, number_of(&r.code)) else {
                 continue;
@@ -351,7 +427,10 @@ impl Store {
                 params![course.to_string(), p.to_string(), code_of(num)],
             )? as u32;
             high = high.max(num);
+            issued.push(num);
         }
+        // erst merken (hält die Grenze mit dem bisherigen `code_high` fest), dann erhöhen
+        self.mark_codes_issued(course, &issued)?;
         self.raise_code_high(course, high)?;
         Ok(n)
     }
@@ -539,5 +618,64 @@ mod tests {
             .find(|e| e.first_name == "Dana")
             .unwrap();
         assert_eq!(dana.code, "");
+    }
+
+    #[test]
+    fn nie_vergebene_luecken_sind_frei() {
+        // Sicherheitsprüfung 14.12.2026: nur wirklich vergebene Nummern sperren
+        let today = date!(2026 - 11 - 01);
+        let (_d, mut s, c) = kurs(&[("Muster", "Anna"), ("Probe", "Ben"), ("Test", "Cem")]);
+        assert_eq!(s.apply_code_import(c, "K05 Muster Anna", today).unwrap(), 1);
+        assert_eq!(s.course_codes(c, today).unwrap().high, 5);
+        // K02 war nie vergeben: frei
+        let rows = s.preview_code_import(c, "K02 Probe Ben", today).unwrap();
+        assert_eq!(rows[0].problem, "");
+        assert_eq!(s.apply_code_import(c, "K02 Probe Ben", today).unwrap(), 1);
+        // Ben wird gelöscht: K02 bleibt gesperrt, K03 bleibt frei
+        let ben = s
+            .course_codes(c, today)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.code == "K02")
+            .unwrap()
+            .person;
+        s.delete_person(c, ben).unwrap();
+        let rows = s
+            .preview_code_import(c, "K02 Test Cem\nK03 Test Cem", today)
+            .unwrap();
+        assert_eq!(rows[0].problem, "K02 war schon vergeben");
+        assert_eq!(rows[1].problem, "");
+        // auch vergebene Nummern aus `assign_codes` werden gemerkt
+        assert_eq!(s.assign_codes(c, today).unwrap(), 1);
+        let cem = s
+            .course_codes(c, today)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.first_name == "Cem")
+            .unwrap();
+        assert_eq!(cem.code, "K06");
+        assert!(s.code_was_issued(c, 6).unwrap());
+        assert!(!s.code_was_issued(c, 4).unwrap());
+    }
+
+    #[test]
+    fn aeltere_daten_sperren_bis_code_high() {
+        // Datenbestand vor dem 14.12.2026: nur `code_high`, keine einzelnen Nummern. Lücken
+        // lassen sich dann nicht von gelöschten Personen unterscheiden: alles bis `code_high`
+        // bleibt gesperrt, auch nach dem nächsten Vergeben.
+        let today = date!(2026 - 11 - 01);
+        let (_d, mut s, c) = kurs(&[("Muster", "Anna"), ("Probe", "Ben")]);
+        s.set_setting(&high_key(c), Some("4")).unwrap();
+        let rows = s.preview_code_import(c, "K03 Muster Anna", today).unwrap();
+        assert_eq!(rows[0].problem, "K03 war schon vergeben");
+        assert_eq!(s.apply_code_import(c, "K07 Muster Anna", today).unwrap(), 1);
+        assert_eq!(s.setting(&floor_key(c)).unwrap().as_deref(), Some("4"));
+        let rows = s
+            .preview_code_import(c, "K03 Probe Ben\nK05 Probe Ben", today)
+            .unwrap();
+        assert_eq!(rows[0].problem, "K03 war schon vergeben");
+        assert_eq!(rows[1].problem, "", "Lücke über der alten Grenze ist frei");
     }
 }
