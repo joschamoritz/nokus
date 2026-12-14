@@ -6,7 +6,10 @@ struct TrashView: View {
     @State private var items: [TrashInfo] = []
     @State private var confirmEmpty = false
 
-    var body: some View {
+    // Einträge nennen Personen („Notiz zu …“), daher hinter dem Sichtschutz (Audit F-f0798080c0)
+    var body: some View { content.privacyGuarded(app, "Der Papierkorb") }
+
+    @ViewBuilder private var content: some View {
         List {
             Section {
                 if items.isEmpty {

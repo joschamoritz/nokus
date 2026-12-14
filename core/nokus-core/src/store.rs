@@ -5,6 +5,7 @@
 //! - Der Schlüssel kommt von der Plattform (Schlüsselbund bzw. DPAPI), nie aus dem Kern.
 //! - Jede Schreiboperation wird ab v0.1 im Änderungsprotokoll `ops` festgehalten.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -227,6 +228,10 @@ const MIGRATIONS: &[&str] = &[
     "-- sync25",
     // 26: Gehen und Wiederkommen (Pausen in einer Mitgliedschaft)
     "-- sync26",
+    // 27: Kopplung gilt erst nach bestätigtem Prüfcode (auch bestehende: einmal bestätigen);
+    //     zuletzt übernommenes Paket je Partner (Schutz gegen wieder eingespielte alte Pakete)
+    "ALTER TABLE sync_pairing ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE sync_peer ADD COLUMN recv_issued TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -269,9 +274,7 @@ impl Store {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
 
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )?;
+        conn.execute_batch(META_SQL)?;
         let mut store = Store {
             conn,
             clock: Arc::new(Mutex::new(Hlc::default())),
@@ -291,9 +294,20 @@ impl Store {
         // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
         store.purge_trash()?;
         if let Some(h) = syncmeta::max_hlc(&store.conn)? {
-            if let Ok(mut c) = store.clock.lock() {
-                c.observe(&h);
-            }
+            store.observe_hlc(&h);
+        }
+        // Stempel des zuletzt erstellten Pakets: Neue Pakete müssen neuer sein (Schutz gegen
+        // wieder eingespielte alte Pakete beim Empfänger), auch wenn keine Zeile neuer ist
+        let issued: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'last_issued'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(h) = issued {
+            store.observe_hlc(&h);
         }
         Ok(store)
     }
@@ -311,9 +325,7 @@ impl Store {
     }
 
     fn migrate(&mut self) -> Result<(), CoreError> {
-        self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )?;
+        self.conn.execute_batch(META_SQL)?;
         let current = self.schema_version()?;
         if current > SCHEMA_VERSION {
             return Err(CoreError::SchemaTooNew {
@@ -321,42 +333,92 @@ impl Store {
                 supported: SCHEMA_VERSION,
             });
         }
-        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
-            let version = (i + 1) as u32;
-            let tx = self.conn.transaction()?;
-            if *sql == "-- syncmeta" {
-                tx.execute_batch(&syncmeta::migration_sql())?;
-            } else if *sql == "-- sync15" {
-                tx.execute_batch(&syncmeta::migration_15_sql())?;
-            } else if *sql == "-- sync17" {
-                tx.execute_batch(&syncmeta::migration_17_sql())?;
-            } else if *sql == "-- sync18" {
-                tx.execute_batch(&syncmeta::migration_18_sql())?;
-            } else if *sql == "-- sync19" {
-                tx.execute_batch(&syncmeta::migration_19_sql())?;
-            } else if *sql == "-- sync21" {
-                tx.execute_batch(&syncmeta::migration_21_sql())?;
-            } else if *sql == "-- sync23" {
-                tx.execute_batch(&syncmeta::migration_23_sql())?;
-            } else if *sql == "-- sync24" {
-                tx.execute_batch(&syncmeta::migration_24_sql())?;
-            } else if *sql == "-- sync25" {
-                tx.execute_batch(&syncmeta::migration_25_sql())?;
-            } else if *sql == "-- sync26" {
-                tx.execute_batch(&syncmeta::migration_26_sql())?;
-            } else {
-                tx.execute_batch(sql)?;
-            }
-            tx.execute(
-                "INSERT INTO meta(key, value) VALUES ('schema_version', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [version.to_string()],
-            )?;
-            tx.commit()?;
-        }
-        Ok(())
+        run_migrations(&mut self.conn, current, SCHEMA_VERSION)
     }
+}
 
+/// Anlegen der Tabelle `meta` (vor jeder Migration, auch in der Vergleichsdatenbank).
+const META_SQL: &str =
+    "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+/// Führt die Migrationen `from + 1 ..= to` aus, jede in eigener Transaktion.
+fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Result<(), CoreError> {
+    for (i, sql) in MIGRATIONS
+        .iter()
+        .enumerate()
+        .take(to as usize)
+        .skip(from as usize)
+    {
+        let version = (i + 1) as u32;
+        let tx = conn.transaction()?;
+        if *sql == "-- syncmeta" {
+            tx.execute_batch(&syncmeta::migration_sql())?;
+        } else if *sql == "-- sync15" {
+            tx.execute_batch(&syncmeta::migration_15_sql())?;
+        } else if *sql == "-- sync17" {
+            tx.execute_batch(&syncmeta::migration_17_sql())?;
+        } else if *sql == "-- sync18" {
+            tx.execute_batch(&syncmeta::migration_18_sql())?;
+        } else if *sql == "-- sync19" {
+            tx.execute_batch(&syncmeta::migration_19_sql())?;
+        } else if *sql == "-- sync21" {
+            tx.execute_batch(&syncmeta::migration_21_sql())?;
+        } else if *sql == "-- sync23" {
+            tx.execute_batch(&syncmeta::migration_23_sql())?;
+        } else if *sql == "-- sync24" {
+            tx.execute_batch(&syncmeta::migration_24_sql())?;
+        } else if *sql == "-- sync25" {
+            tx.execute_batch(&syncmeta::migration_25_sql())?;
+        } else if *sql == "-- sync26" {
+            tx.execute_batch(&syncmeta::migration_26_sql())?;
+        } else {
+            tx.execute_batch(sql)?;
+        }
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('schema_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [version.to_string()],
+        )?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Ein Eintrag aus `sqlite_master`: Art, Name, Tabelle und SQL (Leerraum vereinheitlicht).
+pub(crate) type SchemaObject = (String, String, String, String);
+
+/// Alle Tabellen, Indizes, Trigger und Sichten der Datenbank `schema` (z. B. `main`).
+pub(crate) fn schema_objects(
+    conn: &Connection,
+    schema: &str,
+) -> Result<BTreeSet<SchemaObject>, CoreError> {
+    let mut st = conn.prepare(&format!(
+        "SELECT type, name, tbl_name, coalesce(sql, '') FROM \"{}\".sqlite_master",
+        schema.replace('"', "\"\"")
+    ))?;
+    let rows = st.query_map([], |r| {
+        let sql: String = r.get(3)?;
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            sql.split_whitespace().collect::<Vec<_>>().join(" "),
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Schema, das NoKuS selbst für `version` anlegt: dieselben Migrationen in einer leeren
+/// Datenbank im Speicher. Damit wird eine Sicherung verglichen, bevor sie übernommen wird.
+pub(crate) fn expected_schema(version: u32) -> Result<BTreeSet<SchemaObject>, CoreError> {
+    let mut conn = Connection::open_in_memory()?;
+    conn.execute_batch(META_SQL)?;
+    syncmeta::register(&conn, "schema".into(), Arc::new(Mutex::new(Hlc::default())))?;
+    run_migrations(&mut conn, 0, version.min(SCHEMA_VERSION))?;
+    schema_objects(&conn, "main")
+}
+
+impl Store {
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }
@@ -366,6 +428,22 @@ impl Store {
         if let Ok(mut c) = self.clock.lock() {
             c.observe(hlc);
         }
+    }
+
+    /// Neuer Stempel für ein Paket (HLC dieses Geräts), wird als `last_issued` gemerkt.
+    pub(crate) fn issue_stamp(&self) -> Result<String, CoreError> {
+        let me = self.device_id()?;
+        let stamp = self
+            .clock
+            .lock()
+            .map_err(|_| CoreError::Data("Uhr gesperrt".into()))?
+            .next(&me);
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('last_issued', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [&stamp],
+        )?;
+        Ok(stamp)
     }
 
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
@@ -542,6 +620,11 @@ mod tests {
             .unwrap();
         assert!(!hlc.is_empty());
         assert_eq!(origin, store.device_id().unwrap());
+        // Nachgezogenes Schema gleicht dem einer neuen Datenbank (Vergleich beim Wiederherstellen)
+        assert_eq!(
+            schema_objects(store.conn(), "main").unwrap(),
+            expected_schema(SCHEMA_VERSION).unwrap()
+        );
     }
 
     #[test]

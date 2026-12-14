@@ -44,10 +44,17 @@ final class PrivacyMonitor {
     init() {
         refresh()
         let center = NotificationCenter.default
+        // Neben der (veralteten) Aufnahme-Meldung auch beim Zurückkehren in die App neu prüfen:
+        // Aufnahme und AirPlay starten meist aus dem Kontrollzentrum, danach wird die Szene
+        // wieder aktiv. So greift der Sichtschutz auch, falls iOS die Aufnahme-Meldung nicht
+        // für jede Änderung von sceneCaptureState schickt (Audit X-0762f8707b).
         let names: [Notification.Name] = [
             UIScreen.capturedDidChangeNotification,
             UIScene.willConnectNotification,
             UIScene.didDisconnectNotification,
+            UIScene.didActivateNotification,
+            UIScene.willEnterForegroundNotification,
+            UIApplication.didBecomeActiveNotification,
         ]
         for name in names {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

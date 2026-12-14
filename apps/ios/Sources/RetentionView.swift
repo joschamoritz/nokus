@@ -10,6 +10,8 @@ struct RetentionView: View {
     @State private var holds: [RetentionHoldInfo] = []
     @State private var confirm = false
     @State private var result: String?
+    /// Die Kopie vor dem Abgleich ließ sich nach dem Löschen nicht entfernen
+    @State private var failed = false
     @State private var ownOn = false
     @State private var ownMonths = 12
     @State private var loaded = false
@@ -90,7 +92,19 @@ struct RetentionView: View {
                 }
             }
             if let result {
-                Section { Label(result, systemImage: "checkmark.circle") }
+                Section {
+                    Label(result, systemImage: failed ? "exclamationmark.triangle" : "checkmark.circle")
+                    if failed {
+                        Button("Kopie noch einmal entfernen") {
+                            if let problem = removeSnapshot() {
+                                self.result = "Die Kopie „Stand vor dem letzten Abgleich“ ließ sich wieder nicht entfernen (\(problem)). Sie enthält gelöschte Daten. Bitte NoKuS beenden, neu öffnen und es noch einmal versuchen."
+                            } else {
+                                failed = false
+                                self.result = "Die Kopie „Stand vor dem letzten Abgleich“ ist entfernt."
+                            }
+                        }
+                    }
+                }
             }
             if !log.isEmpty {
                 Section("Löschprotokoll") {
@@ -155,12 +169,21 @@ struct RetentionView: View {
 
     private func delete() {
         guard let r = model.perform({ try $0.deleteDueData(today: ISODay.string(.now)) }) else { return }
-        // Die Kopie „Stand vor dem letzten Abgleich“ enthielte die gelöschten Daten noch
-        if let snap = try? SyncPaths.snapshot() { try? FileManager.default.removeItem(at: snap) }
-        result = "Gelöscht: \(r.persons) Personen, \(r.courses) Lerngruppen, \(r.schoolYears) Schuljahre."
+        // Die Kopie „Stand vor dem letzten Abgleich“ enthielte die gelöschten Daten noch. Lässt
+        // sie sich nicht entfernen, nicht „gelöscht“ melden (Sicherheitsprüfung 14.12.2026,
+        // F-96025c51c3).
+        if let problem = removeSnapshot() {
+            failed = true
+            result = "Die fälligen Daten sind gelöscht, aber die Kopie „Stand vor dem letzten Abgleich“ ließ sich nicht entfernen (\(problem)). Sie enthält die gelöschten Daten noch."
+        } else {
+            failed = false
+            result = "Gelöscht: \(r.persons) Personen, \(r.courses) Lerngruppen, \(r.schoolYears) Schuljahre."
+        }
         model.reload()
         refresh()
     }
+
+    private func removeSnapshot() -> String? { SyncPaths.removeSnapshot() }
 }
 
 /// Anzeige „dd.mm.yy“ für Fristen und Protokoll
@@ -264,7 +287,11 @@ struct RetentionHoldEditor: View {
     @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    // Geschoben aus „Löschfristen“ und dem Rechenweg, außerhalb von deren Schutz: eigener Schutz
+    // für Name und Grund (Audit F-12825f2941)
+    var body: some View { content.privacyGuarded(app, "Die Zurückstellung") }
+
+    @ViewBuilder private var content: some View {
         Form {
             Section {
                 DatePicker("Bis", selection: $until, in: Date.now..., displayedComponents: .date)

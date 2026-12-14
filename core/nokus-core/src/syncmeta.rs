@@ -94,34 +94,74 @@ pub struct Hlc {
 /// Zeit vorgibt), rückt stattdessen die Millisekunde weiter.
 const MAX_COUNTER: u32 = 9999;
 
+/// Größte Millisekunde, die noch dreizehnstellig ist (die Versionen sortieren als Text).
+const MAX_MS: u64 = 9_999_999_999_999;
+
+/// So weit darf eine fremde Version der eigenen Uhr vorausgehen (ein Tag). Weiter voraus
+/// liegt sie nur bei falsch gestellter Uhr oder mit Absicht: Sonst verlöre jede spätere eigene
+/// Änderung gegen diese Zeile, auch nach dem Aufheben der Kopplung.
+pub const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn now_ms() -> u64 {
+    (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as u64
+}
+
+/// Zerlegt eine Version `<13 Ziffern ms>-<4 Ziffern Zähler>-<Gerät>`; `None` bei anderem Aufbau.
+fn parse_hlc(hlc: &str) -> Option<(u64, u32)> {
+    let mut parts = hlc.splitn(3, '-');
+    let (ms, c, dev) = (parts.next()?, parts.next()?, parts.next()?);
+    if ms.len() != 13
+        || c.len() != 4
+        || dev.is_empty()
+        || !ms.bytes().all(|b| b.is_ascii_digit())
+        || !c.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let (ms, c) = (ms.parse::<u64>().ok()?, c.parse::<u32>().ok()?);
+    Some((ms, c))
+}
+
+/// Ist `hlc` eine gültige Version, die höchstens `MAX_SKEW_MS` vor der eigenen Uhr liegt?
+pub fn plausible_hlc(hlc: &str) -> bool {
+    parse_hlc(hlc).is_some_and(|(ms, _)| ms <= now_ms().saturating_add(MAX_SKEW_MS))
+}
+
 impl Hlc {
     pub fn next(&mut self, device: &str) -> String {
-        let now = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as u64;
-        self.tick(now);
+        self.tick(now_ms());
         format!("{:013}-{:04}-{device}", self.last_ms, self.counter)
     }
 
     fn tick(&mut self, now: u64) {
+        let now = now.min(MAX_MS);
         if now > self.last_ms {
             self.last_ms = now;
             self.counter = 0;
-        } else if self.counter >= MAX_COUNTER {
+        } else if self.counter >= MAX_COUNTER && self.last_ms < MAX_MS {
             self.last_ms += 1;
             self.counter = 0;
         } else {
-            self.counter += 1;
+            // Am Ende des Wertebereichs bleibt der Zähler stehen statt überzulaufen
+            self.counter = (self.counter + 1).min(MAX_COUNTER);
         }
     }
 
     /// Fremde oder gespeicherte Zeitstempel berücksichtigen, damit die Uhr nie zurückläuft.
+    /// Unlesbare und solche, die mehr als `MAX_SKEW_MS` vor der eigenen Uhr liegen, bleiben
+    /// unbeachtet: Eine einzige Zeile mit „9999999999999-…“ hielte die Uhr sonst für immer
+    /// fest (Sicherheitsprüfung 14.12.2026, F-06c53df3f9).
     pub fn observe(&mut self, hlc: &str) {
-        let mut parts = hlc.splitn(3, '-');
-        let (Some(ms), Some(c)) = (parts.next(), parts.next()) else {
+        self.observe_at(hlc, now_ms());
+    }
+
+    fn observe_at(&mut self, hlc: &str, now: u64) {
+        let Some((ms, c)) = parse_hlc(hlc) else {
             return;
         };
-        let (Ok(ms), Ok(c)) = (ms.parse::<u64>(), c.parse::<u32>()) else {
+        if ms > now.saturating_add(MAX_SKEW_MS) {
             return;
-        };
+        }
         let c = c.min(MAX_COUNTER);
         if ms > self.last_ms || (ms == self.last_ms && c > self.counter) {
             self.last_ms = ms;
@@ -534,10 +574,40 @@ mod tests {
     fn uhr_laeuft_nie_zurueck() {
         let mut c = Hlc::default();
         let a = c.next("A");
-        c.observe("9999999999999-0005-B");
+        // anderes Gerät mit vorgehender Uhr (eine Stunde)
+        let ahead = now_ms() + 3_600_000;
+        c.observe(&format!("{ahead:013}-0005-B"));
         let b = c.next("A");
         assert!(b > a);
-        assert!(b.starts_with("9999999999999-0006-"));
+        assert!(b.starts_with(&format!("{ahead:013}-0006-")));
+    }
+
+    #[test]
+    fn uhr_uebernimmt_keine_versionen_weit_in_der_zukunft() {
+        // Sicherheitsprüfung 14.12.2026 (F-06c53df3f9)
+        let mut c = Hlc::default();
+        let a = c.next("A");
+        c.observe("9999999999999-9999-B");
+        c.observe(&format!("{:013}-0000-B", now_ms() + MAX_SKEW_MS + 60_000));
+        // unlesbar oder nicht dreizehnstellig
+        c.observe("99999999999999-0000-B");
+        c.observe("1-1-B");
+        c.observe("abc");
+        let b = c.next("A");
+        assert!(b > a);
+        assert_eq!(b.len(), a.len());
+        assert!(b[..13].parse::<u64>().unwrap() <= now_ms() + 1);
+        assert!(!plausible_hlc("9999999999999-0000-B"));
+        assert!(!plausible_hlc("1"));
+        assert!(!plausible_hlc(""));
+        assert!(plausible_hlc(&b));
+        // Am Ende des Wertebereichs läuft nichts über: bleibt dreizehnstellig
+        let mut c = Hlc {
+            last_ms: MAX_MS,
+            counter: MAX_COUNTER,
+        };
+        c.tick(MAX_MS + 5);
+        assert_eq!((c.last_ms, c.counter), (MAX_MS, MAX_COUNTER));
     }
 
     #[test]
@@ -599,11 +669,12 @@ mod tests {
             )
             .unwrap();
         let id = y.id.to_string();
-        // Version weit in der Zukunft (z. B. von einem Gerät mit vorgehender Uhr)
+        // Version in der Zukunft (z. B. von einem Gerät mit vorgehender Uhr, eine Stunde)
+        let ahead = format!("{:013}-0000-X", now_ms() + 3_600_000);
         s.conn()
             .execute(
-                "UPDATE school_year SET hlc = '9999999999999-0000-X' WHERE id = ?1",
-                [&id],
+                "UPDATE school_year SET hlc = ?2 WHERE id = ?1",
+                [&id, &ahead],
             )
             .unwrap();
         drop(s);
@@ -611,7 +682,7 @@ mod tests {
         s.conn()
             .execute("UPDATE school_year SET land = 'NRW' WHERE id = ?1", [&id])
             .unwrap();
-        assert!(row(&s, &id).0.as_str() > "9999999999999-0000-X");
+        assert!(row(&s, &id).0 > ahead);
     }
 
     fn ids(store: &Store, table: &str) -> Vec<String> {

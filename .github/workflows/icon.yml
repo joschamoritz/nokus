@@ -13,7 +13,8 @@ jobs:
   icon:
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      # Fremde Actions fest auf einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
 
       - name: Symbol übersetzen (actool)
         run: |
@@ -48,7 +49,7 @@ jobs:
           done
           ls -la out/preview
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (= v4.6.2)
         if: always()
         with:
           name: app-symbol

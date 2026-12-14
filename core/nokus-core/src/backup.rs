@@ -52,6 +52,11 @@ pub(crate) fn replace_db(src: &Path, target: &Path) -> Result<(), CoreError> {
     remove_db_files(src)
 }
 
+/// Leert in der angehängten Sicherung `backup` alles, was nur zu diesem Gerät gehört.
+const DROP_DEVICE_STATE: &str = "PRAGMA backup.secure_delete = ON;
+     DELETE FROM backup.sync_pairing; DELETE FROM backup.sync_pairing_pending;
+     DELETE FROM backup.sync_peer; DELETE FROM backup.sync_conflict;";
+
 impl Store {
     /// Schreibt eine mit `password` verschlüsselte Kopie der Datenbank nach `path`.
     pub fn export_backup(&self, path: &Path, password: &str) -> Result<(), CoreError> {
@@ -68,7 +73,22 @@ impl Store {
         )?;
         let result = conn
             .query_row("SELECT sqlcipher_export('backup')", [], |_| Ok(()))
-            .map_err(CoreError::from);
+            .map_err(CoreError::from)
+            .and_then(|()| {
+                // Kopplungen und Abgleichstand gehören zu diesem Gerät (dieselben Tabellen, die
+                // `restore_backup` leert). Wer Sicherung und Passwort hat, bekäme sonst die
+                // Kopplungsschlüssel und könnte Abgleichpakete lesen und fälschen.
+                // `secure_delete` überschreibt die freigewordenen Seiten, das Protokoll bleibt im
+                // Speicher: Die Schlüssel stehen danach auch nicht mehr in Resten der Datei.
+                conn.pragma_update_and_check(
+                    Some(rusqlite::DatabaseName::Attached("backup")),
+                    "journal_mode",
+                    "MEMORY",
+                    |r| r.get::<_, String>(0),
+                )?;
+                conn.execute_batch(DROP_DEVICE_STATE)
+                    .map_err(CoreError::from)
+            });
         conn.execute_batch("DETACH DATABASE backup;")?;
         if let Err(e) = result {
             let _ = remove_db_files(&tmp);
@@ -138,6 +158,16 @@ pub fn restore_backup(
             found: version,
             supported: SCHEMA_VERSION,
         });
+    }
+    // Nur das Schema übernehmen, das NoKuS für diese Version selbst anlegt. `sqlcipher_export`
+    // kopiert alle Tabellen, Indizes, Trigger und Sichten; ein zusätzlicher Trigger aus einer
+    // fremden Datei liefe sonst dauerhaft in der Datenbank der Lehrkraft mit (z. B. Noten
+    // umschreiben). Verglichen wird vor dem Kopieren, also bevor irgendein Trigger laufen kann.
+    if crate::store::schema_objects(&src, "main")? != crate::store::expected_schema(version)? {
+        return Err(CoreError::Data(
+            "Die Sicherung enthält Bestandteile, die NoKuS nicht angelegt hat, und wird nicht wiederhergestellt."
+                .into(),
+        ));
     }
 
     let tmp = PathBuf::from(format!("{}.restore", target.display()));
@@ -224,5 +254,106 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    fn open_backup(file: &Path, password: &str) -> Connection {
+        let c = Connection::open(file).unwrap();
+        c.execute_batch(&format!("PRAGMA key = '{password}';"))
+            .unwrap();
+        c
+    }
+
+    fn store_with_year(path: &Path) -> Store {
+        let mut s = Store::open(path, &[1; 32]).unwrap();
+        s.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NRW",
+        )
+        .unwrap();
+        s
+    }
+
+    /// Kopplungsschlüssel und Abgleichstand bleiben auf dem Gerät und stehen nicht in der Sicherung.
+    #[test]
+    fn sicherung_enthaelt_keine_kopplung() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store_with_year(&dir.path().join("a.db"));
+        s.conn()
+            .execute_batch(
+                "INSERT INTO sync_pairing(peer, label, key, created)
+                  VALUES ('p1', 'PC', x'0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20', '2026-12-01');
+                 INSERT INTO sync_pairing_pending(id, secret, pair_secret, label, created)
+                  VALUES (1, x'aa', x'bb', 'iPad', '2026-12-01');
+                 INSERT INTO sync_peer(device) VALUES ('p1');
+                 INSERT INTO sync_conflict(kind, tbl, pk, created) VALUES ('k', 'score', '[]', '2026-12-01');",
+            )
+            .unwrap();
+        let file = dir.path().join("sicherung.nokus-backup");
+        s.export_backup(&file, "Ein langes Passwort").unwrap();
+
+        let b = open_backup(&file, "Ein langes Passwort");
+        for t in [
+            "sync_pairing",
+            "sync_pairing_pending",
+            "sync_peer",
+            "sync_conflict",
+        ] {
+            let n: i64 = b
+                .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0, "{t} steht in der Sicherung");
+        }
+        let years: i64 = b
+            .query_row("SELECT count(*) FROM school_year", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(years, 1);
+        // Das Gerät selbst bleibt gekoppelt
+        let n: i64 = s
+            .conn()
+            .query_row("SELECT count(*) FROM sync_pairing", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    /// Eine Sicherung mit zusätzlichem Trigger, zusätzlicher Sicht oder Tabelle wird abgelehnt,
+    /// und die vorhandene Datenbank bleibt unverändert.
+    #[test]
+    fn fremdes_schema_wird_abgelehnt() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store_with_year(&dir.path().join("a.db"));
+        let target = dir.path().join("b.db");
+        drop(Store::open(&target, &[2; 32]).unwrap());
+        let before = std::fs::read(&target).unwrap();
+
+        for (i, extra) in [
+            "CREATE TRIGGER evil AFTER INSERT ON score BEGIN DELETE FROM score; END;",
+            "CREATE TRIGGER sync_meta_del AFTER DELETE ON meta BEGIN
+                INSERT INTO meta(key, value) VALUES ('device_id', 'alt'); END;",
+            "CREATE VIEW v AS SELECT * FROM person;",
+            "CREATE TABLE extra (x TEXT);",
+            "CREATE INDEX extra_idx ON person(last_name);",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let file = dir.path().join(format!("s{i}.nokus-backup"));
+            s.export_backup(&file, "Ein langes Passwort").unwrap();
+            open_backup(&file, "Ein langes Passwort")
+                .execute_batch(extra)
+                .unwrap();
+            let r = restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]);
+            assert!(
+                matches!(r, Err(CoreError::Data(_))),
+                "nicht abgelehnt: {extra}"
+            );
+            assert_eq!(std::fs::read(&target).unwrap(), before);
+        }
+
+        // Unveränderte Sicherung geht weiter
+        let file = dir.path().join("ok.nokus-backup");
+        s.export_backup(&file, "Ein langes Passwort").unwrap();
+        restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
     }
 }

@@ -118,35 +118,52 @@ fn is_subject_name(t: &str) -> bool {
     .any(|c| import::subject_name(c).to_lowercase() == t)
 }
 
+/// So viele Tage ab heute werden mit WebUntis verglichen (ein Schuljahr und etwas Rand).
+pub const WEBUNTIS_HORIZON_DAYS: i64 = 400;
+
 impl Store {
-    /// Vergleicht die Stunden ab `today` bis zum letzten Termin im Kalender mit den Terminen.
+    /// Vergleicht die Stunden ab `today` bis zum letzten Termin im Kalender (höchstens
+    /// [`WEBUNTIS_HORIZON_DAYS`] Tage voraus) mit den Terminen.
     pub fn compare_webuntis(
         &self,
         events: &[IcsEvent],
         today: Date,
     ) -> Result<Vec<Deviation>, CoreError> {
+        // Nur bis zu einem Jahr voraus: Ein Termin im Jahr 9999 ließe die Schleife sonst über
+        // Millionen Tage laufen, während die Datenbank gesperrt ist (Sicherheitsprüfung
+        // 14.12.2026, X-14a45f2000).
+        let horizon = today.saturating_add(time::Duration::days(WEBUNTIS_HORIZON_DAYS));
         let evs: Vec<Ev> = events
             .iter()
             .filter_map(|e| match (e.start, e.end) {
-                (IcsTime::Local(s), IcsTime::Local(en)) if s.date() >= today => Some(Ev {
-                    e,
-                    date: s.date(),
-                    start: s.time(),
-                    end: en.time(),
-                }),
+                (IcsTime::Local(s), IcsTime::Local(en))
+                    if s.date() >= today && s.date() <= horizon =>
+                {
+                    Some(Ev {
+                        e,
+                        date: s.date(),
+                        start: s.time(),
+                        end: en.time(),
+                    })
+                }
                 _ => None,
             })
             .collect();
         let Some(last) = evs.iter().map(|e| e.date).max() else {
             return Ok(Vec::new());
         };
+        let mut by_day: std::collections::HashMap<Date, Vec<&Ev>> =
+            std::collections::HashMap::new();
+        for e in &evs {
+            by_day.entry(e.date).or_default().push(e);
+        }
         let dismissed = self.dismissed_keys()?;
         let mut out = Vec::new();
 
         let mut day = today;
         while day <= last {
             let lessons: Vec<Lesson> = self.lessons_on(day)?;
-            let todays: Vec<&Ev> = evs.iter().filter(|e| e.date == day).collect();
+            let todays: Vec<&Ev> = by_day.get(&day).cloned().unwrap_or_default();
 
             for l in &lessons {
                 let matched = todays.iter().find(|e| e.belongs_to(l));
@@ -373,6 +390,23 @@ DTSTART;TZID=Europe/Vienna:20261211T092500\nDTEND;TZID=Europe/Vienna:20261211T09
             .compare_webuntis(&ical::parse(&t2).unwrap(), date!(2026 - 11 - 23))
             .unwrap();
         assert!(d3.iter().any(|x| x.kind == DeviationKind::Back));
+    }
+
+    #[test]
+    fn termine_weit_in_der_zukunft_werden_nicht_durchlaufen() {
+        // Sicherheitsprüfung 14.12.2026 (X-14a45f2000)
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("t.db"), &[5; 32]).unwrap();
+        let mut t = String::from("BEGIN:VCALENDAR\n");
+        t += &ev("PH G1", "Q2 Abc", "C004", "20261204", "1135", "1305");
+        t += &ev("PH G1", "Q2 Abc", "C004", "99991231", "1135", "1305");
+        t += "END:VCALENDAR\n";
+        let events = ical::parse(&t).unwrap();
+        let started = std::time::Instant::now();
+        let d = s.compare_webuntis(&events, date!(2026 - 11 - 23)).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].date, date!(2026 - 12 - 04));
     }
 
     #[test]

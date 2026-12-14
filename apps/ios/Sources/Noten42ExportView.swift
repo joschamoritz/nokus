@@ -141,19 +141,27 @@ struct Noten42ExportSheet: View {
                 fileName = url.lastPathComponent
                 fileData = data
                 result = nil
-                output = nil
+                discardOutput()
                 if let p = model.app.perform({ _ in try previewNoten42(data: data) }) {
                     courses = p.commonCourses
                     course = p.ownCourse ?? p.commonCourses.first ?? ""
                 }
             }
         }
-        .onDisappear { if let output { try? FileManager.default.removeItem(at: output) } }
+        .onDisappear { discardOutput() }
+    }
+
+    /// Gefüllte Kopie (Klartext: Namen, Geburtsdaten, Noten) aus dem temporären Ordner entfernen,
+    /// sobald sie nicht mehr gebraucht wird – nicht nur die zuletzt erzeugte (Sicherheitsprüfung
+    /// 14.12.2026, F-5eda4004cd). Reste nach einem Absturz räumt `Export.purgeTemp` beim Start.
+    private func discardOutput() {
+        if let output { try? FileManager.default.removeItem(at: output) }
+        output = nil
     }
 
     private func preview() {
         guard let data = fileData else { return }
-        output = nil
+        discardOutput()
         result = model.app.perform {
             try $0.noten42Export(courseId: model.course.id, half: model.half, data: data, fileCourse: course)
         }
@@ -213,7 +221,12 @@ struct Noten42ExportSheet: View {
     private func write(_ r: Noten42ExportInfo) {
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension.isEmpty ? "not" : (fileName as NSString).pathExtension
-        let url = Export.tempURL("\(base) (NoKuS).\(ext)")
+        discardOutput()
+        // Eigener Unterordner: beim Start wird er ganz geleert, gleich welche Endung die Datei hat
+        guard let url = Export.noten42URL("\(base) (NoKuS).\(ext)") else {
+            model.app.message = "Die gefüllte Kopie ließ sich nicht anlegen."
+            return
+        }
         do {
             try r.data.write(to: url, options: .completeFileProtection)
             output = url

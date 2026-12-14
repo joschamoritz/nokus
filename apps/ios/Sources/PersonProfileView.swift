@@ -34,6 +34,11 @@ struct PersonProfileView: View {
 
     private static let values = ["++", "+", "o", "-", "--"]
 
+    private var title: String {
+        guard !(app.privacyManual || monitor.screenShared), let p = profile else { return "" }
+        return "\(p.firstName) \(p.lastName)"
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -46,7 +51,8 @@ struct PersonProfileView: View {
                     ProgressView()
                 }
             }
-            .navigationTitle(profile.map { "\($0.firstName) \($0.lastName)" } ?? "")
+            // Titel außerhalb der Sichtschutz-Weiche: Name dort ebenfalls verbergen (Audit F-4eacf11bb1)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -402,9 +408,13 @@ private struct ImpressionEditSheet: View {
     let impression: ProfileImpressionInfo
     @State private var value = ""
     @State private var comment = ""
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    // Liegt über dem Profil, außerhalb von dessen Sichtschutz: eigener Schutz (Audit F-89041a06c9)
+    var body: some View { content.privacyGuarded(app, "Der Eindruck") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section {
@@ -437,6 +447,9 @@ private struct ImpressionEditSheet: View {
                 }
             }
             .onAppear {
+                // nur einmal: nach dem Sichtschutz bleibt Ungesichertes erhalten
+                guard !loaded else { return }
+                loaded = true
                 value = impression.value
                 comment = impression.comment
             }
@@ -463,9 +476,13 @@ private struct NoteEditSheet: View {
     @State private var text = ""
     @State private var follow = false
     @State private var followDate = Date.now
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    // Liegt über dem Profil, außerhalb von dessen Sichtschutz: eigener Schutz (Audit F-89041a06c9)
+    var body: some View { content.privacyGuarded(app, "Die Gesprächsnotiz") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 DatePicker("Datum", selection: $date, displayedComponents: .date)
@@ -513,6 +530,9 @@ private struct NoteEditSheet: View {
                 }
             }
             .onAppear {
+                // nur einmal: nach dem Sichtschutz bleibt Ungesichertes erhalten
+                guard !loaded else { return }
+                loaded = true
                 date = draft.date
                 text = draft.text
                 follow = draft.followUp != nil

@@ -9,11 +9,8 @@ on:
         description: "Build nach TestFlight hochladen"
         type: boolean
         default: false
-  # Einmaliger Nachholtermin mit TestFlight: 09.12.2026, 20:00 Uhr MEZ (19:00 UTC), weil die
-  # Mac-Rechner bei GitHub nachmittags dreimal ausgelastet waren. Danach wieder entfernen,
-  # sonst läuft er jedes Jahr am 9. Dezember.
-  schedule:
-    - cron: "0 19 9 12 *"
+  # Kein Zeitplan: Der einmalige Nachholtermin vom 09.12.2026 ist entfernt (liefe sonst jedes
+  # Jahr am 9. Dezember mit Signatur-Secrets; Sicherheitsprüfung 14.12.2026).
 
 permissions:
   contents: read
@@ -23,12 +20,14 @@ jobs:
     # Image mit Xcode 27 (iOS-27-SDK): Pflicht für App Store Connect ab April 2027
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      # Fremder Code (Actions, XcodeGen, Crates) läuft nur vor „Signatur einrichten“; Actions fest auf
+      # einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026). Secrets erst ab dort.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
 
       - name: Keine Schuldaten im Repository
         run: bash scripts/check-no-schooldata.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (= v2.9.3)
         with:
           workspaces: core
 
@@ -36,9 +35,18 @@ jobs:
         run: bash scripts/build-ios-core.sh
 
       - name: Xcode-Projekt erzeugen
+        # XcodeGen fest auf eine Version mit Prüfsumme statt brew install (Version und SHA-256 aus dem
+        # GitHub-Release; beim Aktualisieren beide ändern, auch in screenshots.yml)
+        env:
+          XCODEGEN_VERSION: "2.49.0"
+          XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
         run: |
-          brew install xcodegen
-          cd apps/ios && xcodegen generate
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          XCODEGEN="$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          "$XCODEGEN" --version
+          cd apps/ios && "$XCODEGEN" generate
           # App-Symbol (.icon) muss als Icon-Composer-Datei im Projekt stehen, sonst wird es nur kopiert
           PBX=NoKuS.xcodeproj/project.pbxproj
           grep -n "AppIcon.icon" "$PBX" | head -3
@@ -76,7 +84,7 @@ jobs:
           nm -u "$LIB" 2>/dev/null | grep -E "^_(stat|fstat|lstat|fstatat|stat64|fstat64|lstat64|statfs|fstatfs|statvfs|fstatvfs|getattrlist|fgetattrlist|getattrlistbulk|mach_absolute_time)(\\\$INODE64)?$" | sort -u || true
 
       - name: Signatur einrichten
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
@@ -90,6 +98,7 @@ jobs:
           security set-keychain-settings -lut 21600 $KC
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KC
           security import $CERT -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KC
+          rm -f $CERT
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KC
           security list-keychain -d user -s $KC
           PP=$RUNNER_TEMP/profile.mobileprovision
@@ -98,7 +107,7 @@ jobs:
           cp $PP ~/Library/MobileDevice/Provisioning\ Profiles/
 
       - name: Archiv bauen
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
         run: |
           BUILD_NUMBER=$(( ${{ github.run_number }} + ${{ vars.IOS_BUILD_NUMBER_OFFSET || 0 }} ))
           echo "Buildnummer: $BUILD_NUMBER"
@@ -112,7 +121,7 @@ jobs:
             CURRENT_PROJECT_VERSION=$BUILD_NUMBER
 
       - name: IPA exportieren
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
         run: |
           cat > $RUNNER_TEMP/ExportOptions.plist << EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -133,16 +142,21 @@ jobs:
             -exportPath $RUNNER_TEMP/export
 
       - name: Nach TestFlight hochladen
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           IPA=$(find $RUNNER_TEMP/export -name "*.ipa" | head -1)
+          # Passwort aus der Umgebung lesen lassen (@env:, laut altool-Hilfe von Apple), nicht als
+          # Prozessargument übergeben (Sicherheitsprüfung 14.12.2026)
           xcrun altool --upload-app --type ios --file "$IPA" \
-            --username "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --username "$APPLE_ID" --password "@env:APPLE_APP_SPECIFIC_PASSWORD" \
             --team-id ${{ secrets.APPLE_TEAM_ID }} --output-format json
 
       - name: Schlüsselbund aufräumen
         if: always()
-        run: security delete-keychain $RUNNER_TEMP/signing.keychain-db 2>/dev/null || true
+        # Läuft vor den Post-Schritten von checkout und rust-cache: Schlüssel und P12 sind dann weg
+        run: |
+          security delete-keychain $RUNNER_TEMP/signing.keychain-db 2>/dev/null || true
+          rm -f $RUNNER_TEMP/cert.p12 $RUNNER_TEMP/profile.mobileprovision

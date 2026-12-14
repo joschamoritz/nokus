@@ -18,9 +18,30 @@ use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{AesMode, CompressionMethod, ZipWriter};
 
-use crate::backup::check_password;
 use crate::grades::ScoreStatus;
 use crate::{CoreError, Store};
+
+/// Mindestlänge des Exportpassworts. Höher als bei der Sicherung: WinZip-AES leitet den
+/// Schlüssel mit nur 1000 Runden PBKDF2-HMAC-SHA1 ab (vom ZIP-Format festgelegt, nicht
+/// einstellbar), und ein kurzes Passwort ließe sich an einer kopierten Datei durchprobieren
+/// (Sicherheitsprüfung 14.12.2026, X-1fee3964a9). Die Sicherung nutzt SQLCipher mit weit
+/// teurerer Ableitung und bleibt bei 8 Zeichen.
+pub const MIN_EXPORT_PASSWORD_LEN: usize = 12;
+/// So viele verschiedene Zeichen braucht das Exportpasswort mindestens („aaaaaaaaaaaa“ und
+/// „121212121212“ reichen nicht).
+pub const MIN_EXPORT_PASSWORD_DISTINCT: usize = 6;
+
+pub(crate) fn check_export_password(password: &str) -> Result<(), CoreError> {
+    let chars: Vec<char> = password.chars().collect();
+    let distinct: std::collections::HashSet<char> = chars.iter().copied().collect();
+    if chars.len() < MIN_EXPORT_PASSWORD_LEN || distinct.len() < MIN_EXPORT_PASSWORD_DISTINCT {
+        return Err(CoreError::Data(format!(
+            "Das Exportpasswort braucht mindestens {MIN_EXPORT_PASSWORD_LEN} Zeichen und darf \
+             sich nicht nur wiederholen. Gut geht ein Satz aus vier, fünf Wörtern."
+        )));
+    }
+    Ok(())
+}
 
 const DATENFORMAT: &str = include_str!("../../Datenformat.md");
 
@@ -104,21 +125,44 @@ fn status_de(s: &str) -> &str {
     }
 }
 
-fn csv(rows: &[Vec<String>]) -> Vec<u8> {
-    let esc = |v: &String| {
-        // Excel liest „+“, „-“, „=“, „@“ am Anfang als Formel (Eindrücke „+“, „--“): ein
-        // Apostroph davor hält die Zelle als Text (C-Punkt, zweite Runde)
-        let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-            format!("'{v}")
-        } else {
-            v.clone()
-        };
-        if v.contains([';', '"', '\n', '\r']) {
-            format!("\"{}\"", v.replace('"', "\"\""))
-        } else {
-            v
+/// Ein CSV-Feld (Semikolon als Trenner, RFC 4180). Gleiche Regeln am PC (`app.js`, `esc`) und
+/// am iPad (`Export.csv`):
+/// - Excel liest „+“, „-“, „=“, „@“ am Anfang als Formel (Eindrücke „+“, „--“): ein Apostroph
+///   davor hält die Zelle als Text (C-Punkt, zweite Runde) – auch wenn Leerraum davor steht.
+/// - Dasselbe nach jedem Komma: Ein Programm, das Komma statt Semikolon als Trenner nimmt,
+///   machte aus dem Teil nach dem Komma eine eigene Zelle (Sicherheitsprüfung 14.12.2026,
+///   F-7dbd9cc723, X-1df8269cbb).
+/// - In Anführungszeichen, sobald Semikolon, Komma, Anführungszeichen oder Zeilenumbruch vorkommt.
+pub(crate) fn csv_field(v: &str) -> String {
+    const FORMULA: [char; 4] = ['=', '+', '-', '@'];
+    fn lead(s: &str) -> &str {
+        s.trim_start_matches(|c: char| c.is_whitespace() || c.is_control())
+    }
+    let mut out = String::with_capacity(v.len() + 2);
+    if lead(v).starts_with(FORMULA) || v.starts_with(['\t', '\r']) {
+        out.push('\'');
+    }
+    let mut rest = v;
+    while let Some(i) = rest.find(',') {
+        out.push_str(&rest[..=i]);
+        rest = &rest[i + 1..];
+        let l = lead(rest);
+        if l.starts_with(FORMULA) {
+            out.push_str(&rest[..rest.len() - l.len()]);
+            out.push('\'');
+            rest = l;
         }
-    };
+    }
+    out.push_str(rest);
+    if out.contains([';', ',', '"', '\n', '\r']) {
+        format!("\"{}\"", out.replace('"', "\"\""))
+    } else {
+        out
+    }
+}
+
+fn csv(rows: &[Vec<String>]) -> Vec<u8> {
+    let esc = |v: &String| csv_field(v);
     let mut out = String::from("\u{feff}");
     for r in rows {
         out.push_str(&r.iter().map(esc).collect::<Vec<_>>().join(";"));
@@ -166,7 +210,7 @@ impl Store {
         today: Date,
     ) -> Result<ArchiveSummary, CoreError> {
         self.refuse_in_demo("das Exportieren")?;
-        check_password(password)?;
+        check_export_password(password)?;
 
         let courses: Vec<(Uuid, String, String)> = {
             let mut stmt = self.conn().prepare(
@@ -586,7 +630,15 @@ mod tests {
         let (dir, mut s) = store_with_demo(today);
         let path = dir.path().join("export.zip");
         assert!(s.export_archive(&path, "kurz", today).is_err());
+        // Sicherheitsprüfung 14.12.2026 (X-1fee3964a9): 8 Zeichen reichen für die Sicherung,
+        // nicht für das ZIP; bloße Wiederholungen auch nicht
+        assert!(s.export_archive(&path, "Acht-Zei", today).is_err());
+        assert!(s.export_archive(&path, "elf-Zeichen", today).is_err());
+        assert!(s.export_archive(&path, "aaaaaaaaaaaaaaaa", today).is_err());
+        assert!(s.export_archive(&path, "121212121212", today).is_err());
         assert!(!path.exists());
+        assert!(s.export_archive(&path, "Baum Haus rot See", today).is_ok());
+        std::fs::remove_file(&path).unwrap();
 
         let dir2 = tempfile::tempdir().unwrap();
         let mut demo = Store::open(&dir2.path().join("b.db"), &[4u8; crate::KEY_LEN]).unwrap();
@@ -594,7 +646,8 @@ mod tests {
         assert!(demo.export_archive(&path, "Probe-Passwort", today).is_err());
     }
 
-    /// Schreibt ein Export-Paket mit erfundenen Daten (Passwort `NoKuS-Probe`) zum Prüfen mit
+    /// Schreibt ein Export-Paket mit erfundenen Daten (Passwort `NoKuS-Probe-Export`; das
+    /// Exportpasswort braucht seit 14.12.2026 mindestens 12 Zeichen) zum Prüfen mit
     /// fremden Packprogrammen: `NOKUS_EXPORT_OUT=… cargo test -p nokus-core -- --ignored export_schreiben`
     #[test]
     #[ignore]
@@ -602,8 +655,30 @@ mod tests {
         let out = std::env::var("NOKUS_EXPORT_OUT").expect("NOKUS_EXPORT_OUT setzen");
         let today = date!(2027 - 03 - 15);
         let (_dir, mut s) = store_with_demo(today);
-        s.export_archive(Path::new(&out), "NoKuS-Probe", today)
+        s.export_archive(Path::new(&out), "NoKuS-Probe-Export", today)
             .unwrap();
+    }
+
+    #[test]
+    fn csv_felder_ohne_formeln() {
+        // Sicherheitsprüfung 14.12.2026 (F-7dbd9cc723, X-1df8269cbb)
+        assert_eq!(csv_field("Ada"), "Ada");
+        assert_eq!(csv_field("++"), "'++");
+        assert_eq!(csv_field("--"), "'--");
+        assert_eq!(csv_field("  =1+1"), "'  =1+1");
+        assert_eq!(csv_field("\t@SUM(A1)"), "'\t@SUM(A1)");
+        assert_eq!(csv_field("2,5"), "\"2,5\"");
+        assert_eq!(csv_field("x,=cmd|'/C calc'!A0"), "\"x,'=cmd|'/C calc'!A0\"");
+        assert_eq!(csv_field("Doe, +1"), "\"Doe, '+1\"");
+        assert_eq!(csv_field("a;b"), "\"a;b\"");
+        assert_eq!(csv_field("Sie sagte \"ja\""), "\"Sie sagte \"\"ja\"\"\"");
+        assert_eq!(csv_field("Zeile\nzwei"), "\"Zeile\nzwei\"");
+        // Mit Komma als Trenner gelesen beginnt kein Teil mit einem Formelzeichen
+        let line = format!("{};{}", csv_field("a,=1"), csv_field("b, -2,@3"));
+        for part in line.split([',', ';']) {
+            let p = part.trim_start_matches(|c: char| c.is_whitespace() || c == '"');
+            assert!(!p.starts_with(['=', '+', '-', '@']), "{line}");
+        }
     }
 
     #[test]

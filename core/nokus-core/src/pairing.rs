@@ -7,6 +7,11 @@
 //! dem Kopplungsgeheimnis verschlüsselt; nur wer den QR-Code gesehen hat, kann sie erzeugen.
 //! Beide berechnen daraus denselben Schlüssel, ohne dass er übertragen wird.
 //!
+//! **Prüfcode bestätigen (seit 14.12.2026):** Eine neue Kopplung ist auf beiden Geräten zuerst
+//! unbestätigt. Erst wenn die Lehrkraft auf jedem Gerät bestätigt, dass dort derselbe
+//! sechsstellige Prüfcode steht (`confirm_pairing`), gehen Pakete hin und her. Wer den QR-Code
+//! nur abfotografiert und schneller antwortet, hat einen anderen Prüfcode und bekommt nichts.
+//!
 //! **Pakete:** XChaCha20-Poly1305 mit dem gemeinsamen Schlüssel. Kopf (Art, Absender, Empfänger)
 //! steht im Klartext und ist mitgeschützt (AAD); Absender und Empfänger sind zufällige
 //! Gerätekennungen ohne Personenbezug.
@@ -29,6 +34,10 @@ use crate::CoreError;
 const MAGIC: &[u8; 4] = b"NKS1";
 const KIND_HELLO: u8 = 1;
 const KIND_PACKAGE: u8 = 2;
+/// WLAN-Anmeldung, Antwort darauf und Meldung des PCs (`wlan.rs`, seit 14.12.2026)
+const KIND_AUTH: u8 = 3;
+const KIND_ACCEPT: u8 = 4;
+const KIND_STATUS: u8 = 5;
 const QR_PREFIX: &str = "NOKUS-PAIR";
 /// So lange gilt ein angezeigter QR-Code.
 pub const PAIRING_VALID_SECS: i64 = 15 * 60;
@@ -43,6 +52,9 @@ pub struct PairingInfo {
     pub check_code: String,
     /// Letzter Abgleich mit diesem Gerät (UTC), falls schon einer war
     pub last_sync: Option<String>,
+    /// Die Lehrkraft hat bestätigt, dass auf beiden Geräten derselbe Prüfcode steht. Erst dann
+    /// gehen Pakete an dieses Gerät und werden seine Pakete übernommen.
+    pub confirmed: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,6 +68,9 @@ struct Hello {
 
 /// Längster Gerätename im QR-Code (Zeichen).
 const NAME_MAX: usize = 40;
+
+/// Meldung, solange der Prüfcode einer Kopplung nicht bestätigt ist.
+pub const NOT_CONFIRMED: &str = "Die Kopplung ist noch nicht bestätigt. Vergleiche den Prüfcode auf beiden Geräten und bestätige ihn auf beiden unter Einstellungen → Abgleich.";
 
 fn invalid(msg: &str) -> CoreError {
     CoreError::Data(msg.to_string())
@@ -87,6 +102,17 @@ fn hkdf(ikm: &[u8], salt: Option<&[u8]>, info: &str) -> [u8; 32] {
 
 fn pair_key(pair_secret: &[u8]) -> [u8; 32] {
     hkdf(pair_secret, None, "nokus-pair-v1")
+}
+
+/// Hat `s` die Form einer Gerätekennung (UUID, Kleinbuchstaben, mit Bindestrichen, wie
+/// [`Store::device_id`] sie vergibt)? Kennungen anderer Geräte landen in Dateinamen des
+/// Abgleichordners; Schrägstriche, `..` oder Laufwerksangaben führten aus dem Ordner hinaus
+/// (Sicherheitsprüfung 14.12.2026, F-498058ca45).
+pub fn is_device_id(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+        && uuid::Uuid::try_parse(s).is_ok()
 }
 
 /// Gemeinsamer Schlüssel; `shower` hat den QR-Code gezeigt, `scanner` ihn gescannt.
@@ -193,6 +219,70 @@ fn open(key: &[u8; 32], env: &Envelope) -> Result<Vec<u8>, CoreError> {
         .map_err(|_| {
             invalid("Das Abgleichpaket lässt sich nicht entschlüsseln (verändert oder von einer alten Kopplung).")
         })
+}
+
+/// Steuernachrichten des WLAN-Wegs. Sie sind wie Pakete mit dem Schlüssel der Kopplung
+/// verschlüsselt; nur wer ihn kennt, kann sie erzeugen (Sicherheitsprüfung 14.12.2026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Control {
+    /// iPad → PC: Anmeldung (Zufallswert des PCs und eigener Zufallswert)
+    Auth,
+    /// PC → iPad: Anmeldung angenommen (Zufallswert des iPads)
+    Accept,
+    /// PC → iPad: Meldung („getrennt eingerichtet“ oder Fehler)
+    Status,
+}
+
+impl Control {
+    fn kind(self) -> u8 {
+        match self {
+            Control::Auth => KIND_AUTH,
+            Control::Accept => KIND_ACCEPT,
+            Control::Status => KIND_STATUS,
+        }
+    }
+}
+
+/// Steuernachricht mit dem Schlüssel einer Kopplung verschlüsseln.
+pub(crate) fn seal_control(
+    key: &[u8; 32],
+    ctl: Control,
+    from: &str,
+    to: &str,
+    plain: &[u8],
+) -> Result<Vec<u8>, CoreError> {
+    seal(key, ctl.kind(), from, to, plain)
+}
+
+/// Absender und Empfänger einer Steuernachricht der Art `ctl` (ungeprüft, nur der Kopf);
+/// `None`, wenn es keine solche ist.
+pub(crate) fn control_header(bytes: &[u8], ctl: Control) -> Option<(String, String)> {
+    parse(bytes)
+        .ok()
+        .filter(|e| e.kind == ctl.kind())
+        .map(|e| (e.from, e.to))
+}
+
+/// Steuernachricht der Art `ctl` öffnen: Absender, Empfänger, Inhalt. Schlägt fehl, wenn sie
+/// nicht mit `key` verschlüsselt wurde.
+pub(crate) fn open_control(
+    key: &[u8; 32],
+    ctl: Control,
+    bytes: &[u8],
+) -> Result<(String, String, Vec<u8>), CoreError> {
+    let env = parse(bytes)?;
+    if env.kind != ctl.kind() {
+        return Err(invalid("Unerwartete Nachricht."));
+    }
+    let plain = open(key, &env)?;
+    Ok((env.from, env.to, plain))
+}
+
+/// 32 Zufallsbytes (Betriebssystem).
+pub(crate) fn random32() -> [u8; 32] {
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&XChaCha20Poly1305::generate_key(&mut OsRng));
+    out
 }
 
 /// Zeitpunkt aus `sync_peer.last_sync` (Textform von `OffsetDateTime`) als RFC 3339, damit
@@ -327,6 +417,9 @@ impl Store {
             ));
         }
         let shower = shower.to_lowercase();
+        if !is_device_id(&shower) {
+            return Err(bad());
+        }
         if shower == me {
             return Err(invalid("Das ist der Kopplungscode dieses Geräts."));
         }
@@ -352,7 +445,8 @@ impl Store {
         Ok((info, envelope))
     }
 
-    /// Hallo-Nachricht des anderen Geräts übernehmen und die Kopplung abschließen.
+    /// Hallo-Nachricht des anderen Geräts übernehmen. Die Kopplung ist danach angelegt, aber
+    /// noch unbestätigt (`confirm_pairing`).
     pub fn complete_pairing(&mut self, hello: &[u8]) -> Result<PairingInfo, CoreError> {
         self.refuse_in_demo("das Koppeln")?;
         let me = self.device_id()?;
@@ -388,7 +482,7 @@ impl Store {
             .map_err(|_| invalid("Die Kopplungsnachricht passt nicht zum angezeigten QR-Code."))?;
         let h: Hello = serde_json::from_slice(&plain)
             .map_err(|_| invalid("Die Kopplungsnachricht ist unlesbar."))?;
-        if h.device != env.from || h.device == me {
+        if h.device != env.from || h.device == me || !is_device_id(&h.device) {
             return Err(invalid("Die Kopplungsnachricht ist widersprüchlich."));
         }
         let their_public = PublicKey::from(key32(
@@ -403,17 +497,36 @@ impl Store {
         Ok(info)
     }
 
+    /// Neue Kopplung speichern, noch **unbestätigt**. Eine bestätigte Kopplung mit demselben
+    /// Gerät wird nie still ersetzt: Wer den QR-Code gesehen hat, könnte sich sonst mit der
+    /// Kennung eines gekoppelten Geräts dessen Platz nehmen (Sicherheitsprüfung 14.12.2026,
+    /// F-390d4b7093, X-1a498815e6). Neu koppeln heißt: auf beiden Geräten aufheben, dann koppeln.
+    /// Eine unbestätigte darf ersetzt werden (über sie ging noch nichts).
     fn save_pairing(
         &mut self,
         peer: &str,
         label: &str,
         key: &[u8; 32],
     ) -> Result<PairingInfo, CoreError> {
+        let existing: Option<bool> = self
+            .conn()
+            .query_row(
+                "SELECT confirmed FROM sync_pairing WHERE peer = ?1",
+                [peer],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if existing == Some(true) {
+            return Err(invalid(
+                "Mit diesem Gerät besteht schon eine Kopplung. Zum neuen Koppeln die Kopplung zuerst auf beiden Geräten aufheben.",
+            ));
+        }
         let created = OffsetDateTime::now_utc().to_string();
         self.conn().execute(
-            "INSERT INTO sync_pairing(peer, label, key, created) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO sync_pairing(peer, label, key, created, confirmed) VALUES (?1, ?2, ?3, ?4, 0)
              ON CONFLICT(peer) DO UPDATE SET label = excluded.label, key = excluded.key,
-                created = excluded.created",
+                created = excluded.created, confirmed = 0
+             WHERE sync_pairing.confirmed = 0",
             params![peer, label.trim(), key.to_vec(), created],
         )?;
         Ok(PairingInfo {
@@ -422,13 +535,32 @@ impl Store {
             created,
             check_code: check_code(key),
             last_sync: None,
+            confirmed: false,
         })
     }
 
-    /// Gekoppelte Geräte.
+    /// Die Lehrkraft bestätigt, dass auf beiden Geräten derselbe Prüfcode steht. Erst danach
+    /// gehen Pakete an dieses Gerät, und seine Pakete werden übernommen. Bestätigen muss man
+    /// auf jedem der beiden Geräte.
+    pub fn confirm_pairing(&mut self, peer: &str) -> Result<PairingInfo, CoreError> {
+        self.refuse_in_demo("das Koppeln")?;
+        let n = self.conn().execute(
+            "UPDATE sync_pairing SET confirmed = 1 WHERE peer = ?1",
+            [peer],
+        )?;
+        if n == 0 {
+            return Err(invalid("Mit diesem Gerät besteht keine Kopplung."));
+        }
+        self.pairings()?
+            .into_iter()
+            .find(|p| p.peer == peer)
+            .ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))
+    }
+
+    /// Gekoppelte Geräte (auch unbestätigte, siehe `PairingInfo::confirmed`).
     pub fn pairings(&self) -> Result<Vec<PairingInfo>, CoreError> {
         let mut st = self.conn().prepare(
-            "SELECT k.peer, k.label, k.key, k.created, p.last_sync FROM sync_pairing k
+            "SELECT k.peer, k.label, k.key, k.created, p.last_sync, k.confirmed FROM sync_pairing k
                  LEFT JOIN sync_peer p ON p.device = k.peer ORDER BY k.created",
         )?;
         let rows = st
@@ -440,6 +572,7 @@ impl Store {
                     created: r.get(3)?,
                     check_code: check_code(&key),
                     last_sync: r.get::<_, Option<String>>(4)?.map(|t| rfc3339(&t)),
+                    confirmed: r.get(5)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -456,16 +589,25 @@ impl Store {
         Ok(())
     }
 
+    /// Schlüssel einer **bestätigten** Kopplung. Vor der Bestätigung des Prüfcodes geht nichts
+    /// an das Gerät und nichts von ihm wird übernommen: Sonst bekäme, wer den QR-Code zuerst
+    /// abfotografiert und antwortet, sofort alle Daten (Sicherheitsprüfung 14.12.2026,
+    /// F-5bac5b3e06, F-257eb343df).
     fn pairing_key(&self, peer: &str) -> Result<[u8; 32], CoreError> {
-        let key: Option<Vec<u8>> = self
+        let row: Option<(Vec<u8>, bool)> = self
             .conn()
             .query_row(
-                "SELECT key FROM sync_pairing WHERE peer = ?1",
+                "SELECT key, confirmed FROM sync_pairing WHERE peer = ?1",
                 [peer],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        key32(&key.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?)
+        let (key, confirmed) =
+            row.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?;
+        if !confirmed {
+            return Err(invalid(NOT_CONFIRMED));
+        }
+        key32(&key)
     }
 
     /// Verschlüsseltes Paket mit allen unbestätigten Änderungen für `peer`.
@@ -494,6 +636,20 @@ impl Store {
 
     /// Verschlüsseltes Paket eines gekoppelten Geräts öffnen und übernehmen.
     pub fn apply_sealed(&mut self, bytes: &[u8]) -> Result<ApplyReport, CoreError> {
+        let pkg = self.open_sealed(bytes)?;
+        self.apply_changes(&pkg)
+    }
+
+    /// Schlüssel einer bestätigten Kopplung. Der WLAN-Weg braucht ihn für die Anmeldung, während
+    /// er die Datenbank nicht sperrt.
+    pub(crate) fn confirmed_key(&self, peer: &str) -> Result<[u8; 32], CoreError> {
+        self.pairing_key(peer)
+    }
+
+    /// Verschlüsseltes Paket eines gekoppelten Geräts öffnen und prüfen, ohne etwas zu
+    /// übernehmen. So lässt sich die Sicherung erst anlegen, wenn das Paket echt ist
+    /// (Sicherheitsprüfung 14.12.2026, F-b2602e584a).
+    pub fn open_sealed(&self, bytes: &[u8]) -> Result<Package, CoreError> {
         self.refuse_in_demo("der Abgleich")?;
         let me = self.device_id()?;
         let env = parse(bytes)?;
@@ -510,7 +666,7 @@ impl Store {
         if pkg.from != env.from || pkg.to != env.to {
             return Err(invalid("Das Abgleichpaket ist widersprüchlich."));
         }
-        self.apply_changes(&pkg)
+        Ok(pkg)
     }
 }
 
@@ -541,7 +697,95 @@ mod tests {
         let qr = t.pc.start_pairing("iPad").unwrap();
         let (_, hello) = t.ipad.accept_pairing(&qr, "Schul-PC").unwrap();
         t.pc.complete_pairing(&hello).unwrap();
+        confirm_both(&mut t);
         t
+    }
+
+    /// Prüfcode auf beiden Geräten bestätigen.
+    fn confirm_both(t: &mut Two) {
+        let (pc_id, ipad_id) = (t.pc.device_id().unwrap(), t.ipad.device_id().unwrap());
+        t.pc.confirm_pairing(&ipad_id).unwrap();
+        t.ipad.confirm_pairing(&pc_id).unwrap();
+    }
+
+    #[test]
+    fn ohne_bestaetigten_pruefcode_geht_nichts_hin_und_her() {
+        // Sicherheitsprüfung 14.12.2026 (F-5bac5b3e06, F-257eb343df): Wer den QR-Code sieht und
+        // zuerst antwortet, bekommt vor der Bestätigung nichts.
+        let mut t = two();
+        crate::demo::build_unmarked(&mut t.pc, date!(2026 - 11 - 30)).unwrap();
+        let qr = t.pc.start_pairing("iPad").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut attacker = Store::open(&dir.path().join("x.db"), &[6u8; 32]).unwrap();
+        let (on_attacker, hello) = attacker.accept_pairing(&qr, "PC").unwrap();
+        let on_pc = t.pc.complete_pairing(&hello).unwrap();
+        assert!(!on_pc.confirmed && !on_attacker.confirmed);
+        let att_id = attacker.device_id().unwrap();
+        let pc_id = t.pc.device_id().unwrap();
+        // kein Paket an das unbestätigte Gerät, keins von ihm
+        let err = t.pc.export_sealed(&att_id).unwrap_err().to_string();
+        assert!(err.contains("nicht bestätigt"), "{err}");
+        assert!(t
+            .pc
+            .seal_package(&t.pc.export_changes(&att_id).unwrap())
+            .is_err());
+        assert!(attacker.export_sealed(&pc_id).is_err());
+        // Der echte Prüfcode des iPads wäre ein anderer: Die Lehrkraft bestätigt nicht.
+        // Bestätigt nur eine Seite, bleibt die andere gesperrt.
+        attacker.confirm_pairing(&pc_id).unwrap();
+        let from_attacker = attacker.export_sealed(&pc_id).unwrap();
+        assert!(t.pc.apply_sealed(&from_attacker).is_err());
+        assert!(t.pc.export_sealed(&att_id).is_err());
+        assert!(!t.pc.pairings().unwrap()[0].confirmed);
+        // erst mit der Bestätigung am PC
+        assert!(t.pc.confirm_pairing(&att_id).unwrap().confirmed);
+        assert!(t.pc.apply_sealed(&from_attacker).is_ok());
+        assert!(t.pc.export_sealed(&att_id).is_ok());
+        assert!(t.pc.confirm_pairing("unbekannt").is_err());
+    }
+
+    #[test]
+    fn bestehende_kopplung_wird_nicht_still_ersetzt() {
+        // Sicherheitsprüfung 14.12.2026 (F-390d4b7093, X-1a498815e6)
+        let mut t = paired();
+        let pc_id = t.pc.device_id().unwrap();
+        let ipad_id = t.ipad.device_id().unwrap();
+        let key_pc = t.pc.pairing_key(&ipad_id).unwrap();
+        let key_ipad = t.ipad.pairing_key(&pc_id).unwrap();
+        // Hallo mit der Kennung des gekoppelten iPads (gleiches Gerät, neuer Schlüssel)
+        let qr = t.pc.start_pairing("iPad").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut copy = Store::open(&dir.path().join("x.db"), &[5u8; 32]).unwrap();
+        copy.conn()
+            .execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'device_id'",
+                [&ipad_id],
+            )
+            .unwrap();
+        let (_, hello) = copy.accept_pairing(&qr, "PC").unwrap();
+        let err = t.pc.complete_pairing(&hello).unwrap_err().to_string();
+        assert!(err.contains("schon eine Kopplung"), "{err}");
+        assert_eq!(t.pc.pairing_key(&ipad_id).unwrap(), key_pc);
+        // QR-Code eines „PCs“ mit der Kennung des gekoppelten PCs am iPad
+        let mut fake = Store::open(&dir.path().join("y.db"), &[7u8; 32]).unwrap();
+        fake.conn()
+            .execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'device_id'",
+                [&pc_id],
+            )
+            .unwrap();
+        let fake_qr = fake.start_pairing("iPad").unwrap();
+        assert!(t.ipad.accept_pairing(&fake_qr, "PC").is_err());
+        assert_eq!(t.ipad.pairing_key(&pc_id).unwrap(), key_ipad);
+        assert_eq!(t.ipad.pairings().unwrap().len(), 1);
+        // Neu koppeln geht über Aufheben auf beiden Seiten
+        t.pc.unpair(&ipad_id).unwrap();
+        t.ipad.unpair(&pc_id).unwrap();
+        let qr = t.pc.start_pairing("iPad").unwrap();
+        let (_, hello) = t.ipad.accept_pairing(&qr, "PC").unwrap();
+        t.pc.complete_pairing(&hello).unwrap();
+        confirm_both(&mut t);
+        assert_ne!(t.pc.pairing_key(&ipad_id).unwrap(), key_pc);
     }
 
     #[test]
@@ -605,6 +849,7 @@ mod tests {
         assert_eq!(on_ipad.peer, t.pc.device_id().unwrap());
         assert_eq!(on_pc.peer, t.ipad.device_id().unwrap());
         assert_eq!(on_pc.label, "iPad");
+        confirm_both(&mut t);
         assert_eq!(
             t.pc.pairing_key(&on_pc.peer).unwrap(),
             t.ipad.pairing_key(&on_ipad.peer).unwrap()
@@ -701,10 +946,12 @@ mod tests {
         t.pc.unpair(&ipad_id).unwrap();
         assert!(t.pc.pairings().unwrap().is_empty());
         assert!(t.pc.apply_sealed(&sealed).is_err());
-        // neu koppeln: alte Pakete passen nicht mehr
+        // neu koppeln (vorher auch am iPad aufheben): alte Pakete passen nicht mehr
+        t.ipad.unpair(&pc_id).unwrap();
         let qr = t.pc.start_pairing("iPad").unwrap();
         let (_, hello) = t.ipad.accept_pairing(&qr, "PC").unwrap();
         t.pc.complete_pairing(&hello).unwrap();
+        confirm_both(&mut t);
         assert!(t.pc.apply_sealed(&sealed).is_err());
         assert!(t
             .pc

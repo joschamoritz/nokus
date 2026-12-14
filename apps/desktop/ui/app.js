@@ -467,10 +467,15 @@ async function saveCsv() {
     filters: [{ name: "CSV", extensions: ["csv"] }],
   });
   if (!path) return;
-  // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor
+  // Gleiche Regeln wie im Kern (archive.rs, csv_field) und am iPad (Export.csv):
+  // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
+  // Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
+  // Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
+  // (Sicherheitsprüfung 14.12.2026, F-7dbd9cc723).
   const esc = (v) => {
-    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
-    return /[;"\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+    if (/^[\s\p{Cc}]*[=+\-@]/u.test(v) || /^[\t\r]/.test(v)) v = "'" + v;
+    v = v.replace(/,([\s\p{Cc}]*)(?=[=+\-@])/gu, ",$1'");
+    return /[;,"\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
   };
   // BOM, damit Excel die Umlaute als UTF-8 liest
   const text = "\uFEFF" + state.table.rows.map((r) => r.map((v) => esc(String(v ?? ""))).join(";")).join("\r\n");
@@ -1386,6 +1391,27 @@ async function startPairing() {
   }
 }
 
+/// Prüfcode stimmt auf beiden Geräten: Kopplung hier bestätigen. Erst dann gehen Daten hin und her.
+async function confirmPairing(p) {
+  try {
+    apply(await invoke("confirm_pairing", { peer: p.peer }));
+    if (state.justPaired && state.justPaired.peer === p.peer) {
+      state.justPaired = state.overview.pairings.find((q) => q.peer === p.peer) || null;
+    }
+    renderSync();
+    autoSync();
+  } catch (e) {
+    showError("#error", e);
+  }
+}
+
+async function unpairDevice(p) {
+  if (!confirm(`Kopplung mit ${p.label} aufheben? Danach gleicht dieser PC nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.`)) return;
+  apply(await invoke("unpair", { peer: p.peer }));
+  if (state.justPaired && state.justPaired.peer === p.peer) state.justPaired = null;
+  renderSync();
+}
+
 async function cancelPairing() {
   stopPairPoll();
   state.pairing = null;
@@ -1450,7 +1476,13 @@ async function renderSync() {
     const p = state.justPaired;
     blocks.push(el("div", { class: "item paired" }, markSvg(56),
       el("div", { class: "h" }, `Gekoppelt mit ${p.label}`),
-      el("p", { class: "small" }, "Prüfcode ", el("strong", { class: "mono" }, p.check_code), " – auf dem anderen Gerät muss derselbe stehen.")));
+      el("p", { class: "small" }, "Prüfcode ", el("strong", { class: "mono" }, p.check_code), " – auf dem anderen Gerät muss derselbe stehen."),
+      p.confirmed
+        ? el("p", { class: "muted small" }, "Bestätigt. Bestätige den Prüfcode auch auf dem anderen Gerät, dann gleichen beide ab.")
+        : [el("p", { class: "small" }, "Erst wenn du den Prüfcode auf beiden Geräten bestätigst, gehen Daten hin und her. Steht dort ein anderer, hebe die Kopplung auf."),
+           el("div", { class: "row" },
+             el("button", { class: "primary", onclick: () => confirmPairing(p) }, "Prüfcode stimmt überein"),
+             el("button", { class: "danger", onclick: () => unpairDevice(p) }, "Stimmt nicht – aufheben"))]));
   }
 
   // Kopplung
@@ -1464,23 +1496,20 @@ async function renderSync() {
       el("details", {}, el("summary", { class: "small" }, "Code als Text (zum Einfügen am iPad oder iPhone)"),
         el("code", { class: "small mono", style: "word-break: break-all" }, state.pairing.code)),
       el("p", { class: "muted small" }, o.settings.mode === "folder"
-        ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC sieht die Kopplung im Ordner."
+        ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC sieht die Kopplung im Ordner. Danach den Prüfcode auf beiden Geräten vergleichen und bestätigen."
         : o.settings.mode === "wlan"
-          ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC wartet im WLAN."
+          ? "Nach dem Scannen: dort „Jetzt abgleichen“ – der PC wartet im WLAN. Danach den Prüfcode auf beiden Geräten vergleichen und bestätigen."
           : "Wähle unten zuerst einen Weg (WLAN oder Cloud-Ordner), damit die Kopplung beim PC ankommt."),
       el("button", { onclick: cancelPairing }, "Abbrechen")));
   } else if (pair) {
     blocks.push(el("div", { class: "item" },
       el("div", { class: "h" }, "Gekoppelte Geräte"),
       o.pairings.map((p) => el("div", { class: "row pairing" },
-        el("span", {}, el("strong", {}, p.label), " ", el("span", { class: "badge done" }, `Prüfcode ${p.check_code}`),
-          el("span", { class: "muted small" }, ` · ${lastSyncText(p.last_sync)}`),
+        el("span", {}, el("strong", {}, p.label), " ", el("span", { class: p.confirmed ? "badge done" : "badge" }, `Prüfcode ${p.check_code}`),
+          el("span", { class: "muted small" }, p.confirmed ? ` · ${lastSyncText(p.last_sync)}` : " · Prüfcode noch nicht bestätigt, es wird nicht abgeglichen"),
           staleText(p.last_sync) ? el("div", { class: "neg small" }, staleText(p.last_sync)) : null),
-        el("button", { class: "danger", onclick: async () => {
-          if (!confirm(`Kopplung mit ${p.label} aufheben? Danach gleicht dieser PC nicht mehr direkt mit diesem Gerät ab. Die Daten auf allen Geräten bleiben.`)) return;
-          apply(await invoke("unpair", { peer: p.peer }));
-          renderSync();
-        } }, "Aufheben"))),
+        p.confirmed ? null : el("button", { onclick: () => confirmPairing(p) }, "Prüfcode bestätigen"),
+        el("button", { class: "danger", onclick: () => unpairDevice(p) }, "Aufheben"))),
       el("p", { class: "muted small" }, "Änderungen wandern auch über ein drittes Gerät weiter: Ist das iPhone nur mit dem iPad gekoppelt, kommen seine Einträge über das iPad hier an."),
       el("button", { onclick: startPairing }, "Weiteres Gerät koppeln …")));
   } else {

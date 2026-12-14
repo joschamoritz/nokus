@@ -55,6 +55,23 @@ enum SyncPaths {
         try StorageLocation.databaseURL().deletingLastPathComponent()
             .appendingPathComponent("vor-abgleich.db")
     }
+
+    /// Entfernt den Stand vor dem Abgleich samt Begleitdateien. Ergebnis: Fehlerbeschreibung
+    /// oder `nil`, wenn nichts mehr davon da ist.
+    static func removeSnapshot() -> String? {
+        guard let snap = try? snapshot() else { return "Speicherort nicht erreichbar" }
+        let fm = FileManager.default
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let path = snap.path + suffix
+            guard fm.fileExists(atPath: path) else { continue }
+            do {
+                try fm.removeItem(atPath: path)
+            } catch {
+                return error.localizedDescription
+            }
+        }
+        return nil
+    }
 }
 
 /// Freigegebener Abgleichordner (dauerhafte, sicherheitsbegrenzte Freigabe).
@@ -216,8 +233,22 @@ extension AppModel {
             if cloudKit {
                 do {
                     // Sicherung nur einmal je Abgleich: vor dem ersten Zusammenführen
+                    let taken = result.snapshot
                     let r = try await CloudKitSync.sync(store: store, peers: applePeers,
-                                                        snapshot: result.snapshot ? nil : snap)
+                                                        snapshot: taken ? nil : snap)
+                    // Hat ein früherer Weg dieses Durchgangs die Sicherung angelegt, weiß der
+                    // Kern hier nichts von ihr und kann sie nach Löschungen nicht verwerfen. Sie
+                    // enthielte über iCloud gelöschte Personen weiter, „zurückholen“ brächte sie
+                    // wieder: Bei jeder übernommenen Löschung verwerfen (lieber ein Rückweg
+                    // weniger als Daten, die gelöscht sein müssen; Sicherheitsprüfung
+                    // 14.12.2026, X-49d0c8f8f2).
+                    if taken && r.receivedDeletes > 0 {
+                        if let problem = SyncPaths.removeSnapshot() {
+                            result.errors.append("Stand vor dem Abgleich ließ sich nicht entfernen: \(problem)")
+                        } else {
+                            result.snapshot = false
+                        }
+                    }
                     Self.add(r, to: &result)
                 } catch {
                     result.errors.append("iCloud: \(error.localizedDescription)")
@@ -257,7 +288,7 @@ extension AppModel {
         var parts: [String] = []
         let n = r.receivedRows + r.receivedDeletes
         parts.append(n == 0 ? "Nichts Neues" : "\(n) Änderungen übernommen")
-        if let p = r.paired { parts.append("gekoppelt mit \(p.label)") }
+        if let p = r.paired { parts.append("gekoppelt mit \(p.label) – Prüfcode vergleichen und bestätigen") }
         if r.conflicts > 0 { parts.append("\(r.conflicts) bitte entscheiden") }
         if r.notices > 0 { parts.append("\(r.notices) Hinweise") }
         if !r.pendingDownloads.isEmpty { parts.append("iCloud lädt noch") }
@@ -524,7 +555,21 @@ struct SyncSettingsView: View {
                             Text("Prüfcode \(p.checkCode)").font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Text(Self.lastSyncText(p.lastSync)).font(.caption).foregroundStyle(.secondary)
+                        if p.confirmed {
+                            Text(Self.lastSyncText(p.lastSync)).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text("Prüfcode noch nicht bestätigt – es wird nicht abgeglichen. Steht auf dem anderen Gerät derselbe Prüfcode, bestätige ihn hier und dort.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Prüfcode stimmt überein") {
+                                model.perform { _ = try $0.confirmPairing(peer: p.peer) }
+                                pairings = model.syncPairings
+                                if AppModel.autoSyncOn {
+                                    Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
+                                }
+                            }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                        }
                         if Self.stale(p.lastSync) {
                             Text("Seit über zwei Monaten kein Abgleich. Ist das Gerät nicht mehr in Gebrauch, hebe die Kopplung auf (nach links wischen) – sonst bewahrt NoKuS Löschmarken für dieses Gerät auf.")
                                 .font(.caption).foregroundStyle(Theme.neg)
@@ -543,7 +588,7 @@ struct SyncSettingsView: View {
             } header: {
                 Text("1 · Geräte koppeln")
             } footer: {
-                Text("PC: dort „Mit iPad oder iPhone koppeln“ wählen und den QR-Code hier scannen. \(Device.isPhone ? "iPad" : "iPhone"): hier den QR-Code zeigen und dort scannen. Beide Geräte zeigen danach denselben Prüfcode.")
+                Text("PC: dort „Mit iPad oder iPhone koppeln“ wählen und den QR-Code hier scannen. \(Device.isPhone ? "iPad" : "iPhone"): hier den QR-Code zeigen und dort scannen. Beide Geräte zeigen danach denselben Prüfcode; bestätige ihn auf beiden, erst dann wird abgeglichen.")
             }
 
             if CloudKitSync.available {
@@ -757,6 +802,38 @@ private struct CloudHintSheet: View {
     }
 }
 
+/// Prüfcode bestätigen: Erst wenn er auf beiden Geräten gleich ist und auf beiden bestätigt
+/// wurde, gehen Daten hin und her (Sicherheitsprüfung 14.12.2026). Wer den QR-Code nur
+/// abfotografiert, hat einen anderen Prüfcode.
+private struct CheckCodeConfirmSection: View {
+    let model: AppModel
+    @Binding var pairing: PairingRecord?
+
+    var body: some View {
+        if let p = pairing {
+            Section {
+                if p.confirmed {
+                    Label("Prüfcode bestätigt", systemImage: "checkmark")
+                } else {
+                    Button("Prüfcode stimmt überein") {
+                        if let fresh = model.perform({ try $0.confirmPairing(peer: p.peer) }) {
+                            pairing = fresh
+                            if AppModel.autoSyncOn {
+                                Task { await model.syncWithPc(manual: true) }
+                            }
+                        }
+                    }
+                    .bold()
+                }
+            } footer: {
+                Text(p.confirmed
+                     ? "Bestätige den Prüfcode auch auf dem anderen Gerät, dann gleichen beide ab."
+                     : "Erst wenn du den Prüfcode auf beiden Geräten bestätigst, gehen Daten hin und her.")
+            }
+        }
+    }
+}
+
 /// Koppeln: QR-Code am PC oder an einem anderen iPad/iPhone scannen (oder Code einfügen),
 /// danach Prüfcode zeigen. Neue QR-Codes enthalten den Namen des Geräts; den Namen hier
 /// braucht es nur für ältere Codes.
@@ -780,8 +857,9 @@ private struct PairingSheet: View {
                         LabeledContent("Gekoppelt mit", value: done.label)
                         LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
                     } footer: {
-                        Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln. Das andere Gerät ist gekoppelt, sobald zum ersten Mal abgeglichen wurde.")
+                        Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln. Das andere Gerät zeigt den Prüfcode, sobald zum ersten Mal abgeglichen wurde.")
                     }
+                    CheckCodeConfirmSection(model: model, pairing: $done)
                 } else {
                     if canScan {
                         Section("QR-Code am PC oder am anderen Gerät scannen") {
@@ -858,6 +936,7 @@ private struct ShowPairingCodeSheet: View {
                     } footer: {
                         Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln.")
                     }
+                    CheckCodeConfirmSection(model: model, pairing: $done)
                 } else if !folderReady {
                     Section {
                         Text("Zum Koppeln mit einem anderen iPad oder iPhone schalte zuerst auf beiden Geräten „iCloud zwischen iPad und iPhone“ ein oder wähle den Weg „Cloud-Ordner“ mit demselben Ordner. Mit dem PC koppelst du, indem du hier den QR-Code des PCs scannst.")

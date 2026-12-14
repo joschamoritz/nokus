@@ -37,6 +37,9 @@ final class LessonModel {
     }
     /// Im Sichtschutz bleibt die ausgewählte Person sichtbar (entschieden 24.11.)
     var showSelectedInPrivacy = true
+    /// Sichtschutz in der Ansicht an (manuell oder geteilter Bildschirm); setzt `LessonView`.
+    /// Hinweise nennen dann keine Namen (Audit F-7c48d02812).
+    var privacyActive = false
     var rearranging = false
     var rearrangeSource: String?
 
@@ -142,12 +145,18 @@ final class LessonModel {
     private func setImpression(_ value: String, for id: String) {
         guard let e = entry(id) else { return }
         if e.attendance == "absent" {
-            show("\(e.firstName) fehlt – kein Eindruck")
+            show(nameHidden(id) ? "Fehlt – kein Eindruck" : "\(e.firstName) fehlt – kein Eindruck")
             return
         }
+        // Im Sichtschutz weder Name noch Wert: beides zusammen ordnet einer Person einen Eindruck zu
         push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: value, comment: nil) },
-             label: "\(Theme.glyph(value)) für \(e.firstName)")
+             label: nameHidden(id) ? "Eindruck gespeichert" : "\(Theme.glyph(value)) für \(e.firstName)")
         reload()
+    }
+
+    /// Wie die Liste: Im Sichtschutz bleibt nur die ausgewählte Person sichtbar, wenn gewünscht.
+    private func nameHidden(_ id: String) -> Bool {
+        privacyActive && !(showSelectedInPrivacy && selected == id)
     }
 
     /// Person, die auf „fehlt“ wechseln soll, aber schon einen Eindruck hat (Rückfrage in der Ansicht).

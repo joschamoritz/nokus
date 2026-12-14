@@ -25,15 +25,37 @@ enum Export {
                                                ofItemAtPath: url.path)
     }
 
+    /// Unterordner für gefüllte Noten42-Kopien (Klartext). Er wird beim Start ganz geleert, gleich
+    /// welche Endung die gewählte Datei hatte (Sicherheitsprüfung 14.12.2026, F-5eda4004cd).
+    private static var noten42Dir: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("noten42", isDirectory: true)
+    }
+
+    /// Ziel für eine gefüllte Noten42-Kopie; `nil`, wenn der Ordner nicht anzulegen ist.
+    static func noten42URL(_ name: String) -> URL? {
+        let dir = noten42Dir
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        let safe = name.replacingOccurrences(of: "/", with: "-")
+        let url = dir.appendingPathComponent(safe)
+        try? FileManager.default.removeItem(at: url)
+        return url
+    }
+
     /// Beim Start: Exporte, die nach einem Absturz im temporären Ordner liegen geblieben sind.
     static func purgeTemp() {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory
-        let kinds: Set<String> = ["pdf", "csv", "zip", "nokus-backup", "xlsx", "xlsm"]
+        // „not“/„znot“: gefüllte Noten42-Kopien älterer Fassungen lagen direkt im Ordner
+        let kinds: Set<String> = ["pdf", "csv", "zip", "nokus-backup", "xlsx", "xlsm", "not", "znot"]
         for url in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         where kinds.contains(url.pathExtension.lowercased()) {
             try? fm.removeItem(at: url)
         }
+        try? fm.removeItem(at: noten42Dir)
     }
 
     /// Schreibt mehrere Seiten als ein PDF.
@@ -60,16 +82,53 @@ enum Export {
         return url
     }
 
+    /// Ein CSV-Feld. Gleiche Regeln wie im Kern (`archive.rs`, `csv_field`) und am PC (`app.js`):
+    /// „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
+    /// Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
+    /// Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
+    /// (Sicherheitsprüfung 14.12.2026, X-1df8269cbb).
+    static func csvField(_ raw: String) -> String {
+        let formula: Set<Unicode.Scalar> = ["=", "+", "-", "@"]
+        let special: Set<Unicode.Scalar> = [";", ",", "\"", "\n", "\r"]
+        let scalars = Array(raw.unicodeScalars)
+        func blank(_ s: Unicode.Scalar) -> Bool {
+            s.properties.isWhitespace || CharacterSet.controlCharacters.contains(s)
+        }
+        /// Index des ersten Zeichens ab `i`, das kein Leerraum und kein Steuerzeichen ist
+        func lead(_ i: Int) -> Int {
+            var j = i
+            while j < scalars.count && blank(scalars[j]) { j += 1 }
+            return j
+        }
+        var out = String.UnicodeScalarView()
+        let first = lead(0)
+        if (first < scalars.count && formula.contains(scalars[first]))
+            || scalars.first == "\t" || scalars.first == "\r" {
+            out.append("'")
+        }
+        var i = 0
+        while i < scalars.count {
+            let s = scalars[i]
+            out.append(s)
+            i += 1
+            if s == "," {
+                let j = lead(i)
+                if j < scalars.count && formula.contains(scalars[j]) {
+                    out.append(contentsOf: scalars[i..<j])
+                    out.append("'")
+                    i = j
+                }
+            }
+        }
+        let v = String(out)
+        return v.unicodeScalars.contains(where: { special.contains($0) })
+            ? "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : v
+    }
+
     /// CSV mit Semikolon (deutsches Excel) und BOM, damit Umlaute stimmen.
     static func csv(name: String, rows: [[String]]) -> URL? {
         let url = tempURL(name)
-        let esc: (String) -> String = { raw in
-            // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor
-            let v = ["=", "+", "-", "@", "\t", "\r"].contains(where: { raw.hasPrefix($0) }) ? "'" + raw : raw
-            return v.contains(";") || v.contains("\"") || v.contains("\n") || v.contains("\r")
-                ? "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : v
-        }
-        let text = "\u{FEFF}" + rows.map { $0.map(esc).joined(separator: ";") }.joined(separator: "\r\n")
+        let text = "\u{FEFF}" + rows.map { $0.map(csvField).joined(separator: ";") }.joined(separator: "\r\n")
         do {
             try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection])
             return url

@@ -1,9 +1,15 @@
 //! WLAN-Abgleich am PC: wartet im Hintergrund auf das iPad und ist per Bonjour
 //! (`_nokus._tcp`) im Netz sichtbar. Im TXT-Eintrag steht nur die zufällige Gerätekennung.
+//!
+//! Jede Verbindung läuft in einem eigenen Thread (höchstens `MAX_CONNECTIONS` zugleich); die
+//! Datenbank ist dabei nur für einzelne Schritte gesperrt (`NokusStore::serve_wlan`). Eine
+//! langsame oder fremde Verbindung hält also weder die App noch das echte iPad auf.
+//! `stop` trennt offene Verbindungen, bevor es auf die Threads wartet, und hängt deshalb nicht
+//! (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d).
 
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -13,17 +19,60 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::App;
 
+/// Höchstens so viele Verbindungen zugleich; weitere werden sofort geschlossen.
+const MAX_CONNECTIONS: usize = 4;
+
 pub struct Server {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
+    conns: Arc<Mutex<Conns>>,
     mdns: Option<(ServiceDaemon, String)>,
     pub port: u16,
+}
+
+/// Offene Verbindungen (zum Trennen beim Beenden) und ihre Threads.
+#[derive(Default)]
+struct Conns {
+    next: u64,
+    open: Vec<(u64, TcpStream)>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 #[derive(Clone, Serialize)]
 pub struct Synced {
     pub ok: bool,
     pub message: String,
+}
+
+/// Eine Verbindung bedienen und das Ergebnis an die Oberfläche melden.
+fn serve_one(app: &AppHandle, mut stream: TcpStream) {
+    let _ = stream.set_nodelay(true);
+    let result = {
+        let state = app.state::<App>();
+        let snapshot = state.paths.snapshot();
+        // Sitzung nur kurz sperren, um die Datenbank zu holen
+        let ffi = match state.session.lock() {
+            Ok(g) => g.as_ref().map(|s| s.ffi.clone()),
+            Err(_) => return,
+        };
+        match ffi {
+            Some(f) => f
+                .serve_wlan(&mut stream, Some(&snapshot))
+                .map_err(|e| e.to_string()),
+            None => Err("Datenbank nicht geöffnet.".into()),
+        }
+    };
+    let payload = match result {
+        Ok(r) => Synced {
+            ok: true,
+            message: crate::describe_apply(&r.received, r.paired.is_some()),
+        },
+        Err(e) => Synced {
+            ok: false,
+            message: e,
+        },
+    };
+    let _ = app.emit("nokus-synced", payload);
 }
 
 impl Server {
@@ -59,40 +108,37 @@ impl Server {
         .ok();
 
         let stop = Arc::new(AtomicBool::new(false));
+        let conns = Arc::new(Mutex::new(Conns::default()));
         let flag = stop.clone();
+        let shared = conns.clone();
+        // Der Annahme-Thread blockiert nie: Er nimmt nur an und übergibt
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(nokus_core::wlan::TIMEOUT));
-                        let _ = stream.set_write_timeout(Some(nokus_core::wlan::TIMEOUT));
-                        let result = {
-                            let state = app.state::<App>();
-                            let snapshot = state.paths.snapshot();
-                            let ffi = match state.session.lock() {
-                                Ok(g) => g.as_ref().map(|s| s.ffi.clone()),
-                                Err(_) => continue,
-                            };
-                            match ffi {
-                                Some(f) => f
-                                    .with_core(|st| st.serve_stream(&mut stream, Some(&snapshot)))
-                                    .map_err(|e| e.to_string())
-                                    .and_then(|r| r.map_err(|e| e.to_string())),
-                                None => Err("Datenbank nicht geöffnet.".into()),
+                    Ok((stream, _)) => {
+                        let Ok(mut c) = shared.lock() else { break };
+                        c.threads.retain(|t| !t.is_finished());
+                        if c.open.len() >= MAX_CONNECTIONS {
+                            // zu viele zugleich: diese gleich wieder schließen
+                            continue;
+                        }
+                        if stream.set_nonblocking(false).is_err() {
+                            continue;
+                        }
+                        let Ok(clone) = stream.try_clone() else {
+                            continue;
+                        };
+                        let id = c.next;
+                        c.next += 1;
+                        c.open.push((id, clone));
+                        let (app, done) = (app.clone(), shared.clone());
+                        let t = std::thread::spawn(move || {
+                            serve_one(&app, stream);
+                            if let Ok(mut c) = done.lock() {
+                                c.open.retain(|(i, _)| *i != id);
                             }
-                        };
-                        let payload = match result {
-                            Ok(r) => Synced {
-                                ok: true,
-                                message: crate::describe_apply(&r.received, r.paired.is_some()),
-                            },
-                            Err(e) => Synced {
-                                ok: false,
-                                message: e,
-                            },
-                        };
-                        let _ = app.emit("nokus-synced", payload);
+                        });
+                        c.threads.push(t);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(200));
@@ -104,6 +150,7 @@ impl Server {
         Ok(Self {
             stop,
             handle: Some(handle),
+            conns,
             mdns,
             port,
         })
@@ -113,10 +160,24 @@ impl Server {
         self.mdns.is_some()
     }
 
+    /// Beenden: keine neuen Verbindungen, offene trennen, dann auf die Threads warten. Ein
+    /// getrennter Thread wartet höchstens noch auf einen laufenden Datenbankschritt.
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
+        }
+        let threads = match self.conns.lock() {
+            Ok(mut c) => {
+                for (_, s) in &c.open {
+                    let _ = s.shutdown(Shutdown::Both);
+                }
+                std::mem::take(&mut c.threads)
+            }
+            Err(_) => Vec::new(),
+        };
+        for t in threads {
+            let _ = t.join();
         }
         if let Some((daemon, name)) = self.mdns.take() {
             let _ = daemon.unregister(&name);

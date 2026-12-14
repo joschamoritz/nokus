@@ -933,7 +933,11 @@ private struct ScoreEntrySheet: View {
     private var row: GradeRowInfo? { rows.indices.contains(target.personIndex) ? rows[target.personIndex] : nil }
     private var scale: String { target.assessment.scale }
 
-    var body: some View {
+    // Name und bisheriger Wert hinter dem Sichtschutz, auch wenn die Freigabe erst bei offenem Blatt beginnt
+    // (Audit F-47523617d8)
+    var body: some View { content.privacyGuarded(model.app, "Die Noteneingabe") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             VStack(spacing: 16) {
                 if let r = row {
@@ -1044,11 +1048,16 @@ private struct ExplanationSheet: View {
     let model: GradebookModel
     let personId: String
     @State private var grade = ""
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
     private var row: GradeRowInfo? { model.book?.rows.first { $0.personId == personId } }
 
-    var body: some View {
+    // Rechenweg, Vorschlag und Note hinter dem Sichtschutz; schließt auch „Löschung zurückstellen …“
+    // ein, das in diesem Stapel liegt (Audit F-5d6b5f6c40)
+    var body: some View { content.privacyGuarded(model.app, "Der Rechenweg") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 if let r = row {
@@ -1256,7 +1265,12 @@ private struct ExplanationSheet: View {
             .navigationTitle(row.map { "\($0.firstName) \($0.lastName)" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .onAppear { grade = row?.setGrade ?? "" }
+            .onAppear {
+                // nur einmal: nach dem Sichtschutz bleibt die Eingabe erhalten
+                guard !loaded else { return }
+                loaded = true
+                grade = row?.setGrade ?? ""
+            }
         }
     }
 }
@@ -1733,7 +1747,7 @@ private struct CourseBookView: View {
             }
             .strikethrough(l.status == "cancelled")
             Spacer()
-            LessonMarkers(lesson: l, hidden: false)
+            LessonMarkers(lesson: l, hidden: privacy)   // Zahlen im Sichtschutz verbergen (Audit F-93139fe746)
         }
         .opacity(future ? 0.6 : 1)
         .padding(.vertical, 2)

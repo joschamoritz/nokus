@@ -18,6 +18,12 @@ struct LessonView: View {
 
     private var privacyOn: Bool { model.privacyManual || privacy.screenShared }
 
+    /// Name dieser Person im Sichtschutz verbergen? Wie in der Liste: nur die ausgewählte Person
+    /// bleibt sichtbar, wenn „Im Sichtschutz Ausgewählte zeigen“ an ist.
+    private func nameHidden(_ personId: String?) -> Bool {
+        privacyOn && !(model.showSelectedInPrivacy && personId != nil && model.selected == personId)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -75,10 +81,12 @@ struct LessonView: View {
         .sheet(isPresented: $commenting) { commentSheet }
         .sheet(isPresented: $editingRoom) { SeatRoomSheet(model: model) }
         .sheet(item: Binding(get: { model.lateEditor.map(PersonIdBox.init) }, set: { model.lateEditor = $0?.id })) { box in
-            LateMinutesSheet(model: model, personId: box.id)
+            LateMinutesSheet(model: model, personId: box.id, hideName: nameHidden(box.id))
         }
         .confirmationDialog(
-            model.entry(model.confirmAbsent).map { "\($0.firstName) hat in dieser Stunde einen Eindruck" } ?? "",
+            model.entry(model.confirmAbsent).map { (e: RosterEntryInfo) -> String in
+                nameHidden(e.personId) ? "Diese Person hat in dieser Stunde einen Eindruck" : "\(e.firstName) hat in dieser Stunde einen Eindruck"
+            } ?? "",
             isPresented: Binding(get: { model.confirmAbsent != nil }, set: { if !$0 { model.confirmAbsent = nil } }),
             titleVisibility: .visible
         ) {
@@ -88,6 +96,8 @@ struct LessonView: View {
             Text("Wer fehlt, hat keinen Eindruck. Beides lässt sich rückgängig machen.")
         }
         .onAppear { privacy.refresh() }
+        // Hinweise (Toast) nennen im Sichtschutz keine Namen (Audit F-7c48d02812)
+        .onChange(of: privacyOn, initial: true) { _, on in model.privacyActive = on }
         // Haptik mit fester Bedeutung: leises Tippen für jeden gespeicherten Eintrag, Warnung bei Abweisung.
         // Unsichtbar für die Klasse, auch bei Spiegelung; folgt der Systemeinstellung.
         .sensoryFeedback(.selection, trigger: model.saved)
@@ -258,14 +268,34 @@ struct LessonView: View {
         commenting = true
     }
 
+    /// Gespeicherter Kommentar im Sichtschutz verborgen: nicht bearbeitbar
+    private var commentLocked: Bool {
+        guard let e = model.entry(model.selected) else { return false }
+        return nameHidden(e.personId) && !e.comment.isEmpty
+    }
+
+    /// Im Sichtschutz (Audit X-9e30596306): Name wie in der Werteleiste durch „Ausgewählte Person“
+    /// ersetzt; ein schon gespeicherter Kommentar bleibt verborgen und wird nicht überschrieben.
     private var commentSheet: some View {
         NavigationStack {
             Form {
                 if let e = model.entry(model.selected) {
-                    Section("\(e.firstName) \(e.lastName)") {
-                        TextField("Kommentar", text: $commentText, axis: .vertical)
-                            .lineLimit(3...6)
-                        SnippetChips(app: model.app, text: $commentText)
+                    let hidden = nameHidden(e.personId)
+                    if hidden && !e.comment.isEmpty {
+                        Section {
+                            Text("Der gespeicherte Kommentar bleibt im Sichtschutz verborgen.")
+                                .foregroundStyle(.secondary)
+                        } header: {
+                            Text("Ausgewählte Person")
+                        }
+                    } else {
+                        Section {
+                            TextField("Kommentar", text: $commentText, axis: .vertical)
+                                .lineLimit(3...6)
+                            SnippetChips(app: model.app, text: $commentText)
+                        } header: {
+                            Text(hidden ? "Ausgewählte Person" : "\(e.firstName) \(e.lastName)")
+                        }
                     }
                     Section {
                         Text("Nur Beobachtungen zur Leistung. Keine Gesundheitsdaten oder Gründe für Fehlzeiten.")
@@ -281,6 +311,7 @@ struct LessonView: View {
                         model.setComment(commentText)
                         commenting = false
                     }
+                    .disabled(commentLocked)
                 }
             }
         }
@@ -352,15 +383,22 @@ struct LateMenu: View {
 struct LateMinutesSheet: View {
     let model: LessonModel
     let personId: String
+    /// Sichtschutz: Titel ohne Namen (Audit X-c2005acaba)
+    var hideName = false
     @State private var minutes = 5
     @Environment(\.dismiss) private var dismiss
+
+    private var title: String {
+        guard !hideName, let e = model.entry(personId) else { return "Verspätung" }
+        return "\(e.firstName) \(e.lastName)"
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Stepper("\(minutes) Minuten", value: $minutes, in: 1...240)
             }
-            .navigationTitle(model.entry(personId).map { "\($0.firstName) \($0.lastName)" } ?? "Verspätung")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }

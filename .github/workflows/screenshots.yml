@@ -20,12 +20,13 @@ jobs:
     # Image mit Xcode 27 (iOS-27-SDK): Pflicht für App Store Connect ab April 2027
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      # Fremde Actions fest auf einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
 
       - name: Keine Schuldaten im Repository
         run: bash scripts/check-no-schooldata.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (= v2.9.3)
         with:
           workspaces: core
 
@@ -33,9 +34,17 @@ jobs:
         run: bash scripts/build-ios-core.sh
 
       - name: Xcode-Projekt erzeugen
+        # XcodeGen fest auf eine Version mit Prüfsumme statt brew install (wie ios.yml)
+        env:
+          XCODEGEN_VERSION: "2.49.0"
+          XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
         run: |
-          brew install xcodegen
-          cd apps/ios && xcodegen generate
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          XCODEGEN="$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          "$XCODEGEN" --version
+          cd apps/ios && "$XCODEGEN" generate
 
       - name: Simulator vorbereiten (${{ inputs.geraet }}, Statusleiste 9:41)
         run: |
@@ -100,7 +109,7 @@ jobs:
           fi
           sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/shots/*.png | grep -v "^$" || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (= v4.6.2)
         if: always()
         with:
           name: bildschirmfotos-${{ inputs.geraet }}

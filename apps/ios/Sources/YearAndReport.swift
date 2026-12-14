@@ -191,9 +191,13 @@ private struct YearGradeEditor: View {
     let share: Double?
     @State private var value = ""
     @State private var showFormula = false
+    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    // Liegt über der Jahresnotenliste, außerhalb von deren Schutz (Audit X-b759ed9384)
+    var body: some View { content.privacyGuarded(app, "Die Jahresnote") }
+
+    @ViewBuilder private var content: some View {
         NavigationStack {
             Form {
                 Section("So wurde gerechnet") {
@@ -261,7 +265,12 @@ private struct YearGradeEditor: View {
             .navigationTitle("\(row.firstName) \(row.lastName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            .onAppear { value = row.yearGrade ?? "" }
+            .onAppear {
+                // nur einmal: nach dem Sichtschutz bleibt die Eingabe erhalten
+                guard !loaded else { return }
+                loaded = true
+                value = row.yearGrade ?? ""
+            }
         }
     }
 

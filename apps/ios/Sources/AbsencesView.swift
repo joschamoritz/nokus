@@ -137,7 +137,11 @@ private struct AbsenceDetail: View {
                                 .reduce(0) { $0 + Int($1.periods) })
     }
 
-    var body: some View {
+    // Eigener Schutz: Ob die geschobene Ansicht verschwindet, wenn der Schutz der Liste greift,
+    // hängt von SwiftUI ab (Audit X-a6d7963e70). Name im Titel steht im geschützten Teil.
+    var body: some View { content.privacyGuarded(app, "Die Fehlzeiten") }
+
+    @ViewBuilder private var content: some View {
         List {
             if entries.isEmpty {
                 Text("Keine Fehlzeiten in diesem Zeitraum.").foregroundStyle(.secondary)

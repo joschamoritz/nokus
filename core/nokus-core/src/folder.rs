@@ -53,8 +53,52 @@ fn io(e: std::io::Error) -> CoreError {
     CoreError::Data(format!("Abgleichordner: {e}"))
 }
 
-fn file_name(from: &str, to: &str, ext: &str) -> String {
-    format!("{from}__{to}.{ext}")
+/// Höchstgröße eines Pakets im Ordner (wie ein Paket über WLAN). Größere Dateien werden nicht
+/// gelesen: Sonst brächte eine riesige Datei im Ordner die App bei jedem Abgleich zum Absturz
+/// (Sicherheitsprüfung 14.12.2026, F-5acf8c12b1).
+pub const MAX_PACKAGE_FILE: u64 = crate::wlan::MAX_FRAME as u64;
+/// Höchstgröße einer Hallo-Nachricht (Kennung, Schlüssel, Gerätename).
+pub const MAX_HELLO_FILE: u64 = 64 * 1024;
+
+/// Dateiname für ein Gerätepaar. Nur gültige Gerätekennungen, damit kein Name aus dem Ordner
+/// hinausführt (Sicherheitsprüfung 14.12.2026, F-498058ca45).
+fn file_name(from: &str, to: &str, ext: &str) -> Result<String, CoreError> {
+    if !crate::pairing::is_device_id(from) || !crate::pairing::is_device_id(to) {
+        return Err(CoreError::Data(
+            "Abgleichordner: ungültige Gerätekennung.".into(),
+        ));
+    }
+    Ok(format!("{from}__{to}.{ext}"))
+}
+
+/// Datei aus dem Abgleichordner lesen, höchstens `max` Bytes. Nur gewöhnliche Dateien, keine
+/// Verknüpfungen. Die Größe wird an der geöffneten Datei geprüft und beim Lesen begrenzt, damit
+/// sie sich zwischen Prüfen und Lesen nicht ändern kann.
+fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, CoreError> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(path).map_err(io)?;
+    if !meta.file_type().is_file() {
+        return Err(CoreError::Data(format!(
+            "Abgleichordner: „{}“ ist keine gewöhnliche Datei.",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        )));
+    }
+    let too_big = || {
+        CoreError::Data(format!(
+            "Abgleichordner: „{}“ ist zu groß und wird nicht gelesen.",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ))
+    };
+    let file = std::fs::File::open(path).map_err(io)?;
+    if file.metadata().map_err(io)?.len() > max {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > max {
+        return Err(too_big());
+    }
+    Ok(bytes)
 }
 
 /// Zerlegt einen Dateinamen: (Absender, Empfänger, Endung, Konfliktkopie?)
@@ -70,10 +114,41 @@ pub(crate) fn sha_hex(bytes: &[u8]) -> String {
     to_hex(&Sha256::digest(bytes))
 }
 
-/// Atomar schreiben: erst `.tmp`, dann umbenennen.
+/// Atomar schreiben: erst `.tmp`, dann umbenennen. Eine vorhandene `.tmp` (Rest oder von
+/// anderer Hand angelegte Verknüpfung) wird zuerst entfernt – `remove_file` entfernt bei einer
+/// Verknüpfung nur sie selbst, nicht ihr Ziel – und die neue nur neu angelegt (`create_new`),
+/// nie durch eine Verknüpfung hindurch geschrieben (Sicherheitsprüfung 14.12.2026,
+/// X-96e5c19236).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(io)?;
+    match std::fs::symlink_metadata(&tmp) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {
+            return Err(CoreError::Data(format!(
+                "Abgleichordner: „{}“ ist ein Ordner.",
+                tmp.display()
+            )));
+        }
+        Ok(m) => {
+            let removed = if m.file_type().is_symlink() {
+                // Verzeichnis-Verknüpfungen (Windows) entfernt remove_dir, Datei-Links remove_file
+                std::fs::remove_file(&tmp).or_else(|_| std::fs::remove_dir(&tmp))
+            } else {
+                std::fs::remove_file(&tmp)
+            };
+            removed.map_err(io)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io(e)),
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(io)?;
+    f.write_all(bytes).map_err(io)?;
+    f.sync_all().map_err(io)?;
+    drop(f);
     std::fs::rename(&tmp, path).map_err(io)?;
     Ok(())
 }
@@ -81,7 +156,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
 /// Hallo-Nachricht der Kopplung in den Ordner legen.
 pub fn write_hello(dir: &Path, hello: &[u8]) -> Result<PathBuf, CoreError> {
     let (from, to) = Store::sealed_sender(hello)?;
-    let path = dir.join(file_name(&from, &to, EXT_HELLO));
+    let path = dir.join(file_name(&from, &to, EXT_HELLO)?);
     write_atomic(&path, hello)?;
     Ok(path)
 }
@@ -89,13 +164,103 @@ pub fn write_hello(dir: &Path, hello: &[u8]) -> Result<PathBuf, CoreError> {
 /// Stand vor dem letzten Abgleich zurückholen: ersetzt die Datenbank `db` durch die Sicherung.
 /// Vorher müssen alle Verbindungen zu `db` geschlossen sein. Danach den Abgleich anhalten,
 /// sonst kommen dieselben Änderungen beim nächsten Mal wieder.
+///
+/// Kopplungen kommen **nicht** aus der Sicherung, sondern bleiben, wie sie jetzt sind: Eine
+/// inzwischen aufgehobene Kopplung (z. B. verlorenes Gerät) lebte sonst wieder auf
+/// (Sicherheitsprüfung 14.12.2026, X-794ef8fee2). Lässt sich die jetzige Datenbank nicht
+/// lesen, enthält der zurückgeholte Stand gar keine Kopplung. Ebenso bleiben Zähler und
+/// Paketstempel auf dem jetzigen Stand, damit nichts doppelt vergeben wird.
 pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), CoreError> {
     drop(Store::open(snapshot, key)?);
+    let live = current_sync_state(db, key);
     // Erst daneben kopieren, dann in einem Schritt ersetzen
     let tmp = PathBuf::from(format!("{}.restore", db.display()));
     remove_db_files(&tmp)?;
     std::fs::copy(snapshot, &tmp).map_err(io)?;
+    {
+        let mut restored = Store::open(&tmp, key)?;
+        let tx = restored.conn_mut().transaction()?;
+        tx.execute_batch("DELETE FROM sync_pairing; DELETE FROM sync_pairing_pending;")?;
+        if let Some(live) = &live {
+            for (peer, label, k, created, confirmed) in &live.pairings {
+                tx.execute(
+                    "INSERT INTO sync_pairing(peer, label, key, created, confirmed)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![peer, label, k, created, confirmed],
+                )?;
+            }
+            if let Some((secret, pair_secret, label, created)) = &live.pending {
+                tx.execute(
+                    "INSERT INTO sync_pairing_pending(id, secret, pair_secret, label, created)
+                     VALUES (1, ?1, ?2, ?3, ?4)",
+                    params![secret, pair_secret, label, created],
+                )?;
+            }
+            tx.execute("UPDATE sync_counter SET n = max(n, ?1)", [live.counter])?;
+            if let Some(issued) = &live.issued {
+                tx.execute(
+                    "INSERT INTO meta(key, value) VALUES ('last_issued', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = max(value, excluded.value)",
+                    [issued],
+                )?;
+            }
+        }
+        tx.commit()?;
+        // Alles in die Hauptdatei, bevor sie umbenannt wird
+        restored
+            .conn()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    }
     replace_db(&tmp, db)
+}
+
+/// Was beim Zurückholen vom jetzigen Stand bleibt.
+struct LiveSyncState {
+    /// (Gerät, Name, Schlüssel, angelegt, bestätigt)
+    pairings: Vec<(String, String, Vec<u8>, String, bool)>,
+    pending: Option<(Vec<u8>, Vec<u8>, String, String)>,
+    counter: i64,
+    issued: Option<String>,
+}
+
+fn current_sync_state(db: &Path, key: &[u8]) -> Option<LiveSyncState> {
+    if !db.exists() {
+        return None;
+    }
+    let s = Store::open(db, key).ok()?;
+    let c = s.conn();
+    let pairings = c
+        .prepare("SELECT peer, label, key, created, confirmed FROM sync_pairing")
+        .ok()?
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .ok()?
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let pending = c
+        .query_row(
+            "SELECT secret, pair_secret, label, created FROM sync_pairing_pending WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .ok()?;
+    let counter = crate::syncmeta::current_seq(c).ok()?;
+    let issued = c
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'last_issued'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()?;
+    Some(LiveSyncState {
+        pairings,
+        pending,
+        counter,
+        issued,
+    })
 }
 
 impl Store {
@@ -153,8 +318,9 @@ impl Store {
                     continue;
                 }
                 let path = dir.join(name);
-                let bytes = std::fs::read(&path).map_err(io)?;
-                match self.complete_pairing(&bytes) {
+                match read_capped(&path, MAX_HELLO_FILE)
+                    .and_then(|bytes| self.complete_pairing(&bytes))
+                {
                     Ok(info) => rep.paired = Some(info),
                     Err(e) => rep.errors.push(e.to_string()),
                 }
@@ -167,23 +333,36 @@ impl Store {
         }
 
         let all_pairings = self.pairings()?;
+        // Unbestätigte Kopplungen (Prüfcode noch nicht verglichen): weder lesen noch schreiben
         let pairings: Vec<PairingInfo> = all_pairings
             .iter()
-            .filter(|p| only.is_none_or(|o| o.contains(&p.peer)))
+            .filter(|p| p.confirmed && only.is_none_or(|o| o.contains(&p.peer)))
             .cloned()
             .collect();
 
         // 2. Eingehende Pakete
         for p in &pairings {
-            let name = file_name(&p.peer, &me, EXT_PACKAGE);
+            let name = match file_name(&p.peer, &me, EXT_PACKAGE) {
+                Ok(n) => n,
+                Err(e) => {
+                    rep.errors.push(format!("{}: {e}", p.label));
+                    continue;
+                }
+            };
             let path = dir.join(&name);
-            if !path.exists() {
+            if std::fs::symlink_metadata(&path).is_err() {
                 if dir.join(format!(".{name}.icloud")).exists() {
                     rep.pending_downloads.push(path);
                 }
                 continue;
             }
-            let bytes = std::fs::read(&path).map_err(io)?;
+            let bytes = match read_capped(&path, MAX_PACKAGE_FILE) {
+                Ok(b) => b,
+                Err(e) => {
+                    rep.errors.push(format!("{}: {e}", p.label));
+                    continue;
+                }
+            };
             let hash = sha_hex(&bytes);
             let last: Option<String> = self
                 .conn()
@@ -231,7 +410,13 @@ impl Store {
                 .optional()?
                 .unwrap_or_default();
             let sig = format!("{}|{}|{}", pkg.upto_seq, pkg.ack_seq, sent);
-            let path = dir.join(file_name(&me, &p.peer, EXT_PACKAGE));
+            let path = match file_name(&me, &p.peer, EXT_PACKAGE) {
+                Ok(n) => dir.join(n),
+                Err(e) => {
+                    rep.errors.push(format!("{}: {e}", p.label));
+                    continue;
+                }
+            };
             if sig == last && path.exists() {
                 continue;
             }
@@ -437,8 +622,108 @@ mod tests {
         let (_, hello) = s.ipad.accept_pairing(&qr, "PC").unwrap();
         write_hello(&s.cloud(), &hello).unwrap();
         let rep = s.pc.sync_folder(&s.cloud(), None).unwrap();
-        assert_eq!(rep.paired.as_ref().unwrap().label, "iPad");
+        let on_pc = rep.paired.unwrap();
+        assert_eq!(on_pc.label, "iPad");
+        // vor der Bestätigung schreibt der PC nichts für das iPad
+        assert_eq!(rep.written, 0);
+        confirm(&mut s.pc, &mut s.ipad);
+        s.pc.sync_folder(&s.cloud(), None).unwrap();
         s
+    }
+
+    /// Prüfcode auf beiden Geräten bestätigen.
+    fn confirm(a: &mut Store, b: &mut Store) {
+        let (ida, idb) = (a.device_id().unwrap(), b.device_id().unwrap());
+        a.confirm_pairing(&idb).unwrap();
+        b.confirm_pairing(&ida).unwrap();
+    }
+
+    #[test]
+    fn zurueckholen_bringt_aufgehobene_kopplung_nicht_zurueck() {
+        // Sicherheitsprüfung 14.12.2026 (X-794ef8fee2)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let ipad_id = s.ipad.device_id().unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let snap = s.snap("pc");
+        s.pc.sync_folder(&cloud, Some(&snap)).unwrap();
+        // iPad verloren: Kopplung aufheben, später ein neues Gerät koppeln
+        s.pc.unpair(&ipad_id).unwrap();
+        let mut phone = Store::open(&s.tmp.path().join("iphone.db"), &[9u8; 32]).unwrap();
+        let qr = s.pc.start_pairing("iPhone").unwrap();
+        let (_, hello) = phone.accept_pairing(&qr, "PC").unwrap();
+        write_hello(&cloud, &hello).unwrap();
+        s.pc.sync_folder(&cloud, None).unwrap();
+        confirm(&mut s.pc, &mut phone);
+        let counter = crate::syncmeta::current_seq(s.pc.conn()).unwrap();
+        let db = s.tmp.path().join("pc.db");
+        let Setup { tmp, pc, ipad } = s;
+        drop(pc);
+        restore_snapshot(&db, &snap, &[7u8; 32]).unwrap();
+        let pc = Store::open(&db, &[7u8; 32]).unwrap();
+        assert!(pc.school_years().unwrap().is_empty());
+        let now: Vec<String> = pc.pairings().unwrap().into_iter().map(|p| p.peer).collect();
+        assert_eq!(now, vec![phone.device_id().unwrap()]);
+        assert!(pc.pairings().unwrap()[0].confirmed);
+        // Zähler läuft nicht zurück
+        assert!(crate::syncmeta::current_seq(pc.conn()).unwrap() >= counter);
+        // Pakete des alten iPads werden nicht mehr angenommen
+        drop(ipad);
+        let ipad = Store::open(&tmp.path().join("ipad.db"), &[8u8; 32]).unwrap();
+        assert!(ipad
+            .export_sealed(&pc.device_id().unwrap())
+            .and_then(|b| {
+                let mut pc = pc;
+                pc.apply_sealed(&b)
+            })
+            .is_err());
+        drop(tmp);
+    }
+
+    #[test]
+    fn altes_paket_wieder_eingespielt_aendert_nichts() {
+        // Sicherheitsprüfung 14.12.2026 (X-82902f9ed1): Wer im Ordner eine alte Datei aufhebt
+        // und später zurücklegt, bringt Gelöschtes nicht zurück.
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();
+        let file = cloud.join(format!("{ipad_id}__{pc_id}.nokus-sync"));
+        s.ipad.sync_folder(&cloud, None).unwrap();
+        let old = std::fs::read(&file).unwrap();
+        for _ in 0..2 {
+            s.pc.sync_folder(&cloud, None).unwrap();
+            s.ipad.sync_folder(&cloud, None).unwrap();
+        }
+        // iPad löscht einen Wert, der PC übernimmt das
+        let count = |st: &Store| -> i64 {
+            st.conn()
+                .query_row("SELECT count(*) FROM score", [], |r| r.get(0))
+                .unwrap()
+        };
+        let before = count(&s.pc);
+        assert!(before > 0);
+        s.ipad
+            .conn()
+            .execute(
+                "DELETE FROM score WHERE rowid = (SELECT min(rowid) FROM score)",
+                [],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            s.ipad.sync_folder(&cloud, None).unwrap();
+            s.pc.sync_folder(&cloud, None).unwrap();
+        }
+        assert_eq!(count(&s.pc), before - 1);
+        // alte Datei zurücklegen
+        std::fs::write(&file, &old).unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(r.received.is_empty());
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert!(r.errors[0].contains("nicht neuer"), "{:?}", r.errors);
+        assert_eq!(count(&s.pc), before - 1);
     }
 
     fn files(dir: &Path) -> Vec<String> {
@@ -599,6 +884,112 @@ mod tests {
     }
 
     #[test]
+    fn zu_grosse_dateien_werden_nicht_gelesen() {
+        // Sicherheitsprüfung 14.12.2026 (F-5acf8c12b1)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        // dünn belegte Datei: groß laut Verzeichnis, ohne den Platz zu belegen
+        let big =
+            std::fs::File::create(cloud.join(format!("{ipad_id}__{pc_id}.nokus-sync"))).unwrap();
+        big.set_len(MAX_PACKAGE_FILE + 1).unwrap();
+        drop(big);
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert!(r.errors[0].contains("zu groß"), "{:?}", r.errors);
+        // eigenes Paket wird trotzdem geschrieben
+        assert!(cloud
+            .join(format!("{pc_id}__{ipad_id}.nokus-sync"))
+            .exists());
+        // Hallo-Nachricht während einer Kopplung: ebenso begrenzt
+        s.pc.start_pairing("Neu").unwrap();
+        let other = uuid::Uuid::now_v7().to_string();
+        let hello =
+            std::fs::File::create(cloud.join(format!("{other}__{pc_id}.nokus-hello"))).unwrap();
+        hello.set_len(MAX_HELLO_FILE + 1).unwrap();
+        drop(hello);
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(r.paired.is_none());
+        assert!(
+            r.errors.iter().any(|e| e.contains("zu groß")),
+            "{:?}",
+            r.errors
+        );
+    }
+
+    #[test]
+    fn ungueltige_geraetekennungen_fuehren_nicht_aus_dem_ordner() {
+        // Sicherheitsprüfung 14.12.2026 (F-498058ca45)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let outside = s.tmp.path().join("draussen");
+        std::fs::create_dir(&outside).unwrap();
+        let bad_peer = format!("../draussen/{}", uuid::Uuid::now_v7());
+        s.pc.conn()
+            .execute(
+                "INSERT INTO sync_pairing(peer, label, key, created, confirmed)
+                 VALUES (?1, 'Fremd', ?2, '', 1)",
+                params![bad_peer, vec![1u8; 32]],
+            )
+            .unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(
+            r.errors
+                .iter()
+                .any(|e| e.contains("ungültige Gerätekennung")),
+            "{:?}",
+            r.errors
+        );
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        // Beim Koppeln wird eine solche Kennung gar nicht erst angenommen
+        let qr = s.pc.start_pairing("iPad").unwrap();
+        let parts: Vec<&str> = qr.split(':').collect();
+        let mut forged = parts.clone();
+        forged[2] = "..\\..\\x";
+        let mut fresh = Store::open(&s.tmp.path().join("neu.db"), &[3u8; 32]).unwrap();
+        assert!(fresh.accept_pairing(&forged.join(":"), "PC").is_err());
+        assert!(crate::pairing::is_device_id(&s.pc.device_id().unwrap()));
+        assert!(!crate::pairing::is_device_id("../x"));
+        assert!(!crate::pairing::is_device_id(
+            "0193D2A0-0000-7000-8000-000000000000"
+        ));
+    }
+
+    #[test]
+    fn tmp_wird_nicht_durch_eine_verknuepfung_geschrieben() {
+        // Sicherheitsprüfung 14.12.2026 (X-96e5c19236)
+        let mut s = paired();
+        let cloud = s.cloud();
+        let pc_id = s.pc.device_id().unwrap();
+        let ipad_id = s.ipad.device_id().unwrap();
+        let target = s.tmp.path().join("fremde-datei.txt");
+        std::fs::write(&target, b"bleibt").unwrap();
+        let tmp = cloud.join(format!("{pc_id}__{ipad_id}.tmp"));
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&target, &tmp).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&target, &tmp).is_ok();
+        #[cfg(not(any(windows, unix)))]
+        let linked = false;
+        // Ohne Rechte für Verknüpfungen (Windows ohne Entwicklermodus): Rest-Datei prüfen
+        if !linked {
+            std::fs::write(&tmp, b"rest").unwrap();
+        }
+        // etwas Neues für das iPad, damit ein Paket geschrieben wird
+        s.pc.set_setting("probe", Some("1")).unwrap();
+        let r = s.pc.sync_folder(&cloud, None).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.written, 1);
+        assert_eq!(std::fs::read(&target).unwrap(), b"bleibt");
+        assert!(!tmp.exists() && std::fs::symlink_metadata(&tmp).is_err());
+        // das Paket ist echt und kommt an
+        let r = s.ipad.sync_folder(&cloud, None).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.received.len(), 1);
+    }
+
+    #[test]
     fn fehler_bei_einem_paket_bricht_nicht_ab() {
         let mut s = paired();
         let cloud = s.cloud();
@@ -714,6 +1105,7 @@ mod tests {
             .sync_folder_only(&mirror, None, Some(&only_phone))
             .unwrap();
         assert!(r.paired.is_some());
+        confirm(&mut s.ipad, &mut phone);
         crate::demo::build_unmarked(&mut s.pc, date!(2026 - 11 - 30)).unwrap();
         for _ in 0..3 {
             s.pc.sync_folder(&cloud, None).unwrap();
@@ -778,6 +1170,7 @@ mod tests {
             write_hello(&cloud, &hello).unwrap();
             let rep = shower.sync_folder(&cloud, None).unwrap();
             assert_eq!(rep.paired.unwrap().label, "iPhone");
+            confirm(shower, &mut phone);
         }
         assert_eq!(phone.pairings().unwrap().len(), 2);
         crate::demo::build_unmarked(&mut s.ipad, date!(2026 - 11 - 30)).unwrap();

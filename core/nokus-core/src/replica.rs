@@ -32,6 +32,19 @@ use crate::CoreError;
 /// Version des Paketformats.
 pub const PACKAGE_FORMAT: u32 = 2;
 
+/// So weit darf eine Bestätigung über dem eigenen Zähler liegen (zurückgeholter Stand ohne
+/// übernommenen Zähler). Ein Schuljahr hat einige tausend Änderungen.
+const MAX_ACK_AHEAD: i64 = 1_000_000;
+
+/// Zeilen, die nur für dieses Gerät gelten und nie abgeglichen werden: die Kennzeichnung des
+/// Beispiels (`app_setting` `beispiel`). Käme sie von einem Partner, sperrte sie die echte
+/// Datenbank wie ein Beispiel, und kein späterer Abgleich könnte sie wieder entfernen
+/// (Sicherheitsprüfung 14.12.2026, X-6e93bafb9a).
+fn local_only(table: &str, data: &Map<String, Value>) -> bool {
+    table == "app_setting"
+        && data.get("key").and_then(Value::as_str) == Some(crate::demo::DEMO_MARKER)
+}
+
 /// Tabellen, in denen gleichzeitige Änderungen vorgelegt statt überschrieben werden.
 pub const GRADE_TABLES: &[&str] = &["score", "set_grade", "set_part_grade", "year_grade"];
 
@@ -70,6 +83,11 @@ pub struct Package {
     /// Stand der Sicherung, keine neuen Änderungen (leer = nicht wiederhergestellt).
     #[serde(default)]
     pub old_hlc: String,
+    /// Stempel beim Erstellen (HLC des Absenders, steigt mit jedem Paket). Der Empfänger
+    /// übernimmt nur Pakete, die neuer sind als das zuletzt übernommene dieses Absenders: Ein
+    /// aufbewahrtes altes Paket brächte sonst Gelöschtes zurück und löschte Neues.
+    #[serde(default)]
+    pub issued: String,
     pub rows: Vec<RowChange>,
     pub tombstones: Vec<Tombstone>,
 }
@@ -759,6 +777,13 @@ fn drop_orphan(
     Ok(())
 }
 
+/// Kennung einer gelöschten Person als JSON-Wert (`"<uuid>"`), nur wenn sie eine UUID in der
+/// üblichen Schreibweise ist (so legt NoKuS Personen an).
+fn person_token(id: &str) -> Option<String> {
+    let parsed = uuid::Uuid::parse_str(id).ok()?;
+    (parsed.hyphenated().to_string() == id).then(|| format!("\"{id}\""))
+}
+
 fn syncmeta_pk(keys: &[&str]) -> String {
     format!("json_array({})", keys.join(", "))
 }
@@ -839,6 +864,9 @@ impl Store {
             let keys = key_cols(table)?;
             for row in found {
                 let mut row = row?;
+                if local_only(table, &row.data) {
+                    continue;
+                }
                 if !disputes.is_empty() && DECIDE_TABLES.contains(table) {
                     let (pk, _) = pk_of(keys, &row.data)?;
                     row.disputed = disputes.get(&((*table).to_string(), pk)).cloned();
@@ -870,6 +898,7 @@ impl Store {
             ack_seq: received,
             base_seq: sent,
             old_hlc: restore_marks(conn)?.1,
+            issued: self.issue_stamp()?,
             rows,
             tombstones,
         })
@@ -990,6 +1019,43 @@ impl Store {
         if pkg.from == me {
             return Err(invalid("Das Abgleichpaket stammt von diesem Gerät."));
         }
+        // Zeitangaben prüfen: lesbar und höchstens einen Tag vor der eigenen Uhr. Sonst verlöre
+        // jede spätere Änderung gegen diese Zeilen (Sicherheitsprüfung 14.12.2026, F-06c53df3f9).
+        let plausible = syncmeta::plausible_hlc(&pkg.issued)
+            && (pkg.upto.is_empty() || syncmeta::plausible_hlc(&pkg.upto))
+            && pkg.rows.iter().all(|r| syncmeta::plausible_hlc(&r.hlc))
+            && pkg
+                .tombstones
+                .iter()
+                .all(|t| syncmeta::plausible_hlc(&t.hlc));
+        if !plausible {
+            return Err(CoreError::Data(
+                "Abgleich angehalten: Das Paket enthält eine ungültige Zeitangabe oder eine, die mehr als einen Tag in der Zukunft liegt. Bitte Datum und Uhrzeit auf beiden Geräten prüfen.".into(),
+            ));
+        }
+        // Wieder eingespieltes altes Paket (z. B. eine aufbewahrte Datei im Ordner): nicht
+        // übernehmen (Sicherheitsprüfung 14.12.2026, X-82902f9ed1). Dasselbe Paket ein zweites
+        // Mal bringt nichts Neues.
+        let last_issued: String = self
+            .conn()
+            .query_row(
+                "SELECT recv_issued FROM sync_peer WHERE device = ?1",
+                [&pkg.from],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
+        if pkg.issued <= last_issued {
+            return Err(invalid(
+                "Dieses Abgleichpaket ist nicht neuer als das zuletzt übernommene und wird nicht noch einmal eingespielt.",
+            ));
+        }
+        let own_seq = syncmeta::current_seq(self.conn())?;
+        if pkg.ack_seq < 0 || pkg.ack_seq > own_seq.saturating_add(MAX_ACK_AHEAD) {
+            return Err(invalid(
+                "Das Abgleichpaket bestätigt Änderungen, die es auf diesem Gerät nie gab.",
+            ));
+        }
         // Getrennt eingerichtet? Dann nichts übernehmen, sonst gäbe es alles doppelt.
         self.refuse_separate_setup(pkg)?;
         // Uhr nachziehen, damit spätere eigene Änderungen neuer sind als alles Empfangene
@@ -1017,19 +1083,28 @@ impl Store {
         // und Noten als Konflikte melden.
         let (base_seq, _) = restore_marks(&tx)?;
         let sent_before = sent_raw_before.max(base_seq);
-        // Der Partner kennt schon höhere eigene Nummern (z. B. nach dem Zurückholen des Stands
-        // vor dem Abgleich): Zähler nachziehen, sonst gälten neue Änderungen als bestätigt.
-        tx.execute("UPDATE sync_counter SET n = max(n, ?1)", [pkg.ack_seq])?;
+        // Bestätigt werden kann nur, was dieses Gerät vergeben hat. Etwas darüber liegt die
+        // Bestätigung nur nach einem zurückgeholten älteren Stand, dessen Zähler nicht übernommen
+        // werden konnte (`folder::restore_snapshot` übernimmt ihn sonst); dann den Zähler
+        // nachziehen, sonst gälten neue Änderungen als bestätigt. Weit darüber hinaus nie: Das
+        // zöge den Zähler bis zum Überlauf und hielte den Abgleich an (Sicherheitsprüfung
+        // 14.12.2026, F-1765fa7c3c).
+        // (geprüft oben, vor jeder Änderung)
+        let ack_seq = pkg.ack_seq;
+        tx.execute("UPDATE sync_counter SET n = max(n, ?1)", [ack_seq])?;
         // Bestätigung zuerst: Was der Absender schon von hier hat, ist kein Konflikt.
         tx.execute(
             "UPDATE sync_peer SET sent_seq = max(sent_seq, ?2) WHERE device = ?1",
-            params![pkg.from, pkg.ack_seq],
+            params![pkg.from, ack_seq],
         )?;
         let (sent, received) = peer_marks(&tx, &pkg.from)?;
         let sent = sent.max(base_seq);
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
 
         for rc in &pkg.rows {
+            if local_only(&rc.table, &rc.data) {
+                continue;
+            }
             // Alte Kopie aus einer beim Absender eingespielten Sicherung (keine neue Änderung)
             let stale = !pkg.old_hlc.is_empty() && rc.hlc <= pkg.old_hlc;
             let keys = key_cols(&rc.table)?;
@@ -1268,12 +1343,18 @@ impl Store {
         remove_soft_orphans(&tx, &mut rep)?;
         // Gelöschte Personen: auch hier nichts von ihnen zurücklassen (Papierkorb, Konflikte mit
         // Notiztext). Verwaisungs-Hinweise mit ihrer Kennung sind keine Personendaten.
+        // Nur echte Kennungen und nur als ganzer JSON-Wert ("<id>"): Eine leere oder kurze
+        // Kennung vom anderen Gerät träfe sonst als Teilzeichenkette fremde Einträge
+        // (Sicherheitsprüfung 14.12.2026, F-c6336808c4).
         for id in &deleted_persons {
-            tx.execute("DELETE FROM trash WHERE instr(payload, ?1) > 0", [id])?;
+            let Some(token) = person_token(id) else {
+                continue;
+            };
+            tx.execute("DELETE FROM trash WHERE instr(payload, ?1) > 0", [&token])?;
             tx.execute(
                 "DELETE FROM sync_conflict WHERE kind <> 'orphan'
                    AND instr(pk || coalesce(local, '') || coalesce(remote, ''), ?1) > 0",
-                [id],
+                [&token],
             )?;
         }
         rep.persons_deleted = deleted_persons.len() as u32;
@@ -1292,12 +1373,16 @@ impl Store {
         // Bestätigung ging zurück: Der Partner hat einen älteren Stand zurückgeholt (Stand vor dem
         // Abgleich, Sicherung). Ab seiner Bestätigung neu schicken, sonst fehlte ihm dauerhaft,
         // was er verworfen hat. Doppelt Geschicktes schadet nicht (gleiche HLC wird übersprungen).
-        if pkg.ack_seq < sent_raw_before {
+        if ack_seq < sent_raw_before {
             tx.execute(
                 "UPDATE sync_peer SET sent_seq = ?2 WHERE device = ?1",
-                params![pkg.from, pkg.ack_seq],
+                params![pkg.from, ack_seq],
             )?;
         }
+        tx.execute(
+            "UPDATE sync_peer SET recv_issued = ?2 WHERE device = ?1",
+            params![pkg.from, pkg.issued],
+        )?;
         tx.commit()?;
         Ok(rep)
     }
@@ -2648,5 +2733,225 @@ mod tests {
             .unwrap();
         sync3(&mut t, 1, 0);
         assert_eq!(one(&t.s[0], TOPIC), "nach dem Zurückholen");
+    }
+
+    fn hlc_now(dev: &str) -> String {
+        let ms = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+        format!("{ms:013}-0000-{dev}")
+    }
+
+    #[test]
+    fn wieder_eingespieltes_paket_wird_abgelehnt() {
+        // Sicherheitsprüfung 14.12.2026 (X-82902f9ed1)
+        let mut p = pair();
+        p.a.conn()
+            .execute(
+                "INSERT INTO app_setting(key, value) VALUES ('probe', '1')",
+                [],
+            )
+            .unwrap();
+        let old = p.a.export_changes(&p.idb).unwrap();
+        assert!(!old.issued.is_empty());
+        p.b.apply_changes(&old).unwrap();
+        // dasselbe Paket noch einmal: abgelehnt
+        assert!(p.b.apply_changes(&old).is_err());
+        sync(&mut p);
+        // am iPad gelöscht, am PC übernommen
+        p.a.conn()
+            .execute("DELETE FROM app_setting WHERE key = 'probe'", [])
+            .unwrap();
+        sync(&mut p);
+        let probe = "SELECT count(*) FROM app_setting WHERE key = 'probe'";
+        assert_eq!(count(&p.b, probe), 0);
+        // das alte Paket bringt die Zeile nicht zurück
+        let err = p.b.apply_changes(&old).unwrap_err().to_string();
+        assert!(err.contains("nicht neuer"), "{err}");
+        assert_eq!(count(&p.b, probe), 0);
+        // ohne Stempel (ältere Fassung oder verändert): abgelehnt
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.issued.clear();
+        assert!(p.b.apply_changes(&pkg).is_err());
+        // Neue Pakete gehen weiter durch
+        sync(&mut p);
+    }
+
+    #[test]
+    fn zeitangaben_weit_in_der_zukunft_werden_abgelehnt() {
+        // Sicherheitsprüfung 14.12.2026 (F-06c53df3f9)
+        let mut p = pair();
+        p.a.conn()
+            .execute(
+                "INSERT INTO app_setting(key, value) VALUES ('probe', '1')",
+                [],
+            )
+            .unwrap();
+        let good = p.a.export_changes(&p.idb).unwrap();
+        let far = format!("9999999999999-9999-{}", p.ida);
+        let mut bad = good.clone();
+        bad.rows[0].hlc = far.clone();
+        let err = p.b.apply_changes(&bad).unwrap_err().to_string();
+        assert!(err.contains("Zukunft"), "{err}");
+        let mut bad = good.clone();
+        bad.upto = far.clone();
+        assert!(p.b.apply_changes(&bad).is_err());
+        let mut bad = good.clone();
+        bad.tombstones.push(Tombstone {
+            table: "app_setting".into(),
+            pk: "[\"x\"]".into(),
+            hlc: far.clone(),
+            origin: p.ida.clone(),
+        });
+        assert!(p.b.apply_changes(&bad).is_err());
+        let mut bad = good.clone();
+        bad.rows[0].hlc = String::new();
+        assert!(p.b.apply_changes(&bad).is_err());
+        // Die Uhr des PCs ist unberührt: eigene Änderungen bleiben dreizehnstellig und aktuell
+        p.b.conn()
+            .execute("INSERT INTO app_setting(key, value) VALUES ('pc', '1')", [])
+            .unwrap();
+        let h = one(&p.b, "SELECT hlc FROM app_setting WHERE key = 'pc'");
+        assert!(h < far && h.split('-').next().unwrap().len() == 13, "{h}");
+        // ein Gerät mit leicht vorgehender Uhr (eine Stunde) gleicht weiter ab
+        let mut ahead = good.clone();
+        let ms = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000 + 3_600_000;
+        ahead.rows[0].hlc = format!("{ms:013}-0000-{}", p.ida);
+        assert!(p.b.apply_changes(&ahead).is_ok());
+    }
+
+    #[test]
+    fn bestaetigung_ueber_dem_zaehler_wird_abgelehnt() {
+        // Sicherheitsprüfung 14.12.2026 (F-1765fa7c3c)
+        let mut p = pair();
+        p.b.conn()
+            .execute("INSERT INTO app_setting(key, value) VALUES ('pc', '1')", [])
+            .unwrap();
+        let before = syncmeta::current_seq(p.b.conn()).unwrap();
+        for ack in [i64::MAX, before + MAX_ACK_AHEAD + 1, -1] {
+            let mut pkg = p.a.export_changes(&p.idb).unwrap();
+            pkg.ack_seq = ack;
+            assert!(p.b.apply_changes(&pkg).is_err(), "{ack}");
+        }
+        assert_eq!(syncmeta::current_seq(p.b.conn()).unwrap(), before);
+        // Abgleich läuft weiter, die Zeile des PCs kommt an
+        sync(&mut p);
+        assert_eq!(
+            count(&p.a, "SELECT count(*) FROM app_setting WHERE key = 'pc'"),
+            1
+        );
+    }
+
+    #[test]
+    fn beispiel_kennzeichen_wird_nie_abgeglichen() {
+        // Sicherheitsprüfung 14.12.2026 (X-6e93bafb9a)
+        let mut p = pair();
+        p.a.conn()
+            .execute(
+                "INSERT INTO app_setting(key, value) VALUES ('probe', '1')",
+                [],
+            )
+            .unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        let mut marker = pkg
+            .rows
+            .iter()
+            .find(|r| r.table == "app_setting")
+            .unwrap()
+            .clone();
+        marker
+            .data
+            .insert("key".into(), Value::String(crate::demo::DEMO_MARKER.into()));
+        pkg.rows.push(marker);
+        p.b.apply_changes(&pkg).unwrap();
+        assert!(!p.b.is_demo().unwrap());
+        assert_eq!(
+            count(&p.b, "SELECT count(*) FROM app_setting WHERE key = 'probe'"),
+            1
+        );
+        // Auch ausgehend nie: eine (fremd gesetzte) Kennzeichnung bleibt auf dem Gerät
+        p.a.conn()
+            .execute(
+                "INSERT INTO app_setting(key, value) VALUES ('beispiel', '1')",
+                [],
+            )
+            .unwrap();
+        let out = p.a.export_changes(&p.idb).unwrap();
+        assert!(out
+            .rows
+            .iter()
+            .all(|r| r.data.get("key").and_then(Value::as_str) != Some("beispiel")));
+        p.a.conn()
+            .execute("DELETE FROM app_setting WHERE key = 'beispiel'", [])
+            .unwrap();
+        // Abgleich mit dem echten PC läuft weiter
+        sync(&mut p);
+        assert!(!p.b.is_demo().unwrap());
+    }
+
+    #[test]
+    fn personenloeschung_raeumt_nur_genau_diese_person_auf() {
+        // Sicherheitsprüfung 14.12.2026 (F-c6336808c4): leere oder kurze Kennungen vom anderen
+        // Gerät treffen keine fremden Einträge in Papierkorb und „Bitte entscheiden“.
+        let mut p = pair();
+        sync(&mut p);
+        let ben = uuid::Uuid::now_v7().to_string();
+        for id in ["", "e", ben.as_str()] {
+            p.b.conn()
+                .execute(
+                    "INSERT INTO person(id, last_name, first_name, created_at)
+                     VALUES (?1, 'Muster', 'Erika', '2026-12-01')",
+                    [id],
+                )
+                .unwrap();
+        }
+        let other = uuid::Uuid::now_v7().to_string();
+        p.b.conn()
+            .execute(
+                "INSERT INTO trash(id, kind, label, course, deleted_on, payload)
+                 VALUES ('t1', 'person_note', 'x', '', '2026-12-01', ?1),
+                        ('t2', 'person_note', 'y', '', '2026-12-01', ?2)",
+                [
+                    format!("[{{\"table\":\"person_note\",\"rows\":[{{\"person\":\"{other}\",\"text\":\"e\"}}]}}]"),
+                    format!("[{{\"table\":\"person_note\",\"rows\":[{{\"person\":\"{ben}\"}}]}}]"),
+                ],
+            )
+            .unwrap();
+        p.b.conn()
+            .execute(
+                "INSERT INTO sync_conflict(kind, tbl, pk, local, remote, created)
+                 VALUES ('grade', 'score', '[\"a\",\"e\"]', '{\"value\":\"e\"}', NULL, '2026-12-01')",
+                [],
+            )
+            .unwrap();
+        // alle drei gelten hier als bestätigt, damit die Löschung greift
+        p.b.conn()
+            .execute(
+                "UPDATE sync_peer SET sent_seq = (SELECT n FROM sync_counter)",
+                [],
+            )
+            .unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        for id in ["", "e", ben.as_str()] {
+            pkg.tombstones.push(Tombstone {
+                table: "person".into(),
+                pk: serde_json::to_string(&[id]).unwrap(),
+                hlc: hlc_now(&p.ida),
+                origin: p.ida.clone(),
+            });
+        }
+        let r = p.b.apply_changes(&pkg).unwrap();
+        assert_eq!(r.persons_deleted, 3);
+        // nur Bens eigener Papierkorb-Eintrag ist weg; der fremde und der Konflikt bleiben
+        assert_eq!(one(&p.b, "SELECT group_concat(id) FROM trash"), "t1");
+        assert_eq!(
+            count(
+                &p.b,
+                "SELECT count(*) FROM sync_conflict WHERE kind = 'grade'"
+            ),
+            1
+        );
+        assert_eq!(person_token("e"), None);
+        assert_eq!(person_token(""), None);
+        assert_eq!(person_token(&ben.to_uppercase()), None);
+        assert_eq!(person_token(&ben), Some(format!("\"{ben}\"")));
     }
 }

@@ -290,16 +290,21 @@ final class CloudMirror: CKSyncEngineDelegate, @unchecked Sendable {
     /// Datei eines anderen Geräts an dieses Gerät ablegen.
     private func receive(_ record: CKRecord) {
         let name = record.recordID.recordName
-        guard let p = Self.parse(name), p.from != me, p.to == me,
-              let asset = record[Self.assetField] as? CKAsset, let src = asset.fileURL,
-              let data = try? Data(contentsOf: src) else { return }
-        try? data.write(to: dir.appendingPathComponent(name), options: .atomic)
+        guard let p = Self.parse(name), p.from != me, p.to == me, let target = mirrorURL(name),
+              let asset = record[Self.assetField] as? CKAsset, let src = asset.fileURL else { return }
+        // Nicht mehr lesen als ein Paket groß sein darf (wie im Kern, folder.rs MAX_PACKAGE_FILE)
+        let size: Int? = try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        guard let size, size <= Self.maxFileSize, let data = try? Data(contentsOf: src) else { return }
+        try? data.write(to: target, options: .atomic)
     }
 
     private func removeForeign(_ name: String) {
-        guard let p = Self.parse(name), p.from != me else { return }
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        guard let p = Self.parse(name), p.from != me, let target = mirrorURL(name) else { return }
+        try? FileManager.default.removeItem(at: target)
     }
+
+    /// Höchstgröße einer Datei aus CloudKit (64 MB, wie ein Paket über WLAN oder den Ordner)
+    static let maxFileSize = 64 * 1024 * 1024
 
     private func saveManifest() {
         (manifest as NSDictionary).write(to: manifestURL, atomically: true)
@@ -311,16 +316,34 @@ final class CloudMirror: CKSyncEngineDelegate, @unchecked Sendable {
 
     // MARK: Hilfen
 
-    /// `<von>__<an>.<endung>` → (von, an); nur Pakete und Hallo-Nachrichten
+    /// `<von>__<an>.<endung>` → (von, an); nur Pakete und Hallo-Nachrichten. Beide Teile müssen
+    /// Gerätekennungen sein (UUID in Kleinbuchstaben, wie der Kern sie vergibt): Der Name wird
+    /// als Dateiname im Spiegelordner benutzt, und „/“, „\“ oder „..“ führten aus ihm hinaus
+    /// (Sicherheitsprüfung 14.12.2026, F-6dcd53d2aa).
     static func parse(_ name: String) -> (from: String, to: String)? {
-        guard let dot = name.lastIndex(of: "."),
+        guard !name.hasPrefix("."), !name.contains("/"), !name.contains("\\"), !name.contains(".."),
+              let dot = name.lastIndex(of: "."),
               extensions.contains(String(name[name.index(after: dot)...])) else { return nil }
         let stem = name[..<dot]
         guard let sep = stem.range(of: "__") else { return nil }
         let from = String(stem[..<sep.lowerBound])
         let to = String(stem[sep.upperBound...])
-        guard !from.isEmpty, !to.isEmpty, !to.contains(" ") else { return nil }
+        guard isDeviceID(from), isDeviceID(to) else { return nil }
         return (from, to)
+    }
+
+    /// Gerätekennung: UUID in der Form, die der Kern vergibt (36 Zeichen, Kleinbuchstaben)
+    static func isDeviceID(_ s: String) -> Bool {
+        guard s.count == 36, let u = UUID(uuidString: s) else { return false }
+        return u.uuidString.lowercased() == s
+    }
+
+    /// Ziel im Spiegelordner, nur wenn der Name gültig ist und die Datei direkt darin liegt.
+    private func mirrorURL(_ name: String) -> URL? {
+        guard Self.parse(name) != nil else { return nil }
+        let url = dir.appendingPathComponent(name).standardizedFileURL
+        guard url.deletingLastPathComponent().path == dir.standardizedFileURL.path else { return nil }
+        return url
     }
 
     static func recordID(_ name: String) -> CKRecord.ID {

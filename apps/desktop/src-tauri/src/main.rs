@@ -96,6 +96,8 @@ struct PairOut {
     check_code: String,
     /// Letzter Abgleich mit diesem Gerät (UTC), falls schon einer war
     last_sync: Option<String>,
+    /// Prüfcode hier bestätigt; vorher gehen keine Daten hin und her
+    confirmed: bool,
 }
 
 /// Abgleich-Einstellungen des PCs (Datei neben der Datenbank).
@@ -245,6 +247,7 @@ fn overview(app: &State<App>) -> Result<Overview, String> {
                     label: p.label,
                     check_code: p.check_code,
                     last_sync: p.last_sync,
+                    confirmed: p.confirmed,
                 })
                 .collect(),
             settings,
@@ -421,7 +424,7 @@ fn sort_key(label: &str) -> (u8, u32, String) {
 pub(crate) fn describe_apply(r: &nokus_core::replica::ApplyReport, paired: bool) -> String {
     let mut parts = Vec::new();
     if paired {
-        parts.push("iPad gekoppelt".to_string());
+        parts.push("Gerät gekoppelt – Prüfcode vergleichen und bestätigen".to_string());
     }
     let n = r.rows + r.deletes;
     parts.push(if n == 0 {
@@ -464,6 +467,15 @@ fn start_pairing(app: State<App>) -> Result<PairingStart, String> {
 #[tauri::command]
 fn cancel_pairing(app: State<App>) -> Result<(), String> {
     with(&app, |s| s.store.cancel_pairing().map_err(err))
+}
+
+/// Prüfcode stimmt auf beiden Geräten: Kopplung hier bestätigen (erst dann wird abgeglichen).
+#[tauri::command]
+fn confirm_pairing(app: State<App>, peer: String) -> Result<Overview, String> {
+    with(&app, |s| {
+        s.store.confirm_pairing(&peer).map(|_| ()).map_err(err)
+    })?;
+    overview(&app)
 }
 
 #[tauri::command]
@@ -1152,8 +1164,14 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
         return Err("Der WebUntis-Link muss mit https:// oder webcal:// beginnen.".into());
     }
     let text = tauri::async_runtime::spawn_blocking(move || {
-        ureq::get(&url)
+        // Nur https, auch nach Weiterleitungen: ureq 2 folgt sonst einer Weiterleitung auf
+        // http und holte den Kalender unverschlüsselt (Sicherheitsprüfung 14.12.2026, O-001)
+        ureq::AgentBuilder::new()
+            .https_only(true)
+            .redirects(5)
             .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .get(&url)
             .call()
             .map_err(|e| format!("WebUntis nicht erreichbar: {e}"))?
             .into_string()
@@ -1186,9 +1204,21 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
 #[tauri::command]
 fn delete_due(app: State<App>) -> Result<nokus_core::retention::DeletionReport, String> {
     let r = with(&app, |s| s.store.delete_due_data(today()).map_err(err))?;
+    // Lässt sich die Kopie nicht entfernen, nicht „gelöscht“ melden: Sie enthielte die
+    // gelöschten Daten weiter (Sicherheitsprüfung 14.12.2026, X-104efdee0f). Ein erneuter
+    // Versuch löscht nichts doppelt und entfernt die Kopie dann.
     let snap = app.paths.snapshot();
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", snap.display()));
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let f = format!("{}{suffix}", snap.display());
+        match std::fs::remove_file(&f) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!(
+                    "Die fälligen Daten sind gelöscht, aber die Kopie „Stand vor dem letzten Abgleich“ ließ sich nicht entfernen ({e}). Sie enthält die gelöschten Daten noch. Bitte NoKuS beenden und die Datei „{f}“ von Hand löschen."
+                ));
+            }
+        }
     }
     Ok(r)
 }
@@ -1367,6 +1397,7 @@ fn main() {
             reset_all,
             start_pairing,
             cancel_pairing,
+            confirm_pairing,
             unpair,
             set_sync_settings,
             sync_folder,

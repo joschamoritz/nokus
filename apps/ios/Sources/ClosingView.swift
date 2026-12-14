@@ -615,6 +615,8 @@ struct ClosingCheckSheet: View {
                 }
                 if let m = model.app.message { Text(m).foregroundStyle(Theme.neg) }
             }
+            // Namen mit fehlenden Noten, Fehlzeiten und Vermerken (Audit X-cce4c78629)
+            .privacyGuarded(model.app, "Die Abschlussprüfung")
             .navigationTitle("Abschluss prüfen · \(model.course.label), \(model.half). Halbjahr")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }

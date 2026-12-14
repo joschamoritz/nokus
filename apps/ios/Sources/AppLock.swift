@@ -16,7 +16,9 @@ final class AppLock {
     /// Auf dem Gerät ist kein Code eingerichtet: eigene Daten bleiben gesperrt,
     /// nur das erfundene Beispiel ist erreichbar (App-Store-Prüfung, Guideline 2.1).
     private(set) var passcodeMissing = false
-    @ObservationIgnored private var backgroundAt: Date?
+    /// Zeitpunkt des Wechsels in den Hintergrund: monotone Uhr (läuft im Ruhezustand weiter,
+    /// lässt sich in den Einstellungen nicht verstellen) und zur Gegenprobe die Wanduhr
+    @ObservationIgnored private var backgroundAt: (mono: ContinuousClock.Instant, wall: Date)?
 
     /// Minuten im Hintergrund bis zur Sperre (0 = sofort), Standard 5
     static var minutes: Int {
@@ -32,15 +34,27 @@ final class AppLock {
     }
 
     func didEnterBackground() {
-        if backgroundAt == nil { backgroundAt = .now }
+        if backgroundAt == nil { backgroundAt = (ContinuousClock.now, .now) }
     }
 
     func becameActive() {
-        if let t = backgroundAt, Date.now.timeIntervalSince(t) >= Double(Self.minutes * 60) {
+        if let t = backgroundAt, Self.lockRequired(since: t) {
             locked = true
         }
         backgroundAt = nil
         if locked { Task { await unlock() } }
+    }
+
+    /// Sperre nötig? Gemessen wird mit der monotonen Uhr, denn die Wanduhr lässt sich am Gerät
+    /// zurückstellen (Sicherheitsprüfung 14.12.2026, F-455c97f887). Im Zweifel sperren:
+    /// wenn eine der beiden Uhren rückwärts gelaufen ist oder eine von ihnen die Frist erreicht hat.
+    private static func lockRequired(since t: (mono: ContinuousClock.Instant, wall: Date)) -> Bool {
+        let limit = Double(minutes * 60)
+        let mono = t.mono.duration(to: ContinuousClock.now)
+        let monoSeconds = Double(mono.components.seconds) + Double(mono.components.attoseconds) / 1e18
+        let wallSeconds = Date.now.timeIntervalSince(t.wall)
+        guard monoSeconds.isFinite, wallSeconds.isFinite, monoSeconds >= 0, wallSeconds >= 0 else { return true }
+        return monoSeconds >= limit || wallSeconds >= limit
     }
 
     func unlock() async {

@@ -507,6 +507,17 @@ impl NokusStore {
         Ok(f(&mut guard))
     }
 
+    /// Für die Desktop-App: eine angenommene WLAN-Verbindung bedienen. Die Datenbank ist dabei
+    /// nur für einzelne Schritte gesperrt, nie während auf das Netz gewartet wird
+    /// (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d).
+    pub fn serve_wlan(
+        &self,
+        stream: &mut std::net::TcpStream,
+        snapshot: Option<&std::path::Path>,
+    ) -> Result<nokus_core::wlan::WlanReport, nokus_core::CoreError> {
+        nokus_core::wlan::serve_connection(&self.inner, stream, snapshot)
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, nokus_core::Store>, NokusError> {
         self.inner.lock().map_err(|_| NokusError::Storage {
             message: "Interner Sperrfehler".into(),
@@ -4414,6 +4425,8 @@ pub struct PairingRecord {
     pub check_code: String,
     /// Letzter Abgleich mit diesem Gerät (UTC, RFC 3339), falls schon einer war
     pub last_sync: Option<String>,
+    /// Prüfcode auf diesem Gerät bestätigt; vorher gehen keine Daten hin und her
+    pub confirmed: bool,
 }
 
 impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
@@ -4424,6 +4437,7 @@ impl From<nokus_core::pairing::PairingInfo> for PairingRecord {
             created: p.created,
             check_code: p.check_code,
             last_sync: p.last_sync,
+            confirmed: p.confirmed,
         }
     }
 }
@@ -4537,6 +4551,12 @@ impl NokusStore {
             .collect())
     }
 
+    /// Die Lehrkraft bestätigt, dass auf beiden Geräten derselbe Prüfcode steht. Erst danach
+    /// gehen Daten an dieses Gerät und kommen von ihm an (auf beiden Geräten nötig).
+    pub fn confirm_pairing(&self, peer: String) -> Result<PairingRecord, NokusError> {
+        Ok(self.lock()?.confirm_pairing(&peer)?.into())
+    }
+
     pub fn unpair(&self, peer: String) -> Result<(), NokusError> {
         Ok(self.lock()?.unpair(&peer)?)
     }
@@ -4610,9 +4630,16 @@ impl NokusStore {
             .next()
             .ok_or_else(|| invalid("Die Adresse des PCs ist ungültig."))?;
         let snap = snapshot.map(PathBuf::from);
-        let rep = self
-            .lock()?
-            .sync_wlan(addr, &peer, hello.as_deref(), snap.as_deref())?;
+        // Datenbank nur für einzelne Schritte sperren, nicht während auf den PC gewartet wird:
+        // Sonst hinge die ganze App an einer langsamen Verbindung (Sicherheitsprüfung
+        // 14.12.2026, X-c22e5cb290).
+        let rep = nokus_core::wlan::sync_connection(
+            &self.inner,
+            addr,
+            &peer,
+            hello.as_deref(),
+            snap.as_deref(),
+        )?;
         let mut out = SyncResult {
             snapshot: rep.snapshot,
             ..Default::default()

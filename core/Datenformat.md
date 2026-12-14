@@ -11,7 +11,7 @@ Grenze: Schülerdaten sind personenbezogen. Sie liegen nur verschlüsselt vor un
 | Datenbank auf dem Gerät (`nokus.db`) | SQLite mit SQLCipher 4 | zufälliger 256-Bit-Schlüssel im Schlüsselbund (iPad) bzw. per DPAPI an die Windows-Anmeldung gebunden (PC) |
 | Sicherung (`*.nokus-backup`) | dieselbe Datenbank, SQLCipher 4 | **dein Sicherungspasswort**, Standardeinstellungen von SQLCipher 4 (PBKDF2-HMAC-SHA512, 256 000 Runden, Seitengröße 4096) |
 
-| Export „Als Dateien exportieren“ (`*.zip`) | ZIP mit AES-256 (WinZip-AES), darin CSV und Markdown | **dein Exportpasswort** |
+| Export „Als Dateien exportieren“ (`*.zip`) | ZIP mit AES-256 (WinZip-AES), darin CSV und Markdown | **dein Exportpasswort**, mindestens 12 Zeichen. WinZip-AES leitet den Schlüssel nur mit PBKDF2-HMAC-SHA1 und 1000 Runden ab (vom ZIP-Format festgelegt): Das Passwort muss deshalb stark sein (z. B. ein Satz aus vier, fünf Wörtern), und die Datei gehört auf einen verschlüsselten Datenträger. |
 
 Ohne NoKuS gibt es zwei Wege: die **Sicherung** (vollständige Datenbank, braucht ein SQLCipher-Werkzeug) und den **Export** (Tabellen und Text, braucht nur ein Packprogramm wie 7-Zip).
 
@@ -27,7 +27,7 @@ Inhalt der ZIP-Datei:
   - `Fehlzeiten.csv`, `Eindrücke.csv` – je Eintrag eine Zeile
 - `Rohdaten/` – jede Tabelle mit Unterrichtsdaten als CSV, Spalten wie unten beschrieben (ohne `hlc`/`origin`/`lseq`). Nicht enthalten sind die Tabellen für den Abgleich (`ops`, `tombstone`, `meta`, `sync_*`).
 
-CSV: Trennzeichen Semikolon, UTF-8 mit BOM, Zeilenende CRLF – öffnet sich in Excel, Numbers und LibreOffice mit Umlauten. Die Dateinamen im ZIP sind nicht verschlüsselt; sie nennen Schuljahr und Lerngruppe, aber keine Personen.
+CSV: Trennzeichen Semikolon, UTF-8 mit BOM, Zeilenende CRLF – öffnet sich in Excel, Numbers und LibreOffice mit Umlauten. Felder mit Semikolon, Komma, Anführungszeichen oder Zeilenumbruch stehen in Anführungszeichen (RFC 4180). Beginnt ein Wert – oder ein Teil nach einem Komma – nach etwaigem Leerraum mit `=`, `+`, `-` oder `@`, steht ein Apostroph `'` davor, damit kein Tabellenprogramm ihn als Formel ausführt (Eindrücke `+`, `--` stehen also als `'+`, `'--`). Die Dateinamen im ZIP sind nicht verschlüsselt; sie nennen Schuljahr und Lerngruppe, aber keine Personen.
 
 Geprüft am 07.12.2026 mit einer unabhängigen AES-ZIP-Bibliothek (pyzipper) an einem Export mit erfundenen Daten.
 
@@ -177,10 +177,10 @@ Seit Format 24. Ausgegraute Zeile in der Liste einer Lerngruppe (`course`) an de
 ### Einstellungen
 
 #### `meta`
-Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`, `last_backup` (Tag der letzten abgelegten Sicherung), nach einer Wiederherstellung `restored_seq` und `restored_hlc` (Stand der Sicherung; gilt beim Koppeln als alt).
+Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`, `last_backup` (Tag der letzten abgelegten Sicherung), nach einer Wiederherstellung `restored_seq` und `restored_hlc` (Stand der Sicherung; gilt beim Koppeln als alt), `last_issued` (Stempel des zuletzt erstellten Abgleichpakets, Format wie `hlc`; neue Pakete sind immer neuer).
 
 #### `app_setting`
-Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten). `pseudonyms` = `on` schaltet das Modul „Pseudonyme für Korrekturen“ ein; `code_high:<Lerngruppe>` hält die höchste je vergebene Kürzelnummer, damit kein Kürzel neu vergeben wird. `continued:<alte Lerngruppe>` = Kennung der Lerngruppe, in der sie im neuen Schuljahr fortgeführt wurde. `selfdoc_teacher`, `selfdoc_school`, `selfdoc_place`, `device_owner:<Gerät>` (`privat`/`dienstlich`), `device_name:<Gerät>`: Angaben für die Selbstdokumentation.
+Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten); dieser Schlüssel gilt nur auf dem Gerät und wird nie abgeglichen (ein Partner kann ihn weder senden noch setzen). `pseudonyms` = `on` schaltet das Modul „Pseudonyme für Korrekturen“ ein; `code_high:<Lerngruppe>` hält die höchste je vergebene Kürzelnummer, damit kein Kürzel neu vergeben wird. `continued:<alte Lerngruppe>` = Kennung der Lerngruppe, in der sie im neuen Schuljahr fortgeführt wurde. `selfdoc_teacher`, `selfdoc_school`, `selfdoc_place`, `device_owner:<Gerät>` (`privat`/`dienstlich`), `device_name:<Gerät>`: Angaben für die Selbstdokumentation.
 
 #### `subject_color`
 Fächerfarbe: `subject`, `palette` (Nummer der Farbe).
@@ -199,7 +199,7 @@ Löschmarken: gelöschte Zeilen (`tbl`, `pk`), damit die Löschung auch auf dem 
 WebUntis-Abweichungen, die ausgeblendet wurden.
 
 #### `sync_peer`
-Stand des Abgleichs je Partnergerät. Seit Format 23 über die Änderungsnummer: `sent_seq` (bis hier hat der Partner die Änderungen dieses Geräts), `recv_seq` (bis hier sind die Änderungen des Partners angekommen).
+Stand des Abgleichs je Partnergerät. Seit Format 23 über die Änderungsnummer: `sent_seq` (bis hier hat der Partner die Änderungen dieses Geräts), `recv_seq` (bis hier sind die Änderungen des Partners angekommen). Seit Format 27 `recv_issued`: Stempel des zuletzt übernommenen Pakets dieses Partners; ältere oder gleiche Pakete werden nicht noch einmal übernommen.
 
 #### `sync_counter`
 Zähler der Änderungsnummer `lseq` (eine Zeile).
@@ -208,7 +208,7 @@ Zähler der Änderungsnummer `lseq` (eine Zeile).
 Liste „Bitte entscheiden“ nach einem Abgleich.
 
 #### `sync_pairing`
-Kopplung mit einem anderen Gerät (gemeinsamer Schlüssel je Gerät).
+Kopplung mit einem anderen Gerät (gemeinsamer Schlüssel je Gerät). Seit Format 27 `confirmed` (`1` = die Lehrkraft hat hier bestätigt, dass auf beiden Geräten derselbe Prüfcode steht; `0` = noch nicht, dann wird nicht abgeglichen). Kopplungen aus älteren Formaten stehen nach dem Update auf `0` und werden einmal bestätigt.
 
 #### `sync_pairing_pending`
 Angefangene Kopplung (QR-Code).

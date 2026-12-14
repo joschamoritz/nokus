@@ -97,6 +97,32 @@ fn snapshot(tx: &Transaction<'_>, table: &str, filter: &str, key: &str) -> Resul
     })
 }
 
+/// Tabellen, die ein Eintrag der Art `kind` beim Wiederherstellen beschreiben darf (genau die,
+/// die `keep_assessment` bzw. `keep_person_note` sichern).
+fn allowed_tables(kind: &str) -> Result<&'static [&'static str], CoreError> {
+    match kind {
+        "assessment" => Ok(&["assessment", "score"]),
+        "person_note" => Ok(&["person_note"]),
+        _ => Err(unreadable()),
+    }
+}
+
+/// Spaltennamen der Tabelle laut Datenbank (nur für Tabellen aus `allowed_tables`).
+fn table_columns(
+    tx: &Transaction<'_>,
+    table: &str,
+) -> Result<std::collections::HashSet<String>, CoreError> {
+    let mut st = tx.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
+    let names = st.query_map([], |r| r.get::<_, String>(1))?;
+    Ok(names.collect::<Result<_, _>>()?)
+}
+
+fn unreadable() -> CoreError {
+    CoreError::Data(
+        "Dieser Eintrag im Papierkorb ist beschädigt und lässt sich nicht wiederherstellen.".into(),
+    )
+}
+
 fn today() -> Date {
     crate::ical::today_berlin()
 }
@@ -225,15 +251,29 @@ impl Store {
             found.ok_or_else(|| CoreError::Data("Eintrag nicht mehr im Papierkorb.".into()))?;
         let parts: Vec<Part> =
             serde_json::from_str(&payload).map_err(|e| CoreError::Data(e.to_string()))?;
+        // Der Eintrag kann aus einer Sicherung stammen und ist dann nicht von NoKuS geschrieben:
+        // Tabellen nur aus der festen Liste der Art, Spalten nur die echten der Tabelle.
+        let allowed = allowed_tables(&kind)?;
         for part in &parts {
+            if !allowed.contains(&part.table.as_str()) {
+                return Err(unreadable());
+            }
+            let known = table_columns(&tx, &part.table)?;
             for row in &part.rows {
                 let cols: Vec<&String> = row.keys().collect();
+                if cols.is_empty()
+                    || cols
+                        .iter()
+                        .any(|c| !known.contains(*c) || SYNC_COLS.contains(&c.as_str()))
+                {
+                    return Err(unreadable());
+                }
                 let marks: Vec<String> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
                 let sql = format!(
-                    "INSERT INTO {}({}) VALUES ({})",
+                    "INSERT INTO \"{}\"({}) VALUES ({})",
                     part.table,
                     cols.iter()
-                        .map(|c| c.as_str())
+                        .map(|c| format!("\"{c}\""))
                         .collect::<Vec<_>>()
                         .join(", "),
                     marks.join(", ")
@@ -366,5 +406,71 @@ mod tests {
             .execute("UPDATE trash SET deleted_on = '2020-01-01'", [])
             .unwrap();
         assert!(s.trash_list().unwrap().is_empty());
+    }
+
+    /// Ein Eintrag (etwa aus einer fremden Sicherung), der in andere Tabellen oder Spalten
+    /// schreiben will, wird abgelehnt und schreibt nichts.
+    #[test]
+    fn fremde_tabellen_und_spalten_werden_abgelehnt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[7; 32]).unwrap();
+        let payloads = [
+            (
+                "assessment",
+                r#"[{"table":"sync_pairing","rows":[{"peer":"x","label":"PC","key":"00","created":""}]}]"#,
+            ),
+            (
+                "person_note",
+                r#"[{"table":"sync_pairing","rows":[{"peer":"x","label":"PC","key":"00","created":""}]}]"#,
+            ),
+            (
+                "assessment",
+                r#"[{"table":"sync_pairing(peer,label,key,created) VALUES ('x','PC',x'00','')--","rows":[{}]}]"#,
+            ),
+            (
+                "assessment",
+                r#"[{"table":"person_note","rows":[{"id":"n1"}]}]"#,
+            ),
+            (
+                "assessment",
+                r#"[{"table":"score","rows":[{"assessment":"a","person) VALUES ('a','b');--":"p"}]}]"#,
+            ),
+            (
+                "assessment",
+                r#"[{"table":"score","rows":[{"assessment":"a","person":"p","raw":"1","status":"value","lseq":5}]}]"#,
+            ),
+            (
+                "sync_pairing",
+                r#"[{"table":"sync_pairing","rows":[{"peer":"x","label":"PC","key":"00","created":""}]}]"#,
+            ),
+        ];
+        for (i, (kind, payload)) in payloads.iter().enumerate() {
+            let id = uuid::Uuid::now_v7();
+            s.conn()
+                .execute(
+                    "INSERT INTO trash(id, kind, label, course, deleted_on, payload)
+                     VALUES (?1, ?2, 'Leistung', '', '2099-01-01', ?3)",
+                    rusqlite::params![id.to_string(), kind, payload],
+                )
+                .unwrap();
+            assert!(s.restore_trash(id).is_err(), "Eintrag {i} nicht abgelehnt");
+            let n: i64 = s
+                .conn()
+                .query_row(
+                    "SELECT (SELECT count(*) FROM sync_pairing) + (SELECT count(*) FROM score)
+                          + (SELECT count(*) FROM person_note)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 0, "Eintrag {i} hat geschrieben");
+        }
+        // Die Einträge bleiben im Papierkorb (zum Löschen durch die Lehrkraft)
+        assert_eq!(
+            s.conn()
+                .query_row("SELECT count(*) FROM trash", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            payloads.len() as i64
+        );
     }
 }
