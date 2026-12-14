@@ -25,7 +25,8 @@ use crate::{CoreError, Store};
 /// Schlüssel mit nur 1000 Runden PBKDF2-HMAC-SHA1 ab (vom ZIP-Format festgelegt, nicht
 /// einstellbar), und ein kurzes Passwort ließe sich an einer kopierten Datei durchprobieren
 /// (Sicherheitsprüfung 14.12.2026, X-1fee3964a9). Die Sicherung nutzt SQLCipher mit weit
-/// teurerer Ableitung und bleibt bei 8 Zeichen.
+/// teurerer Ableitung; seit dem Gerätetest 14.12.2026 gilt dort dieselbe Mindestregel
+/// (`backup::MIN_PASSWORD_LEN`), weil „12345678“ auch eine teure Ableitung nicht schützt.
 pub const MIN_EXPORT_PASSWORD_LEN: usize = 12;
 /// So viele verschiedene Zeichen braucht das Exportpasswort mindestens („aaaaaaaaaaaa“ und
 /// „121212121212“ reichen nicht).
@@ -673,8 +674,8 @@ mod tests {
         let (dir, mut s) = store_with_demo(today);
         let path = dir.path().join("export.zip");
         assert!(s.export_archive(&path, "kurz", today).is_err());
-        // Sicherheitsprüfung 14.12.2026 (X-1fee3964a9): 8 Zeichen reichen für die Sicherung,
-        // nicht für das ZIP; bloße Wiederholungen auch nicht
+        // Sicherheitsprüfung 14.12.2026 (X-1fee3964a9): mindestens 12 Zeichen (seit dem
+        // Gerätetest 14.12.2026 auch für die Sicherung); bloße Wiederholungen reichen nicht
         assert!(s.export_archive(&path, "Acht-Zei", today).is_err());
         assert!(s.export_archive(&path, "elf-Zeichen", today).is_err());
         assert!(s.export_archive(&path, "aaaaaaaaaaaaaaaa", today).is_err());

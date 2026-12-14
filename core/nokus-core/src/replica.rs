@@ -2062,7 +2062,7 @@ mod tests {
         sync(&mut p);
         // Sicherung am PC, danach löscht das iPad eine Lerngruppe
         let bak = p._dir.path().join("sicherung.nokus");
-        p.b.export_backup(&bak, "geheim-123").unwrap();
+        p.b.export_backup(&bak, "geheim-123-Probe").unwrap();
         p.a.delete_course(c).unwrap();
         sync(&mut p);
         // PC wird aus der alten Sicherung wiederhergestellt: neues Gerät, neu gekoppelt
@@ -2072,7 +2072,7 @@ mod tests {
             Store::open(&p._dir.path().join("leer.db"), &[3u8; 32]).unwrap(),
         );
         drop(b);
-        crate::backup::restore_backup(&bak, "geheim-123", &db, &[2u8; 32]).unwrap();
+        crate::backup::restore_backup(&bak, "geheim-123-Probe", &db, &[2u8; 32]).unwrap();
         p.b = Store::open(&db, &[2u8; 32]).unwrap();
         p.idb = p.b.device_id().unwrap();
         assert_eq!(count(&p.b, "SELECT count(*) FROM course"), 2);

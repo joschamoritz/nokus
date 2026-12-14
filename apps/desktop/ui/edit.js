@@ -1195,6 +1195,10 @@ function backupDialog() {
   passwordFileDialog({
     title: "Sicherung erstellen",
     hint: "Die Sicherung ist mit diesem Passwort verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – auch nicht von dir.",
+    // wie MIN_PASSWORD_LEN/MIN_PASSWORD_DISTINCT im Kern (backup.rs, seit 14.12.2026 wie beim Export)
+    minLength: 12,
+    minDistinct: 6,
+    pwHint: "Wähle einen Satz aus vier, fünf Wörtern, den sonst niemand kennt, und bewahre ihn getrennt von der Datei auf.",
     file: `NoKuS-Sicherung ${isoToday()}.nokus-backup`,
     filter: { name: "NoKuS-Sicherung", extensions: ["nokus-backup"] },
     run: async (path, password) => {

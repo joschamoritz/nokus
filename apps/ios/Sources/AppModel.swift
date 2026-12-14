@@ -226,6 +226,7 @@ final class AppModel {
         guard !isDemo else { return }
         store = nil
         deviations = []
+        lastCalendar = nil
         lastSync = nil
         pcConflicts = []
         schoolYear = nil
@@ -266,6 +267,7 @@ final class AppModel {
     func startDemo() async {
         store = nil
         deviations = []
+        lastCalendar = nil
         lastSync = nil
         pcConflicts = []
         privacyManual = false
@@ -294,6 +296,7 @@ final class AppModel {
     func endDemo() {
         store = nil
         deviations = []
+        lastCalendar = nil
         lastSync = nil
         pcConflicts = []
         schoolYear = nil
@@ -382,6 +385,7 @@ final class AppModel {
             store = nil // Datenbank schließen, bevor sie ersetzt wird
             try NoKuS.restoreBackup(backupPath: tmp.path, password: password, targetPath: db.path, key: key)
             deviations = []
+            lastCalendar = nil
             lastSync = nil
             phase = .loading
             load()
@@ -575,11 +579,26 @@ final class AppModel {
             let text = try await fetchCalendar(link)
             guard let store else { return }
             deviations = try store.checkWebuntis(icsText: text, today: ISODay.string(.now))
+            lastCalendar = text
             lastSync = .now
             syncError = nil
         } catch {
             syncError = "WebUntis nicht erreichbar: \(error.localizedDescription)"
         }
+    }
+
+    /// Zuletzt abgerufener WebUntis-Kalender (nur im Arbeitsspeicher), damit die Abweichungen
+    /// nach einem Geräteabgleich ohne neuen Abruf neu berechnet werden können.
+    @ObservationIgnored private var lastCalendar: String?
+
+    /// Abweichungen mit dem letzten Kalender neu berechnen: Nach einem Abgleich kann ein anderes
+    /// Gerät sie schon bestätigt oder ausgeblendet haben (Gerätetest 14.12.2026: auf dem iPad
+    /// bestätigt, auf dem iPhone bis zum nächsten stündlichen Abruf weiter angezeigt).
+    func recheckWebUntis() {
+        guard let text = lastCalendar, !syncing,
+              let fresh = perform({ try $0.checkWebuntis(icsText: text, today: ISODay.string(.now)) })
+        else { return }
+        deviations = fresh
     }
 
     /// Abweichung bestätigen: Entfall übernehmen, Stunde wieder einplanen oder Raum übernehmen.

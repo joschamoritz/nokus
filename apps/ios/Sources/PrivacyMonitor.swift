@@ -110,6 +110,29 @@ enum SharePresentations {
             }
         }
     }
+
+    /// Teilen-Blatt für eine Datei direkt zeigen (vom obersten Blatt des App-Fensters aus, nicht
+    /// aus den Abdeckfenstern), damit `dismissAll()` es findet. `done(true)`, wenn die Datei
+    /// abgelegt oder weitergegeben wurde, `done(false)` bei Abbruch.
+    static func present(_ file: URL, done: @escaping @MainActor (Bool) -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let window = scene?.windows.first(where: { $0.windowLevel == .normal && $0.isKeyWindow })
+                ?? scene?.windows.first(where: { $0.windowLevel == .normal }),
+              var top = window.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in
+            MainActor.assumeIsolated { done(completed) }
+        }
+        // iPad: als Popover mittig ohne Pfeil (es gibt hier keinen UIKit-Knopf als Anker)
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = top.view
+            pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            pop.permittedArrowDirections = []
+        }
+        top.present(sheet, animated: true)
+    }
 }
 
 /// Hält Anmeldungen bei `NotificationCenter` und meldet sie ab, sobald der Besitzer freigegeben wird.

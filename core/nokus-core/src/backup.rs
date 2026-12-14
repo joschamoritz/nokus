@@ -9,13 +9,21 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::store::{to_hex, Store, KEY_LEN, SCHEMA_VERSION};
 use crate::CoreError;
 
-/// Mindestlänge des Sicherungspassworts.
-pub const MIN_PASSWORD_LEN: usize = 8;
+/// Mindestlänge des Sicherungspassworts. Seit 14.12.2026 wie beim Export (12 Zeichen, 6
+/// verschiedene): Die Ableitung von SQLCipher ist teuer, aber „aaaaaaaa“ oder „12345678“ stehen
+/// in jeder Rateliste weit vorn (Gerätetest 14.12.2026). Gilt nur beim Erstellen; ältere
+/// Sicherungen mit kürzerem Passwort lassen sich weiter wiederherstellen.
+pub const MIN_PASSWORD_LEN: usize = 12;
+/// So viele verschiedene Zeichen braucht das Sicherungspasswort mindestens.
+pub const MIN_PASSWORD_DISTINCT: usize = 6;
 
 pub(crate) fn check_password(password: &str) -> Result<(), CoreError> {
-    if password.chars().count() < MIN_PASSWORD_LEN {
+    let chars: Vec<char> = password.chars().collect();
+    let distinct: std::collections::HashSet<char> = chars.iter().copied().collect();
+    if chars.len() < MIN_PASSWORD_LEN || distinct.len() < MIN_PASSWORD_DISTINCT {
         return Err(CoreError::Data(format!(
-            "Das Passwort braucht mindestens {MIN_PASSWORD_LEN} Zeichen."
+            "Das Passwort braucht mindestens {MIN_PASSWORD_LEN} Zeichen und darf sich nicht \
+             nur wiederholen. Gut geht ein Satz aus vier, fünf Wörtern."
         )));
     }
     Ok(())
@@ -252,6 +260,10 @@ mod tests {
 
         let file = dir.path().join("sicherung.nokus-backup");
         assert!(s.export_backup(&file, "kurz").is_err());
+        // Lang genug, aber nur Wiederholung oder Ziffernfolge (Gerätetest 14.12.2026)
+        assert!(s.export_backup(&file, "aaaaaaaaaaaaaaaa").is_err());
+        assert!(s.export_backup(&file, "12345678").is_err());
+        assert!(s.export_backup(&file, "Elf Zeichen").is_err());
         s.export_backup(&file, "Ein langes Passwort").unwrap();
         // Die Sicherung ist mit dem Geräteschlüssel nicht lesbar
         assert!(Store::open(&file, &[1; 32]).is_err());

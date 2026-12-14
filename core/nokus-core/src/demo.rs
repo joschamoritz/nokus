@@ -398,7 +398,7 @@ mod tests {
     fn im_beispiel_verlaesst_nichts_das_geraet() {
         let (d, mut s) = demo_store(date!(2026 - 12 - 01));
         let backup = d.path().join("b.nokus-backup");
-        assert!(s.export_backup(&backup, "NoKuS-Probe").is_err());
+        assert!(s.export_backup(&backup, "NoKuS-Probe-Sicherung").is_err());
         assert!(!backup.exists());
         assert!(s.start_pairing("iPad").is_err());
         assert!(s.sync_folder(d.path(), None).is_err());
@@ -433,7 +433,9 @@ mod tests {
         assert!(book.rows.iter().any(|r| r.set_grade.is_some()));
     }
 
-    /// Schreibt die Sicherungsdatei: `NOKUS_DEMO_OUT=pfad cargo test -- --ignored testdaten_schreiben`
+    /// Schreibt die Sicherungsdatei: `NOKUS_DEMO_OUT=pfad cargo test -- --ignored testdaten_schreiben`.
+    /// Passwort `NoKuS-Probe-Sicherung` (seit 14.12.2026 mind. 12 Zeichen); die schon
+    /// vorhandene Datei in `testdata/` hat noch `NoKuS-Probe`.
     #[test]
     #[ignore]
     fn testdaten_schreiben() {
@@ -441,7 +443,7 @@ mod tests {
         let mut s = Store::open(&dir.path().join("demo.db"), &[4; 32]).unwrap();
         build_unmarked(&mut s, date!(2026 - 12 - 01)).unwrap();
         let out = std::env::var("NOKUS_DEMO_OUT").expect("NOKUS_DEMO_OUT setzen");
-        s.export_backup(std::path::Path::new(&out), "NoKuS-Probe")
+        s.export_backup(std::path::Path::new(&out), "NoKuS-Probe-Sicherung")
             .unwrap();
     }
 }

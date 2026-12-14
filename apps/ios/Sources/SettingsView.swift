@@ -244,11 +244,11 @@ struct PasswordExportSheet: View {
     @State private var file: URL?
     @Environment(\.dismiss) private var dismiss
 
-    /// Mindestlänge wie im Kern: Sicherung 8 Zeichen, Export (ZIP, entpackt Klartext) 12 Zeichen
-    /// und mindestens 6 verschiedene (archive.rs, MIN_EXPORT_PASSWORD_*). Gezählt wie in Rust
-    /// nach Unicode-Zeichen; die verbindliche Prüfung bleibt im Kern.
-    private var minLength: Int { kind == .backup ? 8 : 12 }
-    private var minDistinct: Int { kind == .backup ? 1 : 6 }
+    /// Mindestlänge wie im Kern: Sicherung und Export 12 Zeichen und mindestens 6 verschiedene
+    /// (backup.rs MIN_PASSWORD_*, archive.rs MIN_EXPORT_PASSWORD_*; Sicherung seit 14.12.2026).
+    /// Gezählt wie in Rust nach Unicode-Zeichen; die verbindliche Prüfung bleibt im Kern.
+    private var minLength: Int { 12 }
+    private var minDistinct: Int { 6 }
     private var tooShort: Bool { password.unicodeScalars.count < minLength }
     private var tooUniform: Bool { Set(password.unicodeScalars).count < minDistinct }
     private var valid: Bool { !tooShort && !tooUniform && password == repeated }
@@ -259,13 +259,16 @@ struct PasswordExportSheet: View {
                 if let file {
                     Section {
                         Label(kind.done, systemImage: "checkmark.circle").foregroundStyle(Theme.pos)
-                        ShareLink(item: file) {
+                        // Eigenes Teilen-Blatt statt ShareLink: Die zusätzliche Tipp-Erkennung am
+                        // ShareLink verschluckte im Formular das Antippen (Gerätetest 14.12.2026).
+                        // Für „letzte Sicherung am …“ zählt erst das erfolgreiche Ablegen.
+                        Button {
+                            SharePresentations.present(file) { completed in
+                                if completed && kind == .backup { model.backupSaved() }
+                            }
+                        } label: {
                             Label("Sichern unter …", systemImage: "square.and.arrow.up")
                         }
-                        // Für „letzte Sicherung am …“ zählt erst das Ablegen, nicht das Erzeugen
-                        .simultaneousGesture(TapGesture().onEnded {
-                            if kind == .backup { model.backupSaved() }
-                        })
                     } footer: {
                         Text(kind.afterwards)
                     }

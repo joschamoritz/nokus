@@ -272,6 +272,7 @@ extension AppModel {
             // Nur neu laden, wenn etwas angekommen ist – sonst stört der Takt beim Eintragen nicht
             if result.receivedRows + result.receivedDeletes > 0 || result.paired != nil {
                 reload()
+                recheckWebUntis()
                 syncGeneration += 1
             }
             refreshPcConflicts()
