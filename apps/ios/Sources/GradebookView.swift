@@ -338,8 +338,9 @@ struct GradebookView: View {
     @State private var showYear = false
     @State private var showPeriods = false
     @State private var showClosing = false
-    /// Notenbuch (täglich) oder Kursbuch
-    @State private var page = "book"
+    /// Notenbuch (täglich) oder Kursbuch. Ohne Startwert: Mit @State als Makro (SDK 27) gewänne
+    /// ein Startwert hier gegen den Wert aus dem init, und „Kursbuch“ öffnete als Notenbuch.
+    @State private var page: String
     /// Oberstufe: Punkte als Noten mit Tendenz zeigen
     @AppStorage("pointsAsGrades") private var asGrades = false
 
