@@ -145,6 +145,11 @@ fn parse_time(params: &[String], value: &str, line: usize) -> Result<IcsTime, Ic
         value: value.to_string(),
         line,
     };
+    // Die Zerlegung unten schneidet Bytes ab; mit Nicht-ASCII-Zeichen (z. B. „２０２６“ oder
+    // „2026–11“) träfe ein Schnitt mitten in ein Zeichen und bräche ab. Deshalb vorher ablehnen.
+    if !value.is_ascii() {
+        return Err(bad());
+    }
     let date = |s: &str| -> Option<Date> {
         if s.len() != 8 {
             return None;
@@ -265,5 +270,38 @@ DTSTART;VALUE=DATE:20261223\nDTEND;VALUE=DATE:20270107\nEND:VEVENT\nEND:VCALENDA
         ));
         let bad = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:2026-11-02\nEND:VEVENT\nEND:VCALENDAR";
         assert!(matches!(parse(bad), Err(IcsError::BadDate { .. })));
+    }
+
+    #[test]
+    fn nicht_ascii_und_kurze_werte_ohne_absturz() {
+        let ics = |v: &str| {
+            format!("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261102T080000\nDTEND:{v}\nEND:VEVENT\nEND:VCALENDAR")
+        };
+        // Mehrbyte-Zeichen genau an den Schnittstellen (Jahr, Monat, Stunde) und kurze Werte
+        for v in [
+            "2026ä102T080000",
+            "２０２６1102",
+            "20261102T0ü0000",
+            "20261102Tä",
+            "20261102T08–",
+            "202611ü",
+            "2026€1",
+            "ü",
+            "T",
+            "",
+            "20261102T",
+            "20261102T0",
+        ] {
+            let err = parse(&ics(v)).unwrap_err();
+            assert_eq!(
+                err,
+                IcsError::BadDate {
+                    value: v.to_string(),
+                    line: 4
+                },
+                "Wert {v:?}"
+            );
+            assert!(err.to_string().contains("(Zeile 4)"), "{err}");
+        }
     }
 }

@@ -1,3 +1,4 @@
+import os
 import UIKit
 import Vision
 
@@ -26,7 +27,11 @@ enum TextRecognition {
     private static func items(in image: UIImage) async throws -> [(box: CGRect, text: String)] {
         guard let cg = image.cgImage else { throw Failed() }
         let observations: [VNRecognizedTextObservation] = try await withCheckedThrowingContinuation { cont in
+            // Vision kann denselben Fehler im Abschluss und über `perform` melden; ein zweites
+            // `resume` brächte die App zum Absturz (Sicherheitsprüfung 14.12.2026, A2)
+            let resumed = OSAllocatedUnfairLock(initialState: false)
             let request = VNRecognizeTextRequest { req, error in
+                guard TextRecognition.claim(resumed) else { return }
                 if let error { cont.resume(throwing: error); return }
                 cont.resume(returning: (req.results as? [VNRecognizedTextObservation]) ?? [])
             }
@@ -35,7 +40,11 @@ enum TextRecognition {
             request.usesLanguageCorrection = false // Namen nicht „verbessern“
             let handler = VNImageRequestHandler(cgImage: cg, orientation: orientation(image), options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
-                do { try handler.perform([request]) } catch { cont.resume(throwing: error) }
+                do {
+                    try handler.perform([request])
+                } catch {
+                    if TextRecognition.claim(resumed) { cont.resume(throwing: error) }
+                }
             }
         }
         let items = observations.compactMap { o -> (box: CGRect, text: String)? in
@@ -45,6 +54,15 @@ enum TextRecognition {
         }
         guard !items.isEmpty else { throw Failed() }
         return items
+    }
+
+    /// Genau einmal wahr: Wer zuerst kommt, darf die Continuation fortsetzen.
+    private static func claim(_ resumed: OSAllocatedUnfairLock<Bool>) -> Bool {
+        resumed.withLock { done in
+            if done { return false }
+            done = true
+            return true
+        }
     }
 
     /// Gruppiert Textstücke nach Zeilen (Vision: Ursprung unten links, y wächst nach oben).

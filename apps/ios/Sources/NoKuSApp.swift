@@ -28,19 +28,18 @@ struct NoKuSApp: App {
                     }
                 }
                 .task {
-                    model.load()
                     if ScreenshotMode.isOn {
                         lock.unlockForScreenshots()
                         await model.startDemo()
                         return
                     }
+                    // Datenbank und Abgleich erst nach dem Entsperren (B1): siehe onChange(of: lock.locked)
                     await lock.unlock()
-                    // iCloud-Abgleich: Push von CloudKit, wenn ein anderes Gerät etwas hochlädt
-                    if CloudKitSync.enabled { UIApplication.shared.registerForRemoteNotifications() }
-                    Task { await model.syncObsidian() }
-                    await model.syncWithPc()
-                    model.startAutoSync()
-                    await model.syncWebUntis()
+                }
+                // Entsperrt (beim Start oder nach der Sperre im Hintergrund): beim ersten Mal die
+                // Datenbank öffnen, dann den aufgeschobenen Abgleich nachholen
+                .onChange(of: lock.locked) { _, locked in
+                    if !locked { afterUnlock() }
                 }
                 // Antippen einer .nokus-backup-Datei: Wiederherstellen mit Passwort, erst nach dem Entsperren
                 .onOpenURL { url in
@@ -57,21 +56,34 @@ struct NoKuSApp: App {
                     switch phase {
                     case .background:
                         lock.didEnterBackground()
-                        // Eigene Einträge noch an die anderen Geräte geben, dann Takt anhalten
+                        // Eigene Einträge noch an die anderen Geräte geben, dann Takt anhalten.
+                        // Gesperrt nichts abgleichen (B1); ohne geöffnete Datenbank tut es ohnehin nichts.
                         model.stopAutoSync()
-                        model.syncBeforeBackground()
+                        if !lock.locked { model.syncBeforeBackground() }
                     case .active:
                         lock.becameActive()
-                        model.startAutoSync()
-                        Task { await model.syncObsidian() }
-                        Task {
-                            await model.syncWithPc()
-                            await model.syncWebUntis()
-                        }
+                        // Gesperrt wartet der Abgleich auf das Entsperren (onChange(of: lock.locked))
+                        if !lock.locked { afterUnlock() }
                     default:
                         break
                     }
                 }
+        }
+    }
+
+    /// Nach dem Entsperren und bei jeder Rückkehr in die entsperrte App: beim ersten Mal die
+    /// Datenbank öffnen (B1), dann abgleichen. Die Abgleiche prüfen selbst, ob die Datenbank
+    /// bereit ist und kein Beispiel offen ist, und laufen nicht doppelt.
+    private func afterUnlock() {
+        guard !ScreenshotMode.isOn else { return }
+        model.unlocked()
+        // iCloud-Abgleich: Push von CloudKit, wenn ein anderes Gerät etwas hochlädt
+        if CloudKitSync.enabled { UIApplication.shared.registerForRemoteNotifications() }
+        model.startAutoSync()
+        Task { await model.syncObsidian() }
+        Task {
+            await model.syncWithPc()
+            await model.syncWebUntis()
         }
     }
 

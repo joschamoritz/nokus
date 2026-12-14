@@ -55,6 +55,8 @@ final class PrivacyMonitor {
             UIScene.didActivateNotification,
             UIScene.willEnterForegroundNotification,
             UIApplication.didBecomeActiveNotification,
+            // Aufnahme beginnt, während die App offen ist (Countdown im Kontrollzentrum), B2
+            CaptureTraitWatch.changed,
         ]
         for name in names {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -67,9 +69,28 @@ final class PrivacyMonitor {
         let external = UIApplication.shared.openSessions.contains {
             $0.role == .windowExternalDisplayNonInteractive
         }
-        let captured = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .contains { $0.traitCollection.sceneCaptureState == .active }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        CaptureTraitWatch.watch(scenes)
+        let captured = scenes.contains { $0.traitCollection.sceneCaptureState == .active }
         screenShared = external || captured
+    }
+}
+
+/// Beobachtet `sceneCaptureState` jeder Fenster-Szene direkt (ab iOS 17) und meldet Änderungen
+/// an alle `PrivacyMonitor`. Je Szene genau eine Anmeldung für die ganze App, damit sich beim
+/// Öffnen und Schließen von Ansichten keine Anmeldungen ansammeln (Sicherheitsprüfung 14.12.2026, B2).
+@MainActor
+enum CaptureTraitWatch {
+    nonisolated static let changed = Notification.Name("NoKuSSceneCaptureChanged")
+    /// Schon angemeldete Szenen (schwach gehalten: geschlossene Szenen fallen heraus)
+    private static let watched = NSHashTable<UIWindowScene>.weakObjects()
+
+    static func watch(_ scenes: [UIWindowScene]) {
+        for scene in scenes where !watched.contains(scene) {
+            watched.add(scene)
+            _ = scene.registerForTraitChanges([UITraitSceneCaptureState.self]) { (_: UIWindowScene, _: UITraitCollection) in
+                NotificationCenter.default.post(name: CaptureTraitWatch.changed, object: nil)
+            }
+        }
     }
 }

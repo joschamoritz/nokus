@@ -316,6 +316,10 @@ impl Store {
                             o.first_name,
                             o.last_name
                         );
+                    } else if n <= list.high && number_of(&e.code) != Some(n) {
+                        // Nummer war schon vergeben (Person inzwischen gelöscht): nie neu
+                        // vergeben, siehe `Datenformat.md`
+                        row.problem = format!("{} war schon vergeben", code_of(n));
                     } else if !seen_codes.insert(n) {
                         row.problem = format!("{} doppelt in der Liste", code_of(n));
                     } else if !seen_persons.insert(e.person) {
@@ -488,5 +492,52 @@ mod tests {
         // Feste Kürzel lassen sich nicht umschreiben
         let rows = s.preview_code_import(c, "K05 Muster Anna", today).unwrap();
         assert_eq!(rows[0].problem, "hat schon K07");
+    }
+
+    #[test]
+    fn import_vergibt_kuerzel_geloeschter_personen_nicht_neu() {
+        let today = date!(2026 - 11 - 01);
+        let (_d, mut s, c) = kurs(&[("Muster", "Anna"), ("Probe", "Ben")]);
+        assert_eq!(s.assign_codes(c, today).unwrap(), 2);
+        // Ben (K02) wird gelöscht, eine Neue kommt ohne Kürzel dazu
+        let ben = s
+            .course_codes(c, today)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.code == "K02")
+            .unwrap()
+            .person;
+        s.conn()
+            .execute(
+                "DELETE FROM membership WHERE person = ?1",
+                [ben.to_string()],
+            )
+            .unwrap();
+        s.add_people(
+            c,
+            &[ImportPerson {
+                last_name: "Neu".into(),
+                first_name: "Dana".into(),
+                gender: String::new(),
+                source_ref: String::new(),
+            }],
+            date!(2026 - 10 - 01),
+        )
+        .unwrap();
+        let text = "K02 Neu, Dana\nK01 Muster Anna\nK05 Neu Dana";
+        let rows = s.preview_code_import(c, text, today).unwrap();
+        assert_eq!(rows[0].problem, "K02 war schon vergeben");
+        assert_eq!(rows[1].problem, "", "eigenes Kürzel bleibt gültig");
+        assert_eq!(rows[2].problem, "", "neue Nummer über code_high");
+        assert_eq!(s.apply_code_import(c, "K02 Neu, Dana", today).unwrap(), 0);
+        let dana = s
+            .course_codes(c, today)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.first_name == "Dana")
+            .unwrap();
+        assert_eq!(dana.code, "");
     }
 }

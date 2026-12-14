@@ -425,11 +425,45 @@ pub fn serve_connection<A: StoreAccess, S: Conn>(
     serve_with(store, s, snapshot, &LIMITS)
 }
 
+/// Fehler einer Verbindung am PC. `authenticated`: Das Gerät hatte sich vorher mit einer
+/// bestätigten Kopplung angemeldet. Fehler davor stammen von fremden, alten oder kaputten
+/// Verbindungen (auch einem fehlgeschlagenen Hallo); die Desktop-App protokolliert sie nur und
+/// zeigt sie nicht an (Offene Punkte nach der Sicherheitsprüfung 14.12.2026, A6).
+#[derive(Debug)]
+pub struct ServeError {
+    pub error: CoreError,
+    pub authenticated: bool,
+}
+
+/// Wie `serve_connection`, sagt im Fehlerfall aber, ob die Anmeldung schon gelungen war.
+pub fn serve_connection_checked<A: StoreAccess, S: Conn>(
+    store: &A,
+    s: &mut S,
+    snapshot: Option<&Path>,
+) -> Result<WlanReport, ServeError> {
+    let mut authenticated = false;
+    serve_traced(store, s, snapshot, &LIMITS, &mut authenticated).map_err(|error| ServeError {
+        error,
+        authenticated,
+    })
+}
+
 fn serve_with<A: StoreAccess, S: Conn>(
     store: &A,
     s: &mut S,
     snapshot: Option<&Path>,
     lim: &Limits,
+) -> Result<WlanReport, CoreError> {
+    serve_traced(store, s, snapshot, lim, &mut false)
+}
+
+/// `authenticated` wird gesetzt, sobald die Anmeldung geprüft ist.
+fn serve_traced<A: StoreAccess, S: Conn>(
+    store: &A,
+    s: &mut S,
+    snapshot: Option<&Path>,
+    lim: &Limits,
+    authenticated: &mut bool,
 ) -> Result<WlanReport, CoreError> {
     let start = Instant::now();
     let auth_by = start + lim.auth;
@@ -463,6 +497,7 @@ fn serve_with<A: StoreAccess, S: Conn>(
         Ok(x) => x,
         Err((why, e)) => return Err(refuse(s, why, auth_by, lim, e)),
     };
+    *authenticated = true;
     rep.peer = from.clone();
     write_frame(
         s,
@@ -1219,5 +1254,41 @@ mod tests {
         assert!(err.contains("entschlüsseln"), "{err}");
         assert!(server.join().unwrap().is_err());
         assert_eq!(std::fs::read(&snap).unwrap(), b"alte Sicherung");
+    }
+
+    #[test]
+    fn fehler_vor_der_anmeldung_sind_als_solche_erkennbar() {
+        // Offene Punkte A6: Fremde Verbindungen sollen am PC keine Fehlermeldung auslösen, die
+        // Desktop-App muss sie deshalb von Fehlern angemeldeter Geräte unterscheiden können.
+        let (_dir, pc, mut ipad) = stores();
+        let pc_id = pc.device_id().unwrap();
+        let (mut pc, _) = pair_wlan(pc, &mut ipad);
+        let (l, addr) = listener();
+        let server = thread::spawn(move || {
+            let mut out = Vec::new();
+            for _ in 0..2 {
+                let (mut s, _) = l.accept().unwrap();
+                let r = serve_connection_checked(&Exclusive(RefCell::new(&mut pc)), &mut s, None);
+                out.push(r.map(|_| ()).map_err(|e| e.authenticated));
+            }
+            out
+        });
+        // 1. Fremde Verbindung: Unsinn statt Anmeldung
+        let (mut s, _) = connect(addr);
+        write_frame(&mut s, b"kein NoKuS", soon(), &LIMITS).unwrap();
+        drop(s);
+        // 2. Angemeldet, dann ein kaputtes Paket
+        let me = ipad.device_id().unwrap();
+        let key = ipad.confirmed_key(&pc_id).unwrap();
+        let (mut s, challenge) = connect(addr);
+        let mut plain = challenge;
+        plain.extend_from_slice(&[4u8; 32]);
+        let auth = seal_control(&key, Control::Auth, &me, &pc_id, &plain).unwrap();
+        write_frame(&mut s, &auth, soon(), &LIMITS).unwrap();
+        let accept = read_frame(&mut s, MAX_AUTH_FRAME, soon(), &LIMITS).unwrap();
+        assert!(open_control(&key, Control::Accept, &accept).is_ok());
+        write_frame(&mut s, b"kaputtes Paket", soon(), &LIMITS).unwrap();
+        let _ = read_frame(&mut s, MAX_FRAME, soon(), &LIMITS);
+        assert_eq!(server.join().unwrap(), [Err(false), Err(true)]);
     }
 }

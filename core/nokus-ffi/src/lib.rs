@@ -509,13 +509,14 @@ impl NokusStore {
 
     /// Für die Desktop-App: eine angenommene WLAN-Verbindung bedienen. Die Datenbank ist dabei
     /// nur für einzelne Schritte gesperrt, nie während auf das Netz gewartet wird
-    /// (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d).
+    /// (Sicherheitsprüfung 14.12.2026, F-5c6a4ce48d). Der Fehler sagt, ob sich das Gerät schon
+    /// angemeldet hatte; Fehler davor zeigt die Desktop-App nicht an.
     pub fn serve_wlan(
         &self,
         stream: &mut std::net::TcpStream,
         snapshot: Option<&std::path::Path>,
-    ) -> Result<nokus_core::wlan::WlanReport, nokus_core::CoreError> {
-        nokus_core::wlan::serve_connection(&self.inner, stream, snapshot)
+    ) -> Result<nokus_core::wlan::WlanReport, nokus_core::wlan::ServeError> {
+        nokus_core::wlan::serve_connection_checked(&self.inner, stream, snapshot)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, nokus_core::Store>, NokusError> {

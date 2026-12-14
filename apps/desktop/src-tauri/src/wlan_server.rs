@@ -45,8 +45,17 @@ pub struct Synced {
 }
 
 /// Eine Verbindung bedienen und das Ergebnis an die Oberfläche melden.
+///
+/// Fehler von Verbindungen, die sich nie angemeldet haben (fremde Geräte, Portscanner, alte
+/// Kopplungen, fehlgeschlagenes Hallo), gehen nur ins Protokoll (stderr), nicht in die
+/// Oberfläche: Sonst könnte jedes Gerät im WLAN am PC Fehlermeldungen auslösen (Offene Punkte
+/// nach der Sicherheitsprüfung 14.12.2026, A6). Fehler angemeldeter Geräte erscheinen weiter.
 fn serve_one(app: &AppHandle, mut stream: TcpStream) {
     let _ = stream.set_nodelay(true);
+    let peer = stream
+        .peer_addr()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| "unbekannt".into());
     let result = {
         let state = app.state::<App>();
         let snapshot = state.paths.snapshot();
@@ -58,8 +67,8 @@ fn serve_one(app: &AppHandle, mut stream: TcpStream) {
         match ffi {
             Some(f) => f
                 .serve_wlan(&mut stream, Some(&snapshot))
-                .map_err(|e| e.to_string()),
-            None => Err("Datenbank nicht geöffnet.".into()),
+                .map_err(|e| (e.error.to_string(), e.authenticated)),
+            None => Err(("Datenbank nicht geöffnet.".into(), false)),
         }
     };
     let payload = match result {
@@ -67,10 +76,14 @@ fn serve_one(app: &AppHandle, mut stream: TcpStream) {
             ok: true,
             message: crate::describe_apply(&r.received, r.paired.is_some()),
         },
-        Err(e) => Synced {
+        Err((e, true)) => Synced {
             ok: false,
             message: e,
         },
+        Err((e, false)) => {
+            eprintln!("WLAN-Abgleich: Verbindung von {peer} vor der Anmeldung beendet: {e}");
+            return;
+        }
     };
     let _ = app.emit("nokus-synced", payload);
 }

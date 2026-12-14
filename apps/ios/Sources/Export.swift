@@ -250,6 +250,7 @@ struct StatsSection: View {
 struct GradeListExportSheet: View {
     let model: GradebookModel
     @State private var file: URL?
+    @State private var monitor = PrivacyMonitor()
     @Environment(\.dismiss) private var dismiss
 
     private var title: String {
@@ -268,7 +269,14 @@ struct GradeListExportSheet: View {
                 }
                 if let file {
                     Section {
-                        ShareLink(item: file, preview: Export.preview(file)) { Label("\(file.lastPathComponent) teilen", systemImage: "square.and.arrow.up") }
+                        // Im Sichtschutz nicht teilen: Mail und Dateien zeigen eine Vorschau mit
+                        // Namen und Noten (Sicherheitsprüfung 14.12.2026, A5)
+                        if model.app.privacyManual || monitor.screenShared {
+                            Label("Teilen ist während des Sichtschutzes aus", systemImage: "eye.slash")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ShareLink(item: file, preview: Export.preview(file)) { Label("\(file.lastPathComponent) teilen", systemImage: "square.and.arrow.up") }
+                        }
                     }
                 }
             }

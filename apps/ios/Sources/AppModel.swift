@@ -36,10 +36,28 @@ final class AppModel {
 
     let coreVersion = NoKuS.coreVersion()
 
+    /// Die echte Datenbank darf geöffnet werden: erst nach dem ersten erfolgreichen Entsperren
+    /// (Sicherheitsprüfung 14.12.2026, B1). Vorher bleibt sie zu, auch wenn das Entsperren scheitert.
+    private(set) var storeAllowed = false
+
+    /// Nach dem ersten erfolgreichen Entsperren: Datenbank öffnen. Ein offenes Beispiel
+    /// (ohne Gerätecode gestartet) bleibt offen; „Beispiel beenden“ öffnet dann die echten Daten.
+    func unlocked() {
+        guard !storeAllowed else { return }
+        storeAllowed = true
+        if !isDemo { load() }
+    }
+
     func load() {
         // Ein liegengebliebenes Beispiel (App im Beispiel beendet) wegräumen
         isDemo = false
         try? StorageLocation.deleteDemo()
+        // Ohne Entsperren bleibt die echte Datenbank zu (B1)
+        guard storeAllowed else {
+            store = nil
+            phase = .loading
+            return
+        }
         // Zur Seite gelegte Datenbanken (Startfehler) nach der Frist löschen
         StorageLocation.purgeSetAside(olderThanDays: StorageLocation.setAsideDays)
         // Exporte von früher (z. B. nach einem Absturz) nicht im temporären Ordner liegen lassen
