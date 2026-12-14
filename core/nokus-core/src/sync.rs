@@ -63,6 +63,59 @@ impl Ev<'_> {
     fn teaching(&self) -> bool {
         self.relevant() && !self.e.summary.trim().is_empty()
     }
+    /// Unterrichtstermin, der zu dieser gespeicherten Stunde gehört: gleiche Anfangszeit und
+    /// keine erkennbar andere Klasse oder anderes Fach. Eine Vertretung in einer anderen Klasse
+    /// zur Zeit einer entfallenen Stunde ist damit nicht „die Stunde findet doch statt“.
+    fn belongs_to(&self, l: &Lesson) -> bool {
+        self.teaching() && self.start == l.start && same_group(self.e, &l.course_label)
+    }
+}
+
+/// Passt der Termin zur Lerngruppe? Nur ein klarer Widerspruch (andere Klasse, anderes Fach)
+/// trennt; fehlt eine Angabe auf einer Seite, gilt der Termin als passend.
+fn same_group(e: &IcsEvent, course_label: &str) -> bool {
+    let (class, subject, _) = import::split_title(&e.summary, &e.description);
+    let label: Vec<String> = course_label
+        .split_whitespace()
+        .map(|t| t.to_lowercase())
+        .collect();
+    let course_classes: Vec<&String> = label.iter().filter(|t| import::is_class(t)).collect();
+    let event_classes: Vec<String> = class
+        .split('/')
+        .filter(|c| !c.is_empty())
+        .map(|c| c.to_lowercase())
+        .collect();
+    if !course_classes.is_empty()
+        && !event_classes.is_empty()
+        && !event_classes.iter().any(|c| course_classes.contains(&c))
+    {
+        return false;
+    }
+    if !subject.is_empty() {
+        let code = subject.to_lowercase();
+        let name = import::subject_name(&subject).to_lowercase();
+        // Steht im Kursnamen ein bekanntes Fach, muss es das des Termins sein.
+        let course_subject = label
+            .iter()
+            .find(|t| import::subject_name(t).to_lowercase() != t.as_str() || is_subject_name(t));
+        if let Some(cs) = course_subject {
+            let cs_name = import::subject_name(cs).to_lowercase();
+            if *cs != code && *cs != name && cs_name != name {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Ausgeschriebener Fachname wie „deutsch“ oder „geschichte“.
+fn is_subject_name(t: &str) -> bool {
+    [
+        "D", "GE", "E", "M", "F", "L", "S", "BI", "CH", "PH", "EK", "PK", "SW", "PL", "PP", "KR",
+        "ER", "KU", "MU", "SP", "IF",
+    ]
+    .iter()
+    .any(|c| import::subject_name(c).to_lowercase() == t)
 }
 
 impl Store {
@@ -96,7 +149,7 @@ impl Store {
             let todays: Vec<&Ev> = evs.iter().filter(|e| e.date == day).collect();
 
             for l in &lessons {
-                let matched = todays.iter().find(|e| e.start == l.start && e.teaching());
+                let matched = todays.iter().find(|e| e.belongs_to(l));
                 let cancelled = l.status == LessonStatus::Cancelled;
                 let base = |kind, key: String, room: String, detail: &str| Deviation {
                     key,
@@ -140,19 +193,31 @@ impl Store {
             for e in todays.iter().filter(|e| e.relevant()) {
                 // Unterrichtstermin zur Zeit einer gespeicherten Stunde = diese Stunde.
                 // Termine ohne Fach (z. B. Klausuraufsicht) werden immer gemeldet, auch parallel.
-                if e.teaching() && lessons.iter().any(|l| l.start == e.start) {
+                if lessons.iter().any(|l| e.belongs_to(l)) {
                     continue;
                 }
                 let summary = e.e.summary.trim();
+                // Andere Lerngruppe zur Zeit einer eigenen Stunde: fast immer eine Vertretung.
+                let instead = lessons.iter().find(|l| l.start == e.start);
                 let (title, detail) = if summary.is_empty() {
                     (
                         "Termin ohne Fach".to_string(),
-                        "Zusätzlicher Termin, z. B. Klausuraufsicht.",
+                        "Zusätzlicher Termin, z. B. Klausuraufsicht.".to_string(),
+                    )
+                } else if let Some(l) = instead {
+                    let state = if l.status == LessonStatus::Cancelled {
+                        "entfällt"
+                    } else {
+                        "steht noch im Plan"
+                    };
+                    (
+                        import::label_for(summary, &e.e.description),
+                        format!("Vertretung zur Zeit von {} ({state}).", l.course_label),
                     )
                 } else {
                     (
                         import::label_for(summary, &e.e.description),
-                        "Zusätzlicher Termin: Vertretung, Verlegung oder Sondertermin.",
+                        "Zusätzlicher Termin: Vertretung, Verlegung oder Sondertermin.".to_string(),
                     )
                 };
                 out.push(Deviation {
@@ -169,7 +234,7 @@ impl Store {
                     lesson_id: None,
                     title,
                     room: e.e.location.trim().to_string(),
-                    detail: detail.to_string(),
+                    detail,
                 });
             }
             day = match day.next_day() {
@@ -308,6 +373,62 @@ DTSTART;TZID=Europe/Vienna:20261211T092500\nDTEND;TZID=Europe/Vienna:20261211T09
             .compare_webuntis(&ical::parse(&t2).unwrap(), date!(2026 - 11 - 23))
             .unwrap();
         assert!(d3.iter().any(|x| x.kind == DeviationKind::Back));
+    }
+
+    #[test]
+    fn vertretung_in_entfallener_stunde_ist_keine_rueckkehr() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[5; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        let c = s
+            .create_course(y.id, "Q2 Geschichte Z2", "", "", "")
+            .unwrap();
+        let slot = Slot {
+            id: Uuid::now_v7(),
+            course_id: c.id,
+            weekday: Weekday::Monday,
+            start: time!(9:45),
+            end: time!(11:15),
+            periods: vec![3, 4],
+            pattern: WeekPattern::All,
+            room: "C104".into(),
+        };
+        s.save_timetable(y.id, date!(2026 - 12 - 14), &[slot], "test")
+            .unwrap();
+        s.apply_schedule(&y, date!(2026 - 12 - 14)).unwrap();
+        let lesson = s.lessons_on(date!(2026 - 12 - 14)).unwrap()[0].id;
+        s.set_lesson_status(lesson, LessonStatus::Cancelled, Some("laut WebUntis"))
+            .unwrap();
+
+        // Zur selben Zeit eine Vertretung in der 6d, anderer Raum
+        let mut t = String::from("BEGIN:VCALENDAR\n");
+        t += &ev("D", "6d Abc", "A110", "20261214", "0945", "1030");
+        t += "END:VCALENDAR\n";
+        let d = s
+            .compare_webuntis(&ical::parse(&t).unwrap(), date!(2026 - 12 - 14))
+            .unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].kind, DeviationKind::Extra);
+        assert_eq!(d[0].title, "6d Deutsch");
+        assert_eq!(d[0].room, "A110");
+        assert!(d[0].detail.contains("Q2 Geschichte Z2 (entfällt)"));
+
+        // Die eigene Stunde selbst steht wieder drin → weiterhin „findet statt?“
+        let mut t2 = String::from("BEGIN:VCALENDAR\n");
+        t2 += &ev("GE Z2", "Q2 Abc", "C104", "20261214", "0945", "1115");
+        t2 += "END:VCALENDAR\n";
+        let d2 = s
+            .compare_webuntis(&ical::parse(&t2).unwrap(), date!(2026 - 12 - 14))
+            .unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(d2[0].kind, DeviationKind::Back);
     }
 }
 

@@ -129,7 +129,7 @@ pub(crate) fn is_duty(summary: &str) -> bool {
 }
 
 /// Klasse, Fach und Zusatz (z. B. Kursbezeichnung „G3“) aus Titel und Beschreibung.
-fn split_title(summary: &str, description: &str) -> (String, String, String) {
+pub(crate) fn split_title(summary: &str, description: &str) -> (String, String, String) {
     let desc_classes: Vec<&str> = description
         .split_whitespace()
         .filter(|t| is_class(t))

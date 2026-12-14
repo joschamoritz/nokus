@@ -199,8 +199,9 @@ fn open(key: &[u8; 32], env: &Envelope) -> Result<Vec<u8>, CoreError> {
 /// die Oberflächen ihn lesen können; Unlesbares bleibt, wie es ist.
 fn rfc3339(stored: &str) -> String {
     use time::format_description::well_known::Rfc3339;
+    // Die Textform schreibt die Stunde ohne führende Null („8:24:31.1“), vor 10 Uhr UTC also einstellig.
     let fmt = time::macros::format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond] [offset_hour sign:mandatory]:[offset_minute]:[offset_second]"
+        "[year]-[month]-[day] [hour padding:none]:[minute]:[second].[subsecond] [offset_hour sign:mandatory]:[offset_minute]:[offset_second]"
     );
     OffsetDateTime::parse(stored, fmt)
         .or_else(|_| OffsetDateTime::parse(stored, &Rfc3339))
@@ -552,6 +553,15 @@ mod tests {
             "{out}"
         );
         assert_eq!(rfc3339("2026-12-08T10:00:00Z"), "2026-12-08T10:00:00Z");
+        // einstellige Stunde (vor 10 Uhr UTC) und zweistellige
+        assert_eq!(
+            rfc3339("2026-12-14 8:24:31.1039419 +00:00:00"),
+            "2026-12-14T08:24:31Z"
+        );
+        assert_eq!(
+            rfc3339("2026-12-14 13:05:00.5 +00:00:00"),
+            "2026-12-14T13:05:00Z"
+        );
         assert_eq!(rfc3339("kaputt"), "kaputt");
     }
 
