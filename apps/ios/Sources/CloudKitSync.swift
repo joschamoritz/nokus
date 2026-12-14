@@ -64,7 +64,34 @@ enum CloudKitSync {
         let m = try CloudMirror(containerID: id, base: try baseDir(), dir: try mirrorDir(), me: me)
         shared = m
         sharedFor = me
+        UserDefaults.standard.set(me, forKey: deviceKey)
         return m
+    }
+
+    /// Gerätekennung des zuletzt angelegten Spiegels (keine Schülerdaten, nur eine UUID)
+    private static let deviceKey = "cloudKitDeviceId"
+
+    /// Beim Start der App, auch wenn iOS sie für einen Push im Hintergrund startet: Spiegel gleich
+    /// anlegen. CKSyncEngine legt die Subscription selbst an und nimmt Pushs selbst an, aber nur,
+    /// wenn eine Engine im Prozess lebt; sonst holt sie erst der nächste Abgleich nach dem Entsperren.
+    /// Die Datenbank ist hier noch zu, daher die Kennung vom letzten Abgleich. Nur, wenn der
+    /// gespeicherte Zustand lesbar ist (nach einem Neustart vor dem ersten Entsperren nicht):
+    /// Sonst begänne die Engine mit leerem Zustand und lüde alles neu.
+    static func startAtLaunch() {
+        guard enabled, let id = containerID,
+              let me = UserDefaults.standard.string(forKey: deviceKey), CloudMirror.isDeviceID(me),
+              let base = try? baseDir(),
+              (try? Data(contentsOf: base.appendingPathComponent("engine.json"))) != nil
+        else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        guard shared == nil else { return }
+        do {
+            shared = try CloudMirror(containerID: id, base: base, dir: try mirrorDir(), me: me)
+            sharedFor = me
+        } catch {
+            // Kein Problem: Der Abgleich nach dem Entsperren legt den Spiegel an
+        }
     }
 
     /// Ein Durchgang: holen, mit dem Kern abgleichen (nur `peers`), eigene Dateien hochladen.
@@ -105,6 +132,7 @@ enum CloudKitSync {
         shared = nil
         lock.unlock()
         UserDefaults.standard.removeObject(forKey: enabledKey)
+        UserDefaults.standard.removeObject(forKey: deviceKey)
         if let dir = try? baseDir() { try? FileManager.default.removeItem(at: dir) }
     }
 

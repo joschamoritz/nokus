@@ -16,6 +16,9 @@ struct NoKuSApp: App {
         // Europe/Berlin. Ohne diese Festlegung stünde in einer anderen Zeitzone (Reise, Simulator,
         // App-Prüfung in den USA) über der Montagsliste „Sonntag“.
         if let berlin = TimeZone(identifier: "Europe/Berlin") { NSTimeZone.default = berlin }
+        // iCloud-Push: Engine schon beim Start (auch im Hintergrund), damit Pakete der anderen
+        // Geräte sofort im Spiegelordner liegen; eingelesen werden sie erst nach dem Entsperren
+        if !ScreenshotMode.isOn { CloudKitSync.startAtLaunch() }
     }
 
     /// Gesperrt im Sinne der Abdeckung. Ohne Gerätecode bleibt nur das erfundene Beispiel offen;
