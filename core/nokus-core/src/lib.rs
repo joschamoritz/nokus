@@ -49,6 +49,8 @@ pub mod teaching;
 #[cfg(test)]
 mod testreihe;
 pub mod trash;
+#[cfg(test)]
+mod upgrade;
 pub mod wlan;
 pub mod yearly;
 

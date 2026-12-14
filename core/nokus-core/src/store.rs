@@ -302,6 +302,12 @@ impl Store {
                 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
             |ctx| Ok(crate::names::sort_key(&ctx.get::<String>(0)?)),
         )?;
+        // Vor jedem Update des Schemas eine vollständige Kopie daneben legen: Geht beim Umbau
+        // trotz Transaktionen etwas schief, ist der Stand von vorher da.
+        let current = store.schema_version()?;
+        if current > 0 && current < SCHEMA_VERSION {
+            copy_before_update(&store.conn, path, key, current)?;
+        }
         store.migrate()?;
         // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
         store.purge_trash()?;
@@ -374,6 +380,45 @@ impl Store {
         }
         run_migrations(&mut self.conn, current, SCHEMA_VERSION)
     }
+}
+
+/// Kopie der Datenbank vor einem Schema-Update, verschlüsselt mit demselben Schlüssel:
+/// `<name>-zurückgelegt-<Unixzeit>-vor-update-<Fassung>.db` neben der Datenbank. Der Name folgt
+/// den zur Seite gelegten Datenbanken; iPad und PC löschen sie nach 30 Tagen und bei „Alles
+/// löschen“ mit. Scheitert die Kopie, wird nicht migriert (lieber nicht starten als ohne Netz).
+pub(crate) fn copy_before_update(
+    conn: &Connection,
+    path: &Path,
+    key: &[u8],
+    from: u32,
+) -> Result<std::path::PathBuf, CoreError> {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("nokus");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let target = path.with_file_name(format!("{stem}-zurückgelegt-{stamp}-vor-update-{from}.db"));
+    // Erst in eine Zwischendatei, dann umbenennen: Eine halbe Kopie sieht nie wie eine fertige aus.
+    let tmp = path.with_file_name(format!("{stem}-vor-update.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    let fail = |e: String| {
+        CoreError::Data(format!("Vor dem Update konnte keine Kopie der Daten angelegt werden ({e}). NoKuS ändert deshalb nichts; bitte Speicherplatz prüfen und neu starten."))
+    };
+    let tmp_str = tmp.to_str().ok_or_else(|| fail("Pfad".into()))?;
+    conn.execute(
+        "ATTACH DATABASE ?1 AS vor_update KEY ?2",
+        rusqlite::params![tmp_str, format!("x'{}'", to_hex(key))],
+    )?;
+    let exported = conn
+        .query_row("SELECT sqlcipher_export('vor_update')", [], |_| Ok(()))
+        .map_err(|e| fail(e.to_string()));
+    conn.execute_batch("DETACH DATABASE vor_update;")?;
+    if let Err(e) = exported {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    std::fs::rename(&tmp, &target).map_err(|e| fail(e.to_string()))?;
+    Ok(target)
 }
 
 /// Anlegen der Tabelle `meta` (vor jeder Migration, auch in der Vergleichsdatenbank).

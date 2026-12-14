@@ -1109,6 +1109,7 @@ impl Store {
             .unwrap_or("")
             .to_string();
         self.observe_hlc(&newest);
+        let me = self.device_id()?;
 
         let tx = self.conn_mut().transaction()?;
         tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
@@ -1172,6 +1173,17 @@ impl Store {
                     if stale && tomb.is_some() {
                         rep.older += 1;
                         continue;
+                    }
+                    // Löschung hier ist neuer als der ankommende Stand: Ein älterer Stand, z. B. über
+                    // ein drittes Gerät weitergereicht, holt sie nicht zurück (Abgleich-Simulation
+                    // 14.12.2026). Eine gleichzeitige eigene Änderung beim Absender geht trotzdem
+                    // nicht verloren: Er stempelt sie beim Empfang der Löschung neu, sie kommt dann
+                    // mit neuerem Zeitstempel und gewinnt.
+                    if let Some((th, _)) = &tomb {
+                        if rc.hlc <= *th {
+                            rep.older += 1;
+                            continue;
+                        }
                     }
                     match insert_row(&tx, rc) {
                         Ok(_) => {
@@ -1336,7 +1348,35 @@ impl Store {
                             params_from_iter(pkv.iter().map(to_sql)),
                         )?;
                     }
-                    if lseq > sent || in_use || guarded {
+                    // Eigene, vom Absender noch nicht bestätigte Änderung. Nur weitergereichte
+                    // Stände (Ursprung ein drittes Gerät) zählen nicht: Sonst verteidigte jedes
+                    // Gerät, das einen Eintrag gerade erst bekommen hat, ihn gegen die Löschung,
+                    // und die Geräte liefen auseinander (Abgleich-Simulation 14.12.2026).
+                    let own = lseq > sent && {
+                        let origin: String = tx.query_row(
+                            &format!(
+                                "SELECT origin FROM {} WHERE {}",
+                                tb.table,
+                                where_keys(keys, 1)
+                            ),
+                            params_from_iter(pkv.iter().map(to_sql)),
+                            |r| r.get(0),
+                        )?;
+                        origin == me
+                    };
+                    if own && !in_use && !guarded {
+                        // Neu stempeln: Die Änderung ist danach überall neuer als die Löschung,
+                        // jedes Gerät entscheidet gleich
+                        tx.execute(
+                            &format!(
+                                "UPDATE {} SET hlc = hlc WHERE {}",
+                                tb.table,
+                                where_keys(keys, 1)
+                            ),
+                            params_from_iter(pkv.iter().map(to_sql)),
+                        )?;
+                    }
+                    if own || in_use || guarded {
                         // Hier seit dem letzten Abgleich geändert: Die Änderung gewinnt.
                         note(
                             &tx,
@@ -1350,6 +1390,13 @@ impl Store {
                             Some(&tb.origin),
                         )?;
                         rep.notices += 1;
+                        continue;
+                    }
+                    // Eintrag hier neuer als die Löschung (nach ihr geändert, z. B. auf einem
+                    // dritten Gerät): Eine ältere Löschung, die jetzt erst ankommt, nimmt ihn nicht
+                    // mehr weg (Abgleich-Simulation 14.12.2026).
+                    if tb.hlc <= lhlc {
+                        rep.older += 1;
                         continue;
                     }
                     tx.execute(
@@ -1732,6 +1779,9 @@ fn table_label(t: &str) -> &'static str {
         _ => "Eintrag",
     }
 }
+
+#[cfg(test)]
+mod simulation;
 
 #[cfg(test)]
 mod tests {
