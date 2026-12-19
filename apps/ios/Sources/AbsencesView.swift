@@ -100,10 +100,11 @@ struct AbsencesSheet: View {
                     .font(.caption.monospacedDigit())
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
             if r.total > 0 {
                 SegmentBar(parts: parts.bar, height: 6)
-                    .frame(width: 120)
+                    .frame(minWidth: 40, maxWidth: 120)
             }
             Text(r.total == 0 ? "–" : "\(r.total) Std.")
                 .font(.body.monospacedDigit())
@@ -398,6 +399,7 @@ struct DeadlinesSection: View {
                     Text("nicht gesetzt").foregroundStyle(Theme.text3)
                 }
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.text3)
+                    .accessibilityHidden(true)
                 Text("jetzt").foregroundStyle(Theme.text3)
                 Text(i.current.isEmpty ? "–" : Theme.glyph(i.current))
                     .monospaced().fontWeight(.semibold)
@@ -450,6 +452,8 @@ struct DeadlinesSection: View {
                         update()
                     }
                     .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Zurücknehmen, \(title(i)), \(i.firstName) \(i.lastName)")
                 } else {
                     Button(i.kind == "mahnung" ? "Mahnung verschickt" : i.kind == "rueckmeldung" ? "Gegeben" : "Erledigt") {
                         app.perform {

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Zustand einer geöffneten Stunde: Auswahl, Modus, Rückgängig-Stapel, Sichtschutz.
 @MainActor
@@ -122,6 +123,11 @@ final class LessonModel {
                 selected = app.perform {
                     try $0.nextPerson(lessonId: lessonId, afterPersonId: id, seatOrder: layout == .seats)
                 } ?? nil
+                // VoiceOver: wohin weitergesprungen wurde, in derselben Ansage (N1). Im Sichtschutz
+                // ohne Namen (siehe `undoSpoken`).
+                if let next = selected, let e = entry(next) {
+                    announce("\(lastSpoken), weiter mit \(privacyActive ? "der nächsten Person" : e.firstName)")
+                }
             }
         }
     }
@@ -147,7 +153,8 @@ final class LessonModel {
     private func setImpression(_ value: String, for id: String) {
         guard let e = entry(id) else { return }
         if e.attendance == "absent" {
-            show(nameHidden(id) ? "Fehlt – kein Eindruck" : "\(e.firstName) fehlt – kein Eindruck")
+            show(nameHidden(id) ? "Fehlt – kein Eindruck" : "\(e.firstName) fehlt – kein Eindruck",
+                 spoken: privacyActive ? "Fehlt – kein Eindruck" : nil)
             return
         }
         // Im Sichtschutz weder Name noch Wert: beides zusammen ordnet einer Person einen Eindruck zu
@@ -231,7 +238,8 @@ final class LessonModel {
     func undo() {
         guard let last = undoStack.popLast() else { return }
         app.perform { try $0.undo(token: last.token) }
-        show("Rückgängig: \(undoText(last.label, personId: last.personId, value: last.value))")
+        show("Rückgängig: \(undoText(last.label, personId: last.personId, value: last.value))",
+             spoken: "Rückgängig: \(undoSpoken(last.label, personId: last.personId, value: last.value))")
         reload()
     }
 
@@ -245,16 +253,39 @@ final class LessonModel {
         }
         saved += 1
         undoStack.append((token, label, personId, value))
-        show(undoText(label, personId: personId, value: value))
+        show(undoText(label, personId: personId, value: value),
+             spoken: undoSpoken(label, personId: personId, value: value))
     }
 
-    private func show(_ text: String) {
+    /// Zuletzt angesagter Text (VoiceOver), damit das Weiterspringen ihn ergänzen kann.
+    private var lastSpoken = ""
+
+    /// Hinweis über der Werteleiste. VoiceOver bekommt ihn als Ansage (Barrierefreiheit 19.12., H4);
+    /// mit VoiceOver bleibt er länger stehen, damit „Rückgängig“ erreichbar ist. `spoken` ersetzt
+    /// Glyphen durch Wörter („plus plus“). Im Sichtschutz ist der Text schon ohne Namen.
+    private func show(_ text: String, spoken: String? = nil) {
         toast = text
+        lastSpoken = spoken ?? text
+        announce(lastSpoken)
         let current = text
+        let seconds: Double = UIAccessibility.isVoiceOverRunning ? 10 : 3
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(seconds))
             if self.toast == current { self.toast = nil }
         }
+    }
+
+    private func announce(_ text: String) {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    /// Wie `undoText`, aber zum Vorlesen: „Eindruck plus für Ada“. Im Sichtschutz nie Name oder
+    /// Wert, auch nicht für die sichtbar bleibende Person: Bei AirPlay kann der Ton über den
+    /// Raum laufen (Guardrail 14).
+    private func undoSpoken(_ label: String, personId: String?, value: String?) -> String {
+        guard !privacyActive, let personId, let value, let e = entry(personId) else { return label }
+        return "Eindruck \(Theme.spoken(value)) für \(e.firstName)"
     }
 
     // MARK: Sitzplan

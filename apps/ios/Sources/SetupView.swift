@@ -66,6 +66,10 @@ struct SetupView: View {
             }
         }
         .tint(Theme.accent)
+        // Fehlermeldung unten auch ansagen
+        .onChange(of: model.message) {
+            if let m = model.message { AccessibilityNotification.Announcement(m).post() }
+        }
         .onAppear {
             if model.schoolYear != nil { step = .timetable }
         }

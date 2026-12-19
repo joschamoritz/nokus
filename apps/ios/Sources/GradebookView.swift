@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import UIKit
 
 /// Zustand eines geöffneten Notenbuchs (Lerngruppe + Halbjahr).
 @MainActor
@@ -356,20 +357,25 @@ struct GradebookView: View {
     }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Namespace private var rotorSpace
     /// iPhone im Hochformat: schmalere Namensspalte, Auswahlen als Menü statt Segmenten
     private var compact: Bool { sizeClass == .compact }
 
-    private let rowHeight: CGFloat = 46
-    private var nameWidth: CGFloat { compact ? 140 : 190 }
-    private let colWidth: CGFloat = 76
+    /// Zeilen und Spalten wachsen mit Dynamic Type, höchstens 1,6-fach; darüber scrollt die
+    /// Tabelle seitlich (Barrierefreiheit 19.12., M2)
+    @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
+    private var typeK: CGFloat { min(max(typeScale, 1), 1.6) }
+    private var rowHeight: CGFloat { 46 * typeK }
+    private var nameWidth: CGFloat { (compact ? 140 : 190) * typeK }
+    private var colWidth: CGFloat { 76 * typeK }
 
     /// iPhone: standardmäßig nur Übersicht (Name, Eindrücke, Vorschlag, Note), die Einzelleistungen
     /// auf Wunsch über „Mehr“ oder im Profil (DESIGN.md Responsive < 700; Design-Prüfung iOS 26, A2).
     @AppStorage("gradebookCompactAllColumns") private var compactAllColumns = false
     private var overview: Bool { compact && !compactAllColumns }
-    private var impWidth: CGFloat { overview ? 110 : 170 }
-    private var proposalWidth: CGFloat { overview ? 80 : 104 }
-    private var noteWidth: CGFloat { overview ? 60 : 80 }
+    private var impWidth: CGFloat { (overview ? 110 : 170) * typeK }
+    private var proposalWidth: CGFloat { (overview ? 80 : 104) * typeK }
+    private var noteWidth: CGFloat { (overview ? 60 : 80) * typeK }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -643,15 +649,15 @@ struct GradebookView: View {
         let grades = model.isOberstufe && asGrades
         let points = book.scale == "points"
         // Mit Bereichen ist der Kopf zweizeilig: Bereich (antippen klappt ein), darunter die Leistungen
-        let groupHeight: CGFloat = groups.isEmpty ? 0 : 28
-        let headHeight: CGFloat = 44 + groupHeight
+        let groupHeight: CGFloat = groups.isEmpty ? 0 : 28 * typeK
+        let headHeight: CGFloat = 44 * typeK + groupHeight
         // Gerechnet wird in Punkten; in der Notenansicht nur anders angezeigt
         let shown: (String) -> String = { grades ? PointsGrade.display($0) : Theme.glyph($0) }
         // Natürliche Breite der rechten Spalten; reicht der Platz, wird alles gleichmäßig gestreckt
         let natural = (impNode != nil ? impWidth : 0)
-            + (overview ? 0 : CGFloat(visibleCount) * colWidth + 44 + CGFloat(model.topNodes.count) * 96)
+            + (overview ? 0 : CGFloat(visibleCount) * colWidth + 44 * typeK + CGFloat(model.topNodes.count) * 96 * typeK)
             + proposalWidth
-            + (model.showsKg ? 90 : 0) + (model.partKey != nil ? 90 : 0) + (model.part == 0 ? noteWidth : 0)
+            + (model.showsKg ? 90 * typeK : 0) + (model.partKey != nil ? 90 * typeK : 0) + (model.part == 0 ? noteWidth : 0)
         return GeometryReader { geo in
             let k = max(1, (geo.size.width - nameWidth - 1) / natural)
             ScrollView(.vertical) {
@@ -693,6 +699,7 @@ struct GradebookView: View {
                             }
                             .foregroundStyle(.primary)
                             .accessibilityHint(Text("Öffnet das Profil"))
+                            .accessibilityRotorEntry(id: r.personId, in: rotorSpace)
                             .background(zebra(slot.position))
                             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                           } else {
@@ -720,7 +727,8 @@ struct GradebookView: View {
                                                 if isShut { Text("(\(g.assessments.count))").font(.caption2) }
                                             }
                                             .lineLimit(1).minimumScaleFactor(0.7)
-                                            .foregroundStyle(Theme.text3)
+                                            // text-2 statt text-3: auf der Bereichsfarbe hatte text-3 nur 3,7:1 (M10)
+                                            .foregroundStyle(Theme.text2)
                                             .frame(width: colWidth * k * CGFloat(isShut ? 1 : g.assessments.count), height: groupHeight)
                                             .background(tint(areaColor, header: true))
                                             .overlay(alignment: .top) { colorBar(areaColor) }
@@ -737,8 +745,10 @@ struct GradebookView: View {
                                         HStack(spacing: 0) {
                                             if isShut {
                                                 Text("Ø").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text2)
-                                                    .frame(width: colWidth * k, height: 44)
+                                                    .frame(width: colWidth * k, height: 44 * typeK)
                                                     .background(tint(areaColor, header: true))
+                                                    .accessibilityLabel(Text("Durchschnitt \(g.node.label)"))
+                                                    .accessibilityAddTraits(.isHeader)
                                             } else {
                                                 ForEach(g.assessments, id: \.id) { a in
                                                     let c = a.shownColor >= 0 ? Int(a.shownColor) : nil
@@ -746,11 +756,15 @@ struct GradebookView: View {
                                                         Text(a.label).font(.footnote.weight(.semibold))
                                                             .strikethrough(!a.counts).lineLimit(1).minimumScaleFactor(0.8)
                                                             .padding(.horizontal, 4)
-                                                            .frame(width: colWidth * k, height: 44)
+                                                            .frame(width: colWidth * k, height: 44 * typeK)
                                                             .background(tint(c, counts: a.counts, header: true))
                                                             .overlay(alignment: .top) { colorBar(c) }
                                                     }
                                                     .foregroundStyle(.primary)
+                                                    // Durchgestrichen sagt VoiceOver nicht (M13)
+                                                    .accessibilityValue(Text(a.counts ? "" : "zählt nicht"))
+                                                    .accessibilityHint(Text("Leistung bearbeiten"))
+                                                    .accessibilityAddTraits(.isHeader)
                                                 }
                                             }
                                         }
@@ -759,20 +773,22 @@ struct GradebookView: View {
                                 // Leistung direkt in der Kopfzeile anlegen
                                 Button { adding = true } label: {
                                     Image(systemName: "plus.circle").font(.title3)
-                                        .frame(width: 44 * k, height: headHeight)
+                                        .frame(width: 44 * typeK * k, height: headHeight)
                                 }
                                 .accessibilityLabel(Text("Leistung hinzufügen"))
-                                ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * k, height: headHeight) }
+                                ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * typeK * k, height: headHeight) }
                                 }
                                 headerCell("Vorschlag", width: proposalWidth * k, height: headHeight)
-                                if model.showsKg { headerCell("KG", width: 90 * k, height: headHeight) }
-                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * k, height: headHeight) }
+                                if model.showsKg { headerCell("KG", width: 90 * typeK * k, height: headHeight) }
+                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * typeK * k, height: headHeight) }
                                 if model.part == 0 { headerCell("Note", width: noteWidth * k, height: headHeight) }
                             }
                             .background(Theme.sunk)
                             ForEach(slots(book)) { slot in
                               if let idx = slot.row {
                                 let r = book.rows[idx]
+                                // VoiceOver: jede Zelle nennt Person und Spalte (Barrierefreiheit 19.12., H5)
+                                let who = "\(r.lastName), \(r.firstName)"
                                 HStack(spacing: 0) {
                                     if impNode != nil {
                                         HStack(spacing: 6) {
@@ -783,6 +799,9 @@ struct GradebookView: View {
                                             }
                                         }
                                         .frame(width: impWidth * k, height: rowHeight)
+                                        .accessibilityElement(children: .ignore)
+                                        .accessibilityLabel(Text("\(who), Eindrücke"))
+                                        .accessibilityValue(Text(impressionsSpoken(r, grades: grades)))
                                     }
                                     if !overview {
                                     ForEach(groups, id: \.node.id) { g in
@@ -794,6 +813,9 @@ struct GradebookView: View {
                                                     .frame(width: colWidth * k, height: rowHeight)
                                                     .background(tint(model.nodeColor(g.node.id)))
                                             }
+                                            .accessibilityLabel(Text("\(who), \(g.node.label)"))
+                                            .accessibilityValue(Text(v?.grade.map { spokenGrade($0, grades: grades) } ?? "kein Wert"))
+                                            .accessibilityHint(Text("Zeigt den Rechenweg"))
                                         } else {
                                             ForEach(g.assessments, id: \.id) { a in
                                                 let s = model.score(r, a)
@@ -807,17 +829,23 @@ struct GradebookView: View {
                                                         .background(nd != nil ? AnyShapeStyle(Theme.sunk) : AnyShapeStyle(tint(a.shownColor >= 0 ? Int(a.shownColor) : nil, counts: a.counts)))
                                                 }
                                                 .foregroundStyle(.primary)
-                                                .accessibilityHint(nd.map { Text("\($0) – nicht fällig") } ?? Text(""))
+                                                .accessibilityLabel(Text("\(who), \(a.label)"))
+                                                .accessibilityValue(Text(cellSpoken(s, a, grades: grades)))
+                                                .accessibilityHint(nd.map { Text("\($0), nicht fällig") } ?? Text("Wert eintragen"))
                                             }
                                         }
                                     }
-                                    Color.clear.frame(width: 44 * k, height: rowHeight)
+                                    Color.clear.frame(width: 44 * typeK * k, height: rowHeight)
+                                        .accessibilityHidden(true)
                                     ForEach(model.topNodes, id: \.id) { n in
                                         let v = model.nodeValue(r, n)
                                         Button { explain = r } label: {
                                             GradeStack(grade: v?.grade.map(shown), detail: v?.display)
-                                                .frame(width: 96 * k, height: rowHeight)
+                                                .frame(width: 96 * typeK * k, height: rowHeight)
                                         }
+                                        .accessibilityLabel(Text("\(who), Summe \(n.label)"))
+                                        .accessibilityValue(Text(v?.grade.map { spokenGrade($0, grades: grades) } ?? "kein Wert"))
+                                        .accessibilityHint(Text("Zeigt den Rechenweg"))
                                     }
                                     }
                                     Button { explain = r } label: {
@@ -836,18 +864,22 @@ struct GradebookView: View {
                                         .frame(width: proposalWidth * k, height: rowHeight)
                                     }
                                     .accessibilityIdentifier("gradebook.proposal")
+                                    .accessibilityLabel(Text("\(who), Vorschlag"))
+                                    .accessibilityValue(Text(proposalSpoken(r, grades: grades)))
+                                    .accessibilityHint(Text("Zeigt den Rechenweg und setzt die Note"))
                                     ForEach([model.showsKg ? GradebookModel.kgKey : nil, model.partKey].compactMap { $0 }, id: \.self) { key in
                                         Button { partEntry = PartTarget(personId: r.personId, key: key) } label: {
                                             Text(model.partGrade(r, key: key).map(shown) ?? "")
                                                 .font(.body.monospacedDigit().bold())
                                                 .frame(width: 56, height: 32)
                                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(
-                                                    model.partGrade(r, key: key) == nil ? Theme.lineStrong : Color.clear,
+                                                    model.partGrade(r, key: key) == nil ? Theme.lineInfo : Color.clear,
                                                     style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                                                .frame(width: 90 * k, height: rowHeight)
+                                                .frame(width: 90 * typeK * k, height: rowHeight)
                                         }
                                         .foregroundStyle(.primary)
-                                        .accessibilityLabel(Text("\(model.partLabel(for: key)) \(model.partGrade(r, key: key) ?? "leer")"))
+                                        .accessibilityLabel(Text("\(who), \(model.partLabel(for: key))"))
+                                        .accessibilityValue(Text(model.partGrade(r, key: key).map { spokenGrade($0, grades: grades) } ?? "leer"))
                                     }
                                     if model.part == 0 {
                                         Button { explain = r } label: {
@@ -855,13 +887,18 @@ struct GradebookView: View {
                                                 .font(.body.monospacedDigit().bold())
                                                 .frame(width: 56, height: 32)
                                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(
-                                                    r.setGrade == nil ? Theme.lineStrong : Color.clear,
+                                                    r.setGrade == nil ? Theme.lineInfo : Color.clear,
                                                     style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                                                 .frame(width: noteWidth * k, height: rowHeight)
                                         }
                                         .foregroundStyle(.primary)
+                                        .accessibilityLabel(Text("\(who), Note"))
+                                        .accessibilityValue(Text(r.setGrade.map { spokenGrade($0, grades: grades) } ?? "nicht gesetzt"))
+                                        .accessibilityHint(Text("Zeigt den Rechenweg und setzt die Note"))
                                     }
                                 }
+                                .accessibilityElement(children: .contain)
+                                .accessibilityLabel(Text(who))
                                 .background(zebra(slot.position))
                                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                               } else {
@@ -872,6 +909,12 @@ struct GradebookView: View {
                     }
                 }
             }
+            // VoiceOver: Rotor „Personen“ springt direkt zu einem Namen (H5)
+            .accessibilityRotor(Text("Personen")) {
+                ForEach(book.rows, id: \.personId) { r in
+                    AccessibilityRotorEntry(Text("\(r.lastName), \(r.firstName)"), id: r.personId, in: rotorSpace)
+                }
+            }
         }
     }
 
@@ -880,6 +923,35 @@ struct GradebookView: View {
             .frame(width: width - 16, height: height, alignment: alignment)
             .padding(.horizontal, 8)
             .background(Theme.sunk)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: VoiceOver-Texte (nur Anzeige, keine Rechnung)
+
+    /// Note zum Vorlesen; in der Notenansicht der Oberstufe wie angezeigt („2 plus“ statt „12“).
+    private func spokenGrade(_ value: String, grades: Bool) -> String {
+        Theme.spoken(grades ? PointsGrade.display(value) : value)
+    }
+
+    private func cellSpoken(_ s: ScoreInfo?, _ a: AssessmentInfo, grades: Bool) -> String {
+        guard s != nil else { return a.counts ? "leer" : "leer, zählt nicht" }
+        let v = Theme.spoken(GradeLabels.cell(s, scale: a.scale, asGrades: grades))
+        return a.counts ? v : "\(v), zählt nicht"
+    }
+
+    private func impressionsSpoken(_ r: GradeRowInfo, grades: Bool) -> String {
+        var parts = [DotTrack.summary(r.impressions)]
+        if let g = r.impressionGrade { parts.append("ergibt \(spokenGrade(g, grades: grades))") }
+        if r.impressionsBelowThreshold { parts.append("zu wenige Eindrücke") }
+        return parts.joined(separator: ", ")
+    }
+
+    private func proposalSpoken(_ r: GradeRowInfo, grades: Bool) -> String {
+        guard let p = r.proposal else { return "keiner" }
+        var text = "ungefähr \(spokenGrade(p, grades: grades))"
+        if let alt = r.proposalAlternative { text += " oder \(spokenGrade(alt, grades: grades))" }
+        if r.uncertain { text += ", unsicher" }
+        return text
     }
 }
 
@@ -987,11 +1059,13 @@ private struct ScoreEntrySheet: View {
 
     @ViewBuilder private var keypad: some View {
         if scale == "points" {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(64)), count: 4), spacing: 8) {
+            // Mindestmaße statt fester: wachsen mit großer Schrift (N4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 64, maximum: 96)), count: 4), spacing: 8) {
                 ForEach((0...15).reversed(), id: \.self) { p in
                     Button("\(p)") { raw = "\(p)"; save() }
-                        .font(.title3.monospacedDigit()).frame(width: 64, height: 48)
+                        .font(.title3.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 48)
                         .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityLabel(Text("\(p) Punkte"))
                 }
             }
         } else if scale == "grades_tendency" {
@@ -1000,8 +1074,9 @@ private struct ScoreEntrySheet: View {
                     HStack(spacing: 8) {
                         ForEach(n == 6 ? ["6"] : ["\(n)+", "\(n)", "\(n)-"], id: \.self) { g in
                             Button(Theme.glyph(g)) { raw = g; save() }
-                                .font(.title3.monospacedDigit()).frame(width: 64, height: 44)
+                                .font(.title3.monospacedDigit()).frame(minWidth: 64, minHeight: 44)
                                 .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel(Text(Theme.spoken(g)))
                         }
                     }
                 }
@@ -1030,6 +1105,13 @@ private struct ScoreEntrySheet: View {
         if next >= rows.count { dismiss(); return }
         target.personIndex = max(0, next)
         loadCurrent()
+        // VoiceOver: für wen jetzt eingetragen wird (M14). Im Sichtschutz ist das Blatt verdeckt
+        // und die Ansage unterbleibt; bei AirPlay könnte der Ton über den Raum laufen.
+        if UIAccessibility.isVoiceOverRunning, !model.app.privacyOn, let r = row {
+            let before = GradeLabels.score(model.score(r, target.assessment))
+            AccessibilityNotification.Announcement(
+                "\(r.firstName) \(r.lastName), bisher \(before.isEmpty ? "leer" : Theme.spoken(before))").post()
+        }
     }
 }
 
@@ -1553,12 +1635,16 @@ struct PaletteRow: View {
     @Binding var selection: Int?
 
     var body: some View {
-        HStack(spacing: 10) {
+        // Raster statt Reihe: neun Felder à 44 pt passen am iPhone nicht in eine Zeile
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 48), spacing: 2)], alignment: .leading, spacing: 2) {
             ForEach(SubjectPalette.colors.indices, id: \.self) { i in
                 Button { selection = i } label: {
                     Circle().fill(SubjectPalette.color(i))
                         .frame(width: 28, height: 28)
                         .overlay(Circle().stroke(Color.primary, lineWidth: selection == i ? 2 : 0).padding(-4))
+                        // Trefffläche 44 pt um den 28-pt-Kreis (N3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(SubjectPalette.colors[i].name))
@@ -1569,6 +1655,8 @@ struct PaletteRow: View {
                     .frame(width: 28, height: 28)
                     .foregroundStyle(Theme.text3)
                     .overlay(Circle().stroke(Color.primary, lineWidth: selection == nil ? 2 : 0).padding(-4))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Keine Farbe"))
@@ -1759,7 +1847,9 @@ private struct CourseBookView: View {
             Spacer()
             LessonMarkers(lesson: l, hidden: privacy)   // Zahlen im Sichtschutz verbergen (Audit F-93139fe746)
         }
-        .opacity(future ? 0.6 : 1)
+        // Künftige Stunden in text-2 statt mit 60 % Deckkraft (die gab text-3 nur 2,4:1, M11)
+        .foregroundStyle(future ? Theme.text2 : Color.primary)
+        .accessibilityValue(Text(future ? "kommt noch" : ""))
         .padding(.vertical, 2)
     }
 

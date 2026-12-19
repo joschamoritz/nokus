@@ -129,12 +129,13 @@ private struct YearRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
                 glyph(row.half1, proposal: false)
-                    .frame(width: 30, alignment: .trailing)
+                    .frame(minWidth: 30, alignment: .trailing)
                 Image(systemName: "arrow.right")
                     .font(.caption2)
                     .foregroundStyle(Theme.text3)
+                    .accessibilityHidden(true)
                 glyph(row.half2, proposal: !row.half2IsSet)
-                    .frame(width: 44, alignment: .leading)
+                    .frame(minWidth: 44, alignment: .leading)
             }
             .font(.callout.monospaced())
             Group {
@@ -145,7 +146,7 @@ private struct YearRowView: View {
                 }
             }
             .font(.callout.monospaced())
-            .frame(width: 44, alignment: .leading)
+            .frame(minWidth: 44, alignment: .leading)
             Group {
                 if let y = row.yearGrade {
                     Text(Theme.glyph(y))
@@ -157,7 +158,7 @@ private struct YearRowView: View {
                         .frame(width: 34, height: 22)
                 }
             }
-            .frame(width: 40, alignment: .trailing)
+            .frame(minWidth: 40, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -175,10 +176,10 @@ private struct YearRowView: View {
 
     private var accessibilityText: String {
         var parts = ["\(row.firstName) \(row.lastName)",
-                     "1. Halbjahr \(row.half1.map(Theme.glyph) ?? "keine Note")",
-                     "2. Halbjahr \(row.half2.map(Theme.glyph) ?? "keine Note")" + (row.half2IsSet || row.half2 == nil ? "" : ", Vorschlag")]
-        if let p = row.proposal { parts.append("Vorschlag \(Theme.glyph(p))") }
-        parts.append(row.yearGrade.map { "Jahresnote \(Theme.glyph($0))" } ?? "Jahresnote noch nicht gesetzt")
+                     "1. Halbjahr \(row.half1.map(Theme.spoken) ?? "keine Note")",
+                     "2. Halbjahr \(row.half2.map(Theme.spoken) ?? "keine Note")" + (row.half2IsSet || row.half2 == nil ? "" : ", Vorschlag")]
+        if let p = row.proposal { parts.append("Vorschlag \(Theme.spoken(p))") }
+        parts.append(row.yearGrade.map { "Jahresnote \(Theme.spoken($0))" } ?? "Jahresnote noch nicht gesetzt")
         return parts.joined(separator: ", ")
     }
 }
@@ -242,8 +243,10 @@ private struct YearGradeEditor: View {
                             Text("Vorschlag").foregroundStyle(.secondary)
                             Spacer()
                             Button(Theme.glyph(p)) { value = p }.buttonStyle(.bordered)
+                                .accessibilityLabel("Vorschlag \(Theme.spoken(p)) übernehmen")
                             if let alt = row.proposalAlternative {
                                 Button(Theme.glyph(alt)) { value = alt }.buttonStyle(.bordered)
+                                    .accessibilityLabel("Alternative \(Theme.spoken(alt)) übernehmen")
                             }
                         }
                     }

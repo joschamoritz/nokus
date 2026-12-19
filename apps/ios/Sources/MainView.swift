@@ -279,6 +279,7 @@ private struct TodayView: View {
     @State private var extraLesson: DeviationInfo?
     @State private var backingUp = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var privacyOn: Bool { model.privacyManual || monitor.screenShared }
     /// iPhone (und schmales Fenster am iPad): nur die Tagesliste, das Wochenraster braucht Breite
@@ -307,7 +308,7 @@ private struct TodayView: View {
                     model.privacyManual = false
                 }
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: privacyOn)
@@ -452,6 +453,7 @@ private struct TodayView: View {
                             StatusPill(text: "\(n)", kind: .late)
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                                .accessibilityHidden(true)
                         }
                     }
                     .accessibilityLabel("\(n) \(n == 1 ? "Frist" : "Fristen") offen")
@@ -482,7 +484,7 @@ private struct TodayView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(Labels.periods(l.periods))
                             .monospacedDigit().bold()
-                            .frame(width: 56, alignment: .leading)
+                            .frame(minWidth: 56, alignment: .leading)
                         VStack(alignment: .leading) {
                             HStack(spacing: 6) {
                                 SubjectDot(color: model.color(forCourse: l.courseLabel))
@@ -506,6 +508,10 @@ private struct TodayView: View {
                     .accessibilityIdentifier("lesson.row")
                     // Langer Druck: Schnellaktionen (entfällt, Thema …)
                     .contextMenu {
+                        LessonQuickMenu(model: model, lesson: l, open: { openLesson = l.id }, ask: { prompt = $0 })
+                    }
+                    // dieselben Schnellaktionen für VoiceOver, Sprachsteuerung und Switch Control
+                    .accessibilityActions {
                         LessonQuickMenu(model: model, lesson: l, open: { openLesson = l.id }, ask: { prompt = $0 })
                     }
                 }
@@ -552,6 +558,7 @@ private struct TodayView: View {
                 } label: {
                     if model.syncing { ProgressView() } else { Label("Mit WebUntis abgleichen", systemImage: "arrow.triangle.2.circlepath") }
                 }
+                .accessibilityLabel(model.syncing ? "WebUntis wird abgeglichen" : "Mit WebUntis abgleichen")
                 .disabled(model.syncing)
             }
         }
@@ -714,24 +721,30 @@ struct PrivacyPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "eye.slash.fill")
-                .foregroundStyle(Theme.accent)
-            Text(shared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
-            if let extra {
-                Text("· \(extra)").foregroundStyle(Theme.text2)
+            // Hinweistext als ein Element; „Beenden“ bleibt ein eigener Knopf
+            HStack(spacing: 8) {
+                Image(systemName: "eye.slash.fill")
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                Text(shared ? "Sichtschutz an · Bildschirm wird geteilt" : "Sichtschutz an")
+                if let extra {
+                    Text("· \(extra)").foregroundStyle(Theme.text2)
+                }
             }
+            .accessibilityElement(children: .combine)
             if manual {
                 Button("Beenden", action: end)
                     .buttonStyle(.borderless)
                     .bold()
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
         }
         .font(.subheadline.weight(.medium))
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, manual ? 0 : 8)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().stroke(Theme.lineStrong, lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -743,6 +756,8 @@ struct DayPickerButton: View {
 
     var body: some View {
         Button("Heute") { showing = true }
+            // nennt den geöffneten Tag; sichtbar bleibt „Heute“
+            .accessibilityValue(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "de_DE"))))
             .popover(isPresented: $showing) {
                 VStack(spacing: 8) {
                     DatePicker("Tag", selection: Binding(get: { day }, set: { day = $0; showing = false }),
@@ -786,6 +801,7 @@ private struct DeviationRow: View {
             Image(systemName: icon)
                 .foregroundStyle(deviation.kind == "missing" ? Theme.neg : Theme.accent)
                 .frame(width: 24)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(ISODay.short(deviation.date)) · \(deviation.start)–\(deviation.end) · \(deviation.title)")
                     .font(.headline)

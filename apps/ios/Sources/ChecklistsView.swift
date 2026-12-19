@@ -132,9 +132,11 @@ struct ChecklistsSheet: View {
                                 Image(systemName: mark.isEmpty ? "circle" : "checkmark.circle.fill")
                                     .foregroundStyle(mark.isEmpty ? Color.secondary : Color.accentColor)
                                     .imageScale(.large)
+                                    .accessibilityHidden(true)
                             }
                         }
                         .foregroundStyle(.primary)
+                        .accessibilityValue(mark.isEmpty ? "nicht abgehakt" : "abgehakt am \(ISODay.short(mark))")
                     }
                 } footer: {
                     Text("Antippen setzt oder entfernt das Häkchen. Mit Frist stehen danach alle ohne Häkchen unter „Offen“. Häkchen sind Personendaten: Sie stehen in der Auskunft und werden mit der Löschfrist gelöscht.")

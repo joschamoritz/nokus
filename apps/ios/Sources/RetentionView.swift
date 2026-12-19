@@ -122,6 +122,10 @@ struct RetentionView: View {
                 }
             }
         }
+        // Ergebnis der Löschung auch ansagen (Zahlen und Hinweise, keine Namen)
+        .onChange(of: result) {
+            if let result { AccessibilityNotification.Announcement(result).post() }
+        }
         .navigationTitle("Löschfristen")
         .onAppear(perform: refresh)
         .confirmationDialog("\(dueCount) Personen endgültig löschen?", isPresented: $confirm, titleVisibility: .visible) {

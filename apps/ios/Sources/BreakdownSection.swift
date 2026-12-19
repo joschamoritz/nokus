@@ -137,6 +137,7 @@ private struct BreakdownRowView: View {
                     if let v = item.display {
                         Text(v).monospacedDigit()
                             .strikethrough(!item.counts)
+                            .accessibilityLabel(item.counts ? v : "\(v), zählt nicht")
                     }
                 }
                 .font(.subheadline)
@@ -155,11 +156,13 @@ private struct BreakdownRowView: View {
             if let s = row.share {
                 if abs(s - row.weight) >= 0.5 {
                     Text("\(Int(row.weight.rounded())) → \(Pct.text(s))")
+                        .accessibilityLabel("\(Int(row.weight.rounded())) Prozent, umverteilt auf \(Pct.text(s))")
                 } else {
                     Text(w)
                 }
             } else {
                 Text(w).strikethrough()
+                    .accessibilityLabel("\(w), zählt nicht")
             }
         }
         .font(.subheadline.monospacedDigit())

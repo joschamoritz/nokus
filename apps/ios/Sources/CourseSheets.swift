@@ -654,6 +654,8 @@ private struct PeriodsTimeline: View {
                             .font(.caption2)
                             .foregroundStyle(Theme.text3)
                             .fixedSize()
+                            // feste Höhe der Leiste: Beschriftung wächst nur bis xLarge, damit nichts überlappt
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
                             .position(x: min(max(x, 34), max(w - 34, 34)), y: mk.top ? 6 : barY + 18)
                     }
                 }
@@ -669,6 +671,7 @@ private struct PeriodsTimeline: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Zeitleiste: 1. Halbjahr \(Self.dayMonth.string(from: draft.h1Start)) bis \(Self.dayMonth.string(from: draft.h1End)), 2. Halbjahr \(Self.dayMonth.string(from: draft.h2Start)) bis \(Self.dayMonth.string(from: draft.h2End))"))
+        .accessibilityValue(Text(marks.map { "\($0.label) \(Self.dayMonth.string(from: $0.date))" }.joined(separator: ", ")))
     }
 
     private func segment(from a: Date, to b: Date, color: Color, width w: CGFloat, y: CGFloat) -> some View {
@@ -765,6 +768,9 @@ struct SchoolPeriodsView: View {
             }
         }
         .navigationTitle("Zeiträume")
+        .onChange(of: saved) {
+            if saved { AccessibilityNotification.Announcement("Gesichert").post() }
+        }
         .onAppear {
             if let y = app.schoolYear, let p = app.perform({ try $0.schoolPeriods(schoolYearId: y.id) }) {
                 draft.load(p, app: app, course: nil)
@@ -846,9 +852,13 @@ struct CourseEventSheet: View {
                             HStack {
                                 Text(c.label).foregroundStyle(.primary)
                                 Spacer()
-                                if chosen.contains(c.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                if chosen.contains(c.id) {
+                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                                        .accessibilityHidden(true)
+                                }
                             }
                         }
+                        .accessibilityAddTraits(chosen.contains(c.id) ? .isSelected : [])
                     }
                 }
                 if let m = app.message { Text(m).foregroundStyle(Theme.neg) }

@@ -204,22 +204,27 @@ struct AboutMark: View {
     @State private var explained = false
 
     var body: some View {
-        NoKuSMark(progress: progress)
-            .frame(width: 40)
-            .foregroundStyle(Theme.accent)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if !reduceMotion {
-                    progress = 0
-                    // erst im nächsten Durchlauf animieren, sonst fasst SwiftUI beides zusammen
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(30))
-                        withAnimation(.easeOut(duration: 0.8)) { progress = 1 }
-                    }
+        // als Knopf, damit VoiceOver, Sprachsteuerung und Tastatur die Marke erreichen (Treffläche ≥ 44 pt)
+        Button {
+            if !reduceMotion {
+                progress = 0
+                // erst im nächsten Durchlauf animieren, sonst fasst SwiftUI beides zusammen
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(30))
+                    withAnimation(.easeOut(duration: 0.8)) { progress = 1 }
                 }
-                explained = true
             }
-            .popover(isPresented: $explained) {
+            explained = true
+        } label: {
+            NoKuSMark(progress: progress)
+                .frame(width: 40)
+                .foregroundStyle(Theme.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Marke erklären")
+        .popover(isPresented: $explained) {
                 Text("Fünf Punkte, eine Linie: die Punktreihe aus der Stunde, ohne Werte.")
                     .font(.subheadline)
                     .padding()
@@ -236,9 +241,21 @@ struct NoKuSWordmark: View {
     static let tagline = "Noten- und Kurssystem"
 
     var body: some View {
+        ScaledWordmark(size: size)
+    }
+}
+
+/// Wortmarke mit Dynamic Type (bis 1,5-fach), getrennt, damit `NoKuSWordmark(size:)` unverändert bleibt.
+private struct ScaledWordmark: View {
+    let size: CGFloat
+    /// Faktor der Systemschrift (1 bei Standardgröße)
+    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+
+    var body: some View {
+        let shown = size * min(scale, 1.5)
         Text("NoKuS")
-            .font(.system(size: size, weight: .semibold))
-            .tracking(-0.01 * size)
+            .font(.system(size: shown, weight: .semibold))
+            .tracking(-0.01 * shown)
     }
 }
 
@@ -282,6 +299,8 @@ struct SetupFinishedMoment: View {
             }
         }
         .task {
+            // verschwindet nach etwa 1,4 s: für VoiceOver ansagen
+            AccessibilityNotification.Announcement(title).post()
             if reduceMotion {
                 progress = 1
                 showText = true

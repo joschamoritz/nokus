@@ -576,6 +576,8 @@ struct SyncSettingsView: View {
                                     _ = PendingHello.take(for: p.peer)
                                 }
                                 pairings = model.syncPairings
+                                // Ziffern einzeln vorlesen, nicht als eine große Zahl
+                                .accessibilityLabel(Text("Prüfcode ") + Text(p.checkCode).speechSpellsOutCharacters())
                                 if AppModel.autoSyncOn {
                                     Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
                                 }
@@ -872,7 +874,8 @@ private struct PairingSheet: View {
                     PairedMark()
                     Section {
                         LabeledContent("Gekoppelt mit", value: done.label)
-                        LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
+                        LabeledContent("Prüfcode") { Text(done.checkCode).speechSpellsOutCharacters() }
+                            .font(.title2.monospacedDigit())
                     } footer: {
                         Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln. Das andere Gerät zeigt den Prüfcode, sobald zum ersten Mal abgeglichen wurde.")
                     }
@@ -894,12 +897,13 @@ private struct PairingSheet: View {
                         Text(canScan ? "Oder Code einfügen" : "Code einfügen")
                     }
                     if let error {
-                        Section { Text(error).foregroundStyle(.red) }
+                        Section { Text(error).foregroundStyle(Theme.neg) }
                     }
                 }
             }
             .navigationTitle("Gerät koppeln")
             .toolbar {
+                                .accessibilityLabel("Kamera zum Scannen des QR-Codes")
                 ToolbarItem(placement: .confirmationAction) {
                     Button(done == nil ? "Abbrechen" : "Fertig") { dismiss() }
                 }
@@ -949,7 +953,8 @@ private struct ShowPairingCodeSheet: View {
                     PairedMark()
                     Section {
                         LabeledContent("Gekoppelt mit", value: done.label)
-                        LabeledContent("Prüfcode", value: done.checkCode).font(.title2.monospacedDigit())
+                        LabeledContent("Prüfcode") { Text(done.checkCode).speechSpellsOutCharacters() }
+                            .font(.title2.monospacedDigit())
                     } footer: {
                         Text("Auf dem anderen Gerät muss derselbe Prüfcode stehen. Wenn nicht: Kopplung aufheben und neu koppeln.")
                     }
@@ -987,7 +992,7 @@ private struct ShowPairingCodeSheet: View {
                     }
                 }
                 if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Section { Text(error).foregroundStyle(Theme.neg) }
                 }
             }
             .navigationTitle("QR-Code zeigen")

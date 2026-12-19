@@ -7,6 +7,7 @@ struct LessonView: View {
     @State private var commentText = ""
     @State private var editingRoom = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// iPhone im Hochformat: knapper Kopf, Zeilen ohne Verlaufspunkte
     private var compact: Bool { sizeClass == .compact }
@@ -48,8 +49,18 @@ struct LessonView: View {
                     }
                     ValueBar(model: model, privacyOn: privacyOn, comment: openComment)
                 }
-                .animation(.easeOut(duration: 0.2), value: model.toast)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.toast)
             }
+        }
+        // Rückgängig ohne den Hinweis zu suchen: Zwei-Finger-Doppeltippen (VoiceOver) und ⌘Z
+        // (Barrierefreiheit 19.12., H4)
+        .accessibilityAction(.magicTap) { model.undo() }
+        .background {
+            Button("Rückgängig") { model.undo() }
+                .keyboardShortcut("z", modifiers: .command)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .navigationTitle(model.roster?.lesson.courseLabel ?? "Stunde")
         .navigationBarTitleDisplayMode(.inline)
@@ -224,6 +235,9 @@ struct LessonView: View {
                               onAttendance: { model.tapAttendance(e.personId) })
                         .contentShape(Rectangle())
                         .onTapGesture { model.tapPerson(e.personId) }
+                        .personAccessibility(model: model, entry: e,
+                                             hidden: privacyOn && !(model.showSelectedInPrivacy && model.selected == e.personId),
+                                             comment: { model.selected = e.personId; openComment() })
                         .listRowBackground(model.selected == e.personId ? Theme.accentSoft : Color.clear)
                         .id(e.personId)
                         .contextMenu {
@@ -245,7 +259,8 @@ struct LessonView: View {
             }
             .listStyle(.plain)
             .onChange(of: model.selected) { _, new in
-                if let new { withAnimation { proxy.scrollTo(new, anchor: .center) } }
+                guard let new else { return }
+                if reduceMotion { proxy.scrollTo(new, anchor: .center) } else { withAnimation { proxy.scrollTo(new, anchor: .center) } }
             }
         }
     }
@@ -259,11 +274,11 @@ struct LessonView: View {
             }
         }
         .font(.subheadline)
-        .foregroundStyle(Color(white: 0.96))
-        .padding(.horizontal, 16).frame(height: 44)
-        .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(Theme.toastText)
+        .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 44)
+        .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 16).padding(.bottom, 6)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
     // MARK: Kommentar
@@ -332,9 +347,11 @@ struct PersonRow: View {
     let hidden: Bool
     let onAttendance: () -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let compact = sizeClass == .compact
+        // Große Schrift: wie am iPhone ohne Verlaufspunkte, damit der Name Platz hat
+        let compact = sizeClass == .compact || typeSize.isAccessibilitySize
         HStack(spacing: compact ? 8 : 12) {
             if hidden {
                 RoundedRectangle(cornerRadius: 4).fill(Theme.hover).frame(width: compact ? 160 : 220, height: 14)
@@ -342,8 +359,9 @@ struct PersonRow: View {
             } else {
                 AttendanceButton(state: entry.attendance, minutes: entry.lateMinutes, action: onAttendance)
                 VStack(alignment: .leading, spacing: 2) {
+                    // `.body` = 17 pt bei Standardgröße, wächst mit Dynamic Type (M1)
                     Text("\(entry.lastName), \(entry.firstName)")
-                        .font(.system(size: 17, weight: selected ? .semibold : .medium))
+                        .font(.body.weight(selected ? .semibold : .medium))
                         .foregroundStyle(entry.attendance == "absent" ? Theme.text3 : .primary)
                     if !entry.comment.isEmpty {
                         Text(entry.comment).font(.footnote).foregroundStyle(Theme.text2).lineLimit(1)
@@ -367,6 +385,80 @@ struct PersonRow: View {
 
 struct PersonIdBox: Identifiable {
     let id: String
+}
+
+// MARK: - VoiceOver für Personenzeile und Sitzplan-Kachel
+
+/// Zeile bzw. Kachel als ein Element: Name als Label, Zustand als Wert, Auswahl als Trait,
+/// Anwesenheit, Kommentar und Entschuldigung als benannte Aktionen (Barrierefreiheit 19.12., H3/M6).
+/// Im Sichtschutz nur „Verborgene Person“, ohne Zustand.
+struct PersonAccessibility: ViewModifier {
+    let model: LessonModel
+    let entry: RosterEntryInfo
+    let hidden: Bool
+    let comment: (() -> Void)?
+
+    private var selected: Bool { model.selected == entry.personId }
+
+    private var hint: String {
+        if model.rearranging { return "Umsetzen: erst Person, dann Zielplatz" }
+        switch model.mode {
+        case .person: return "Wählt die Person für den nächsten Eindruck"
+        case .stamp: return "Setzt den Stempel"
+        case .mark: return "Markiert oder hebt die Markierung auf"
+        }
+    }
+
+    private var value: String {
+        var parts: [String] = []
+        switch entry.attendance {
+        case "absent": parts.append("fehlt")
+        case "late": parts.append(entry.lateMinutes > 0 ? "verspätet, \(entry.lateMinutes) Minuten" : "verspätet")
+        default: break
+        }
+        if let v = entry.impression { parts.append("Eindruck heute \(Theme.spoken(v))") }
+        for m in entry.marks { parts.append(m == "homework_missing" ? "HA fehlt" : "Material fehlt") }
+        parts.append(DotTrack.summary(entry.history))
+        if !entry.comment.isEmpty { parts.append("Kommentar: \(entry.comment)") }
+        return parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if hidden {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Verborgene Person"))
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { model.tapPerson(entry.personId) }
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("\(entry.lastName), \(entry.firstName)"))
+                .accessibilityValue(Text(value))
+                .accessibilityHint(Text(hint))
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { model.tapPerson(entry.personId) }
+                .accessibilityAction(named: Text("Anwesenheit ändern")) { model.tapAttendance(entry.personId) }
+                .accessibilityAction(named: Text("Verspätung eintragen …")) { model.lateEditor = entry.personId }
+                .accessibilityActions {
+                    if let comment {
+                        Button("Kommentar") { comment() }
+                    }
+                    if entry.attendance == "absent" {
+                        Button("Entschuldigt") { model.setExcused(entry.personId, "yes") }
+                        Button("Unentschuldigt") { model.setExcused(entry.personId, "no") }
+                        Button("Entschuldigung offen") { model.setExcused(entry.personId, "open") }
+                    }
+                }
+        }
+    }
+}
+
+extension View {
+    func personAccessibility(model: LessonModel, entry: RosterEntryInfo, hidden: Bool, comment: (() -> Void)? = nil) -> some View {
+        modifier(PersonAccessibility(model: model, entry: entry, hidden: hidden, comment: comment))
+    }
 }
 
 /// Langer Druck auf eine Person: Verspätung mit Minuten setzen oder ändern (auch nachträglich).
@@ -438,7 +530,8 @@ struct AttendanceButton: View {
                         Circle().fill(Theme.lateSoft).overlay(Circle().stroke(Theme.late, lineWidth: 1.6))
                         Image(systemName: "clock").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.late)
                     default:
-                        Circle().stroke(Theme.lineStrong, lineWidth: 1.4)
+                        // Ring in `lineInfo` (≥ 3:1), vorher `line-strong` mit 1,5:1 (M12)
+                        Circle().stroke(Theme.lineInfo, lineWidth: 1.4)
                         Circle().fill(Theme.text3).frame(width: 4, height: 4)
                     }
                 }
@@ -450,6 +543,7 @@ struct AttendanceButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(state == "absent" ? "Anwesenheit: fehlt" : state == "late" ? "Anwesenheit: verspätet" : "Anwesenheit: anwesend"))
+        .accessibilityValue(Text(state == "late" && minutes > 0 ? "\(minutes) Minuten" : ""))
         .accessibilityHint(Text("Doppeltippen zum Ändern"))
     }
 }
@@ -457,23 +551,33 @@ struct AttendanceButton: View {
 struct ValueChip: View {
     let value: String?
     var placeholder = false
+    /// 38 × 28 pt und 15 pt Mono bei Standardgröße, wachsen mit Dynamic Type (M1)
+    @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
+    /// Höchstens 1,5-fach: Größer würde die Zeile sprengen
+    private var k: CGFloat { min(scale, 1.5) }
+    private var w: CGFloat { 38 * k }
+    private var h: CGFloat { 28 * k }
+    private var size: CGFloat { 15 * k }
 
     var body: some View {
         Group {
             if let v = value {
                 Text(Theme.glyph(v))
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .font(.system(size: size, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.level(v) > 0 ? Theme.pos : Theme.level(v) < 0 ? Theme.neg : Theme.text2)
-                    .frame(width: 38, height: 28)
+                    .frame(width: w, height: h)
                     .background(RoundedRectangle(cornerRadius: 6).fill(v == "++" ? Theme.posSoft : v == "--" ? Theme.negSoft : Color.clear))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.level(v) > 0 ? Theme.posLine : Theme.level(v) < 0 ? Theme.negLine : Theme.lineStrong, lineWidth: 1))
+                    .accessibilityLabel(Text("Eindruck heute \(Theme.spoken(v))"))
             } else if placeholder {
-                Text("?").font(.system(size: 15, weight: .semibold, design: .monospaced))
+                Text("?").font(.system(size: size, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.accent)
-                    .frame(width: 38, height: 28)
+                    .frame(width: w, height: h)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                    .accessibilityLabel(Text("noch kein Eindruck"))
             } else {
-                Color.clear.frame(width: 38, height: 28)
+                Color.clear.frame(width: w, height: h)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -509,7 +613,7 @@ struct DotTrack: View {
                 let x = size.width - CGFloat(items.count - i) * gap + gap / 2
                 if v.isEmpty {
                     ctx.stroke(Path { p in p.move(to: CGPoint(x: x - 2, y: mid)); p.addLine(to: CGPoint(x: x + 2, y: mid)) },
-                               with: .color(Theme.lineStrong), lineWidth: 1)
+                               with: .color(Theme.lineInfo), lineWidth: 1)
                     continue
                 }
                 let lv = Theme.level(v)
@@ -523,7 +627,16 @@ struct DotTrack: View {
                 }
             }
         }
-        .accessibilityLabel(Text("\(history.filter { !$0.isEmpty }.count) Eindrücke"))
+        .accessibilityLabel(Text("Verlauf"))
+        .accessibilityValue(Text(Self.summary(history)))
+    }
+
+    /// VoiceOver (DESIGN.md, Punktreihe): „8 Eindrücke, zuletzt plus“. Die Tendenz gehört
+    /// zur Rechnung und kommt nur aus dem Kern; deshalb steht sie hier nicht.
+    static func summary(_ history: [String]) -> String {
+        let given = history.filter { !$0.isEmpty }
+        guard let last = given.last else { return "noch keine Eindrücke" }
+        return "\(given.count) \(given.count == 1 ? "Eindruck" : "Eindrücke"), zuletzt \(Theme.spoken(last))"
     }
 }
 
@@ -535,13 +648,20 @@ struct ValueBar: View {
     let comment: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Glyphe 24 pt, wächst mit Dynamic Type (DESIGN.md, Typography)
+    @ScaledMetric(relativeTo: .title2) private var glyphSize: CGFloat = 24
 
     private let values = ["++", "+", "o", "-", "--"]
 
     var body: some View {
         Group {
-            if sizeClass == .compact { compactBody } else { regularBody }
+            // Große Schrift (Bedienungshilfen-Größen): zwei Reihen wie am iPhone, Werte in voller
+            // Breite (DESIGN.md: „die Werteleiste bricht in zwei Reihen um“)
+            if sizeClass == .compact || typeSize.isAccessibilitySize { compactBody } else { regularBody }
         }
+        // Darüber würden Glyphen und Werkzeuge die Liste verdecken
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 12).padding(.vertical, 8)
         // Kein eigener Hintergrund: Die Leiste sitzt in `safeAreaBar`, der Scroll-Rand-Effekt
         // (hart) hält sie über der Liste lesbar.
@@ -671,34 +791,45 @@ struct ValueBar: View {
     private func valueButton(_ v: String, key: Int, width: CGFloat?) -> some View {
         let active = model.mode == .stamp && model.stampValue == v
         let lv = Theme.level(v)
+        // Aktiv invertiert: Systemhintergrund auf `primary` (wie Modusknopf). Vorher weiß auf
+        // `primary`, im Dunkelmodus also weiß auf weiß (Barrierefreiheit 19.12., H1).
+        let inverted = Color(uiColor: .systemBackground)
         return Button { model.tapValue(v) } label: {
             VStack(spacing: 2) {
-                Text(Theme.glyph(v)).font(.system(size: 24, weight: .semibold, design: .monospaced))
-                Text("\(key)").font(.caption2.monospacedDigit()).foregroundStyle(active ? Color.white.opacity(0.8) : Theme.text3)
+                Text(Theme.glyph(v)).font(.system(size: min(glyphSize, 36), weight: .semibold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("\(key)").font(.caption2.monospacedDigit()).foregroundStyle(active ? inverted.opacity(0.8) : Theme.text3)
+                    .lineLimit(1)
             }
-            .frame(minWidth: width ?? 44, maxWidth: width ?? .infinity, minHeight: 64, maxHeight: 64)
+            .frame(minWidth: width ?? 44, maxWidth: width ?? .infinity, minHeight: 64)
             .contentShape(Rectangle())
-            .foregroundStyle(active ? .white : (lv > 0 ? Theme.pos : lv < 0 ? Theme.neg : Theme.text2))
+            .foregroundStyle(active ? inverted : (lv > 0 ? Theme.pos : lv < 0 ? Theme.neg : Theme.text2))
             .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : (v == "++" ? Theme.posSoft : v == "--" ? Theme.negSoft : Color(uiColor: .systemBackground))))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(lv > 0 ? Theme.posLine : lv < 0 ? Theme.negLine : Theme.lineStrong, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .keyboardShortcut(KeyEquivalent(Character("\(key)")), modifiers: [])
-        .accessibilityLabel(Text("Eindruck \(v)"))
+        .accessibilityLabel(Text("Eindruck \(Theme.spoken(v))"))
+        .accessibilityHint(Text(model.mode == .stamp ? "Wählt den Stempel" : "Setzt den Eindruck für die ausgewählte Person"))
+        .accessibilityInputLabels([Text(Theme.spoken(v)), Text("Taste \(key)")])
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func modeButton(_ title: String, systemImage: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
-                Text(title).font(.caption2)
+                Text(title).font(.caption2).lineLimit(1)
             }
-            .frame(width: 66, height: 64)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 66, minHeight: 64)
             .foregroundStyle(active ? Color(uiColor: .systemBackground) : .primary)
             .background(RoundedRectangle(cornerRadius: 10).fill(active ? Color.primary : Color(uiColor: .systemBackground)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text("Modus: \(title)"))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func markButton(_ kind: String, _ title: String, _ icon: String) -> some View {
@@ -706,14 +837,18 @@ struct ValueBar: View {
         return Button { model.mode = active ? .person : .mark(kind) } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon)
-                Text(title).font(.caption2)
+                Text(title).font(.caption2).lineLimit(1)
             }
-            .frame(width: 64, height: 64)
-            .foregroundStyle(active ? Color.white : Color.primary)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 64, minHeight: 64)
+            // Dunkel: dunkler Text auf hellem Akzent statt weiß (2,3:1, Barrierefreiheit 19.12., M4)
+            .foregroundStyle(active ? Theme.onAccent : Color.primary)
             .background(RoundedRectangle(cornerRadius: 10).fill(active ? Theme.accent : Color(uiColor: .systemBackground)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(kind == "homework_missing" ? "HA fehlt markieren" : "Material fehlt markieren"))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func iconButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {

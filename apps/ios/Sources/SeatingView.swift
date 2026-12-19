@@ -79,6 +79,8 @@ struct SeatingView: View {
                      onAttendance: { model.tapAttendance(e.personId) },
                      width: width)
                 .onTapGesture { model.tapPerson(e.personId) }
+                .personAccessibility(model: model, entry: e,
+                                     hidden: hidden && !(model.showSelectedInPrivacy && model.selected == e.personId))
                 .contextMenu { LateMenu(model: model, personId: e.personId) }
                 .draggable(e.personId)
                 .dropDestination(for: String.self) { items, _ in
@@ -92,6 +94,11 @@ struct SeatingView: View {
                 .frame(width: width, height: 96)
                 .contentShape(Rectangle())
                 .onTapGesture { model.tapEmptySeat(col: col, row: row) }
+                // Nur beim Umsetzen ein Ziel; sonst für VoiceOver unsichtbar (M7)
+                .accessibilityElement()
+                .accessibilityLabel(Text("Freier Platz, Reihe \(row + 1), Platz \(col + 1)"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHidden(!model.rearranging)
                 .dropDestination(for: String.self) { items, _ in
                     guard let id = items.first else { return false }
                     model.moveSeat(id, col: col, row: row)
@@ -166,6 +173,8 @@ struct SeatTile: View {
     let markMode: Bool
     let onAttendance: () -> Void
     var width: CGFloat = 158
+    /// Kachelhöhe 96 pt, wächst mit Dynamic Type (M2)
+    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 96
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -174,13 +183,16 @@ struct SeatTile: View {
                 Spacer()
             } else {
                 HStack {
+                    // `.callout` ≈ 16 pt, wächst mit Dynamic Type (M1)
                     Text(entry.firstName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .lineLimit(1)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(2)
                     Spacer()
                     if markMode {
+                        // Zustand sagt VoiceOver am Element der Kachel („HA fehlt“)
                         Image(systemName: entry.marks.isEmpty ? "square" : "checkmark.square.fill")
                             .foregroundStyle(entry.marks.isEmpty ? Theme.text3 : Theme.accent)
+                            .accessibilityHidden(true)
                     }
                 }
                 Text(entry.lastName).font(.caption).foregroundStyle(Theme.text2).lineLimit(1)
@@ -191,13 +203,15 @@ struct SeatTile: View {
                     ForEach(entry.marks, id: \.self) { m in
                         Image(systemName: m == "homework_missing" ? "book.closed" : "backpack")
                             .font(.caption).foregroundStyle(Theme.text2)
+                            .accessibilityLabel(Text(m == "homework_missing" ? "HA fehlt" : "Material fehlt"))
                     }
                     ValueChip(value: entry.impression, placeholder: selected && entry.attendance != "absent")
                 }
             }
         }
         .padding(10)
-        .frame(width: width, height: 96)
+        // Feste, aber mitwachsende Höhe: Name oben, Anwesenheit und Wert unten bleiben an ihrem Platz
+        .frame(width: width, height: max(96, height))
         .background(RoundedRectangle(cornerRadius: 10).fill(entry.attendance == "absent" ? Theme.sunk : Color(uiColor: .systemBackground)))
         .overlay(RoundedRectangle(cornerRadius: 10)
             .stroke(selected ? Theme.accent : Theme.lineStrong,

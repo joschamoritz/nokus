@@ -132,15 +132,19 @@ struct PersonProfileView: View {
                             Text(ISODay.short(i.date))
                             Spacer()
                             Text(Theme.glyph(i.value)).font(.body.monospaced().bold())
+                                .accessibilityLabel("Eindruck \(Theme.spoken(i.value))")
                         }
+                        .accessibilityElement(children: .combine)
                     } else {
                         Button { editing = i } label: {
                             HStack(alignment: .firstTextBaseline) {
-                                Text(ISODay.short(i.date)).frame(width: 96, alignment: .leading)
-                                Text(Theme.glyph(i.value)).font(.body.monospaced().bold()).frame(width: 36)
+                                Text(ISODay.short(i.date)).frame(minWidth: 96, alignment: .leading)
+                                Text(Theme.glyph(i.value)).font(.body.monospaced().bold()).frame(minWidth: 36)
+                                    .accessibilityLabel("Eindruck \(Theme.spoken(i.value))")
                                 Text(i.comment).foregroundStyle(.secondary).lineLimit(2)
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                                    .accessibilityHidden(true)
                             }
                         }
                         .foregroundStyle(.primary)
@@ -256,21 +260,41 @@ struct PersonProfileView: View {
         }
         let hw = p.marks.filter { $0.kind == "homework_missing" }.count
         let mat = p.marks.filter { $0.kind == "material_missing" }.count
-        return Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
-            GridRow {
-                fact("Vorschlag", p.proposal.map { "\(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–",
-                     sub: p.total.map { "Schnitt \($0.display)" })
-                fact("Note", p.setGrade.map(grade) ?? "–")
-                fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
-                     sub: dist.isEmpty ? nil : dist.joined(separator: " "))
-            }
-            GridRow {
-                absenceFact(p)
-                fact("HA fehlt", "\(hw)")
-                fact("Material fehlt", "\(mat)")
-            }
-            if let code {
+        let proposalFact = fact("Vorschlag", p.proposal.map { "\(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–",
+                                sub: p.total.map { "Schnitt \($0.display)" })
+        let gradeFact = fact("Note", p.setGrade.map(grade) ?? "–")
+        let impressionFact = fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
+                                  sub: dist.isEmpty ? nil : dist.joined(separator: " "))
+        let absence = absenceFact(p)
+        let hwFact = fact("HA fehlt", "\(hw)")
+        let matFact = fact("Material fehlt", "\(mat)")
+        // Passt das dreispaltige Raster bei großer Schrift nicht, stehen die Angaben untereinander
+        return ViewThatFits(in: .horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
                 GridRow {
+                    proposalFact
+                    gradeFact
+                    impressionFact
+                }
+                GridRow {
+                    absence
+                    hwFact
+                    matFact
+                }
+                if let code {
+                    GridRow {
+                        fact("Dauerkürzel", code.isEmpty ? "–" : code, sub: code.isEmpty ? "noch nicht vergeben" : nil)
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                proposalFact
+                gradeFact
+                impressionFact
+                absence
+                hwFact
+                matFact
+                if let code {
                     fact("Dauerkürzel", code.isEmpty ? "–" : code, sub: code.isEmpty ? "noch nicht vergeben" : nil)
                 }
             }

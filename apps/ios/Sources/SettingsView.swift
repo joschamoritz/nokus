@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var restoreFile: URL?
     @AppStorage(StartView.key) private var startView = StartView.lesson.rawValue
     @AppStorage(CloudKitSync.enabledKey) private var cloudKitRaw = false
+    @AppStorage(Theme.colorsOffKey) private var colorsOff = false
     @State private var showPolicy = false
 
     /// Kurzstatus des Abgleichs, z. B. „iCloud + WLAN · zuletzt 18:42 · 2 offen“
@@ -75,6 +76,8 @@ struct SettingsView: View {
                 Picker("Startansicht", selection: $startView) {
                     ForEach(StartView.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
+                // DESIGN.md, Color Palettes: Grün, Rostrot und Ocker fallen auf neutrale Töne zurück
+                Toggle("Farben aus", isOn: $colorsOff)
                 NavigationLink { ObsidianSettingsView(app: model) } label: {
                     LabeledContent("Thema und Kursbuch", value: "Obsidian-Ordner")
                 }
@@ -84,7 +87,7 @@ struct SettingsView: View {
             } header: {
                 Text("Unterricht und Ansicht")
             } footer: {
-                Text("\((StartView(rawValue: startView) ?? .lesson).detail) Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")
+                Text("\((StartView(rawValue: startView) ?? .lesson).detail) „Farben aus“ zeigt Werte und Anwesenheit ohne Grün, Rostrot und Ocker; sie bleiben an Zeichen, Position und Wort erkennbar. Unter „Thema und Kursbuch“ wählst du den Ordner mit deinen Stundenentwürfen (Obsidian); NoKuS übernimmt daraus das Thema jeder Stunde.")
             }
 
             // 3. Einmal am Anfang: eine Zeile, Details dahinter

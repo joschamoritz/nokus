@@ -87,7 +87,15 @@ final class PrivacyMonitor {
         let elsewhere = scenes.contains {
             $0.activationState != .background && $0.activationState != .unattached && $0.screen !== builtIn
         }
-        screenShared = external || captured || elsewhere
+        let shared = external || captured || elsewhere
+        if shared != screenShared {
+            screenShared = shared
+            // Der Inhalt verschwindet ohne Rückmeldung: ansagen, ohne Namen oder Zahlen (Guardrail 14)
+            AccessibilityNotification.Announcement(
+                shared ? "Sichtschutz an. Der Bildschirm wird geteilt, die Inhalte sind verborgen."
+                       : "Der Bildschirm wird nicht mehr geteilt."
+            ).post()
+        }
     }
 }
 

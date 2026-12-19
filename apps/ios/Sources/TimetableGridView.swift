@@ -195,8 +195,10 @@ struct TimetableGridView: View {
         let base = GridCard(entry: e)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 6))
             .onTapGesture { onTap?(e) }
+            .accessibilityAddTraits(onTap == nil ? [] : .isButton)
         if let menu {
             base.contextMenu { menu(e) }
+                .accessibilityActions { menu(e) }
         } else {
             base
         }
@@ -242,6 +244,15 @@ private struct GridCard: View {
 
     private var struck: Bool { entry.mark == .cancelled }
 
+    private var markSymbol: String? {
+        switch entry.mark {
+        case .none: nil
+        case .cancelled: "exclamationmark.triangle.fill"
+        case .exam: "doc.text"
+        case .changed: "arrow.left.arrow.right"
+        }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             Rectangle()
@@ -260,20 +271,25 @@ private struct GridCard: View {
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 4))
                             .foregroundStyle(Theme.accent)
+                            .accessibilityLabel(entry.pattern == "odd" ? "ungerade Woche" : "gerade Woche")
                     }
                     if entry.warning {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.caption2).foregroundStyle(Theme.late)
+                            .accessibilityLabel("Hinweis")
                     }
-                    if entry.mark == .cancelled {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.caption2).foregroundStyle(Theme.neg)
-                            .accessibilityLabel(Text("Entfall"))
+                    // Kennzeichnung nie nur über Farbe: je Art ein Symbol, das Wort steht im accessibilityValue
+                    if let symbol = markSymbol {
+                        Image(systemName: symbol)
+                            .font(.caption2).foregroundStyle(entry.mark.stripe ?? Theme.text2)
+                            .accessibilityHidden(true)
                     }
                 }
                 if !entry.subtitle.isEmpty {
                     Text(entry.subtitle).font(.caption2).foregroundStyle(Theme.text2).lineLimit(1)
                         .strikethrough(struck)
+                        // „✓ 12“ würde buchstabiert
+                        .accessibilityLabel(entry.subtitle.replacingOccurrences(of: "✓ ", with: "Eindrücke: "))
                 }
                 if !entry.room.isEmpty {
                     Text(entry.room).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1)

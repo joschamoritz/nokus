@@ -83,6 +83,7 @@ struct CalendarView: View {
                             Spacer()
                             Button("Übernehmen") { add(day: s.day, label: s.label, pedagogical: false) }
                                 .buttonStyle(.bordered)
+                                .accessibilityLabel("Übernehmen, \(s.label), \(ISODay.short(s.day))")
                         }
                     }
                     if suggestions.count > 1 {

@@ -126,6 +126,7 @@ struct ClosingSections: View {
                             line(i)
                             Spacer()
                             Button("Öffnen") { onOpen(i) }.buttonStyle(.borderless)
+                                .accessibilityLabel("Öffnen, \(ClosingText.who(i))")
                         }
                     }
                 } label: {
@@ -240,7 +241,7 @@ struct OpenListView: View {
                         Section {
                             ForEach(o.errors, id: \.self) { m in
                                 Label(m, systemImage: "exclamationmark.triangle")
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(Theme.neg)
                             }
                         } header: {
                             Text("Nicht geprüft")
@@ -306,6 +307,7 @@ struct OpenListView: View {
                                     }
                                     Spacer()
                                     Button("Öffnen") { onMakeup(m) }.buttonStyle(.borderless)
+                                        .accessibilityLabel("Öffnen, \(m.assessmentLabel), \(m.courseLabel)")
                                 }
                             }
                         }
@@ -324,6 +326,7 @@ struct OpenListView: View {
                                         model.refreshOpen()
                                     }
                                     .buttonStyle(.bordered)
+                                    .accessibilityLabel("Abhaken, \(p.lastName), \(p.firstName)")
                                 }
                             }
                         } header: {
@@ -347,6 +350,7 @@ struct OpenListView: View {
                                     lessonLine(l, showCourse: false)
                                     Spacer()
                                     Button("Öffnen") { openLesson(l) }.buttonStyle(.borderless)
+                                        .accessibilityLabel("Öffnen, \(l.courseLabel), \(ISODay.short(l.date))")
                                     Button("Nichts einzutragen") {
                                         model.perform {
                                             try $0.setNothingToRecord(lessonId: l.lessonId, on: true, today: ISODay.string(.now))
@@ -354,6 +358,7 @@ struct OpenListView: View {
                                         model.refreshOpen()
                                     }
                                     .buttonStyle(.bordered)
+                                    .accessibilityLabel("Nichts einzutragen, \(l.courseLabel), \(ISODay.short(l.date))")
                                 }
                             }
                         } header: {

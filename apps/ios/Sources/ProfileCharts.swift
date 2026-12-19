@@ -33,6 +33,8 @@ struct ImpressionChart: View {
                 PointMark(x: .value("Datum", p.date), y: .value("Eindruck", p.level))
                     .foregroundStyle(color(p.level))
                     .symbolSize(70)
+                    .accessibilityLabel("Eindruck \(Theme.spoken(Self.labels[p.level] ?? ""))")
+                    .accessibilityValue(p.date.formatted(date: .long, time: .omitted))
             }
             .chartYScale(domain: -2.4...2.4)
             .chartYAxis {
@@ -78,6 +80,7 @@ struct ImpressionChart: View {
                     Text("\(n)× \(Self.labels[l] ?? "")")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(n == 0 ? Theme.text3 : color(l))
+                        .accessibilityLabel("\(n) mal \(Theme.spoken(Self.labels[l] ?? ""))")
                 }
             }
         }
@@ -142,11 +145,17 @@ struct GradeChart: View {
                             .annotation(position: .top, spacing: 3) {
                                 Text(p.label).font(.caption2).foregroundStyle(Theme.text3)
                             }
+                            // p.y ist der umgedrehte Notenwert (7 − Wert) nur für die Lage;
+                            // vorgelesen wird die angezeigte Note aus p.label
+                            .accessibilityLabel(p.counts ? p.label : "\(p.label), zählt nicht")
+                            .accessibilityValue(p.date.formatted(date: .long, time: .omitted))
                     }
                     if let total {
                         RuleMark(y: .value("Gesamt", flip(total.value)))
                             .foregroundStyle(Theme.accent)
                             .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                            .accessibilityLabel("Gesamt")
+                            .accessibilityValue(shown(total.grade))
                             .annotation(position: .trailing, alignment: .leading) {
                                 Text(shown(total.grade)).font(.caption.bold()).foregroundStyle(Theme.accent)
                             }

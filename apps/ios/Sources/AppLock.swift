@@ -152,6 +152,10 @@ struct LockCover: View {
             .padding()
         }
         .ignoresSafeArea()
+        // Fehler beim Entsperren auch ansagen (kein Personenbezug)
+        .onChange(of: lock.error) {
+            if let e = lock.error { AccessibilityNotification.Announcement(e).post() }
+        }
     }
 }
 

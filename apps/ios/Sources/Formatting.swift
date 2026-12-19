@@ -85,22 +85,77 @@ enum Theme {
         return Color(UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
     }
 
+    /// Einstellung „Farben aus“ (DESIGN.md, Color Palettes): Grün, Rostrot und Ocker fallen auf
+    /// neutrale Töne zurück. Gilt auch, wenn das System „Ohne Farbe unterscheiden“ verlangt.
+    static let colorsOffKey = "colorsOff"
+
+    static var colorsOff: Bool {
+        UserDefaults.standard.bool(forKey: colorsOffKey) || UIAccessibility.shouldDifferentiateWithoutColor
+    }
+
+    /// Signalfarbe mit neutralem Ersatz bei „Farben aus“: Text → `text`, Fläche → `bg-hover`,
+    /// Rand → `line-strong`. Information geht dabei nicht verloren (Glyphe, Position, Wort).
+    private enum Role { case main, soft, line }
+
+    private static func signal(_ light: UInt32, _ dark: UInt32, _ role: Role) -> Color {
+        func c(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        let neutral: (UInt32, UInt32) = switch role {
+        case .main: (0x18181B, 0xECECEE)
+        case .soft: (0xEDEDF0, 0x212126)
+        case .line: (0xD1D1D6, 0x34343B)
+        }
+        return Color(UIColor { t in
+            let isDark = t.userInterfaceStyle == .dark
+            if colorsOff { return c(isDark ? neutral.1 : neutral.0) }
+            return c(isDark ? dark : light)
+        })
+    }
+
     static let accent = dyn(0x3A4FB0, 0x93A6F2)
     static let accentSoft = dyn(0xEDF0FA, 0x1D2240)
-    static let pos = dyn(0x2D6A4F, 0x82C7A2)
-    static let posSoft = dyn(0xE8F2EC, 0x16271E)
-    static let posLine = dyn(0xA9CDB8, 0x2F5A43)
-    static let neg = dyn(0x9A4420, 0xE6A47F)
-    static let negSoft = dyn(0xF7ECE5, 0x2C1C14)
-    static let negLine = dyn(0xDDB8A3, 0x5E3A27)
-    static let late = dyn(0x7A5A00, 0xE0C068)
-    static let lateSoft = dyn(0xF6EFD9, 0x2E2610)
+    /// Text auf `accent`: hell weiß, dunkel fast schwarz (weiß auf #93A6F2 hätte nur 2,3:1)
+    static let onAccent = dyn(0xFFFFFF, 0x121214)
+    static let pos = signal(0x2D6A4F, 0x82C7A2, .main)
+    static let posSoft = signal(0xE8F2EC, 0x16271E, .soft)
+    static let posLine = signal(0xA9CDB8, 0x2F5A43, .line)
+    static let neg = signal(0x9A4420, 0xE6A47F, .main)
+    static let negSoft = signal(0xF7ECE5, 0x2C1C14, .soft)
+    static let negLine = signal(0xDDB8A3, 0x5E3A27, .line)
+    static let late = signal(0x7A5A00, 0xE0C068, .main)
+    static let lateSoft = signal(0xF6EFD9, 0x2E2610, .soft)
     static let line = dyn(0xE4E4E7, 0x26262B)
     static let lineStrong = dyn(0xD1D1D6, 0x34343B)
     static let sunk = dyn(0xF1F1F3, 0x18181B)
     static let hover = dyn(0xEDEDF0, 0x212126)
     static let text2 = dyn(0x52525B, 0xA8A8B0)
     static let text3 = dyn(0x6B6B74, 0x8C8C95)
+    /// Rückgängig-Hinweis, dunkel invertiert (DESIGN.md `toast-bg`/`toast-text`)
+    static let toastBg = dyn(0x27272A, 0xECECEE)
+    static let toastText = dyn(0xF4F4F5, 0x18181B)
+    /// Ränder und Striche, die Information tragen (Anwesend-Ring, leere Stunde in der Punktreihe,
+    /// leere Notenzelle): ≥ 3:1 wie Guardrail 4 für Symbole. `line-strong` (1,5:1) nur für Zierränder.
+    /// Hell 3,7:1 auf weiß, 3,2:1 auf `accent-soft`; dunkel 4,5:1 auf schwarz, 3,4:1 auf `accent-soft`.
+    static let lineInfo = dyn(0x85858D, 0x74747E)
+
+    /// Wert für VoiceOver und Sprachsteuerung: „plus plus“ statt „Bindestrich Bindestrich“.
+    /// Noten mit Tendenz („2-“, „1+“) werden zu „2 minus“, „1 plus“. Nur Anzeige, keine Rechnung.
+    static func spoken(_ value: String) -> String {
+        let v = value.replacingOccurrences(of: "\u{2212}", with: "-").trimmingCharacters(in: .whitespaces)
+        switch v {
+        case "++": return "plus plus"
+        case "+": return "plus"
+        case "o": return "neutral"
+        case "-": return "minus"
+        case "--": return "minus minus"
+        default:
+            return v.replacingOccurrences(of: "+", with: " plus")
+                .replacingOccurrences(of: "-", with: " minus")
+                .replacingOccurrences(of: "≈", with: "ungefähr ")
+        }
+    }
 
     /// Anzeige der Eindrücke mit echtem Minuszeichen.
     static func glyph(_ value: String) -> String {
