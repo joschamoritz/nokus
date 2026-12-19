@@ -264,7 +264,16 @@ pub(crate) const MIGRATIONS: &[&str] = &[
      UPDATE sync_conflict SET created = nokus_ts(created);
      UPDATE sync_pairing SET created = nokus_ts(created);
      UPDATE sync_pairing_pending SET created = nokus_ts(created);
-     UPDATE sync_peer SET last_sync = nokus_ts(last_sync) WHERE last_sync IS NOT NULL;",
+     UPDATE sync_peer SET last_sync = nokus_ts(last_sync) WHERE last_sync IS NOT NULL;
+     -- Indizes für Abfragen je Person und je Notenbereich (Datenbankprüfung 19.12.2026, L3)
+     CREATE INDEX IF NOT EXISTS impression_by_person ON impression(person);
+     CREATE INDEX IF NOT EXISTS attendance_by_person ON attendance(person);
+     CREATE INDEX IF NOT EXISTS score_by_person ON score(person);
+     CREATE INDEX IF NOT EXISTS quick_mark_by_person ON quick_mark(person);
+     CREATE INDEX IF NOT EXISTS membership_by_person ON membership(person);
+     CREATE INDEX IF NOT EXISTS grade_node_by_course ON grade_node(course, half);
+     CREATE INDEX IF NOT EXISTS assessment_by_node ON assessment(node);
+     CREATE INDEX IF NOT EXISTS timetable_slot_by_version ON timetable_slot(version);",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -296,6 +305,7 @@ impl Store {
     /// Wie `open`; `restamp = false` lässt unplausible Versionen stehen. Nur für das
     /// Wiederherstellen, das erst Zähler und Gerätestand in Ordnung bringt und dann selbst neu
     /// stempelt (sonst bekämen die Einträge Nummern, die Partner schon bestätigt haben).
+    /// Legt außerdem keine Kopie vor dem Update an (Zwischendatei, L6).
     pub(crate) fn open_with(path: &Path, key: &[u8], restamp: bool) -> Result<Self, CoreError> {
         if key.len() != KEY_LEN {
             return Err(CoreError::InvalidKeyLength {
@@ -341,12 +351,17 @@ impl Store {
         // Vor jedem Update des Schemas eine vollständige Kopie daneben legen: Geht beim Umbau
         // trotz Transaktionen etwas schief, ist der Stand von vorher da.
         let current = store.schema_version()?;
-        if current > 0 && current < SCHEMA_VERSION {
+        // Nicht bei Zwischendateien (`restamp = false`: Wiederherstellen, Rettung, Stand vor dem
+        // Abgleich): Deren Ursprung bleibt ohnehin liegen, die Kopie wäre nur ein weiterer Rest mit
+        // Personendaten (Datenbankprüfung 19.12.2026, L6).
+        if restamp && current > 0 && current < SCHEMA_VERSION {
             copy_before_update(&store.conn, path, key, current)?;
         }
         store.migrate()?;
         // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
         store.purge_trash()?;
+        // Löschmarken: alt genug und von jedem Partner bestätigt (M8), unabhängig vom Abgleichsweg
+        store.purge_tombstones()?;
         // Das Änderungsprotokoll `ops` wird seit 19.12.2026 nicht mehr geschrieben (M4); Einträge
         // älterer Fassungen hier löschen (`secure_delete` überschreibt sie). Die leere Tabelle
         // bleibt für ältere Fassungen und das offene Format stehen.
@@ -588,6 +603,32 @@ impl Store {
         &mut self.conn
     }
 
+    /// Mehrere Schreibschritte als Einheit: ganz oder gar nicht (Datenbankprüfung 19.12.2026,
+    /// M5). Für Abläufe, die über andere Methoden schreiben und darum keine `Transaction` halten
+    /// können. Ein Absturz mittendrin hinterlässt nichts Halbes, ein Fehler nimmt alles zurück.
+    ///
+    /// Als SAVEPOINT verschachtelbar; innen deshalb `savepoint()` statt `transaction()` nehmen
+    /// (ein BEGIN innerhalb schlägt fehl).
+    pub(crate) fn atomic<T>(
+        &mut self,
+        steps: impl FnOnce(&mut Store) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        self.conn.execute_batch("SAVEPOINT nokus_atomic")?;
+        match steps(self) {
+            Ok(v) => {
+                self.conn.execute_batch("RELEASE nokus_atomic")?;
+                Ok(v)
+            }
+            Err(e) => {
+                // Zurücknehmen; scheitert das, bleibt der ursprüngliche Fehler der wichtigere
+                let _ = self
+                    .conn
+                    .execute_batch("ROLLBACK TO nokus_atomic; RELEASE nokus_atomic");
+                Err(e)
+            }
+        }
+    }
+
     /// Geräte-ID für das Änderungsprotokoll (beim ersten Aufruf erzeugt).
     pub fn device_id(&self) -> Result<String, CoreError> {
         let id: Option<String> = self
@@ -746,6 +787,78 @@ mod tests {
         assert_eq!(table, 1);
     }
 
+    /// M5: `atomic` nimmt bei einem Fehler alle Schritte zurück, auch verschachtelte; bei Erfolg
+    /// bleibt alles stehen.
+    #[test]
+    fn atomic_ganz_oder_gar_nicht() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("nokus.db"), &key(7)).unwrap();
+        let get = |s: &Store, k: &str| s.setting(k).unwrap();
+        let r: Result<(), CoreError> = store.atomic(|s| {
+            s.set_setting("a", Some("1"))?;
+            s.atomic(|s| s.set_setting("b", Some("2")))?;
+            {
+                let sp = s.conn_mut().savepoint()?;
+                sp.execute("INSERT INTO app_setting(key, value) VALUES ('c', '3')", [])?;
+                sp.commit()?;
+            }
+            Err(CoreError::Data("Abbruch".into()))
+        });
+        assert!(r.is_err());
+        for k in ["a", "b", "c"] {
+            assert_eq!(
+                get(&store, k),
+                None,
+                "{k} hätte zurückgenommen werden müssen"
+            );
+        }
+        store
+            .atomic(|s| {
+                s.set_setting("a", Some("1"))?;
+                s.atomic(|s| s.set_setting("b", Some("2")))
+            })
+            .unwrap();
+        assert_eq!(get(&store, "a").as_deref(), Some("1"));
+        assert_eq!(get(&store, "b").as_deref(), Some("2"));
+        // Danach normale Transaktionen wieder möglich (nichts offen geblieben)
+        store.conn_mut().transaction().unwrap().commit().unwrap();
+    }
+
+    /// M8: Ohne Partner und ohne Abgleich verschwinden alte Löschmarken beim Öffnen, junge
+    /// bleiben (Schutz, falls später ein Gerät mit altem Stand gekoppelt wird).
+    #[test]
+    fn alte_loeschmarken_verschwinden_beim_oeffnen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        let ms = |days: i64| {
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            format!("{:013}-0000-geraet", (now - days * 86_400) * 1000)
+        };
+        {
+            let store = Store::open(&path, &key(7)).unwrap();
+            for (pk, days) in [("alt", crate::folder::TOMBSTONE_KEEP_DAYS + 1), ("jung", 3)] {
+                store
+                    .conn()
+                    .execute(
+                        "INSERT INTO tombstone(tbl, pk, hlc, origin, lseq)
+                         VALUES ('person', ?1, ?2, 'geraet', 1)",
+                        rusqlite::params![pk, ms(days)],
+                    )
+                    .unwrap();
+            }
+        }
+        let store = Store::open(&path, &key(7)).unwrap();
+        let left: Vec<String> = store
+            .conn()
+            .prepare("SELECT pk FROM tombstone")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["jung"]);
+    }
+
     #[test]
     fn neue_datenbank_hat_aktuelles_schema_und_ist_verschluesselt() {
         let dir = tempfile::tempdir().unwrap();
@@ -792,6 +905,54 @@ mod tests {
         assert!(
             missing.is_empty(),
             "In core/Datenformat.md fehlen Tabellen: {missing:?}"
+        );
+    }
+
+    /// „Datei vor App“: auch jede Spalte steht im Abschnitt ihrer Tabelle (Datenbankprüfung
+    /// 19.12.2026, L1). `hlc`, `origin`, `lseq` sind unter „Allgemeines“ für alle beschrieben.
+    #[test]
+    fn jede_spalte_steht_in_datenformat_md() {
+        const DOC: &str = include_str!("../../Datenformat.md");
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("nokus.db"), &key(3)).unwrap();
+        let c = store.conn();
+        let tables: Vec<String> = c
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut missing = Vec::new();
+        for t in &tables {
+            let head = format!("#### `{t}`");
+            let Some(start) = DOC.find(&head) else {
+                continue; // fehlt ganz: meldet `jede_tabelle_steht_in_datenformat_md`
+            };
+            let rest = &DOC[start + head.len()..];
+            let section = &rest[..rest.find("\n#").unwrap_or(rest.len())];
+            let cols: Vec<String> = c
+                .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            for col in cols {
+                if ["hlc", "origin", "lseq"].contains(&col.as_str()) {
+                    continue;
+                }
+                if !section.contains(&format!("`{col}`")) {
+                    missing.push(format!("{t}.{col}"));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "In core/Datenformat.md fehlen Spalten ({}): {missing:?}",
+            missing.len()
         );
     }
 

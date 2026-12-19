@@ -25,7 +25,8 @@ use crate::CoreError;
 
 pub const EXT_PACKAGE: &str = "nokus-sync";
 pub const EXT_HELLO: &str = "nokus-hello";
-/// Löschmarken ohne Partner werden nach dieser Zeit entfernt.
+/// Löschmarken bleiben mindestens so lange; danach entfernt, sobald jeder Partner sie bestätigt
+/// hat (ohne Partner sofort).
 pub const TOMBSTONE_KEEP_DAYS: i64 = 90;
 
 /// Ergebnis eines Abgleichs über den Ordner.
@@ -285,9 +286,15 @@ fn read_sync_state(db: &Path, key: &[u8]) -> Result<LiveSyncState, CoreError> {
 impl Store {
     /// Verschlüsselte Kopie des eigenen Stands (gleicher Schlüssel wie die Datenbank).
     pub fn snapshot_to(&self, path: &Path) -> Result<(), CoreError> {
-        remove_db_files(path)?;
-        self.conn().execute("VACUUM INTO ?1", [path_str(path)?])?;
-        Ok(())
+        // Erst daneben schreiben, dann umbenennen: Ein Absturz mittendrin lässt den bisherigen
+        // Stand vor dem Abgleich stehen statt einer halben Datei (L5).
+        let tmp = PathBuf::from(format!("{}.neu", path.display()));
+        remove_db_files(&tmp)?;
+        if let Err(e) = self.conn().execute("VACUUM INTO ?1", [path_str(&tmp)?]) {
+            let _ = remove_db_files(&tmp);
+            return Err(e.into());
+        }
+        replace_db(&tmp, path)
     }
 
     /// Abgleich über den Ordner `dir`: Hallo-Nachrichten, eingehende Pakete übernehmen,
@@ -550,9 +557,25 @@ impl Store {
         Ok(removed)
     }
 
-    /// Löschmarken entfernen, die jeder Partner bestätigt hat; ohne Partner nach
-    /// `TOMBSTONE_KEEP_DAYS` Tagen.
+    /// Löschmarken entfernen, die älter als `TOMBSTONE_KEEP_DAYS` Tage sind und die jeder
+    /// Partner bestätigt hat; ohne Partner allein nach dem Alter. Läuft bei jedem Öffnen und nach
+    /// dem Abgleich über den Ordner, also auch bei Abgleich über WLAN, iCloud oder ganz ohne.
+    ///
+    /// Die Löschmarke trägt nur die Kennung der Zeile (bei Personen die UUID, keinen Namen).
+    /// Ohne Bereinigung blieben nach jeder Löschfrist Tausende davon über Jahre stehen und gingen
+    /// an jeden Partner (Datenbankprüfung 19.12.2026, M8).
+    ///
+    /// Warum zusätzlich die Frist bei bestätigten Marken: Holt ein Partner einen älteren Stand
+    /// zurück (Stand vor dem Abgleich), schickt dieses Gerät ab seiner alten Bestätigung neu. Wäre
+    /// die Löschmarke dann schon weg, behielte er die gelöschte Zeile und schickte sie zurück.
+    /// Ein Partner, der nie wieder abgleicht, hält die Marken, bis die Kopplung aufgehoben wird.
     pub fn purge_tombstones(&self) -> Result<u32, CoreError> {
+        self.purge_tombstones_at(OffsetDateTime::now_utc().unix_timestamp())
+    }
+
+    pub(crate) fn purge_tombstones_at(&self, now_unix: i64) -> Result<u32, CoreError> {
+        let cutoff_ms = (now_unix - TOMBSTONE_KEEP_DAYS * 86_400) * 1000;
+        let cutoff = format!("{cutoff_ms:013}");
         let peers: i64 = self
             .conn()
             .query_row("SELECT count(*) FROM sync_pairing", [], |r| r.get(0))?;
@@ -564,15 +587,13 @@ impl Store {
                 [],
                 |r| r.get(0),
             )?;
-            self.conn()
-                .execute("DELETE FROM tombstone WHERE lseq <= ?1", [min])?
-        } else {
-            let cutoff_ms =
-                (OffsetDateTime::now_utc().unix_timestamp() - TOMBSTONE_KEEP_DAYS * 86_400) * 1000;
             self.conn().execute(
-                "DELETE FROM tombstone WHERE hlc < ?1",
-                [format!("{cutoff_ms:013}")],
+                "DELETE FROM tombstone WHERE lseq <= ?1 AND hlc < ?2",
+                params![min, cutoff],
             )?
+        } else {
+            self.conn()
+                .execute("DELETE FROM tombstone WHERE hlc < ?1", [cutoff])?
         };
         Ok(n as u32)
     }
@@ -984,6 +1005,11 @@ mod tests {
             s.ipad.sync_folder(&cloud, None).unwrap();
             s.pc.sync_folder(&cloud, None).unwrap();
         }
+        // Bestätigt, aber noch jung: bleiben bis zur Mindestfrist (M8)
+        assert!(tomb(&s.ipad) >= 1);
+        let later = OffsetDateTime::now_utc().unix_timestamp() + (TOMBSTONE_KEEP_DAYS + 1) * 86_400;
+        s.ipad.purge_tombstones_at(later).unwrap();
+        s.pc.purge_tombstones_at(later).unwrap();
         assert_eq!(tomb(&s.ipad), 0);
         assert_eq!(tomb(&s.pc), 0);
     }

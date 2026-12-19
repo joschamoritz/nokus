@@ -199,6 +199,17 @@ impl Store {
         label: &str,
         valid_from: Date,
     ) -> Result<(Uuid, u32), CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.continue_course_steps(from, to_year, label, valid_from))
+    }
+
+    fn continue_course_steps(
+        &mut self,
+        from: Uuid,
+        to_year: Uuid,
+        label: &str,
+        valid_from: Date,
+    ) -> Result<(Uuid, u32), CoreError> {
         let label = label.trim();
         if label.is_empty() {
             return Err(CoreError::Data(
@@ -234,7 +245,8 @@ impl Store {
             )
             .unwrap_or(0);
         let device = self.device_id()?;
-        let tx = self.conn_mut().transaction()?;
+        // savepoint statt transaction: läuft innerhalb von `atomic` (M5)
+        let tx = self.conn_mut().savepoint()?;
         let exists: bool = tx
             .query_row(
                 "SELECT 1 FROM course WHERE id = ?1",

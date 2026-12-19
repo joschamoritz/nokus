@@ -26,6 +26,13 @@ pub(crate) fn check_password(password: &str) -> Result<(), CoreError> {
              nur wiederholen. Gut geht ein Satz aus vier, fünf Wörtern."
         )));
     }
+    // SQLCipher liest `x'…'` als Rohschlüssel statt als Passwort (L7). Beim Erstellen ablehnen;
+    // ältere Sicherungen mit so einem Passwort lassen sich weiter wiederherstellen.
+    if password.len() >= 2 && password[..2].eq_ignore_ascii_case("x'") {
+        return Err(CoreError::Data(
+            "Das Passwort darf nicht mit x' beginnen. Bitte ein anderes wählen.".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -323,6 +330,9 @@ mod tests {
         // Lang genug, aber nur Wiederholung oder Ziffernfolge (Gerätetest 14.12.2026)
         assert!(s.export_backup(&file, "aaaaaaaaaaaaaaaa").is_err());
         assert!(s.export_backup(&file, "12345678").is_err());
+        // L7: würde als Rohschlüssel gelesen
+        assert!(s.export_backup(&file, "x'Ab1Cd2Ef3Gh4'").is_err());
+        assert!(s.export_backup(&file, "X'Ab1Cd2Ef3Gh4'").is_err());
         assert!(s.export_backup(&file, "Elf Zeichen").is_err());
         s.export_backup(&file, "Ein langes Passwort").unwrap();
         // Die Sicherung ist mit dem Geräteschlüssel nicht lesbar

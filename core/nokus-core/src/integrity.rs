@@ -54,13 +54,11 @@ fn quick_check(conn: &rusqlite::Connection) -> Result<Vec<String>, CoreError> {
     })();
     match res {
         Ok(lines) => Ok(lines.into_iter().filter(|l| l != "ok").collect()),
-        // Belegt (zweimal geöffnet): kein Befund über die Datei, später noch einmal
-        Err(rusqlite::Error::SqliteFailure(f, msg))
-            if matches!(
-                f.code,
-                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-            ) =>
-        {
+        // Kein Befund über die Datei, später noch einmal prüfen: belegt (zweimal geöffnet), oder
+        // die Datei ist gerade nicht lesbar (iPad gesperrt, Dateischutz; Speicher voll; kein
+        // Zugriff). Sonst hielte ein gesperrtes Gerät die Datei für beschädigt und böte an, eine
+        // ältere Kopie zu übernehmen (Datenbankprüfung 19.12.2026, M9).
+        Err(rusqlite::Error::SqliteFailure(f, msg)) if not_a_finding(f.code) => {
             Err(rusqlite::Error::SqliteFailure(f, msg).into())
         }
         // Bricht die Prüfung selbst ab, ist die Datei beschädigt: nicht nur bei „malformed“,
@@ -72,6 +70,22 @@ fn quick_check(conn: &rusqlite::Connection) -> Result<Vec<String>, CoreError> {
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Fehler, die nichts über den Zustand der Datei sagen.
+fn not_a_finding(code: rusqlite::ErrorCode) -> bool {
+    use rusqlite::ErrorCode as C;
+    matches!(
+        code,
+        C::DatabaseBusy
+            | C::DatabaseLocked
+            | C::SystemIoFailure
+            | C::CannotOpen
+            | C::PermissionDenied
+            | C::DiskFull
+            | C::OutOfMemory
+            | C::OperationInterrupted
+    )
 }
 
 fn damaged(problems: &[String]) -> CoreError {
@@ -240,6 +254,24 @@ mod tests {
     const KEY: [u8; 32] = [5; 32];
     const DAY: u64 = 86_400;
     const T0: u64 = 1_800_000_000;
+
+    /// M9: Gesperrtes iPad (Dateischutz) liefert Ein-/Ausgabefehler; das ist kein Befund.
+    /// Beschädigt bleibt, was die Datei selbst betrifft.
+    #[test]
+    fn lesefehler_sind_kein_befund() {
+        use rusqlite::ErrorCode as C;
+        for c in [
+            C::SystemIoFailure,
+            C::CannotOpen,
+            C::DatabaseBusy,
+            C::PermissionDenied,
+        ] {
+            assert!(not_a_finding(c), "{c:?}");
+        }
+        for c in [C::DatabaseCorrupt, C::NotADatabase, C::Unknown] {
+            assert!(!not_a_finding(c), "{c:?}");
+        }
+    }
 
     fn year(s: &mut Store, label: &str) {
         s.create_school_year(label, date!(2026 - 08 - 01), date!(2027 - 07 - 31), "NRW")

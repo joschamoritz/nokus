@@ -2,6 +2,13 @@ import Foundation
 
 /// Ablageort der Datenbank: Application Support, mit vollständigem Dateischutz
 /// und ausdrücklich vom iCloud-/iTunes-Backup ausgenommen (VO-DV I, Handreichung).
+///
+/// `.complete` bleibt bewusst (Datenbankprüfung 19.12.2026, M9): Die Datenbank wird nur im
+/// Vordergrund nach dem Entsperren geöffnet, der Schlüssel ist ohnehin nur entsperrt lesbar
+/// (`WhenUnlockedThisDeviceOnly`). Im Hintergrund schreibt nur der iCloud-Spiegel, und zwar
+/// verschlüsselte Pakete in seinen eigenen Ordner (`completeUntilFirstUserAuthentication`).
+/// Wird das Gerät während des Abgleichs beim Verlassen gesperrt, schlägt der Schreibschritt
+/// fehl und wird zurückgenommen; die tägliche Prüfung wertet solche Lesefehler nicht als Schaden.
 enum StorageLocation {
     static func databaseURL() throws -> URL {
         let fm = FileManager.default

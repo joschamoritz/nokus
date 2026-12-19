@@ -79,7 +79,11 @@ struct NoKuSApp: App {
                         // Eigene Einträge noch an die anderen Geräte geben, dann Takt anhalten.
                         // Gesperrt nichts abgleichen (B1); ohne geöffnete Datenbank tut es ohnehin nichts.
                         model.stopAutoSync()
-                        if !lock.locked { model.syncBeforeBackground() }
+                        // Gerät schon gesperrt: Die Datenbank ist mit Dateischutz `.complete` nicht
+                        // lesbar, ein Abgleich schlüge nur fehl (Datenbankprüfung 19.12.2026, M9)
+                        if !lock.locked && UIApplication.shared.isProtectedDataAvailable {
+                            model.syncBeforeBackground()
+                        }
                     case .active:
                         lock.becameActive()
                         cover.update()

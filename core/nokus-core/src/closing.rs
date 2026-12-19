@@ -268,6 +268,11 @@ impl Store {
 
     /// Nach dem Speichern einer gefüllten Noten42-Kopie aufrufen: merkt den Zeitpunkt.
     pub fn mark_noten42_filled(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.mark_noten42_filled_steps(course, half))
+    }
+
+    fn mark_noten42_filled_steps(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
         self.refuse_in_demo("das Füllen einer Noten42-Datei")?;
         let sig = self.noten42_signature(course, half)?;
         self.conn().execute(

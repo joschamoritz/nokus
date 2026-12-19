@@ -156,6 +156,11 @@ impl Store {
 
     /// Legt das Notenbuch beim ersten Öffnen nach der passenden Vorlage an.
     pub fn ensure_gradebook(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.ensure_gradebook_steps(course, half))
+    }
+
+    fn ensure_gradebook_steps(&mut self, course: Uuid, half: u8) -> Result<(), CoreError> {
         let exists: Option<String> = self
             .conn()
             .query_row(

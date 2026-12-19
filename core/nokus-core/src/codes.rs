@@ -142,6 +142,16 @@ impl Store {
         to: Uuid,
         target_high_before: u32,
     ) -> Result<(), CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.carry_issued_codes_steps(from, to, target_high_before))
+    }
+
+    fn carry_issued_codes_steps(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        target_high_before: u32,
+    ) -> Result<(), CoreError> {
         if self.setting(&floor_key(to))?.is_none() {
             let floor = self.code_floor(from)?.max(target_high_before);
             self.set_setting(&floor_key(to), Some(&floor.to_string()))?;
@@ -258,6 +268,11 @@ impl Store {
     /// ordnet so selbst zu; beim ersten Vergeben ist K01 die erste Person der Kursliste). Wer später
     /// dazukommt, bekommt die nächste freie Nummer. Liefert die Zahl neu vergebener Kürzel.
     pub fn assign_codes(&mut self, course: Uuid, today: time::Date) -> Result<u32, CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.assign_codes_steps(course, today))
+    }
+
+    fn assign_codes_steps(&mut self, course: Uuid, today: time::Date) -> Result<u32, CoreError> {
         let list = self.course_codes(course, today)?;
         let used = list
             .entries
@@ -411,6 +426,16 @@ impl Store {
 
     /// Übernimmt die Zeilen der Vorschau ohne Problem. Liefert die Zahl übernommener Kürzel.
     pub fn apply_code_import(
+        &mut self,
+        course: Uuid,
+        text: &str,
+        today: time::Date,
+    ) -> Result<u32, CoreError> {
+        // ganz oder gar nicht (M5)
+        self.atomic(|s| s.apply_code_import_steps(course, text, today))
+    }
+
+    fn apply_code_import_steps(
         &mut self,
         course: Uuid,
         text: &str,

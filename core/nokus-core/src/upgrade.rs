@@ -63,6 +63,100 @@ fn version(c: &Connection) -> u32 {
     .unwrap()
 }
 
+/// Tabellen, die sich beim Öffnen absichtlich ändern: `ops` wird geleert (M4), alte
+/// Löschmarken entfernt (M8), `meta` trägt die neue Fassung.
+const CHANGES_ON_OPEN: &[&str] = &["ops", "tombstone", "meta"];
+
+/// Inhalt je Tabelle als Menge von Zeilen (mit Anzahl), ohne die Abgleich-Spalten. Zeitpunkte
+/// in der Schreibweise seit Format 28, damit das Umschreiben (M6) nicht als Änderung gilt
+/// (Datenbankprüfung 19.12.2026, L8: vorher wurden nur Zeilen gezählt).
+fn contents(c: &Connection) -> BTreeMap<String, BTreeMap<String, usize>> {
+    use rusqlite::types::Value;
+    let mut out = BTreeMap::new();
+    for t in counts(c).into_keys() {
+        if CHANGES_ON_OPEN.contains(&t.as_str()) {
+            continue;
+        }
+        let cols: Vec<String> = c
+            .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<String>, _>>()
+            .unwrap()
+            .into_iter()
+            .filter(|n| !["hlc", "lseq", "origin"].contains(&n.as_str()))
+            .collect();
+        let list = cols
+            .iter()
+            .map(|n| format!("\"{n}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut st = c.prepare(&format!("SELECT {list} FROM \"{t}\"")).unwrap();
+        let mut rows: BTreeMap<String, usize> = BTreeMap::new();
+        let mut q = st.query([]).unwrap();
+        while let Some(r) = q.next().unwrap() {
+            let line = (0..cols.len())
+                .map(|i| match r.get::<_, Value>(i).unwrap() {
+                    Value::Text(s) => format!("{}={:?}", cols[i], crate::timestamp::normalize(&s)),
+                    v => format!("{}={v:?}", cols[i]),
+                })
+                .collect::<Vec<_>>()
+                .join(" | ");
+            *rows.entry(line).or_default() += 1;
+        }
+        out.insert(t, rows);
+    }
+    out
+}
+
+/// Wie `contents`, aber nur mit den Spalten, die die Tabelle in `old` hatte.
+fn contents_with_columns_of(
+    c: &Connection,
+    tables: &BTreeMap<String, BTreeMap<String, usize>>,
+    old: &Connection,
+) -> BTreeMap<String, BTreeMap<String, usize>> {
+    // Neue Spalten weglassen: im Abbild der alten Datei nur die alten Spalten anlegen
+    let tmp = tempfile::tempdir().unwrap();
+    let view = Connection::open(tmp.path().join("v.db")).unwrap();
+    let mut out = BTreeMap::new();
+    for t in tables.keys() {
+        let old_cols: Vec<String> = old
+            .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let list = old_cols
+            .iter()
+            .map(|n| format!("\"{n}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        view.execute_batch(&format!(
+            "DROP TABLE IF EXISTS \"{t}\"; CREATE TABLE \"{t}\" ({list});"
+        ))
+        .unwrap();
+        let ph = vec!["?"; old_cols.len()].join(", ");
+        let mut st = c.prepare(&format!("SELECT {list} FROM \"{t}\"")).unwrap();
+        let mut ins = view
+            .prepare(&format!("INSERT INTO \"{t}\" VALUES ({ph})"))
+            .unwrap();
+        let mut q = st.query([]).unwrap();
+        while let Some(r) = q.next().unwrap() {
+            let vals: Vec<rusqlite::types::Value> =
+                (0..old_cols.len()).map(|i| r.get(i).unwrap()).collect();
+            ins.execute(rusqlite::params_from_iter(vals)).unwrap();
+        }
+        drop(q);
+        drop(ins);
+        drop(st);
+        let one = contents(&view);
+        out.insert(t.clone(), one.get(t).cloned().unwrap_or_default());
+    }
+    out
+}
+
 /// Zeilen je Tabelle.
 fn counts(c: &Connection) -> BTreeMap<String, i64> {
     let names: Vec<String> = c
@@ -123,10 +217,10 @@ fn jede_fassung_wird_ohne_verlust_gehoben() {
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("nokus.db");
         std::fs::copy(&path, &db).unwrap();
-        let before = {
+        let (before, before_rows) = {
             let c = raw(&db);
             assert_eq!(version(&c), v, "{}", path.display());
-            counts(&c)
+            (counts(&c), contents(&c))
         };
         assert!(
             before.values().sum::<i64>() > 100,
@@ -139,8 +233,7 @@ fn jede_fassung_wird_ohne_verlust_gehoben() {
         assert_eq!(version(&c), SCHEMA_VERSION);
         let after = counts(&c);
         for (table, n) in &before {
-            // Das Änderungsprotokoll wird seit 19.12.2026 beim Öffnen absichtlich geleert (M4)
-            if table == "ops" {
+            if CHANGES_ON_OPEN.contains(&table.as_str()) {
                 continue;
             }
             let m = after.get(table).copied().unwrap_or(0);
@@ -149,6 +242,25 @@ fn jede_fassung_wird_ohne_verlust_gehoben() {
                 "Fassung {v}: Tabelle {table} hatte {n} Zeilen, jetzt {m}"
             );
         }
+
+        // L8: jede Zeile von vorher steht unverändert da (neue Spalten dürfen hinzukommen)
+        let after_rows = contents_with_columns_of(&c, &before_rows, &raw(&path));
+        for (table, rows) in &before_rows {
+            let now = &after_rows[table];
+            for (line, n) in rows {
+                assert!(
+                    now.get(line).copied().unwrap_or(0) >= *n,
+                    "Fassung {v}: Zeile in {table} verändert oder verloren: {line}"
+                );
+            }
+        }
+
+        // L8: Das gehobene Schema gleicht genau einem neu angelegten
+        assert_eq!(
+            crate::store::schema_objects(&c, "main").unwrap(),
+            crate::store::expected_schema(SCHEMA_VERSION).unwrap(),
+            "Fassung {v}: Schema nach dem Heben weicht von einer neuen Datenbank ab"
+        );
 
         // Ältere Fassung: Kopie von vorher liegt daneben, lesbar, unverändert
         let copies: Vec<PathBuf> = std::fs::read_dir(tmp.path())
@@ -323,7 +435,7 @@ const MIGRATION_DIGESTS: &[&str] = &[
     "d9e09bd214dab97e9cb2a3365172201a0f5a85933c801be7eea6af428939e0a3",
     "7b61efab0e47444176b9d69a049ecef974da183d2b19fbf0e81f534f8228ec55",
     "f6fbf4b2259d5ca639bc23f8e495948e478542b8a0f98cf865a72c746ccd63a0",
-    "8bcfa5e3d4d027c800ef7b84ebf347a82ea956ea2d4b3e509447d243bfc3b9db",
+    "86f7fc042d756caa488b1323b20dbe6383af1c4d972d6364984a33445f71a0a4",
 ];
 
 fn migration_digests() -> Vec<String> {

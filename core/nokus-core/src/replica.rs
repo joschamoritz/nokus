@@ -2874,8 +2874,15 @@ mod tests {
         t.s[1].purge_tombstones().unwrap();
         assert!(count(&t.s[1], tomb) > 0);
         sync3(&mut t, 1, 2);
+        // Bestätigt, aber jünger als die Mindestfrist: bleiben (M8, älterer Stand beim Partner)
         for (i, s) in t.s.iter().enumerate() {
             s.purge_tombstones().unwrap();
+            assert!(count(s, tomb) > 0, "Gerät {i}: zu früh entfernt");
+        }
+        let later = time::OffsetDateTime::now_utc().unix_timestamp()
+            + (crate::folder::TOMBSTONE_KEEP_DAYS + 1) * 86_400;
+        for (i, s) in t.s.iter().enumerate() {
+            s.purge_tombstones_at(later).unwrap();
             assert_eq!(count(s, tomb), 0, "Gerät {i}");
         }
         all_equal(&t);
@@ -3466,5 +3473,80 @@ mod tests {
             .data
             .insert("gibt_es_nicht".into(), Value::String("x".into()));
         assert!(p.b.apply_changes(&pkg).is_err());
+    }
+
+    /// L4 (Datenbankprüfung 19.12.2026): Kosten beim Öffnen und beim Abgleich mit einem großen
+    /// erfundenen Bestand, drei Schuljahre mit je fünf Lerngruppen. Nur Messung, kein Grenzwert:
+    /// `cargo test -p nokus-core --release --lib -- --ignored --nocapture messung_grosser_bestand`
+    #[test]
+    #[ignore]
+    fn messung_grosser_bestand() {
+        use std::time::Instant;
+        let dir = tempfile::tempdir().unwrap();
+        let (pa, pb) = (dir.path().join("a.db"), dir.path().join("b.db"));
+        {
+            let mut a = Store::open(&pa, &[1u8; 32]).unwrap();
+            for d in [
+                date!(2025 - 07 - 10),
+                date!(2026 - 07 - 10),
+                date!(2026 - 12 - 19),
+            ] {
+                crate::demo::build_unmarked(&mut a, d).unwrap();
+            }
+            let rows: i64 = SYNC_TABLES
+                .iter()
+                .map(|(t, _)| {
+                    a.conn()
+                        .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .unwrap()
+                })
+                .sum();
+            let size = std::fs::metadata(&pa).map(|m| m.len()).unwrap_or(0);
+            println!(
+                "Bestand: {rows} Zeilen, Datei {} KB (ohne WAL)",
+                size / 1024
+            );
+        }
+        let t = Instant::now();
+        let mut a = Store::open(&pa, &[1u8; 32]).unwrap();
+        println!("Öffnen: {:?}", t.elapsed());
+        let t = Instant::now();
+        a.daily_check().unwrap();
+        println!("Tägliche Prüfung samt Wochenkopie: {:?}", t.elapsed());
+        let mut b = Store::open(&pb, &[2u8; 32]).unwrap();
+        let idb = b.device_id().unwrap();
+        let t = Instant::now();
+        let pkg = a.export_changes(&idb).unwrap();
+        let json = pkg.to_json().unwrap();
+        println!(
+            "Erstes Paket bauen: {:?}, {} KB JSON",
+            t.elapsed(),
+            json.len() / 1024
+        );
+        let t = Instant::now();
+        b.apply_changes(&Package::from_json(&json).unwrap())
+            .unwrap();
+        println!("Erstes Paket übernehmen: {:?}", t.elapsed());
+        let ida = a.device_id().unwrap();
+        let back = b.export_changes(&ida).unwrap();
+        a.apply_changes(&back).unwrap();
+        a.conn()
+            .execute(
+                "UPDATE impression SET comment = 'geändert' WHERE rowid = (SELECT min(rowid) FROM impression)",
+                [],
+            )
+            .unwrap();
+        let t = Instant::now();
+        let pkg = a.export_changes(&idb).unwrap();
+        println!(
+            "Kleines Paket bauen: {:?}, {} Zeilen",
+            t.elapsed(),
+            pkg.rows.len()
+        );
+        let t = Instant::now();
+        b.apply_changes(&pkg).unwrap();
+        println!("Kleines Paket übernehmen: {:?}", t.elapsed());
     }
 }
