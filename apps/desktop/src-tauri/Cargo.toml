@@ -24,6 +24,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 mdns-sd = "0.13"
 # WebUntis-Kalender abrufen (TLS mit rustls)
 ureq = "2"
+# Datenschlüssel nach Gebrauch im Speicher überschreiben (Prüfung zeroize 19.12.2026)
+zeroize = "1.8"
 
 [target.'cfg(windows)'.dependencies]
 # Datenschlüssel mit Windows DPAPI schützen

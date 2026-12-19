@@ -753,6 +753,7 @@ dependencies = [
  "time",
  "uuid",
  "x25519-dalek",
+ "zeroize",
  "zip",
 ]
 
@@ -768,6 +769,7 @@ dependencies = [
  "time",
  "uniffi",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

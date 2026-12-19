@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::store::{to_hex, Store, KEY_LEN, SCHEMA_VERSION};
+use crate::store::{key_literal, Store, KEY_LEN, SCHEMA_VERSION};
 use crate::CoreError;
 
 /// Mindestlänge des Sicherungspassworts. Seit 14.12.2026 wie beim Export (12 Zeichen, 6
@@ -180,9 +180,10 @@ pub fn restore_backup(
 
     let tmp = PathBuf::from(format!("{}.restore", target.display()));
     remove_db_files(&tmp)?;
+    let literal = key_literal(key);
     src.execute(
         "ATTACH DATABASE ?1 AS target KEY ?2",
-        params![path_str(&tmp)?, format!("x'{}'", to_hex(key))],
+        params![path_str(&tmp)?, literal.as_str()],
     )?;
     let exported = src
         .query_row("SELECT sqlcipher_export('target')", [], |_| Ok(()))

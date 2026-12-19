@@ -3,6 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+use zeroize::Zeroize;
+use zeroize::Zeroizing;
+
 /// Ordner der Daten unter `%LOCALAPPDATA%`. Bewusst nicht `NoKuS`: Dorthin installiert
 /// der Windows-Installer das Programm, und Programm und Daten sollen sich keinen Ordner
 /// teilen (Update und Deinstallation dürfen die Daten nie berühren).
@@ -146,8 +150,9 @@ pub fn purge_set_aside(paths: &Paths, max_days: u64) -> usize {
     n
 }
 
-/// Liest den Datenschlüssel oder legt ihn beim ersten Start an.
-pub fn data_key(path: &Path) -> Result<Vec<u8>, String> {
+/// Liest den Datenschlüssel oder legt ihn beim ersten Start an. Der Schlüssel wird beim
+/// Freigeben überschrieben (Prüfung zeroize 19.12.2026, ZA-0007).
+pub fn data_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
     if path.exists() {
         let sealed = std::fs::read(path).map_err(|e| e.to_string())?;
         let key = unprotect(&sealed)?;
@@ -156,7 +161,8 @@ pub fn data_key(path: &Path) -> Result<Vec<u8>, String> {
         }
         return Ok(key);
     }
-    let mut key = Vec::with_capacity(32);
+    // Kapazität vorab fest: Beim Wachsen bliebe eine ungelöschte Teilkopie zurück.
+    let mut key = Zeroizing::new(Vec::with_capacity(32));
     key.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
     key.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
     std::fs::write(path, protect(&key)?).map_err(|e| e.to_string())?;
@@ -165,16 +171,16 @@ pub fn data_key(path: &Path) -> Result<Vec<u8>, String> {
 
 #[cfg(windows)]
 fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-    dpapi(data, true)
+    dpapi(data, true).map(|sealed| sealed.to_vec())
 }
 
 #[cfg(windows)]
-fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
+fn unprotect(data: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
     dpapi(data, false)
 }
 
 #[cfg(windows)]
-fn dpapi(data: &[u8], seal: bool) -> Result<Vec<u8>, String> {
+fn dpapi(data: &[u8], seal: bool) -> Result<Zeroizing<Vec<u8>>, String> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
@@ -218,8 +224,12 @@ fn dpapi(data: &[u8], seal: bool) -> Result<Vec<u8>, String> {
             "Der Schlüssel lässt sich mit dieser Windows-Anmeldung nicht öffnen.".into()
         });
     }
-    // SAFETY: DPAPI hat `cbData` Byte unter `pbData` angelegt.
-    let out = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    // SAFETY: DPAPI hat `cbData` Byte unter `pbData` angelegt; der Puffer gehört uns bis LocalFree.
+    let buf = unsafe { std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize) };
+    let out = Zeroizing::new(buf.to_vec());
+    // Beim Entschlüsseln steht hier der Datenschlüssel im Klartext: vor dem Freigeben
+    // überschreiben, wie Microsoft es für CryptUnprotectData empfiehlt (ZA-0007)
+    buf.zeroize();
     unsafe {
         LocalFree(output.pbData as _);
     }
@@ -232,7 +242,7 @@ fn protect(_: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(windows))]
-fn unprotect(_: &[u8]) -> Result<Vec<u8>, String> {
+fn unprotect(_: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
     Err("Die Desktop-App läuft nur unter Windows.".into())
 }
 

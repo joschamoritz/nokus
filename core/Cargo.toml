@@ -22,6 +22,8 @@ x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
+# Schlüssel und Passwörter nach Gebrauch im Speicher überschreiben (Prüfung zeroize 19.12.2026)
+zeroize = "1.8"
 # Schuljahr als Dateien: ZIP mit AES-256, lesbar mit jedem Packprogramm (Datei vor App)
 zip = { version = "2", default-features = false, features = ["aes-crypto", "deflate"] }
 

@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
+use zeroize::Zeroizing;
 
 use crate::syncmeta::{self, Hlc};
 use crate::CoreError;
@@ -274,7 +275,7 @@ impl Store {
         let conn = Connection::open(path)?;
         // Rohschlüssel als Blob-Literal: SQLCipher überspringt dann die Schlüsselableitung (PBKDF2),
         // weil der Schlüssel bereits zufällig und 256 Bit lang ist.
-        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", to_hex(key)))?;
+        apply_key(&conn, key_literal(key).as_bytes())?;
 
         // Erst ein Lesezugriff zeigt, ob der Schlüssel passt.
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
@@ -405,9 +406,10 @@ pub(crate) fn copy_before_update(
         CoreError::Data(format!("Vor dem Update konnte keine Kopie der Daten angelegt werden ({e}). NoKuS ändert deshalb nichts; bitte Speicherplatz prüfen und neu starten."))
     };
     let tmp_str = tmp.to_str().ok_or_else(|| fail("Pfad".into()))?;
+    let literal = key_literal(key);
     conn.execute(
         "ATTACH DATABASE ?1 AS vor_update KEY ?2",
-        rusqlite::params![tmp_str, format!("x'{}'", to_hex(key))],
+        rusqlite::params![tmp_str, literal.as_str()],
     )?;
     let exported = conn
         .query_row("SELECT sqlcipher_export('vor_update')", [], |_| Ok(()))
@@ -569,6 +571,37 @@ impl Store {
             op_count: op_count as u64,
         })
     }
+}
+
+/// Rohschlüssel als SQLCipher-Blob-Literal `x'…'`, das beim Freigeben überschrieben wird. Die
+/// Kapazität steht vorab fest: Wüchse der Text, bliebe eine ungelöschte Teilkopie zurück.
+pub(crate) fn key_literal(key: &[u8]) -> Zeroizing<String> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = Zeroizing::new(String::with_capacity(key.len() * 2 + 3));
+    s.push_str("x'");
+    for b in key {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s.push('\'');
+    s
+}
+
+/// Setzt den Schlüssel über `sqlite3_key` statt über `PRAGMA key`. So steht er nicht im SQL-Text,
+/// im Parser oder in einer vorbereiteten Anweisung, die SQLite ungelöscht freigäbe.
+/// SQLCipher kopiert ihn in einen eigenen Puffer und überschreibt diesen beim Schließen selbst
+/// (Prüfung zeroize 19.12.2026, ZA-0001). Ein Blob-Literal `x'…'` gilt wie bei `PRAGMA key`
+/// als Rohschlüssel, alles andere als Passwort.
+pub(crate) fn apply_key(conn: &Connection, secret: &[u8]) -> Result<(), CoreError> {
+    let len = std::os::raw::c_int::try_from(secret.len())
+        .map_err(|_| CoreError::Data("Schlüssel zu lang.".into()))?;
+    // SAFETY: `conn.handle()` ist die offene Verbindung `conn`, `secret` lebt über den Aufruf
+    // hinaus. SQLCipher kopiert die Bytes und behält keinen Zeiger darauf.
+    let rc = unsafe { rusqlite::ffi::sqlite3_key(conn.handle(), secret.as_ptr().cast(), len) };
+    if rc != rusqlite::ffi::SQLITE_OK {
+        return Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rc), None).into());
+    }
+    Ok(())
 }
 
 pub(crate) fn to_hex(bytes: &[u8]) -> String {

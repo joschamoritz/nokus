@@ -15,6 +15,7 @@ use nokus_core::{grades, ical, laender, setup, teaching};
 use time::macros::format_description;
 use time::{Date, Time, Weekday};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 uniffi::setup_scaffolding!();
 
@@ -533,6 +534,8 @@ impl NokusStore {
     /// Öffnet die verschlüsselte Datenbank unter `path` mit dem Datenschlüssel `key` (32 Byte).
     #[uniffi::constructor]
     pub fn open(path: String, key: Vec<u8>) -> Result<Arc<Self>, NokusError> {
+        // Schlüssel und Passwörter aus Swift nach Gebrauch überschreiben (Prüfung zeroize, ZA-0003)
+        let key = Zeroizing::new(key);
         let store = nokus_core::Store::open(&PathBuf::from(path), &key)?;
         Ok(Arc::new(Self {
             inner: Mutex::new(store),
@@ -3741,6 +3744,7 @@ impl NokusStore {
 impl NokusStore {
     /// Schreibt eine mit `password` verschlüsselte Sicherung nach `path` (mind. 8 Zeichen).
     pub fn export_backup(&self, path: String, password: String) -> Result<(), NokusError> {
+        let password = Zeroizing::new(password);
         Ok(self
             .lock()?
             .export_backup(&PathBuf::from(path), &password)?)
@@ -3765,6 +3769,7 @@ impl NokusStore {
         password: String,
         today: String,
     ) -> Result<u32, NokusError> {
+        let password = Zeroizing::new(password);
         let day = date(&today)?;
         Ok(self
             .lock()?
@@ -3782,6 +3787,7 @@ pub fn restore_backup(
     target_path: String,
     key: Vec<u8>,
 ) -> Result<(), NokusError> {
+    let (password, key) = (Zeroizing::new(password), Zeroizing::new(key));
     Ok(nokus_core::backup::restore_backup(
         &PathBuf::from(backup_path),
         &password,
@@ -4712,6 +4718,7 @@ pub fn restore_sync_snapshot(
     snapshot_path: String,
     key: Vec<u8>,
 ) -> Result<(), NokusError> {
+    let key = Zeroizing::new(key);
     Ok(nokus_core::folder::restore_snapshot(
         &PathBuf::from(db_path),
         &PathBuf::from(snapshot_path),

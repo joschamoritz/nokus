@@ -417,8 +417,9 @@ fn read_status(key: &[u8; 32], peer: &str, me: &str, nonce: &[u8; 32], bytes: &[
     }
 }
 
-/// Angemeldetes iPad: Absender, sein Zufallswert, Schlüssel der Kopplung.
-type Session = (String, [u8; 32], [u8; 32]);
+/// Angemeldetes iPad: Absender, sein Zufallswert, Schlüssel der Kopplung (wird nach der
+/// Verbindung überschrieben).
+type Session = (String, [u8; 32], zeroize::Zeroizing<[u8; 32]>);
 
 /// Anmeldung des iPads prüfen: Kopf, bestätigte Kopplung, Schlüssel, Herausforderung.
 fn authenticate<A: StoreAccess>(

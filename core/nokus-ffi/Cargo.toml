@@ -17,6 +17,7 @@ uniffi = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
 serde_json = { workspace = true }
+zeroize = { workspace = true }
 # Datensätze auch für die Desktop-App (Tauri) serialisierbar
 serde = { workspace = true }
 

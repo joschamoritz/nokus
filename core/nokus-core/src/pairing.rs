@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use time::OffsetDateTime;
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroizing;
 
 use crate::replica::{ApplyReport, Package};
 use crate::store::{to_hex, Store};
@@ -568,14 +569,15 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        let key = key.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?;
+        let key =
+            Zeroizing::new(key.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?);
         if check_code(&key) != shown_code.trim() {
             return Err(invalid(CHECK_CODE_CHANGED));
         }
         // Nur genau diesen Schlüssel bestätigen (falls er sich zwischendurch ändert)
         let n = self.conn().execute(
             "UPDATE sync_pairing SET confirmed = 1 WHERE peer = ?1 AND key = ?2",
-            params![peer, key],
+            params![peer, key.as_slice()],
         )?;
         if n == 0 {
             return Err(invalid(CHECK_CODE_CHANGED));
@@ -606,7 +608,8 @@ impl Store {
         )?;
         let rows = st
             .query_map([], |r| {
-                let key: Vec<u8> = r.get(2)?;
+                // Nur für den Prüfcode gelesen; danach überschrieben (Prüfung zeroize, ZA-0004)
+                let key: Zeroizing<Vec<u8>> = Zeroizing::new(r.get(2)?);
                 Ok(PairingInfo {
                     peer: r.get(0)?,
                     label: r.get(1)?,
@@ -634,7 +637,10 @@ impl Store {
     /// an das Gerät und nichts von ihm wird übernommen: Sonst bekäme, wer den QR-Code zuerst
     /// abfotografiert und antwortet, sofort alle Daten (Sicherheitsprüfung 14.12.2026,
     /// F-5bac5b3e06, F-257eb343df).
-    fn pairing_key(&self, peer: &str) -> Result<[u8; 32], CoreError> {
+    ///
+    /// Gelesene Kopie und Ergebnis werden beim Freigeben überschrieben: Der Schlüssel wird bei
+    /// jedem Paket und jeder WLAN-Anmeldung neu gelesen (Prüfung zeroize 19.12.2026, ZA-0004).
+    fn pairing_key(&self, peer: &str) -> Result<Zeroizing<[u8; 32]>, CoreError> {
         let row: Option<(Vec<u8>, bool)> = self
             .conn()
             .query_row(
@@ -645,10 +651,11 @@ impl Store {
             .optional()?;
         let (key, confirmed) =
             row.ok_or_else(|| invalid("Mit diesem Gerät besteht keine Kopplung."))?;
+        let key = Zeroizing::new(key);
         if !confirmed {
             return Err(invalid(NOT_CONFIRMED));
         }
-        key32(&key)
+        Ok(Zeroizing::new(key32(&key)?))
     }
 
     /// Verschlüsseltes Paket mit allen unbestätigten Änderungen für `peer`.
@@ -683,7 +690,7 @@ impl Store {
 
     /// Schlüssel einer bestätigten Kopplung. Der WLAN-Weg braucht ihn für die Anmeldung, während
     /// er die Datenbank nicht sperrt.
-    pub(crate) fn confirmed_key(&self, peer: &str) -> Result<[u8; 32], CoreError> {
+    pub(crate) fn confirmed_key(&self, peer: &str) -> Result<Zeroizing<[u8; 32]>, CoreError> {
         self.pairing_key(peer)
     }
 
