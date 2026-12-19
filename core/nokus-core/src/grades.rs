@@ -1870,6 +1870,64 @@ mod tests {
         assert!(r.dropped.is_empty() && r.below_threshold);
     }
 
+    /// „Entwicklung berücksichtigen“: Der k-te gezählte Eindruck (in zeitlicher Reihenfolge) hat
+    /// das Gewicht k. Bisher von keinem Test erfasst; die Mutationstests vom 19.12.2026 konnten
+    /// die Gewichte verfälschen, ohne dass etwas fehlschlug.
+    #[test]
+    fn entwicklung_beruecksichtigen() {
+        let mut dev = Curve::linear();
+        dev.dampen_outliers = false;
+        dev.develop = true;
+        // Werte 5, 3, 2, 1 mit Gewichten 1–4: (5 + 6 + 6 + 4) / 10
+        let besser = ["--", "o", "+", "++"];
+        let r = evaluate_impressions(&besser, &dev).unwrap();
+        approx(r.value, 2.1);
+        assert!(r
+            .explanation
+            .iter()
+            .any(|e| e.contains("Entwicklung berücksichtigt")));
+        // Dieselben Eindrücke umgekehrt: (1 + 4 + 9 + 20) / 10. Die Reihenfolge zählt.
+        let schlechter = ["++", "+", "o", "--"];
+        approx(evaluate_impressions(&schlechter, &dev).unwrap().value, 3.4);
+        // Ohne Entwicklung beide gleich: 11 / 4
+        let mut flat = dev.clone();
+        flat.develop = false;
+        approx(evaluate_impressions(&besser, &flat).unwrap().value, 2.75);
+        approx(
+            evaluate_impressions(&schlechter, &flat).unwrap().value,
+            2.75,
+        );
+        assert!(!evaluate_impressions(&besser, &flat)
+            .unwrap()
+            .explanation
+            .iter()
+            .any(|e| e.contains("Entwicklung")));
+        // Ein einziger Eindruck: Gewicht spielt keine Rolle
+        approx(evaluate_impressions(&["o"], &dev).unwrap().value, 3.0);
+        // Gleiche Eindrücke bleiben gleich, egal wie gewichtet
+        approx(
+            evaluate_impressions(&["+", "+", "+"], &dev).unwrap().value,
+            2.0,
+        );
+
+        // Mit Abfedern: erst fallen bester (der erste) und schlechtester heraus, dann zählen die
+        // übrigen sechs mit Gewichten 1–6: Werte 4, 4, 3, 4, 4, 3 → 75 / 21
+        let mut both = Curve::linear();
+        both.develop = true;
+        let c = ["-", "o", "-", "--", "o", "-", "-", "o"];
+        let r = evaluate_impressions(&c, &both).unwrap();
+        assert_eq!(r.dropped, vec![1, 3]);
+        approx(r.value, 75.0 / 21.0);
+        // Anzahl und „unsicher“ hängen nicht von der Gewichtung ab
+        assert_eq!(r.count, 8);
+        assert!(!r.below_threshold);
+        assert!(
+            evaluate_impressions(&["+", "-"], &dev)
+                .unwrap()
+                .below_threshold
+        );
+    }
+
     #[test]
     fn vorschlag_mit_grenzfall() {
         assert_eq!(propose_tendency(2.41).label, "2\u{2212}");
