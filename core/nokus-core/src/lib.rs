@@ -24,6 +24,7 @@ pub mod grades;
 pub mod ical;
 pub mod import;
 pub mod inbox;
+pub mod integrity;
 pub mod laender;
 pub mod legal;
 pub mod n42export;
@@ -34,6 +35,8 @@ pub mod obsidian;
 pub mod pairing;
 pub mod periods;
 pub mod profile;
+#[cfg(test)]
+mod props;
 pub mod replica;
 pub mod report;
 pub mod retention;
@@ -48,6 +51,7 @@ pub mod syncmeta;
 pub mod teaching;
 #[cfg(test)]
 mod testreihe;
+mod timestamp;
 pub mod trash;
 #[cfg(test)]
 mod upgrade;

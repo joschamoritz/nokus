@@ -44,12 +44,14 @@ pub fn code_of(n: u32) -> String {
     format!("K{n:02}")
 }
 
-/// Nummer aus „K07“, „k7“, „9b_K07“.
+/// Nummer aus „K07“, „k7“, „9b_K07“, „K1000“. Bis sechs Ziffern: Vorher waren es drei, und
+/// `code_of` schrieb ab 1000 ein Kürzel, das hier nicht mehr erkannt wurde (Property-Test
+/// 19.12.2026; erreichbar über eine übernommene Liste mit K999).
 pub fn number_of(code: &str) -> Option<u32> {
     let c = code.trim();
     let c = c.rsplit('_').next().unwrap_or(c);
     let rest = c.strip_prefix('K').or_else(|| c.strip_prefix('k'))?;
-    if rest.is_empty() || rest.len() > 3 || !rest.chars().all(|ch| ch.is_ascii_digit()) {
+    if rest.is_empty() || rest.len() > 6 || !rest.chars().all(|ch| ch.is_ascii_digit()) {
         return None;
     }
     rest.parse().ok().filter(|n| *n > 0)
@@ -476,6 +478,10 @@ mod tests {
         assert_eq!(number_of("Kai"), None);
         assert_eq!(code_of(3), "K03");
         assert_eq!(code_of(104), "K104");
+        // Property-Test 19.12.2026: ab 1000 vierstellig, muss lesbar bleiben
+        assert_eq!(number_of(&code_of(1000)), Some(1000));
+        assert_eq!(number_of("9b_K1234"), Some(1234));
+        assert_eq!(number_of("K1234567"), None);
     }
 
     #[test]

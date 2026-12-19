@@ -153,6 +153,7 @@ struct StartFailedView: View {
     @State private var pickingBackup = false
     @State private var restoreFile: URL?
     @State private var confirmFresh = false
+    @State private var confirmCopy = false
 
     /// Datenbank aus einer neueren App-Fassung (z. B. nach einem TestFlight-Test)
     private var tooNew: Bool { message.contains("SchemaTooNew") || message.contains("App aktualisieren") }
@@ -173,6 +174,11 @@ struct StartFailedView: View {
             VStack(spacing: 12) {
                 Button("Erneut versuchen") { model.load() }
                     .buttonStyle(.borderedProminent)
+                if !tooNew, let copy = model.latestAutoCopy {
+                    Button("Kopie vom \(copy.formatted(date: .long, time: .omitted)) übernehmen …") {
+                        confirmCopy = true
+                    }
+                }
                 Button("Sicherung übernehmen …") { pickingBackup = true }
                 if !tooNew {
                     Button("Neu beginnen …", role: .destructive) { confirmFresh = true }
@@ -184,6 +190,11 @@ struct StartFailedView: View {
         }
         .sheet(item: Binding(get: { restoreFile.map(PickedFile.init) }, set: { restoreFile = $0?.url })) { f in
             BackupRestoreSheet(model: model, file: f.url)
+        }
+        .confirmationDialog("Automatische Kopie übernehmen?", isPresented: $confirmCopy, titleVisibility: .visible) {
+            Button("Kopie übernehmen") { model.restoreAutoCopy() }
+        } message: {
+            Text("Was nach der Kopie eingetragen wurde, fehlt in ihr. Der bisherige Stand wird nicht gelöscht, sondern auf diesem \(Device.name) zur Seite gelegt. Richte danach den Abgleich neu ein: Das gekoppelte Gerät liefert dabei Neueres nach.")
         }
         .confirmationDialog("Mit leeren Daten neu beginnen?", isPresented: $confirmFresh, titleVisibility: .visible) {
             Button("Neu beginnen", role: .destructive) { model.startFresh() }

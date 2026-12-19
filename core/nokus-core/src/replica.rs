@@ -17,13 +17,13 @@
 //!   ab, auch in einer Kette (iPhone ↔ iPad ↔ PC). Zeilen, die vom Empfänger selbst stammen,
 //!   werden nicht zurückgeschickt.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use time::OffsetDateTime;
 
 use crate::store::{Store, SCHEMA_VERSION};
 use crate::syncmeta::{self, SYNC_TABLES};
@@ -31,6 +31,29 @@ use crate::CoreError;
 
 /// Version des Paketformats.
 pub const PACKAGE_FORMAT: u32 = 2;
+
+/// Abgleich-Verträglichkeit (Entscheidung 19.12.2026, Datenbankprüfung H1). Geräte gleichen ab,
+/// solange diese Nummer gleich ist, auch wenn ihre Schemafassung verschieden ist: Ein älteres
+/// Gerät übernimmt, was es kennt, stellt unbekannte Tabellen und Spalten zurück und bestätigt das
+/// Paket dann nicht, damit es nach dem Update alles noch einmal bekommt. Ein neueres Gerät
+/// übernimmt Pakete eines älteren ohne Weiteres (neue Spalten haben einen Standardwert).
+///
+/// **Nur erhöhen bei einem echten Bruch**, also wenn ein älteres Gerät Pakete falsch verstehen
+/// würde (Bedeutung einer Spalte geändert, neue Pflichtbeziehung, anderes Paketformat). Neue
+/// Tabellen, neue Spalten mit Standardwert und neue Kürzelwerte in neuen Spalten sind kein Bruch.
+/// **Ein neuer Kürzelwert in einer bestehenden Spalte ist ein Bruch:** Ältere Fassungen lesen
+/// unbekannte Werte still als Standard (Anwesenheit → anwesend, Skala → Noten mit Tendenz,
+/// Entschuldigung → offen) und rechneten oder exportierten dann falsch. Neue Werte deshalb in
+/// eine neue Spalte legen oder diese Nummer erhöhen.
+pub const SYNC_COMPAT: u32 = 1;
+
+/// Hinweis nach einem Abgleich mit einem Gerät neuerer Fassung (`ApplyReport::newer_peer`).
+pub const NEWER_PEER_HINT: &str = "Das andere Gerät hat eine neuere Fassung von NoKuS. Bitte NoKuS hier aktualisieren; Einträge aus neuen Funktionen kommen danach an.";
+
+/// Pakete aus Fassungen vor dem 19.12.2026 tragen keine Verträglichkeit; sie entsprechen 1.
+fn compat_v1() -> u32 {
+    1
+}
 
 /// So weit darf eine Bestätigung über dem eigenen Zähler liegen (zurückgeholter Stand ohne
 /// übernommenen Zähler). Ein Schuljahr hat einige tausend Änderungen.
@@ -66,6 +89,9 @@ pub const DECIDE_TABLES: &[&str] = &[
 pub struct Package {
     pub format: u32,
     pub schema: u32,
+    /// Abgleich-Verträglichkeit des Absenders (`SYNC_COMPAT`)
+    #[serde(default = "compat_v1")]
+    pub compat: u32,
     pub from: String,
     pub to: String,
     /// Höchste HLC des Absenders beim Erstellen (damit die Uhr des Empfängers nachzieht).
@@ -152,6 +178,11 @@ pub struct ApplyReport {
     /// der Zukunft): nicht übernommen und nicht bestätigt. Der Absender stempelt sie beim
     /// nächsten Öffnen neu und schickt sie dann erneut.
     pub held_back: u32,
+    /// Der Absender hat eine neuere Fassung von NoKuS (H1): Hinweis „Bitte hier aktualisieren“.
+    pub newer_peer: bool,
+    /// Zeilen und Löschmarken mit Tabellen oder Spalten, die diese Fassung nicht kennt: Bekanntes
+    /// ist übernommen, der Rest kommt nach dem Update (Paket nicht bestätigt).
+    pub newer_skipped: u32,
 }
 
 /// Nach einem Abgleich, der Personen gelöscht hat, die Sicherung „vor dem Abgleich“ verwerfen:
@@ -334,7 +365,7 @@ fn json_text(m: &Map<String, Value>) -> String {
 }
 
 fn now() -> String {
-    OffsetDateTime::now_utc().to_string()
+    crate::timestamp::now()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -416,6 +447,45 @@ fn update_row(
     vals.push(SqlValue::Text(origin.into()));
     vals.extend(pk.iter().map(to_sql));
     conn.execute(&sql, params_from_iter(vals))
+}
+
+/// Ergänzt in einer vorhandenen Zeile die Werte aus `data`, die von `local` abweichen, ohne ihre
+/// Version (`hlc`, `origin`) zu ändern (H1: dieselbe Änderung, früher ohne damals unbekannte
+/// Spalten übernommen). Die Zeile bekommt eine neue Änderungsnummer, damit auch weitere Partner
+/// die ergänzten Werte erhalten; weil sich `lseq` ändert und `hlc` nicht, stempelt kein Trigger
+/// sie als eigene Änderung.
+fn fill_row(
+    conn: &Connection,
+    table: &str,
+    keys: &[&str],
+    pk: &[Value],
+    data: &Map<String, Value>,
+    local: &Map<String, Value>,
+) -> Result<(), CoreError> {
+    let cols: Vec<&String> = data
+        .iter()
+        .filter(|(c, v)| !keys.contains(&c.as_str()) && local.get(*c) != Some(*v))
+        .map(|(c, _)| c)
+        .collect();
+    if cols.is_empty() {
+        return Ok(());
+    }
+    conn.execute("UPDATE sync_counter SET n = n + 1", [])?;
+    let mut sets: Vec<String> = cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{c} = ?{}", i + 1))
+        .collect();
+    sets.push("lseq = (SELECT n FROM sync_counter)".into());
+    let sql = format!(
+        "UPDATE {table} SET {} WHERE {}",
+        sets.join(", "),
+        where_keys(keys, cols.len() + 1)
+    );
+    let mut vals: Vec<SqlValue> = cols.iter().map(|c| to_sql(&data[*c])).collect();
+    vals.extend(pk.iter().map(to_sql));
+    conn.execute(&sql, params_from_iter(vals))?;
+    Ok(())
 }
 
 fn is_constraint(e: &rusqlite::Error) -> bool {
@@ -895,6 +965,7 @@ impl Store {
         Ok(Package {
             format: PACKAGE_FORMAT,
             schema: SCHEMA_VERSION,
+            compat: SYNC_COMPAT,
             from: me,
             to: peer.to_string(),
             upto,
@@ -1010,9 +1081,10 @@ impl Store {
                 "Das Abgleichpaket stammt aus einer anderen NoKuS-Version. Bitte beide Geräte aktualisieren.",
             ));
         }
-        if pkg.schema != SCHEMA_VERSION {
+        // Verschiedene Schemafassungen gleichen ab, solange die Verträglichkeit gleich ist (H1)
+        if pkg.compat != SYNC_COMPAT {
             // Klar sagen, welches Gerät die ältere Fassung hat; bis dahin bleibt alles erhalten
-            let which = if pkg.schema > SCHEMA_VERSION {
+            let which = if pkg.compat > SYNC_COMPAT {
                 "Dieses Gerät hat eine ältere Fassung von NoKuS als das andere. Bitte NoKuS hier aktualisieren"
             } else {
                 "Das andere Gerät hat eine ältere Fassung von NoKuS. Bitte NoKuS dort aktualisieren"
@@ -1060,14 +1132,18 @@ impl Store {
                 "Das Abgleichpaket bestätigt Änderungen, die es auf diesem Gerät nie gab.",
             ));
         }
-        // Nur bekannte Tabellen (auch bei Zeilen, die wegen ihrer Version zurückgestellt würden)
-        for t in pkg
-            .rows
-            .iter()
-            .map(|r| r.table.as_str())
-            .chain(pkg.tombstones.iter().map(|t| t.table.as_str()))
-        {
-            key_cols(t)?;
+        // Nur bekannte Tabellen (auch bei Zeilen, die wegen ihrer Version zurückgestellt würden).
+        // Ein Gerät mit neuerer Fassung darf Tabellen schicken, die es hier noch nicht gibt; sie
+        // werden zurückgestellt (`apply_changes`).
+        if pkg.schema <= SCHEMA_VERSION {
+            for t in pkg
+                .rows
+                .iter()
+                .map(|r| r.table.as_str())
+                .chain(pkg.tombstones.iter().map(|t| t.table.as_str()))
+            {
+                key_cols(t)?;
+            }
         }
         // Getrennt eingerichtet? Dann nichts übernehmen, sonst gäbe es alles doppelt.
         self.refuse_separate_setup(pkg)
@@ -1111,6 +1187,50 @@ impl Store {
         self.observe_hlc(&newest);
         let me = self.device_id()?;
 
+        // Absender mit neuerer Fassung (H1, Entscheidung 19.12.2026): Was dieses Gerät kennt, wird
+        // übernommen; unbekannte Tabellen und Spalten werden zurückgestellt und das Paket dann
+        // nicht bestätigt. Nach dem Update hier schickt der Absender alles noch einmal, und
+        // Zeilen, die schon mit gleicher Version da sind, bekommen die fehlenden Werte ergänzt.
+        let newer = pkg.schema > SCHEMA_VERSION;
+        rep.newer_peer = newer;
+        let mut known: HashMap<String, Vec<String>> = HashMap::new();
+        let mut prepared: Vec<Cow<RowChange>> = Vec::with_capacity(rows.len());
+        for rc in rows {
+            if key_cols(&rc.table).is_err() {
+                // `check_package` lässt unbekannte Tabellen nur von einer neueren Fassung zu
+                rep.newer_skipped += 1;
+                continue;
+            }
+            if !known.contains_key(&rc.table) {
+                known.insert(rc.table.clone(), columns(self.conn(), &rc.table)?);
+            }
+            let cols = &known[&rc.table];
+            let mut r: Cow<RowChange> = Cow::Borrowed(rc);
+            if newer && rc.data.keys().any(|k| !cols.contains(k)) {
+                r.to_mut().data.retain(|k, _| cols.contains(k));
+                rep.newer_skipped += 1;
+            }
+            // Zeitpunkte von einem Gerät mit Fassung 27 oder älter ins Standardformat (M6), sonst
+            // gälte die Zeile als geändert und stünde hier im alten Format
+            if crate::timestamp::has_timestamps(&rc.table) {
+                let mut data = r.data.clone();
+                if crate::timestamp::normalize_row(&rc.table, &mut data) {
+                    r.to_mut().data = data;
+                }
+            }
+            prepared.push(r);
+        }
+        let tombstones: Vec<&Tombstone> = tombstones
+            .into_iter()
+            .filter(|t| {
+                let ok = key_cols(&t.table).is_ok();
+                if !ok {
+                    rep.newer_skipped += 1;
+                }
+                ok
+            })
+            .collect();
+
         let tx = self.conn_mut().transaction()?;
         tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
         tx.execute(
@@ -1141,7 +1261,7 @@ impl Store {
         let sent = sent.max(base_seq);
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
 
-        for &rc in &rows {
+        for rc in prepared.iter().map(|c| c.as_ref()) {
             if local_only(&rc.table, &rc.data) {
                 continue;
             }
@@ -1241,6 +1361,15 @@ impl Store {
                         } else {
                             rep.older += 1;
                         }
+                        continue;
+                    }
+                    // Gleiche Version, andere Werte: Dieses Gerät hat die Zeile mit einer älteren
+                    // Fassung übernommen und dabei unbekannte Spalten zurückgestellt (H1). Die
+                    // fehlenden Werte ergänzen, ohne die Version zu ändern. Vor der Prüfung auf
+                    // Gleichzeitigkeit: Es ist dieselbe Änderung, kein Konflikt.
+                    if rc.hlc == lhlc && !same {
+                        fill_row(&tx, &rc.table, keys, &pkv, &rc.data, &local)?;
+                        rep.rows += 1;
                         continue;
                     }
                     // gleichzeitig: hier geändert, ohne dass der Partner es bestätigt hat, und dort
@@ -1448,7 +1577,8 @@ impl Store {
         // Lücke (Paket beginnt nach dem, was hier angekommen ist): nicht weiter bestätigen, dann
         // schickt der Absender ab der alten Bestätigung nach. Ebenso bei zurückgestellten
         // Einträgen (F1): Er schickt sie dann erneut, neu gestempelt.
-        let upto = if pkg.base_seq > received || rep.held_back > 0 {
+        // Ebenso, wenn Einträge einer neueren Fassung zurückgestellt wurden (H1).
+        let upto = if pkg.base_seq > received || rep.held_back > 0 || rep.newer_skipped > 0 {
             received
         } else {
             pkg.upto_seq
@@ -2582,9 +2712,16 @@ mod tests {
         let mut pkg = p.a.export_changes(&p.idb).unwrap();
         pkg.to = "jemand".into();
         assert!(p.b.apply_changes(&pkg).is_err());
+        // Andere Abgleich-Verträglichkeit hält an, in beide Richtungen (H1)
         let mut pkg = p.a.export_changes(&p.idb).unwrap();
-        pkg.schema += 1;
-        assert!(p.b.apply_changes(&pkg).is_err());
+        pkg.compat += 1;
+        let err = p.b.apply_changes(&pkg).unwrap_err().to_string();
+        assert!(err.contains("Bitte NoKuS hier aktualisieren"), "{err}");
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.compat = 0;
+        let err = p.b.apply_changes(&pkg).unwrap_err().to_string();
+        assert!(err.contains("Bitte NoKuS dort aktualisieren"), "{err}");
+        // Gleiche oder ältere Fassung: unbekannte Tabelle bleibt ein Fehler
         let mut pkg = p.a.export_changes(&p.idb).unwrap();
         pkg.rows.push(RowChange {
             table: "ops".into(),
@@ -2826,7 +2963,7 @@ mod tests {
     }
 
     fn hlc_now(dev: &str) -> String {
-        let ms = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+        let ms = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
         format!("{ms:013}-0000-{dev}")
     }
 
@@ -2943,7 +3080,7 @@ mod tests {
             )
             .unwrap();
         let mut ahead = fresh(&p);
-        let ms = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000 + 3_600_000;
+        let ms = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000 + 3_600_000;
         for r in &mut ahead.rows {
             r.hlc = format!("{ms:013}-0000-{}", p.ida);
         }
@@ -3128,5 +3265,206 @@ mod tests {
         assert_eq!(person_token(""), None);
         assert_eq!(person_token(&ben.to_uppercase()), None);
         assert_eq!(person_token(&ben), Some(format!("\"{ben}\"")));
+    }
+
+    /// H1 (Entscheidung 19.12.2026): Gerät B hat die ältere Fassung, Gerät A eine neuere mit
+    /// einer zusätzlichen Spalte und einer zusätzlichen Tabelle. B übernimmt, was es kennt, und
+    /// bestätigt nicht; nach seinem Update kommen die fehlenden Werte nach, ohne Konflikt und ohne
+    /// neue Version.
+    #[test]
+    fn neuere_fassung_wird_teilweise_uebernommen_und_spaeter_ergaenzt() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        sync(&mut p);
+        let sy: String =
+            p.a.conn()
+                .query_row("SELECT id FROM school_year", [], |r| r.get(0))
+                .unwrap();
+        let hlc_of = |s: &Store| -> String {
+            s.conn()
+                .query_row("SELECT hlc FROM school_year", [], |r| r.get(0))
+                .unwrap()
+        };
+
+        // A bekommt „Fassung 28“: neue Spalte, mit Wert gefüllt (neue Version)
+        p.a.conn()
+            .execute_batch(
+                "ALTER TABLE school_year ADD COLUMN neu TEXT NOT NULL DEFAULT '';
+                 UPDATE school_year SET neu = 'wert', label = '2026/2027';",
+            )
+            .unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.schema = SCHEMA_VERSION + 1;
+        let mut data = Map::new();
+        data.insert("id".into(), Value::String("z1".into()));
+        pkg.rows.push(RowChange {
+            table: "zukunft".into(),
+            hlc: pkg.rows[0].hlc.clone(),
+            origin: pkg.rows[0].origin.clone(),
+            seq: 1,
+            data,
+            disputed: None,
+        });
+        pkg.tombstones.push(Tombstone {
+            table: "zukunft".into(),
+            pk: "[\"z0\"]".into(),
+            hlc: pkg.rows[0].hlc.clone(),
+            origin: pkg.rows[0].origin.clone(),
+        });
+        let pkg = Package::from_json(&pkg.to_json().unwrap()).unwrap();
+        let r = p.b.apply_changes(&pkg).unwrap();
+        assert!(r.newer_peer);
+        assert_eq!(
+            r.newer_skipped, 3,
+            "Zeile mit neuer Spalte, neue Tabelle, Löschmarke"
+        );
+        // Bekanntes ist übernommen, mit der Version von A
+        let label: String =
+            p.b.conn()
+                .query_row("SELECT label FROM school_year", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(label, "2026/2027");
+        assert_eq!(hlc_of(&p.b), hlc_of(&p.a));
+
+        // B bestätigt nicht: A schickt die Zeile weiter mit
+        send(&p.b, &mut p.a, &p.ida);
+        let again = p.a.export_changes(&p.idb).unwrap();
+        assert!(again
+            .rows
+            .iter()
+            .any(|r| r.table == "school_year"
+                && r.data.get("id") == Some(&Value::String(sy.clone()))));
+
+        // B wird aktualisiert (gleiche Fassung wie A): Der fehlende Wert kommt nach
+        p.b.conn()
+            .execute_batch("ALTER TABLE school_year ADD COLUMN neu TEXT NOT NULL DEFAULT '';")
+            .unwrap();
+        let before = hlc_of(&p.b);
+        let r = send(&p.a, &mut p.b, &p.idb);
+        assert!(!r.newer_peer);
+        assert_eq!(r.newer_skipped, 0);
+        assert_eq!(r.conflicts, 0);
+        let neu: String =
+            p.b.conn()
+                .query_row("SELECT neu FROM school_year", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(neu, "wert");
+        assert_eq!(hlc_of(&p.b), before, "Ergänzen ändert die Version nicht");
+        sync(&mut p);
+        assert_eq!(snapshot(&p.a), snapshot(&p.b));
+        assert!(p.a.sync_conflicts().unwrap().is_empty());
+        assert!(p.b.sync_conflicts().unwrap().is_empty());
+    }
+
+    /// H1: Ein Paket einer älteren Fassung (ohne die neue Spalte) übernimmt ein neueres Gerät
+    /// normal; die neue Spalte behält ihren Wert.
+    #[test]
+    fn aeltere_fassung_wird_uebernommen() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        sync(&mut p);
+        p.b.conn()
+            .execute_batch(
+                "ALTER TABLE school_year ADD COLUMN neu TEXT NOT NULL DEFAULT '';
+                 UPDATE school_year SET neu = 'wert';",
+            )
+            .unwrap();
+        p.a.conn()
+            .execute("UPDATE school_year SET label = '2026/2027'", [])
+            .unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.schema = SCHEMA_VERSION - 1;
+        let r = p.b.apply_changes(&pkg).unwrap();
+        assert!(!r.newer_peer);
+        assert_eq!(r.rows, 1);
+        let (label, neu): (String, String) =
+            p.b.conn()
+                .query_row("SELECT label, neu FROM school_year", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+        assert_eq!((label.as_str(), neu.as_str()), ("2026/2027", "wert"));
+    }
+
+    /// M6: Ein Gerät mit Fassung 27 schickt Zeitpunkte noch im alten Format. Sie kommen im
+    /// Standardformat an, nicht gemischt.
+    #[test]
+    fn zeitpunkte_aelterer_fassung_werden_angeglichen() {
+        let mut p = pair();
+        crate::demo::build_unmarked(&mut p.a, date!(2026 - 12 - 19)).unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.schema = 27;
+        let mut changed = 0;
+        for rc in &mut pkg.rows {
+            for col in ["set_at", "created_at"] {
+                if let Some(Value::String(s)) = rc.data.get_mut(col) {
+                    *s = "2026-12-14 8:24:31.1 +00:00:00".into();
+                    changed += 1;
+                }
+            }
+        }
+        assert!(changed > 50, "zu wenige Zeitpunkte im Beispiel ({changed})");
+        p.b.apply_changes(&pkg).unwrap();
+        for (t, col) in [
+            ("person", "created_at"),
+            ("impression", "set_at"),
+            ("set_grade", "set_at"),
+        ] {
+            let (old, new): (i64, i64) =
+                p.b.conn()
+                    .query_row(
+                        &format!(
+                            "SELECT sum({col} LIKE '% +00:00:00'),
+                                sum({col} = '2026-12-14T08:24:31.100Z') FROM {t}"
+                        ),
+                        [],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .unwrap();
+            assert_eq!(old, 0, "{t}: altes Format übernommen");
+            assert!(new > 0, "{t}: nichts angekommen");
+        }
+    }
+
+    /// Pakete aus Fassungen vor dem 19.12.2026 haben kein Feld `compat`: Sie gelten als 1.
+    #[test]
+    fn paket_ohne_vertraeglichkeit_gilt_als_1() {
+        let mut p = pair();
+        let pkg = p.a.export_changes(&p.idb).unwrap();
+        let mut v: Value = serde_json::from_slice(&pkg.to_json().unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("compat");
+        let old = Package::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!(old.compat, 1);
+        p.b.apply_changes(&old).unwrap();
+    }
+
+    /// Gleiche Fassung: Eine unbekannte Spalte bleibt ein Fehler (kein stilles Weglassen).
+    #[test]
+    fn unbekannte_spalte_bei_gleicher_fassung_wird_abgelehnt() {
+        let mut p = pair();
+        p.a.create_school_year(
+            "2026/27",
+            date!(2026 - 08 - 01),
+            date!(2027 - 07 - 31),
+            "NW",
+        )
+        .unwrap();
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        pkg.rows[0]
+            .data
+            .insert("gibt_es_nicht".into(), Value::String("x".into()));
+        assert!(p.b.apply_changes(&pkg).is_err());
     }
 }

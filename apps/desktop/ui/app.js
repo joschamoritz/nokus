@@ -121,6 +121,7 @@ async function boot() {
     showError("#startError", e);
     // Ausweg statt Sackgasse; bei einer Datenbank aus einer neueren Fassung nur aktualisieren
     if (!String(e).includes("aktualisieren")) $("#startFailed").classList.remove("hidden");
+    await showCopyOffer();
     return;
   }
   $("#startFailed").classList.add("hidden");
@@ -246,6 +247,31 @@ function showBackupForm(path) {
   $("#pwform").classList.remove("hidden");
   $("#pw").focus();
 }
+
+/// Startfehler: die jüngste automatische Wochenkopie anbieten, wenn es eine gibt (H3)
+async function showCopyOffer() {
+  const btn = $("#startCopy");
+  const stamp = await invoke("auto_copy_info").catch(() => null);
+  state.copyStamp = stamp;
+  btn.classList.toggle("hidden", !stamp || $("#startFailed").classList.contains("hidden"));
+  if (stamp) btn.textContent = `Kopie vom ${copyDate(stamp)} übernehmen …`;
+}
+
+function copyDate(stamp) {
+  return new Date(stamp * 1000).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
+}
+
+$("#startCopy").addEventListener("click", async () => {
+  if (!confirm(`Die automatische Kopie vom ${copyDate(state.copyStamp)} übernehmen? Was danach eingetragen wurde, fehlt in ihr. Der bisherige Stand wird nicht gelöscht, sondern im Datenordner zur Seite gelegt. Danach den Abgleich neu koppeln; das gekoppelte Gerät liefert dabei Neueres nach.`)) return;
+  showError("#startError", "");
+  try {
+    apply(await invoke("restore_auto_copy"));
+    $("#startFailed").classList.add("hidden");
+    boot();
+  } catch (e) {
+    showError("#startError", e);
+  }
+});
 
 $("#startRetry").addEventListener("click", () => { showError("#startError", ""); boot(); });
 $("#startFresh").addEventListener("click", async () => {
@@ -488,9 +514,10 @@ function csvField(v) {
       else if (!skip(c)) pending = false;
     }
     out += c;
-    if (c === "," || c === "\n" || c === "\r") pending = true;
+    // auch nach Tab (Tab als Trenner, Property-Test 19.12.2026)
+    if (c === "," || c === "\t" || c === "\n" || c === "\r") pending = true;
   }
-  return /[;,"\n\r]/.test(out) ? `"${out.replaceAll('"', '""')}"` : out;
+  return /[;,"\t\n\r]/.test(out) ? `"${out.replaceAll('"', '""')}"` : out;
 }
 
 async function saveCsv() {
@@ -504,7 +531,7 @@ async function saveCsv() {
   // Gleiche Regeln wie im Kern (archive.rs, csv_field) und am iPad (Export.csv):
   // „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
   // Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
-  // Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
+  // Anführungszeichen bei Semikolon, Komma, Anführungszeichen, Tab oder Zeilenumbruch
   // (Sicherheitsprüfung 14.12.2026, F-7dbd9cc723). Ebenso nach jedem Zeilenumbruch; davor
   // übersprungen werden Anführungszeichen und CSV_BLANK (zweite Prüfung 14.12.2026).
   const esc = csvField;

@@ -20,7 +20,7 @@ pub const KEY_LEN: usize = 32;
 
 /// Migrationen in fester Reihenfolge. Index + 1 = Schema-Version.
 /// Bestehende Einträge nie ändern, nur neue anhängen.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     // 1: Änderungsprotokoll (Grundlage für Rückgängig, Papierkorb, Versionsverlauf, Sync ab v0.2)
     "CREATE TABLE ops (
         op_id      TEXT PRIMARY KEY,   -- UUIDv7
@@ -233,6 +233,38 @@ const MIGRATIONS: &[&str] = &[
     //     zuletzt übernommenes Paket je Partner (Schutz gegen wieder eingespielte alte Pakete)
     "ALTER TABLE sync_pairing ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE sync_peer ADD COLUMN recv_issued TEXT NOT NULL DEFAULT '';",
+    // 28: Zeitpunkte im Standardformat RFC 3339 (Datenbankprüfung 19.12.2026, M6; siehe
+    //     timestamp.rs). Jedes Gerät schreibt selbst um, verschickt wird nichts: `lseq` steht
+    //     dabei kurz auf -lseq-1 und danach wieder auf dem alten Wert. Bei geänderter Nummer und
+    //     gleicher Version löst keiner der Abgleich-Trigger aus, Version und Nummer bleiben gleich.
+    "UPDATE person SET created_at = nokus_ts(created_at), lseq = -lseq - 1
+      WHERE created_at IS NOT nokus_ts(created_at);
+     UPDATE person SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE timetable_version SET imported_at = nokus_ts(imported_at), lseq = -lseq - 1
+      WHERE imported_at IS NOT nokus_ts(imported_at);
+     UPDATE timetable_version SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE impression SET set_at = nokus_ts(set_at), lseq = -lseq - 1
+      WHERE set_at IS NOT nokus_ts(set_at);
+     UPDATE impression SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE sync_dismissed SET dismissed_at = nokus_ts(dismissed_at), lseq = -lseq - 1
+      WHERE dismissed_at IS NOT nokus_ts(dismissed_at);
+     UPDATE sync_dismissed SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE set_grade SET set_at = nokus_ts(set_at), lseq = -lseq - 1
+      WHERE set_at IS NOT nokus_ts(set_at);
+     UPDATE set_grade SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE set_part_grade SET set_at = nokus_ts(set_at), lseq = -lseq - 1
+      WHERE set_at IS NOT nokus_ts(set_at);
+     UPDATE set_part_grade SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE year_grade SET set_at = nokus_ts(set_at), lseq = -lseq - 1
+      WHERE set_at IS NOT nokus_ts(set_at);
+     UPDATE year_grade SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE closing_mark SET value = nokus_ts(value), lseq = -lseq - 1
+      WHERE kind = 'noten42_filled' AND value IS NOT nokus_ts(value);
+     UPDATE closing_mark SET lseq = -lseq - 1 WHERE lseq < 0;
+     UPDATE sync_conflict SET created = nokus_ts(created);
+     UPDATE sync_pairing SET created = nokus_ts(created);
+     UPDATE sync_pairing_pending SET created = nokus_ts(created);
+     UPDATE sync_peer SET last_sync = nokus_ts(last_sync) WHERE last_sync IS NOT NULL;",
 ];
 
 /// Höchste Schema-Version, die dieser Kern kennt.
@@ -273,6 +305,7 @@ impl Store {
         }
 
         let conn = Connection::open(path)?;
+        pin_cipher(&conn)?;
         // Rohschlüssel als Blob-Literal: SQLCipher überspringt dann die Schlüsselableitung (PBKDF2),
         // weil der Schlüssel bereits zufällig und 256 Bit lang ist.
         apply_key(&conn, key_literal(key).as_bytes())?;
@@ -283,7 +316,9 @@ impl Store {
         })
         .map_err(|_| CoreError::WrongKeyOrCorrupt)?;
 
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        // `secure_delete`: Freigewordene Seiten werden überschrieben, Gelöschtes bleibt nicht als
+        // Rest in der Datei stehen (Löschfristen, Papierkorb; Datenbankprüfung 19.12.2026, M2)
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
 
         conn.execute_batch(META_SQL)?;
@@ -312,6 +347,10 @@ impl Store {
         store.migrate()?;
         // Papierkorb nach 30 Tagen leeren – bei jedem Start, nicht erst beim Öffnen der Liste
         store.purge_trash()?;
+        // Das Änderungsprotokoll `ops` wird seit 19.12.2026 nicht mehr geschrieben (M4); Einträge
+        // älterer Fassungen hier löschen (`secure_delete` überschreibt sie). Die leere Tabelle
+        // bleibt für ältere Fassungen und das offene Format stehen.
+        store.conn.execute("DELETE FROM ops", [])?;
         if let Some(h) = syncmeta::max_hlc(&store.conn)? {
             store.observe_hlc(&h);
         }
@@ -427,8 +466,43 @@ pub(crate) fn copy_before_update(
 pub(crate) const META_SQL: &str =
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
+/// Legt die Verschlüsselung auf SQLCipher 4 fest (Seitengröße 4096, HMAC-SHA512,
+/// PBKDF2-HMAC-SHA512 mit 256 000 Runden), statt sich auf die Vorgaben der Bibliothek zu
+/// verlassen: Ändert eine spätere SQLCipher-Fassung ihre Vorgaben, blieben Datenbank und
+/// Sicherungen sonst unlesbar (Datenbankprüfung 19.12.2026, M1). Muss **vor** `PRAGMA key` bzw.
+/// `ATTACH … KEY` stehen. `cipher_default_compatibility` gilt für jede danach angelegte
+/// Verschlüsselung dieser Verbindung, auch für angehängte Dateien (Sicherung, Kopie vor dem
+/// Update, Zwischendatei beim Wiederherstellen).
+pub(crate) fn pin_cipher(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch("PRAGMA cipher_default_compatibility = 4;")?;
+    Ok(())
+}
+
+/// Der SQL-Text, den ein Eintrag aus `MIGRATIONS` ausführt. Die Einträge „-- syncNN“ stehen für
+/// SQL, das `syncmeta` aus den Tabellenlisten erzeugt. Auch dieser erzeugte Text darf sich nie
+/// mehr ändern; der Test `migrationen_bleiben_unveraendert` in `upgrade.rs` hält ihn fest
+/// (Datenbankprüfung 19.12.2026, H2).
+pub(crate) fn migration_text(sql: &str) -> String {
+    match sql {
+        "-- syncmeta" => syncmeta::migration_sql(),
+        "-- sync15" => syncmeta::migration_15_sql(),
+        "-- sync17" => syncmeta::migration_17_sql(),
+        "-- sync18" => syncmeta::migration_18_sql(),
+        "-- sync19" => syncmeta::migration_19_sql(),
+        "-- sync21" => syncmeta::migration_21_sql(),
+        "-- sync23" => syncmeta::migration_23_sql(),
+        "-- sync24" => syncmeta::migration_24_sql(),
+        "-- sync25" => syncmeta::migration_25_sql(),
+        "-- sync26" => syncmeta::migration_26_sql(),
+        other => other.to_string(),
+    }
+}
+
 /// Führt die Migrationen `from + 1 ..= to` aus, jede in eigener Transaktion.
 pub(crate) fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Result<(), CoreError> {
+    // Migration 28 braucht `nokus_ts`, auch auf Verbindungen ohne `Store` (Wiederherstellen,
+    // Schema einer Sicherung, Tests)
+    crate::timestamp::register(conn)?;
     for (i, sql) in MIGRATIONS
         .iter()
         .enumerate()
@@ -437,29 +511,7 @@ pub(crate) fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Resul
     {
         let version = (i + 1) as u32;
         let tx = conn.transaction()?;
-        if *sql == "-- syncmeta" {
-            tx.execute_batch(&syncmeta::migration_sql())?;
-        } else if *sql == "-- sync15" {
-            tx.execute_batch(&syncmeta::migration_15_sql())?;
-        } else if *sql == "-- sync17" {
-            tx.execute_batch(&syncmeta::migration_17_sql())?;
-        } else if *sql == "-- sync18" {
-            tx.execute_batch(&syncmeta::migration_18_sql())?;
-        } else if *sql == "-- sync19" {
-            tx.execute_batch(&syncmeta::migration_19_sql())?;
-        } else if *sql == "-- sync21" {
-            tx.execute_batch(&syncmeta::migration_21_sql())?;
-        } else if *sql == "-- sync23" {
-            tx.execute_batch(&syncmeta::migration_23_sql())?;
-        } else if *sql == "-- sync24" {
-            tx.execute_batch(&syncmeta::migration_24_sql())?;
-        } else if *sql == "-- sync25" {
-            tx.execute_batch(&syncmeta::migration_25_sql())?;
-        } else if *sql == "-- sync26" {
-            tx.execute_batch(&syncmeta::migration_26_sql())?;
-        } else {
-            tx.execute_batch(sql)?;
-        }
+        tx.execute_batch(&migration_text(sql))?;
         tx.execute(
             "INSERT INTO meta(key, value) VALUES ('schema_version', ?1)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -620,6 +672,78 @@ mod tests {
 
     fn key(byte: u8) -> Vec<u8> {
         vec![byte; KEY_LEN]
+    }
+
+    /// M1 (Datenbankprüfung 19.12.2026): Datenbank und Sicherung nutzen fest die Einstellungen
+    /// von SQLCipher 4, wie in `Datenformat.md` zugesagt.
+    #[test]
+    fn verschluesselung_ist_auf_sqlcipher_4_festgelegt() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("nokus.db"), &key(7)).unwrap();
+        let get = |c: &Connection, p: &str| -> String {
+            let v: rusqlite::types::Value = c
+                .query_row(&format!("PRAGMA {p}"), [], |r| r.get(0))
+                .unwrap();
+            match v {
+                rusqlite::types::Value::Integer(i) => i.to_string(),
+                rusqlite::types::Value::Text(s) => s,
+                other => format!("{other:?}"),
+            }
+        };
+        assert_eq!(get(store.conn(), "cipher_page_size"), "4096");
+        assert_eq!(get(store.conn(), "kdf_iter"), "256000");
+        assert_eq!(get(store.conn(), "cipher_hmac_algorithm"), "HMAC_SHA512");
+        assert_eq!(
+            get(store.conn(), "cipher_kdf_algorithm"),
+            "PBKDF2_HMAC_SHA512"
+        );
+
+        // Die Sicherung lässt sich mit ausdrücklich gesetzter Fassung 4 öffnen, wie es ein
+        // fremdes Werkzeug („SQLCipher 4 defaults“) tut
+        let file = dir.path().join("s.nokus-backup");
+        store.export_backup(&file, "Ein langes Passwort").unwrap();
+        let c = Connection::open(&file).unwrap();
+        c.execute_batch("PRAGMA key = 'Ein langes Passwort'; PRAGMA cipher_compatibility = 4;")
+            .unwrap();
+        let v: String = c
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'schema_version'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION.to_string());
+    }
+
+    /// M4 (19.12.2026): Einträge älterer Fassungen im Änderungsprotokoll fallen beim Öffnen weg,
+    /// die Tabelle selbst bleibt (offenes Format, ältere Fassungen).
+    #[test]
+    fn altes_aenderungsprotokoll_wird_beim_oeffnen_geloescht() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nokus.db");
+        {
+            let store = Store::open(&path, &key(7)).unwrap();
+            store
+                .conn()
+                .execute(
+                    "INSERT INTO ops(op_id, hlc, device_id, entity, entity_id, field, value, created_at)
+                     VALUES ('a', 'h', 'd', 'person', 'p', '*', '1', 'jetzt')",
+                    [],
+                )
+                .unwrap();
+            assert_eq!(store.status().unwrap().op_count, 1);
+        }
+        let store = Store::open(&path, &key(7)).unwrap();
+        assert_eq!(store.status().unwrap().op_count, 0);
+        let table: i64 = store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ops'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(table, 1);
     }
 
     #[test]

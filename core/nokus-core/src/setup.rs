@@ -7,7 +7,7 @@
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::Serialize;
 use time::macros::format_description;
-use time::{Date, OffsetDateTime, Time, Weekday};
+use time::{Date, Time, Weekday};
 use uuid::Uuid;
 
 use crate::calendar::{CalendarException, ExceptionKind, WeekPattern};
@@ -161,33 +161,17 @@ pub(crate) fn move_lesson_entries(
     Ok(())
 }
 
-/// Schreibt einen Eintrag ins Änderungsprotokoll.
+/// Früher: Eintrag ins Änderungsprotokoll `ops`. Seit 19.12.2026 (Datenbankprüfung, M4) schreibt
+/// NoKuS dort nichts mehr: Gelesen wurde das Protokoll nie, der Abgleich arbeitet mit den Zeilen
+/// selbst, und Zeitpunkte von Änderungen an Personen ohne Zweck zu speichern widerspricht der
+/// Datensparsamkeit. Die Aufrufe bleiben vorerst stehen und können entfallen.
 pub(crate) fn record<T: Serialize>(
-    tx: &rusqlite::Connection,
-    device: &str,
-    entity: &str,
-    id: &Uuid,
-    value: Option<&T>,
+    _tx: &rusqlite::Connection,
+    _device: &str,
+    _entity: &str,
+    _id: &Uuid,
+    _value: Option<&T>,
 ) -> Result<(), CoreError> {
-    let now = OffsetDateTime::now_utc();
-    // Nur ob geändert ("1") oder gelöscht (NULL), keine Inhalte: Das Protokoll ist Verlauf, keine
-    // zweite Kopie der Daten (Löschfristen, § 9 Abs. 2 VO-DV I). Abgeglichen wird über die Zeilen.
-    let json = value.map(|_| "1".to_string());
-    // HLC (vereinfacht für v0.1): UTC-Zeitstempel in Nanosekunden + Gerät; der Sync (v0.2) baut darauf auf.
-    let hlc = format!("{:020}-{device}", now.unix_timestamp_nanos());
-    tx.execute(
-        "INSERT INTO ops(op_id, hlc, device_id, entity, entity_id, field, value, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, '*', ?6, ?7)",
-        params![
-            Uuid::now_v7().to_string(),
-            hlc,
-            device,
-            entity,
-            id.to_string(),
-            json,
-            now.to_string()
-        ],
-    )?;
     Ok(())
 }
 
@@ -1041,7 +1025,7 @@ impl Store {
             crate::names::nfc(a.trim()).to_lowercase() == crate::names::nfc(b.trim()).to_lowercase()
         };
         let device = self.device_id()?;
-        let now = OffsetDateTime::now_utc().to_string();
+        let now = crate::timestamp::now();
         let tx = self.conn_mut().transaction()?;
         let mut added = 0;
         // Jede vorhandene Person deckt höchstens einen Listeneintrag ab: Steht ein Name in der
@@ -1218,7 +1202,7 @@ impl Store {
                 school_year.to_string(),
                 d(&valid_from),
                 source,
-                OffsetDateTime::now_utc().to_string()
+                crate::timestamp::now()
             ],
         )?;
         for s in slots {
@@ -1666,8 +1650,9 @@ mod tests {
         // Ferien: keine Stunde am 01.01.2027 (Freitag)
         assert!(s.lessons_on(date!(2027 - 01 - 01)).unwrap().is_empty());
 
-        // Alles steht im Änderungsprotokoll
-        assert!(s.status().unwrap().op_count > sum.added as u64);
+        // Das Änderungsprotokoll bleibt leer (seit 19.12.2026, M4)
+        assert!(sum.added > 0);
+        assert_eq!(s.status().unwrap().op_count, 0);
     }
 
     #[test]

@@ -13,6 +13,8 @@ rusqlite = { version = "0.32", features = ["bundled-sqlcipher", "functions"] }
 thiserror = "1"
 uniffi = "0.28"
 tempfile = "3"
+# Nur für Tests: Eigenschaften mit erzeugten Eingaben (Property-Tests 19.12.2026, `props.rs`)
+proptest = "1"
 time = { version = "0.3", features = ["macros", "parsing", "formatting", "serde"] }
 uuid = { version = "1", features = ["v5", "v7", "serde"] }
 serde = { version = "1", features = ["derive"] }

@@ -9,11 +9,12 @@ Grenze: Schülerdaten sind personenbezogen. Sie liegen nur verschlüsselt vor un
 | Datei | Format | Schlüssel |
 |---|---|---|
 | Datenbank auf dem Gerät (`nokus.db`) | SQLite mit SQLCipher 4 | zufälliger 256-Bit-Schlüssel im Schlüsselbund (iPad) bzw. per DPAPI an die Windows-Anmeldung gebunden (PC) |
-| Sicherung (`*.nokus-backup`) | dieselbe Datenbank, SQLCipher 4 | **dein Sicherungspasswort**, Standardeinstellungen von SQLCipher 4 (PBKDF2-HMAC-SHA512, 256 000 Runden, Seitengröße 4096) |
-
+| Sicherung (`*.nokus-backup`) | dieselbe Datenbank, SQLCipher 4 | **dein Sicherungspasswort**, Einstellungen von SQLCipher 4 (PBKDF2-HMAC-SHA512, 256 000 Runden, Seitengröße 4096). Seit 19.12.2026 im Code fest eingestellt, nicht mehr von den Vorgaben der Bibliothek abhängig |
 | Export „Als Dateien exportieren“ (`*.zip`) | ZIP mit AES-256 (WinZip-AES), darin CSV und Markdown | **dein Exportpasswort**, mindestens 12 Zeichen. WinZip-AES leitet den Schlüssel nur mit PBKDF2-HMAC-SHA1 und 1000 Runden ab (vom ZIP-Format festgelegt): Das Passwort muss deshalb stark sein (z. B. ein Satz aus vier, fünf Wörtern), und die Datei gehört auf einen verschlüsselten Datenträger. |
 
 Ohne NoKuS gibt es zwei Wege: die **Sicherung** (vollständige Datenbank, braucht ein SQLCipher-Werkzeug) und den **Export** (Tabellen und Text, braucht nur ein Packprogramm wie 7-Zip).
+
+**Zur Seite gelegte Stände:** Neben `nokus.db` können Dateien `nokus-zurückgelegt-<Unixzeit>-….db` liegen, jeweils mit `-wal`/`-shm`, wenn vorhanden: vor einem Update (`…-vor-update-<Fassung>.db`), vor dem Wiederherstellen einer Sicherung (`…-vor-wiederherstellung.db`), vor dem Zurückholen des Stands vor dem Abgleich (`…-vor-zurückholen.db`), vor dem Übernehmen einer automatischen Kopie (`…-vor-rettung.db`), die automatischen Wochenkopien selbst (`…-wochenkopie.db`, seit 19.12.2026: nach der täglichen Prüfung `PRAGMA quick_check` einmal pro Woche, die letzten drei bleiben liegen) und nach „Neu beginnen“ (`nokus-zurückgelegt-<Unixzeit>.db`). Sie sind mit demselben Geräteschlüssel verschlüsselt wie `nokus.db`. NoKuS löscht sie nach 30 Tagen und bei „Alles löschen“. Gelöschte Daten (Löschfrist, Papierkorb) werden in `nokus.db` überschrieben (`secure_delete`), können aber bis dahin noch in einem zur Seite gelegten Stand stehen.
 
 ## Export als Dateien
 
@@ -55,7 +56,7 @@ Eine unverschlüsselte Kopie enthält Schülerdaten im Klartext: nur auf einem v
 ## Allgemeines
 
 - **Kennungen** (`id`, `person`, `course` usw.) sind UUIDs als Text.
-- **Datum** als Text `JJJJ-MM-TT`, **Uhrzeit** als `HH:MM`, **Zeitpunkte** (`*_at`, `created`) als Datum und Uhrzeit mit Zeitzone (z. B. `2026-12-07 20:41:04.45 +00:00:00`).
+- **Datum** als Text `JJJJ-MM-TT`, **Uhrzeit** als `HH:MM`, **Zeitpunkte** (`*_at`, `created`, `last_sync`, der Wert von `closing_mark` bei `noten42_filled`) in UTC nach RFC 3339 mit fester Länge, z. B. `2026-12-07T08:41:04.450Z` (seit Format 28). Bis Format 27 stand dort `2026-12-07 8:41:04.45 +00:00:00` (Stunde ohne führende Null, wechselnd viele Nachkommastellen); Format 28 hat alle Werte umgeschrieben.
 - **Listen** (z. B. `periods`, `tags`, `course_ids`) als JSON-Text.
 - **Halbjahr** (`half`): `1` oder `2`.
 - Gespeichert wird nur, was abweicht: Wer anwesend ist und keinen Eindruck hat, hat keine Zeile in `attendance` oder `impression`.
@@ -82,7 +83,7 @@ Lerngruppe. `label` (z. B. „9b Deutsch“), `subject`, `level`, `course_type`,
 Schülerin oder Schüler. `last_name`, `first_name`, `gender`, `source_ref`, `created_at`.
 
 #### `membership`
-Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`; `continued` = aus der Lerngruppe des Vorjahres fortgeführt; `transfer` = im Schuljahr aus einer anderen Lerngruppe gewechselt, dieselbe Person), `permanent_code` (Dauerkürzel für Korrekturen, `K07`; leer = keins. Die Langform `<code_prefix>_K07` wird nicht gespeichert, sondern aus `course.code_prefix` gebildet).
+Zugehörigkeit einer Person zu einer Lerngruppe. `valid_from`, `valid_to` (leer = noch in der Gruppe), `reason` (z. B. `import`; `continued` = aus der Lerngruppe des Vorjahres fortgeführt; `transfer` = im Schuljahr aus einer anderen Lerngruppe gewechselt, dieselbe Person), `permanent_code` (Dauerkürzel für Korrekturen, `K07`: „K“ und die Nummer mit mindestens zwei Ziffern, also auch `K104` oder `K1000`; leer = keins. Die Langform `<code_prefix>_K07` wird nicht gespeichert, sondern aus `course.code_prefix` gebildet).
 
 #### `membership_pause`
 Zeitraum, in dem eine Person zwischendurch nicht in der Lerngruppe war (gegangen und wiedergekommen, seit Stand 26). `course`, `person`, `start` und `end` (erster und letzter Tag der Pause). An diesen Tagen steht sie in keiner Anwesenheitsliste, Leistungen darin sind für sie nicht fällig. Die Mitgliedschaft selbst bleibt eine Zeile.
@@ -177,7 +178,7 @@ Seit Format 24. Ausgegraute Zeile in der Liste einer Lerngruppe (`course`) an de
 ### Einstellungen
 
 #### `meta`
-Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`, `last_backup` (Tag der letzten abgelegten Sicherung), nach einer Wiederherstellung `restored_seq` und `restored_hlc` (Stand der Sicherung; gilt beim Koppeln als alt), `last_issued` (Stempel des zuletzt erstellten Abgleichpakets, Format wie `hlc`; neue Pakete sind immer neuer).
+Nur auf diesem Gerät: `schema_version` (Stand des Formats), `device_id`, `last_backup` (Tag der letzten abgelegten Sicherung), nach einer Wiederherstellung `restored_seq` und `restored_hlc` (Stand der Sicherung; gilt beim Koppeln als alt), `last_issued` (Stempel des zuletzt erstellten Abgleichpakets, Format wie `hlc`; neue Pakete sind immer neuer), `last_check` (Tag der letzten bestandenen Prüfung, als Tage seit 1970 in UTC).
 
 #### `app_setting`
 Einstellungen, die mit dem anderen Gerät abgeglichen werden, als `key`/`value`, z. B. `webuntis_link`, `course_book` = `on` (Kursbuch in NoKuS führen). `beispiel` = `1` markiert die Datenbank von „Beispiel ansehen“ (erfundene Daten); dieser Schlüssel gilt nur auf dem Gerät und wird nie abgeglichen (ein Partner kann ihn weder senden noch setzen). `pseudonyms` = `on` schaltet das Modul „Pseudonyme für Korrekturen“ ein; `code_high:<Lerngruppe>` hält die höchste je vergebene Kürzelnummer (die nächste vergibt NoKuS darüber). `code_used:<Lerngruppe>:<Nummer>` = `1` für jede je vergebene Kürzelnummer (seit 14.12.2026; ein Schlüssel je Nummer, damit beim Abgleich keine verloren geht); eine solche Nummer wird nie neu vergeben, auch nicht nach dem Löschen der Person. `code_floor:<Lerngruppe>` = bis zu dieser Nummer gilt jede als vergeben – der Stand von `code_high`, als die Lerngruppe die ersten `code_used`-Einträge bekam (ältere Daten kennen nur `code_high`; Lücken darin lassen sich nicht von gelöschten Personen unterscheiden). Fehlt `code_floor`, gilt `code_high`. Nie vergebene Lücken darüber (z. B. nach einer übernommenen Liste mit K05, aber ohne K02) lassen sich beim Übernehmen einer Liste noch vergeben. `continued:<alte Lerngruppe>` = Kennung der Lerngruppe, in der sie im neuen Schuljahr fortgeführt wurde. `selfdoc_teacher`, `selfdoc_school`, `selfdoc_place`, `device_owner:<Gerät>` (`privat`/`dienstlich`), `device_name:<Gerät>`: Angaben für die Selbstdokumentation.
@@ -190,7 +191,7 @@ Fächerfarbe: `subject`, `palette` (Nummer der Farbe).
 Diese Tabellen enthalten keine Unterrichtsdaten, nur den Stand des Abgleichs.
 
 #### `ops`
-Änderungsprotokoll: wann welches Feld welcher Zeile geändert wurde. Seit Format 16 ohne Inhalte (`value` ist `1` oder leer).
+Früheres Änderungsprotokoll (wann welche Zeile geändert wurde, seit Format 16 ohne Inhalte). **Seit 19.12.2026 leer:** NoKuS schreibt nichts mehr hinein und löscht beim Öffnen, was ältere Fassungen eingetragen haben. Die Tabelle bleibt für ältere Fassungen bestehen.
 
 #### `tombstone`
 Löschmarken: gelöschte Zeilen (`tbl`, `pk`), damit die Löschung auch auf dem anderen Gerät ankommt.

@@ -60,6 +60,51 @@ pub(crate) fn replace_db(src: &Path, target: &Path) -> Result<(), CoreError> {
     remove_db_files(src)
 }
 
+/// Legt die Datenbank `db` samt Begleitdateien vor dem Ersetzen unter
+/// `<name>-zurückgelegt-<Unixzeit>-vor-<grund>.db` daneben, statt sie zu überschreiben
+/// (Datenbankprüfung 19.12.2026, K1: Wer versehentlich die falsche Sicherung wählt, käme sonst
+/// nicht mehr an den bisherigen Stand). Der Name folgt den anderen zur Seite gelegten
+/// Datenbanken; iPad und PC löschen sie nach 30 Tagen und bei „Alles löschen“ mit. Die Datei
+/// wird nur umbenannt, nicht geöffnet: Das geht auch, wenn sie nicht lesbar ist. Gelingt ein
+/// Schritt nicht, wird alles zurückbenannt und nichts ersetzt. Gibt es keine Datenbank, ist die
+/// Rückgabe `None`.
+pub(crate) fn set_aside_before(db: &Path, reason: &str) -> Result<Option<PathBuf>, CoreError> {
+    if !db.exists() {
+        return Ok(None);
+    }
+    let dir = db.parent().unwrap_or_else(|| Path::new("."));
+    let stem = db.file_stem().and_then(|s| s.to_str()).unwrap_or("nokus");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // Zwei Vorgänge in derselben Sekunde dürfen sich nicht überschreiben
+    let mut aside = dir.join(format!("{stem}-zurückgelegt-{stamp}-vor-{reason}.db"));
+    let mut n = 2;
+    while aside.exists() {
+        aside = dir.join(format!("{stem}-zurückgelegt-{stamp}-vor-{reason}-{n}.db"));
+        n += 1;
+    }
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let from = PathBuf::from(format!("{}{suffix}", db.display()));
+        if !from.exists() {
+            continue;
+        }
+        let to = PathBuf::from(format!("{}{suffix}", aside.display()));
+        if let Err(e) = std::fs::rename(&from, &to) {
+            for (f, t) in moved.iter().rev() {
+                let _ = std::fs::rename(t, f);
+            }
+            return Err(CoreError::Data(format!(
+                "Der bisherige Stand konnte nicht zur Seite gelegt werden ({e}). NoKuS ersetzt deshalb nichts."
+            )));
+        }
+        moved.push((from, to));
+    }
+    Ok(Some(aside))
+}
+
 /// Leert in der angehängten Sicherung `backup` alles, was nur zu diesem Gerät gehört.
 const DROP_DEVICE_STATE: &str = "PRAGMA backup.secure_delete = ON;
      DELETE FROM backup.sync_pairing; DELETE FROM backup.sync_pairing_pending;
@@ -144,6 +189,7 @@ pub fn restore_backup(
         });
     }
     let src = Connection::open(backup)?;
+    crate::store::pin_cipher(&src)?;
     src.execute_batch(&format!("PRAGMA key = '{}';", password.replace('\'', "''")))?;
     // Die Trigger der Sicherung rufen nokus_hlc()/nokus_origin() auf; beim Export in die
     // Zieldatenbank müssen die Funktionen vorhanden sein (die Werte werden dabei übernommen).
@@ -191,17 +237,30 @@ pub fn restore_backup(
     src.execute_batch("DETACH DATABASE target;")?;
     drop(src);
     exported?;
+    as_new_device(&tmp, key)?;
+    if let Err(e) = set_aside_before(target, "wiederherstellung") {
+        let _ = remove_db_files(&tmp);
+        return Err(e);
+    }
+    replace_db(&tmp, target)
+}
 
+/// Macht die geschlossene Datenbank `db` zu einem neuen Gerät, wie nach dem Wiederherstellen
+/// einer Sicherung: neue Gerätekennung, keine Kopplungen, Zähler neu, und der übernommene Stand
+/// gilt beim nächsten Koppeln als alt. Auch für die Rettung aus einer automatischen Kopie (H3):
+/// Deren Zähler liegen hinter dem, was Partner schon bestätigt haben; ohne neues Koppeln gingen
+/// neue Änderungen sonst nicht hinüber.
+pub(crate) fn as_new_device(db: &Path, key: &[u8]) -> Result<(), CoreError> {
     {
         // Prüfen, dass die Kopie mit dem Geräteschlüssel lesbar ist; Gerätestand zurücksetzen,
         // bevor irgendetwas neu gestempelt wird
-        let mut restored = Store::open_with(&tmp, key, false)?;
+        let mut restored = Store::open_with(db, key, false)?;
         reset_device_state(&mut restored)?;
     }
     {
         // Neu öffnen: neue Gerätekennung, unplausible Versionen bekommen eine frische dieses
         // Geräts (Gegenprüfung 14.12.2026, F1)
-        let restored = Store::open(&tmp, key)?;
+        let restored = Store::open(db, key)?;
         // Stand der Sicherung merken: Beim Koppeln gilt er als alt, nicht als hier geändert
         // (sonst wiese dieses Gerät die Löschungen des Partners ab, und der Partner bekäme
         // längst Gelöschtes zurück)
@@ -212,7 +271,7 @@ pub fn restore_backup(
             params![seq.to_string(), hlc],
         )?;
     }
-    replace_db(&tmp, target)
+    Ok(())
 }
 
 /// Nach dem Wiederherstellen ist die Datenbank ein neues Gerät: Gerätekennung, Kopplungen,
@@ -291,6 +350,78 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    /// K1 (Datenbankprüfung 19.12.2026): Wiederherstellen ersetzt den bisherigen Stand nicht
+    /// spurlos, er liegt lesbar daneben und wird vom 30-Tage-Aufräumen erfasst.
+    #[test]
+    fn wiederherstellen_legt_bisherigen_stand_zur_seite() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("nokus.db");
+        let file = dir.path().join("sicherung.nokus-backup");
+        {
+            let mut s = Store::open(&db, &[3; 32]).unwrap();
+            s.create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+            s.export_backup(&file, "Ein langes Passwort").unwrap();
+            // Danach weitergearbeitet: Dieser Stand fehlt in der Sicherung
+            s.create_school_year(
+                "2027/28",
+                date!(2027 - 08 - 01),
+                date!(2028 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        }
+        restore_backup(&file, "Ein langes Passwort", &db, &[3; 32]).unwrap();
+        assert_eq!(
+            Store::open(&db, &[3; 32])
+                .unwrap()
+                .school_years()
+                .unwrap()
+                .len(),
+            1
+        );
+        let aside: Vec<PathBuf> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let n = p.file_name().unwrap().to_string_lossy().to_string();
+                n.starts_with("nokus-zurückgelegt-") && n.ends_with("-vor-wiederherstellung.db")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1, "genau eine Kopie des bisherigen Stands");
+        let old = Store::open(&aside[0], &[3; 32]).unwrap();
+        assert_eq!(old.school_years().unwrap().len(), 2);
+        drop(old);
+
+        // Ein zweites Wiederherstellen in derselben Sekunde überschreibt die erste Kopie nicht
+        restore_backup(&file, "Ein langes Passwort", &db, &[3; 32]).unwrap();
+        let n = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                n.starts_with("nokus-zurückgelegt-")
+                    && n.contains("-vor-wiederherstellung")
+                    && n.ends_with(".db")
+            })
+            .count();
+        assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn ohne_datenbank_wird_nichts_zur_seite_gelegt() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(set_aside_before(&dir.path().join("fehlt.db"), "test")
+            .unwrap()
+            .is_none());
     }
 
     fn open_backup(file: &Path, password: &str) -> Connection {

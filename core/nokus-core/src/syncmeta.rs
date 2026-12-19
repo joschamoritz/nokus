@@ -81,6 +81,10 @@ const V21_TABLES: usize = V19_TABLES + 2;
 const V24_TABLES: usize = V21_TABLES + 1;
 /// Tabellen bis Migration 25 (grade_flag, retention_hold).
 const V25_TABLES: usize = V24_TABLES + 2;
+/// Tabellen bis Migration 26 (membership_pause). Jede spätere Migration bekommt ihren eigenen,
+/// begrenzten Ausschnitt; ein offener Ausschnitt `[..]` würde rückwirkend Trigger für Tabellen
+/// anlegen, die es in dieser Fassung noch nicht gibt (Datenbankprüfung 19.12.2026, H2).
+const V26_TABLES: usize = V25_TABLES + 1;
 
 /// Hybride logische Uhr: physische Zeit in Millisekunden plus Zähler.
 #[derive(Debug, Default)]
@@ -456,7 +460,7 @@ pub fn migration_26_sql() -> String {
          );
          CREATE INDEX membership_pause_course ON membership_pause(course, person);\n",
     );
-    for (t, cols) in &SYNC_TABLES[V25_TABLES..] {
+    for (t, cols) in &SYNC_TABLES[V25_TABLES..V26_TABLES] {
         sql.push_str(&triggers_sql(t, cols));
     }
     sql
@@ -577,6 +581,18 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap()
+    }
+
+    /// H2 (Datenbankprüfung 19.12.2026): Jede abgeglichene Tabelle bekommt ihre Trigger aus genau
+    /// einer Migration mit begrenztem Ausschnitt. Eine neue Tabelle in `SYNC_TABLES` braucht eine
+    /// neue Migration mit eigenem `V<NN>_TABLES`; dann diese Zeile auf die neue Grenze setzen.
+    #[test]
+    fn jede_abgeglichene_tabelle_hat_ihre_migration() {
+        assert_eq!(
+            V26_TABLES,
+            SYNC_TABLES.len(),
+            "Neue Tabelle in SYNC_TABLES: eigene Migration mit eigenem Ausschnitt anlegen"
+        );
     }
 
     #[test]

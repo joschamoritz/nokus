@@ -909,6 +909,20 @@ fn eval_level(
                 if zero.len() == 1 { "zählt" } else { "zählen" }
             ));
             parts.retain(|(n, _)| n.weight > 0.0);
+            // Nur Bereiche mit Gewicht 0 hatten einen Wert: Sagen, worauf der Vorschlag wartet
+            // (Property-Test 19.12.2026: sonst verschwand er ohne Begründung)
+            if parts.is_empty() {
+                let waiting: Vec<&str> = children
+                    .iter()
+                    .filter(|c| c.weight > 0.0)
+                    .map(|c| c.label.as_str())
+                    .collect();
+                notes.push(format!(
+                    "{} {} noch keinen Wert. Bis dahin gibt es hier keinen Vorschlag, weil Bereiche mit Gewicht 0 nicht zählen.",
+                    and_list(&waiting),
+                    if waiting.len() == 1 { "hat" } else { "haben" },
+                ));
+            }
         }
     }
     if parts.is_empty() {
@@ -2020,6 +2034,14 @@ mod tests {
             .explanation
             .iter()
             .any(|l| l.contains("Gewicht 0, zählt nicht: Mappe")));
+        // Property-Test 19.12.2026: Der Hinweis sagt, worauf der Vorschlag wartet
+        assert!(
+            e.notes
+                .iter()
+                .any(|n| n.contains("noch keinen Wert. Bis dahin gibt es hier keinen Vorschlag")),
+            "{:?}",
+            e.notes
+        );
         // Mit Eindrücken zählen nur sie
         let imp = evaluate_impressions(&["o", "o", "o", "o", "o"], &Curve::linear()).unwrap();
         approx(b.eval(Some(&imp)).value.unwrap(), 3.0);

@@ -17,7 +17,7 @@ use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use crate::backup::{path_str, remove_db_files, replace_db};
+use crate::backup::{path_str, remove_db_files, replace_db, set_aside_before};
 use crate::pairing::PairingInfo;
 use crate::replica::ApplyReport;
 use crate::store::{to_hex, Store};
@@ -219,6 +219,11 @@ pub fn restore_snapshot(db: &Path, snapshot: &Path, key: &[u8]) -> Result<(), Co
         restored
             .conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    }
+    // Auch das Zurückholen lässt sich so wieder rückgängig machen (Datenbankprüfung 19.12.2026, K1)
+    if let Err(e) = set_aside_before(db, "zurückholen") {
+        let _ = remove_db_files(&tmp);
+        return Err(e);
     }
     replace_db(&tmp, db)
 }

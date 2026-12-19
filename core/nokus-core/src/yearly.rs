@@ -9,7 +9,7 @@
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
+use time::Date;
 use uuid::Uuid;
 
 use crate::grades::{self, Proposal, Template};
@@ -139,7 +139,7 @@ impl Store {
                 tx.execute(
                     "INSERT INTO year_grade(course, person, value, set_at) VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT(course, person) DO UPDATE SET value = excluded.value, set_at = excluded.set_at",
-                    params![course.to_string(), person.to_string(), v, OffsetDateTime::now_utc().to_string()],
+                    params![course.to_string(), person.to_string(), v, crate::timestamp::now()],
                 )?;
                 record(&tx, &device, "year_grade", &key, Some(&v))?;
             }

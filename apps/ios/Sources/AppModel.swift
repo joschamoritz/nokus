@@ -71,6 +71,9 @@ final class AppModel {
             let key = try KeyStore.dataKey(length: Int(keyLength()))
             let url = try StorageLocation.databaseURL()
             let store = try NokusStore.open(path: url.path, key: key)
+            // Einmal am Tag prüfen, wöchentlich eine Kopie (H3). Beschädigt: nicht weiterarbeiten,
+            // der Startbildschirm bietet die Rettung an
+            _ = try store.dailyCheck()
             // Name für andere Geräte beim Koppeln („iPad“ oder „iPhone“)
             try? store.setDeviceName(name: Device.name)
             self.store = store
@@ -218,6 +221,32 @@ final class AppModel {
         }
         phase = .loading
         load()
+    }
+
+    /// Zeitpunkt der jüngsten automatischen Wochenkopie auf diesem Gerät, für den Startbildschirm.
+    var latestAutoCopy: Date? {
+        guard let db = try? StorageLocation.databaseURL(),
+              let stamp = NoKuS.latestAutoCopy(dbPath: db.path) else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(stamp))
+    }
+
+    /// Startfehler: die jüngste lesbare Wochenkopie übernehmen (H3). Der bisherige Stand wird zur
+    /// Seite gelegt, nicht gelöscht. Danach ist das Gerät neu wie nach einer Sicherung.
+    func restoreAutoCopy() {
+        guard !isDemo else { return }
+        do {
+            let key = try KeyStore.dataKey(length: Int(keyLength()))
+            let db = try StorageLocation.databaseURL()
+            store = nil // Datenbank schließen, bevor sie ersetzt wird
+            _ = try NoKuS.restoreAutoCopy(dbPath: db.path, key: key)
+            deviations = []
+            lastCalendar = nil
+            lastSync = nil
+            phase = .loading
+            load()
+        } catch {
+            phase = .failed("Zurückholen fehlgeschlagen: \(error.localizedDescription)")
+        }
     }
 
     /// „Alles löschen“: Datenbank und Schlüssel entfernen, danach leer neu starten.

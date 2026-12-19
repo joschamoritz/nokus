@@ -528,7 +528,7 @@ impl Store {
                 "Mit diesem Gerät besteht schon eine Kopplung. Zum neuen Koppeln die Kopplung zuerst auf beiden Geräten aufheben.",
             ));
         }
-        let created = OffsetDateTime::now_utc().to_string();
+        let created = crate::timestamp::now();
         self.conn().execute(
             "INSERT INTO sync_pairing(peer, label, key, created, confirmed) VALUES (?1, ?2, ?3, ?4, 0)
              ON CONFLICT(peer) DO UPDATE SET label = excluded.label, key = excluded.key,

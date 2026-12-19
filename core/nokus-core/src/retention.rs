@@ -621,6 +621,12 @@ impl Store {
         }
         tx.execute_batch("DELETE FROM del_p; DELETE FROM del_c; DELETE FROM del_y;")?;
         tx.commit()?;
+        if report != DeletionReport::default() {
+            // Gelöschtes auch aus dem Protokoll (WAL) holen: `secure_delete` (beim Öffnen gesetzt)
+            // überschreibt die freien Seiten erst in der Hauptdatei (Datenbankprüfung 19.12.2026, M2)
+            self.conn()
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        }
         Ok(report)
     }
 
@@ -928,9 +934,18 @@ mod tests {
 
     #[test]
     fn nach_der_frist_ist_alles_weg_und_protokolliert() {
-        let (_d, mut s) = demo();
+        let (d, mut s) = demo();
         let r = s.delete_due_data(date!(2028 - 12 - 31)).unwrap();
         assert_eq!((r.persons, r.courses, r.school_years), (101, 5, 1));
+        // M2 (Datenbankprüfung 19.12.2026): freie Seiten werden überschrieben, das Protokoll
+        // (WAL) ist nach dem Löschen geleert
+        let secure: i64 = s
+            .conn()
+            .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(secure, 1);
+        let wal = d.path().join("d.db-wal");
+        assert_eq!(std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0), 0);
         for t in [
             "person",
             "membership",
@@ -1145,5 +1160,68 @@ mod tests {
         assert_eq!(n(&b, "person"), 0);
         assert_eq!(n(&b, "score"), 0);
         assert_eq!(n(&b, "course"), 0);
+    }
+
+    /// M3 (Datenbankprüfung 19.12.2026): Jede Tabelle mit Bezug zu einer Person, Lerngruppe,
+    /// einem Schuljahr oder einem ihrer Einträge kommt in `delete_due_data` vor. Eine neue
+    /// Tabelle, die hier fehlt, behielte Personenbezug über die Löschfrist hinaus (oder ließe
+    /// die Löschung an einem Fremdschlüssel scheitern).
+    #[test]
+    fn jede_tabelle_mit_personenbezug_wird_geloescht() {
+        // Bezugsspalte → woran die Löschung hängt
+        const REFS: &[(&str, &str)] = &[
+            ("person", "person IN (SELECT id FROM del_p)"),
+            ("course", "course IN (SELECT id FROM del_c)"),
+            ("school_year", "school_year IN (SELECT id FROM del_y)"),
+            ("lesson", "lesson IN (SELECT id FROM lesson WHERE course IN (SELECT id FROM del_c))"),
+            ("checklist", "checklist IN (SELECT id FROM checklist WHERE course IN (SELECT id FROM del_c))"),
+            ("node", "node IN (SELECT id FROM grade_node WHERE course IN (SELECT id FROM del_c))"),
+            ("assessment", "assessment IN (SELECT a.id FROM assessment a"),
+            ("version", "version IN (SELECT id FROM timetable_version WHERE school_year IN (SELECT id FROM del_y))"),
+        ];
+        // Bewusst anders gelöscht, mit Grund
+        const AUSNAHMEN: &[(&str, &str)] = &[
+            // Lerngruppen werden über del_c gelöscht, das aus dem Schuljahr gebildet wird
+            ("course", "school_year"),
+        ];
+        let source = include_str!("retention.rs");
+        let body = &source[..source.find("#[cfg(test)]").unwrap()];
+        let body = body.split_whitespace().collect::<Vec<_>>().join(" ");
+
+        let (_d, s) = demo();
+        let tables: Vec<String> = s
+            .conn()
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut missing = Vec::new();
+        for t in &tables {
+            let cols: Vec<String> = s
+                .conn()
+                .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for (col, cond) in REFS {
+                if !cols.iter().any(|c| c == col) || AUSNAHMEN.contains(&(t.as_str(), *col)) {
+                    continue;
+                }
+                let needle = format!("DELETE FROM {t} WHERE {cond}");
+                if !body.contains(&needle) {
+                    missing.push(format!("{t}.{col}"));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "In delete_due_data fehlen Löschanweisungen für: {missing:?}"
+        );
     }
 }

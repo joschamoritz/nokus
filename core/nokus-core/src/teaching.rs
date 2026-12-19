@@ -11,7 +11,6 @@ use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::schedule::LessonStatus;
@@ -526,7 +525,7 @@ impl Store {
                     "INSERT INTO impression(lesson, person, value, comment, set_at) VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT(lesson, person) DO UPDATE SET value = excluded.value,
                        comment = excluded.comment, set_at = excluded.set_at",
-                    params![lesson.to_string(), person.to_string(), v, c, OffsetDateTime::now_utc().to_string()],
+                    params![lesson.to_string(), person.to_string(), v, c, crate::timestamp::now()],
                 )?;
                 record(
                     &tx,

@@ -16,7 +16,7 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use time::{Date, Duration, OffsetDateTime};
+use time::{Date, Duration};
 use uuid::Uuid;
 
 use crate::deadlines::DeadlineKind;
@@ -282,7 +282,7 @@ impl Store {
                 course.to_string(),
                 half,
                 MARK_NOTEN42,
-                OffsetDateTime::now_utc().to_string()
+                crate::timestamp::now()
             ],
         )?;
         Ok(())

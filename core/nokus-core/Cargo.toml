@@ -32,3 +32,4 @@ rusqlite = { workspace = true, features = ["bundled-sqlcipher-vendored-openssl"]
 
 [dev-dependencies]
 tempfile = { workspace = true }
+proptest = { workspace = true }

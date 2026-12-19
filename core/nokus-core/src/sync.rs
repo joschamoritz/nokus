@@ -7,7 +7,7 @@
 
 use rusqlite::params;
 use serde::Serialize;
-use time::{Date, OffsetDateTime, Time};
+use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::ical::{IcsEvent, IcsTime};
@@ -276,7 +276,7 @@ impl Store {
     pub fn dismiss_deviation(&mut self, key: &str) -> Result<(), CoreError> {
         self.conn().execute(
             "INSERT OR IGNORE INTO sync_dismissed(key, dismissed_at) VALUES (?1, ?2)",
-            params![key, OffsetDateTime::now_utc().to_string()],
+            params![key, crate::timestamp::now()],
         )?;
         Ok(())
     }

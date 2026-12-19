@@ -45,7 +45,8 @@ impl From<nokus_core::CoreError> for NokusError {
         let message = e.to_string();
         match e {
             C::InvalidKeyLength { .. } => NokusError::InvalidKey { message },
-            C::WrongKeyOrCorrupt => NokusError::WrongKeyOrCorrupt { message },
+            // Beschädigt: wie eine unlesbare Datei, die Apps bieten dieselben Rettungswege an
+            C::WrongKeyOrCorrupt | C::Damaged { .. } => NokusError::WrongKeyOrCorrupt { message },
             C::SchemaTooNew { .. } => NokusError::SchemaTooNew { message },
             C::Data(_) | C::StalePackage => NokusError::InvalidInput { message },
             C::Sqlite(_) => NokusError::Storage { message },
@@ -540,6 +541,13 @@ impl NokusStore {
         Ok(Arc::new(Self {
             inner: Mutex::new(store),
         }))
+    }
+
+    /// Tägliche Pflege beim Öffnen (H3): einmal am Tag prüfen, wöchentlich eine Kopie anlegen.
+    /// Wirft bei einer beschädigten Datei `WrongKeyOrCorrupt`; dann nicht weiterarbeiten, sondern
+    /// die Rettung anbieten (`latest_auto_copy`, `restore_auto_copy`). Rückgabe: ob kopiert wurde.
+    pub fn daily_check(&self) -> Result<bool, NokusError> {
+        Ok(self.lock()?.daily_check()?.copied)
     }
 
     pub fn status(&self) -> Result<StoreStatus, NokusError> {
@@ -3796,6 +3804,22 @@ pub fn restore_backup(
     )?)
 }
 
+/// Zeitpunkt (Unixzeit) der jüngsten automatischen Wochenkopie neben der Datenbank
+/// `db_path`, oder nichts. Geht ohne geöffnete Datenbank (Startbildschirm nach einem Fehler).
+#[uniffi::export]
+pub fn latest_auto_copy(db_path: String) -> Option<i64> {
+    nokus_core::integrity::latest_copy(&PathBuf::from(db_path)).map(|t| t as i64)
+}
+
+/// Übernimmt die jüngste lesbare Wochenkopie als Datenbank `db_path`; der bisherige Stand wird
+/// zur Seite gelegt. Die App muss die Datenbank vorher schließen und danach neu öffnen.
+/// Danach ist das Gerät neu wie nach einer Sicherung (neu koppeln). Rückgabe: Zeitpunkt der
+/// übernommenen Kopie (Unixzeit).
+#[uniffi::export]
+pub fn restore_auto_copy(db_path: String, key: Vec<u8>) -> Result<i64, NokusError> {
+    Ok(nokus_core::integrity::restore_latest_copy(&PathBuf::from(db_path), &key)? as i64)
+}
+
 // ---------------------------------------------------------------- Kursbuch, Fächerfarben, Einstellungen
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -4491,6 +4515,11 @@ fn add_apply(r: &mut SyncResult, a: &nokus_core::replica::ApplyReport) {
     r.received_deletes += a.deletes;
     r.conflicts += a.conflicts;
     r.notices += a.notices;
+    // Partner mit neuerer Fassung: Hinweis zum Aktualisieren (Datenbankprüfung 19.12.2026, H1)
+    let hint = nokus_core::replica::NEWER_PEER_HINT.to_string();
+    if a.newer_peer && !r.errors.contains(&hint) {
+        r.errors.push(hint);
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]

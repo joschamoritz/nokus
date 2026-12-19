@@ -161,6 +161,9 @@ fn chosen_year(
 fn open_session(paths: &Paths) -> Result<Session, String> {
     let key = keystore::data_key(&paths.key())?;
     let store = Store::open(&paths.db(), &key).map_err(err)?;
+    // Einmal am Tag prüfen, wöchentlich eine Kopie (H3). Beschädigt: nicht weiterarbeiten, der
+    // Startbildschirm bietet die Rettung an
+    store.daily_check().map_err(err)?;
     Ok(Session {
         ffi: NokusStore::from_core(store),
         demo: None,
@@ -417,6 +420,31 @@ fn start_fresh(app: State<App>, handle: tauri::AppHandle) -> Result<Overview, St
     overview(&app)
 }
 
+/// Zeitpunkt (Unixzeit) der jüngsten automatischen Wochenkopie, für den Startbildschirm.
+#[tauri::command]
+fn auto_copy_info(app: State<App>) -> Option<u64> {
+    nokus_core::integrity::latest_copy(&app.paths.db())
+}
+
+/// Startfehler: die jüngste lesbare Wochenkopie übernehmen (H3). Der bisherige Stand wird zur
+/// Seite gelegt; danach neu koppeln wie nach einer Sicherung.
+#[tauri::command]
+fn restore_auto_copy(app: State<App>, handle: tauri::AppHandle) -> Result<Overview, String> {
+    refuse_in_demo(&app, "das Zurückholen")?;
+    let was_running = stop_wlan(&app)?;
+    let res = (|| -> Result<(), String> {
+        let mut guard = app.session.lock().map_err(err)?;
+        guard.take(); // Datenbank schließen
+        let key = keystore::data_key(&app.paths.key())?;
+        nokus_core::integrity::restore_latest_copy(&app.paths.db(), &key).map_err(err)?;
+        *guard = Some(open_session(&app.paths)?);
+        Ok(())
+    })();
+    restart_wlan(&app, handle, was_running);
+    res?;
+    overview(&app)
+}
+
 /// „Alles löschen“ wie am iPad (B29, zweite Runde): Datenbank, Schlüssel, Stand vor dem
 /// Abgleich, Einstellungen und zur Seite gelegte Datenbanken entfernen, danach leer neu
 /// beginnen. Auch der Weg zu „Daten vom anderen Gerät übernehmen“: danach neu koppeln.
@@ -488,6 +516,9 @@ pub(crate) fn describe_apply(r: &nokus_core::replica::ApplyReport, paired: bool)
     }
     if r.notices > 0 {
         parts.push(format!("{} Hinweise", r.notices));
+    }
+    if r.newer_peer {
+        parts.push(nokus_core::replica::NEWER_PEER_HINT.to_string());
     }
     parts.join(" · ")
 }
@@ -593,6 +624,7 @@ fn sync_folder(app: State<App>) -> Result<String, String> {
         total.deletes += r.deletes;
         total.conflicts += r.conflicts;
         total.notices += r.notices;
+        total.newer_peer |= r.newer_peer;
     }
     let mut msg = describe_apply(&total, rep.paired.is_some());
     for e in rep.errors {
@@ -1460,6 +1492,8 @@ fn main() {
             import_backup,
             opened_file,
             start_fresh,
+            auto_copy_info,
+            restore_auto_copy,
             reset_all,
             start_pairing,
             cancel_pairing,

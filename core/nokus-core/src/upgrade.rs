@@ -7,7 +7,8 @@
 //! **Neue Migration?** Vor dem Anhängen an `MIGRATIONS` die Testdatenbank der bisherigen
 //! Fassung schreiben (falls sie fehlt):
 //! `cargo test -p nokus-core --lib -- --ignored testdatenbank_schreiben`
-//! Danach meldet `aktuelle_fassung_hat_testdatenbank`, dass auch für die neue eine fehlt.
+//! Danach meldet `aktuelle_fassung_hat_testdatenbank`, dass auch für die neue eine fehlt, und
+//! `migrationen_bleiben_unveraendert` nennt die Prüfsumme, die in `MIGRATION_DIGESTS` gehört.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -138,6 +139,10 @@ fn jede_fassung_wird_ohne_verlust_gehoben() {
         assert_eq!(version(&c), SCHEMA_VERSION);
         let after = counts(&c);
         for (table, n) in &before {
+            // Das Änderungsprotokoll wird seit 19.12.2026 beim Öffnen absichtlich geleert (M4)
+            if table == "ops" {
+                continue;
+            }
             let m = after.get(table).copied().unwrap_or(0);
             assert!(
                 m >= *n,
@@ -205,4 +210,152 @@ fn kopie_vor_dem_update() {
         .filter(|e| e.file_name().to_string_lossy().contains("-vor-update-"))
         .count();
     assert_eq!(n, 1);
+}
+
+/// Migration 28 (M6): Zeitpunkte stehen danach im Standardformat, und der Abgleich merkt nichts
+/// davon. Version (`hlc`), Änderungsnummer (`lseq`) und Zähler bleiben gleich, sonst ginge beim
+/// nächsten Abgleich jede Zeile erneut an den Partner.
+#[test]
+fn zeitpunkte_werden_ohne_neue_versionen_umgeschrieben() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("nokus.db");
+    std::fs::copy(file(27), &db).unwrap();
+
+    const TABLES: &[(&str, &str)] = &[
+        ("person", "created_at"),
+        ("timetable_version", "imported_at"),
+        ("impression", "set_at"),
+        ("set_grade", "set_at"),
+        ("set_part_grade", "set_at"),
+        ("year_grade", "set_at"),
+    ];
+    let stamps = |c: &Connection| -> BTreeMap<String, Vec<(String, String, i64)>> {
+        TABLES
+            .iter()
+            .map(|(t, col)| {
+                let mut st = c
+                    .prepare(&format!("SELECT {col}, hlc, lseq FROM {t} ORDER BY rowid"))
+                    .unwrap();
+                let rows = st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap();
+                (t.to_string(), rows)
+            })
+            .collect()
+    };
+    let counter = |c: &Connection| -> i64 {
+        c.query_row("SELECT n FROM sync_counter", [], |r| r.get(0))
+            .unwrap()
+    };
+
+    let (before, n_before) = {
+        let c = raw(&db);
+        assert_eq!(version(&c), 27);
+        (stamps(&c), counter(&c))
+    };
+    let old: usize = before
+        .values()
+        .flatten()
+        .filter(|(ts, _, _)| ts.contains(" +00:00:00"))
+        .count();
+    assert!(
+        old > 50,
+        "Testdatenbank 27 hat zu wenige alte Zeitpunkte ({old})"
+    );
+
+    drop(Store::open(&db, &KEY).unwrap());
+    let c = raw(&db);
+    assert_eq!(version(&c), SCHEMA_VERSION);
+    let after = stamps(&c);
+    assert_eq!(counter(&c), n_before, "Zähler unverändert");
+    for (t, rows) in &before {
+        let new = &after[t];
+        assert_eq!(rows.len(), new.len(), "{t}");
+        for ((ts, hlc, lseq), (ts2, hlc2, lseq2)) in rows.iter().zip(new) {
+            assert_eq!(
+                (hlc, lseq),
+                (hlc2, lseq2),
+                "{t}: Version oder Nummer geändert"
+            );
+            assert_eq!(*ts2, crate::timestamp::normalize(ts), "{t}");
+            assert_eq!(ts2.len(), 24, "{t}: {ts2}");
+            assert!(ts2.ends_with('Z') && &ts2[10..11] == "T", "{t}: {ts2}");
+        }
+    }
+}
+
+/// Prüfsummen (SHA-256) des SQL, das jede Migration ausführt, in der Reihenfolge von
+/// `MIGRATIONS`. Ausgelieferte Migrationen dürfen sich nie ändern, auch nicht über Code, der
+/// ihr SQL erzeugt (Tabellenlisten, Trigger-Vorlagen): Ältere Datenbanken würden sonst anders
+/// gehoben als neue angelegt, und echte Sicherungen gälten beim Wiederherstellen als fremd
+/// (Datenbankprüfung 19.12.2026, H2).
+///
+/// **Neue Migration?** Ihre Prüfsumme hier anhängen; der Test nennt sie. Schlägt er für eine
+/// bestehende Fassung fehl, die Änderung zurücknehmen und stattdessen eine neue Migration
+/// schreiben.
+const MIGRATION_DIGESTS: &[&str] = &[
+    "e0130cf02fb6c93d00bc7c0fde2623b7e27ca798c3ed359513e00894360dc9e5",
+    "da7bb28d14f330f7df69567c03640fb892ee966947088befe86773a9b94ce3d6",
+    "c2d0f3ca5e4965ce7d1d61e79e039e2b4971d47f198025ef57801d747ef7dc9d",
+    "b765214f97f52c33aac604fe2aa0294b635398d8d472258fcdf3c7f28a24a2f2",
+    "398995f4a67f055be49c70fab09cb806987108c0cb685762942c2af329290c9b",
+    "d4124a56cbb725a413e93122b7fe40be15f9dfd167fd8e4f9f10b380576bdb0c",
+    "8c7034dc35818ccff4c1f8236ba273ff794fd4a5ec0b12a9743c93d0a37f21f0",
+    "c4507bc33350e4f5c7fbfc65688076169c274ac31b5e4af608ca3c0ad6d4bece",
+    "dcaa7e10c38c4d608838a9a1ad549aff21d5e9f734cc045a23700a656f1ae215",
+    "392c1948859d3e534029f6dc63eabfb5a6655b26db78a1605042a82512dbc327",
+    "5fadc68c39d708c5c4e00c4232bdfc817db1c2b3764fc8b5b34701e4350c62a6",
+    "52d23b7f8bbaaf6f672c2ea6cfb086a5bd24a929c4c8c40309c73f9344e0df30",
+    "8854c585d73058d0dd1681d91a230ff982e66f09a1397d77d86f4c58b18c2f63",
+    "f3b9a877e30a61458fefa78164a5c9978663661225506045c745f9105e4a0526",
+    "9ffaefdf62ef6c968cdbaf0d8a5305eda617d7c4a3a16f754fe2c41c32ee29b2",
+    "8d78501116c073a8ccaa407e96c57d52732b43d60ef14008b039c409a62c43d9",
+    "790caebec66694d3ee2cb266a0921ae7c15c4bfe45b0a03a452b6a7732bfdb64",
+    "b0c6cc5b19d5fc2d8172eca62049b87747621d968f0d5fbb6f2035cadcb800f4",
+    "4b25d3b66927a6beb038f1986e2f1b269f8d9a186135a1340ed77f86b6eee94e",
+    "07f2a2934baf7f7e1b44bb84d69e716599897831f32b929936d96d5ee71956bc",
+    "8a9a61c2395733fc4ed996c29edd043d09d3772540044ca3f4b48bf6f397d120",
+    "0e0d7903c938c034748fa9b4ab9923b12159834c7ac7d658b0f37bc6a3cf4834",
+    "3e7220e2f47f9682fee7021440083e4efa4e823c075e40fda539cd211bbd292e",
+    "755f26b256cbf8e662d658132c755b2e0609aa6c37c0e34b859828170de6d4e0",
+    "d9e09bd214dab97e9cb2a3365172201a0f5a85933c801be7eea6af428939e0a3",
+    "7b61efab0e47444176b9d69a049ecef974da183d2b19fbf0e81f534f8228ec55",
+    "f6fbf4b2259d5ca639bc23f8e495948e478542b8a0f98cf865a72c746ccd63a0",
+    "8bcfa5e3d4d027c800ef7b84ebf347a82ea956ea2d4b3e509447d243bfc3b9db",
+];
+
+fn migration_digests() -> Vec<String> {
+    use sha2::{Digest, Sha256};
+    crate::store::MIGRATIONS
+        .iter()
+        .map(|m| {
+            let text = crate::store::migration_text(m).replace("\r\n", "\n");
+            Sha256::digest(text.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn migrationen_bleiben_unveraendert() {
+    let now = migration_digests();
+    for (i, (fixed, current)) in MIGRATION_DIGESTS.iter().zip(&now).enumerate() {
+        assert_eq!(
+            fixed,
+            current,
+            "Migration {} hat sich geändert. Ausgelieferte Migrationen nie ändern, \
+             stattdessen eine neue anhängen.",
+            i + 1
+        );
+    }
+    assert_eq!(
+        MIGRATION_DIGESTS.len(),
+        now.len(),
+        "Prüfsummen neuer Migrationen in MIGRATION_DIGESTS anhängen: {:?}",
+        &now[MIGRATION_DIGESTS.len().min(now.len())..]
+    );
 }

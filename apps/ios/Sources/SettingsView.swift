@@ -147,7 +147,6 @@ struct SettingsView: View {
                     if let s = model.status {
                         LabeledContent("Verschlüsselung", value: "SQLCipher \(s.cipherVersion)")
                         LabeledContent("Schema-Version", value: "\(s.schemaVersion)")
-                        LabeledContent("Änderungen im Protokoll", value: "\(s.opCount)")
                     }
                 }
                 Button("Alles löschen …", role: .destructive) {

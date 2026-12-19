@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
+use time::Date;
 use uuid::Uuid;
 
 use crate::grades::{
@@ -696,7 +696,7 @@ impl Store {
                         half,
                         person.to_string(),
                         v,
-                        OffsetDateTime::now_utc().to_string()
+                        crate::timestamp::now()
                     ],
                 )?;
                 record(&tx, &device, "set_grade", &key, Some(&v))?;

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
+use time::Date;
 use uuid::Uuid;
 
 use crate::grades::{self, GradingKey, Scale, Template};
@@ -368,7 +368,7 @@ impl Store {
                 tx.execute(
                     "INSERT INTO set_part_grade(course, half, part, person, value, set_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT(course, half, part, person) DO UPDATE SET value = excluded.value, set_at = excluded.set_at",
-                    params![course.to_string(), half, part, person.to_string(), v, OffsetDateTime::now_utc().to_string()],
+                    params![course.to_string(), half, part, person.to_string(), v, crate::timestamp::now()],
                 )?;
                 record(&tx, &device, "set_part_grade", &key, Some(&v))?;
             }

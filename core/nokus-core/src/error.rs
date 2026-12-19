@@ -27,6 +27,12 @@ pub enum CoreError {
     /// alte Datei, wieder eingespieltes Paket). Der Ordner-Weg überspringt es still.
     #[error("Dieses Abgleichpaket ist nicht neuer als das zuletzt übernommene und wird nicht noch einmal eingespielt.")]
     StalePackage,
+
+    /// Die tägliche Prüfung hat beschädigte Seiten gefunden (H3). `detail` nennt nur Seiten und
+    /// Indizes. Die Meldung enthält bewusst nicht „aktualisieren“: Daran erkennen die Apps eine
+    /// Datenbank aus einer neueren Fassung.
+    #[error("Die Datenbank auf diesem Gerät ist beschädigt ({detail}). NoKuS arbeitet nicht auf ihr weiter, damit nichts verloren geht. Übernimm die letzte automatische Kopie, eine Sicherung oder die Daten des gekoppelten Geräts.")]
+    Damaged { detail: String },
 }
 
 /// SQLite-Meldungen auf Deutsch (C-Punkt, zweite Runde: sie kamen englisch bis in die

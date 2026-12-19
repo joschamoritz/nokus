@@ -85,12 +85,12 @@ enum Export {
     /// Ein CSV-Feld. Gleiche Regeln wie im Kern (`archive.rs`, `csv_field`) und am PC (`app.js`):
     /// „+“, „-“, „=“, „@“ am Anfang liest Excel als Formel (Eindrücke): Apostroph davor, auch nach
     /// Leerraum und nach jedem Komma (falls ein Programm Komma als Trenner nimmt); in
-    /// Anführungszeichen bei Semikolon, Komma, Anführungszeichen oder Zeilenumbruch
+    /// Anführungszeichen bei Semikolon, Komma, Anführungszeichen, Tab oder Zeilenumbruch
     /// (Sicherheitsprüfung 14.12.2026, X-1df8269cbb). Ebenso nach jedem Zeilenumbruch; davor
     /// übersprungen werden Anführungszeichen und `csvBlank` (zweite Prüfung 14.12.2026).
     static func csvField(_ raw: String) -> String {
         let formula: Set<Unicode.Scalar> = ["=", "+", "-", "@"]
-        let special: Set<Unicode.Scalar> = [";", ",", "\"", "\n", "\r"]
+        let special: Set<Unicode.Scalar> = [";", ",", "\"", "\t", "\n", "\r"]
         /// Leerraum (White_Space), Steuerzeichen (Cc), Formatzeichen (Cf, u. a. U+FEFF) als feste
         /// Liste (Unicode 16), gleich wie `csv_blank` in archive.rs und `CSV_BLANK` in app.js
         let csvBlank: [ClosedRange<UInt32>] = [
@@ -124,7 +124,8 @@ enum Export {
                 }
             }
             out.append(s)
-            if s == "," || s == "\n" || s == "\r" { pending = true }
+            // auch nach Tab (Tab als Trenner, Property-Test 19.12.2026)
+            if s == "," || s == "\t" || s == "\n" || s == "\r" { pending = true }
         }
         guard out.contains(where: { special.contains($0) }) else { return String(out) }
         var quoted = String.UnicodeScalarView()

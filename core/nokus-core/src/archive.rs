@@ -137,7 +137,10 @@ fn status_de(s: &str) -> &str {
 ///   Datensatz (zweite Prüfung 14.12.2026).
 /// - Übersprungen werden davor Leerraum, Steuer- und Formatzeichen (`csv_blank`, dieselbe feste
 ///   Liste in allen drei Fassungen) und Anführungszeichen (`a,"=2+3,b`).
-/// - In Anführungszeichen, sobald Semikolon, Komma, Anführungszeichen oder Zeilenumbruch vorkommt.
+/// - Ebenso nach jedem Tabulator: Ein Programm mit Tab als Trenner (LibreOffice-Import,
+///   Einfügen in eine Tabelle) machte daraus eine eigene Zelle (Property-Test 19.12.2026).
+/// - In Anführungszeichen, sobald Semikolon, Komma, Anführungszeichen, Tabulator oder
+///   Zeilenumbruch vorkommt.
 pub(crate) fn csv_field(v: &str) -> String {
     const FORMULA: [char; 4] = ['=', '+', '-', '@'];
     let skip = |c: char| c == '"' || csv_blank(c);
@@ -145,8 +148,8 @@ pub(crate) fn csv_field(v: &str) -> String {
     if v.trim_start_matches(skip).starts_with(FORMULA) || v.starts_with(['\t', '\r']) {
         out.push('\'');
     }
-    // nach Komma oder Zeilenumbruch: Apostroph vor das erste Zeichen, das nicht übersprungen wird,
-    // wenn es ein Formelzeichen ist
+    // nach Komma, Tabulator oder Zeilenumbruch: Apostroph vor das erste Zeichen, das nicht
+    // übersprungen wird, wenn es ein Formelzeichen ist
     let mut pending = false;
     for c in v.chars() {
         if pending {
@@ -158,11 +161,11 @@ pub(crate) fn csv_field(v: &str) -> String {
             }
         }
         out.push(c);
-        if matches!(c, ',' | '\n' | '\r') {
+        if matches!(c, ',' | '\t' | '\n' | '\r') {
             pending = true;
         }
     }
-    if out.contains([';', ',', '"', '\n', '\r']) {
+    if out.contains([';', ',', '"', '\t', '\n', '\r']) {
         format!("\"{}\"", out.replace('"', "\"\""))
     } else {
         out
@@ -173,7 +176,7 @@ pub(crate) fn csv_field(v: &str) -> String {
 /// U+200B–U+200F) als feste Liste (Unicode 16). Dieselben Bereiche stehen in `app.js`
 /// (`CSV_BLANK`) und `Export.swift` (`csvBlank`), damit alle drei Fassungen gleich entscheiden,
 /// unabhängig von der Unicode-Version der Laufzeit.
-fn csv_blank(c: char) -> bool {
+pub(crate) fn csv_blank(c: char) -> bool {
     const RANGES: [(u32, u32); 25] = [
         (0x0000, 0x0020),
         (0x007F, 0x00A0),
@@ -710,7 +713,10 @@ mod tests {
         assert_eq!(csv_field("++"), "'++");
         assert_eq!(csv_field("--"), "'--");
         assert_eq!(csv_field("  =1+1"), "'  =1+1");
-        assert_eq!(csv_field("\t@SUM(A1)"), "'\t@SUM(A1)");
+        assert_eq!(csv_field("\t@SUM(A1)"), "\"'\t'@SUM(A1)\"");
+        // Property-Test 19.12.2026: auch nach einem Tabulator (Tab als Trenner)
+        assert_eq!(csv_field("a\t=1+1"), "\"a\t'=1+1\"");
+        assert_eq!(csv_field("a\tb"), "\"a\tb\"");
         assert_eq!(csv_field("2,5"), "\"2,5\"");
         assert_eq!(csv_field("x,=cmd|'/C calc'!A0"), "\"x,'=cmd|'/C calc'!A0\"");
         assert_eq!(csv_field("Doe, +1"), "\"Doe, '+1\"");
