@@ -22,6 +22,16 @@ enum GridMark {
         }
     }
 
+    /// Symbol je Art, damit die Kennzeichnung nie nur an der Farbe hängt (Guardrail 4)
+    var symbol: String? {
+        switch self {
+        case .none: nil
+        case .cancelled: "exclamationmark.triangle.fill"
+        case .exam: "doc.text"
+        case .changed: "arrow.left.arrow.right"
+        }
+    }
+
     var label: String {
         switch self {
         case .none: ""
@@ -45,6 +55,8 @@ struct GridEntry: Identifiable {
     let pattern: String
     let excluded: Bool
     let warning: Bool
+    /// Wort für `excluded`, sichtbar und für VoiceOver (z. B. beim Einlesen: „wird nicht übernommen“)
+    var excludedLabel = "nicht übernommen"
     /// Fächerfarbe für den Randstreifen (sonst Akzentfarbe)
     var color: Color? = nil
     /// Entfall, Prüfung oder Änderung (nur in der Wochenansicht mit echten Stunden)
@@ -63,9 +75,20 @@ struct TimetableGridView: View {
     var menu: ((GridEntry) -> AnyView)? = nil
 
     private let days: [UInt8] = [0, 1, 2, 3, 4]
-    private let perMinute: CGFloat = 1.25
     private let axisWidth: CGFloat = 52
-    private let headerHeight: CGFloat = 28
+    /// Faktor der Systemschrift (1 bei Standardgröße)
+    @ScaledMetric(relativeTo: .footnote) private var typeScale: CGFloat = 1
+    private var headerHeight: CGFloat { 28 * min(typeScale, 2) }
+    /// Mindestmaß einer Karte (Treffläche 44 pt plus 3 pt Abstand)
+    private let minCard: CGFloat = 47
+
+    /// 1,25 pt je Minute, wächst mit Dynamic Type (bis doppelt) und so weit, dass auch die
+    /// kürzeste Stunde 44 pt hoch ist; höchstens 3 pt, sonst wird die Woche endlos lang
+    /// (Barrierefreiheit 19.12.).
+    private var perMinute: CGFloat {
+        let shortest = entries.map { Self.minutes($0.end) - Self.minutes($0.start) }.filter { $0 > 0 }.min() ?? 45
+        return min(3, max(1.25 * min(typeScale, 2), minCard / CGFloat(shortest)))
+    }
 
     static func minutes(_ hm: String) -> Int {
         let p = hm.split(separator: ":").compactMap { Int($0) }
@@ -111,10 +134,29 @@ struct TimetableGridView: View {
         let height = CGFloat(to - from) * perMinute
         let laneMap = self.lanes
         let times = Array(Set(entries.filter { !$0.excluded }.flatMap { [$0.start, $0.end] })).sorted()
+        // Spalten so breit, dass auch nebeneinanderstehende Karten 44 pt breit bleiben;
+        // reicht der Platz nicht, scrollt das Raster waagrecht
+        let maxLanes = laneMap.values.map(\.1).max() ?? 1
+        let minColWidth = CGFloat(maxLanes) * 50 // Karte = Spurbreite − 6 pt ≥ 44 pt
 
-        GeometryReader { geo in
-            let colWidth = (geo.size.width - axisWidth) / CGFloat(days.count)
-            ZStack(alignment: .topLeading) {
+        GeometryReader { outer in
+            let colWidth = max((outer.size.width - axisWidth) / CGFloat(days.count), minColWidth)
+            let width = axisWidth + colWidth * CGFloat(days.count)
+            ScrollView(.horizontal) {
+                grid(width: width, colWidth: colWidth, height: height, from: from, to: to, laneMap: laneMap, times: times)
+                    .frame(width: width, alignment: .topLeading)
+            }
+            .scrollDisabled(width <= outer.size.width + 0.5)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+        .frame(height: headerHeight + height + 8)
+    }
+
+    private func grid(width: CGFloat, colWidth: CGFloat, height: CGFloat, from: Int, to: Int,
+                      laneMap: [String: (Int, Int)], times: [String]) -> some View {
+        let perMinute = self.perMinute
+        let headerHeight = self.headerHeight
+        return ZStack(alignment: .topLeading) {
                 // Heutiger Tag: leicht hinterlegt
                 if let t = todayIndex, (0..<days.count).contains(t) {
                     RoundedRectangle(cornerRadius: 8)
@@ -141,7 +183,7 @@ struct TimetableGridView: View {
                         .frame(width: axisWidth - 6, alignment: .trailing)
                         .offset(y: y - 7)
                     Rectangle().fill(Theme.line)
-                        .frame(width: geo.size.width - axisWidth, height: 1)
+                        .frame(width: width - axisWidth, height: 1)
                         .offset(x: axisWidth, y: y)
                 }
                 // Einträge: Lage über Innenabstand statt Versatz, damit das Menü beim langen Druck
@@ -150,7 +192,7 @@ struct TimetableGridView: View {
                     let (lane, count) = laneMap[e.id] ?? (0, 1)
                     let w = colWidth / CGFloat(count)
                     let y = headerHeight + CGFloat(Self.minutes(e.start) - from) * perMinute
-                    let h = max(18, CGFloat(Self.minutes(e.end) - Self.minutes(e.start)) * perMinute)
+                    let h = max(minCard, CGFloat(Self.minutes(e.end) - Self.minutes(e.start)) * perMinute)
                     card(e)
                         .frame(width: w - 6, height: h - 3)
                         .padding(.leading, axisWidth + CGFloat(e.weekday) * colWidth + CGFloat(lane) * w + 3)
@@ -165,7 +207,7 @@ struct TimetableGridView: View {
                             let y = headerHeight + CGFloat(m - from) * perMinute
                             ZStack(alignment: .topLeading) {
                                 Rectangle().fill(Theme.text2.opacity(0.6))
-                                    .frame(width: geo.size.width - axisWidth, height: 1)
+                                    .frame(width: width - axisWidth, height: 1)
                                     .padding(.leading, axisWidth)
                                     .padding(.top, y)
                                 Rectangle().fill(Theme.accent)
@@ -186,8 +228,7 @@ struct TimetableGridView: View {
                     }
                 }
             }
-        }
-        .frame(height: headerHeight + height + 8)
+        .frame(width: width, height: headerHeight + height + 8, alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -220,6 +261,10 @@ struct GridLegend: View {
                         }
                         .frame(width: 18, height: 12)
                         .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .accessibilityHidden(true)
+                    if let s = m.symbol {
+                        Image(systemName: s).foregroundStyle(m.stripe ?? Theme.text2).accessibilityHidden(true)
+                    }
                     Text(m.label)
                 }
             }
@@ -243,15 +288,10 @@ private struct GridCard: View {
     }
 
     private var struck: Bool { entry.mark == .cancelled }
+    /// Ausgeschlossen ohne eigene Kennzeichnung (sonst zeigt die Kennzeichnung den Zustand)
+    private var plainExcluded: Bool { entry.excluded && entry.mark == .none }
 
-    private var markSymbol: String? {
-        switch entry.mark {
-        case .none: nil
-        case .cancelled: "exclamationmark.triangle.fill"
-        case .exam: "doc.text"
-        case .changed: "arrow.left.arrow.right"
-        }
-    }
+    private var markSymbol: String? { entry.mark.symbol }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -283,7 +323,16 @@ private struct GridCard: View {
                         Image(systemName: symbol)
                             .font(.caption2).foregroundStyle(entry.mark.stripe ?? Theme.text2)
                             .accessibilityHidden(true)
+                    } else if plainExcluded {
+                        Image(systemName: "nosign")
+                            .font(.caption2).foregroundStyle(Theme.text2)
+                            .accessibilityHidden(true)
                     }
+                }
+                // „ausgeschlossen“ nicht nur gestrichelt und blass, sondern als Wort (Barrierefreiheit 19.12.)
+                if plainExcluded {
+                    Text(entry.excludedLabel).font(.caption2).foregroundStyle(Theme.text2).lineLimit(1)
+                        .accessibilityHidden(true)
                 }
                 if !entry.subtitle.isEmpty {
                     Text(entry.subtitle).font(.caption2).foregroundStyle(Theme.text2).lineLimit(1)
@@ -301,12 +350,14 @@ private struct GridCard: View {
         }
         .background(RoundedRectangle(cornerRadius: 6).fill(fill))
         .overlay(RoundedRectangle(cornerRadius: 6)
-            .stroke(entry.mark == .none ? Theme.lineStrong : (entry.mark.stripe ?? Theme.lineStrong).opacity(0.35),
-                    style: StrokeStyle(lineWidth: 1, dash: entry.excluded && entry.mark == .none ? [4, 3] : [])))
+            .stroke(plainExcluded ? Theme.lineInfo
+                    : entry.mark == .none ? Theme.lineStrong : (entry.mark.stripe ?? Theme.lineStrong).opacity(0.35),
+                    style: StrokeStyle(lineWidth: 1, dash: plainExcluded ? [4, 3] : [])))
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .opacity(entry.excluded && entry.mark == .none ? 0.75 : 1)
+        // Titel in `text-2` statt 75 % Deckkraft: bleibt lesbar (vorher unter 4,5:1)
+        .foregroundStyle(plainExcluded ? Theme.text2 : Color.primary)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue(Text(entry.mark.label))
+        .accessibilityValue(Text(plainExcluded ? entry.excludedLabel : entry.mark.label))
     }
 }
