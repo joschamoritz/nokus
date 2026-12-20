@@ -119,6 +119,19 @@ private struct SchoolYearStep: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                 }
+                // Gleich unter der Begrüßung, ohne Scrollen sichtbar (auch für die App-Prüfung,
+                // Prüfung 19.12.2026, S1); vorher stand es unter „Schuljahr anlegen“
+                Section {
+                    Button {
+                        Task { await model.startDemo() }
+                    } label: {
+                        Label("Beispiel ansehen", systemImage: "sparkles")
+                    }
+                } header: {
+                    Text("Erst ausprobieren?")
+                } footer: {
+                    Text("Ein erfundenes Schuljahr mit fünf Lerngruppen, Stundenplan, Eindrücken, Fehlzeiten und Noten – passend zum heutigen Datum. Deine eigenen Daten richtest du danach ein; das Beispiel bleibt davon getrennt.")
+                }
                 joinSection
                 Section {
                     LandPicker(laender: model.laender, selection: $land, placeholder: true)
@@ -146,17 +159,6 @@ private struct SchoolYearStep: View {
                 Section {
                     Button("Schuljahr anlegen", action: create).bold()
                         .disabled(land.isEmpty)
-                }
-                Section {
-                    Button {
-                        Task { await model.startDemo() }
-                    } label: {
-                        Label("Beispiel ansehen", systemImage: "sparkles")
-                    }
-                } header: {
-                    Text("Erst ausprobieren?")
-                } footer: {
-                    Text("Ein erfundenes Schuljahr mit fünf Lerngruppen, Stundenplan, Eindrücken, Fehlzeiten und Noten – passend zum heutigen Datum. Deine eigenen Daten richtest du danach ein; das Beispiel bleibt davon getrennt.")
                 }
             }
         }

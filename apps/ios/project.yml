@@ -6,6 +6,9 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+  # Die App ist nur deutsch: Entwicklungssprache Deutsch, damit auch von iOS gelieferte Texte
+  # (Abbrechen, Fertig, Datumsauswahl, Teilen-Blatt) deutsch erscheinen (Prüfung 19.12.2026, S2)
+  developmentLanguage: de
 
 settings:
   base:
@@ -42,6 +45,7 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: NoKuS
+        CFBundleDevelopmentRegion: de
         # Versionsnummern aus den Build-Einstellungen; die Buildnummer setzt CI je Lauf
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -51,7 +55,6 @@ targets:
           UIImageName: LaunchMark
           UIColorName: LaunchBackground
           UIImageRespectsSafeAreaInsets: false
-        UIRequiresFullScreen: false
         # Eigener Dateityp für Sicherungen: Dateien, Mail und AirDrop zeigen das NoKuS-Symbol,
         # Antippen öffnet die Wiederherstellung (NoKuSApp.onOpenURL). Kopie statt Bearbeiten am Ort.
         UTExportedTypeDeclarations:

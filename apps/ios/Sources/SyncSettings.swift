@@ -517,17 +517,31 @@ struct SyncSettingsView: View {
     @AppStorage(CloudKitSync.enabledKey) private var cloudKitRaw = false
     /// iCloud-Schalter wartet auf die Bestätigung des Cloud-Hinweises
     @State private var cloudKitAfterHint = false
+    /// Warum iCloud nicht eingeschaltet wurde (kein Konto, eingeschränkt)
+    @State private var cloudKitProblem: String?
 
     private var mode: SyncMode { SyncMode(rawValue: modeRaw) ?? .off }
     private var cloudKitOn: Bool { CloudKitSync.available && cloudKitRaw }
 
     private func setCloudKit(_ on: Bool) {
-        cloudKitRaw = on
-        if on {
+        guard on else {
+            cloudKitRaw = false
+            cloudKitProblem = nil
+            return
+        }
+        Task {
+            // Ohne iCloud-Konto bliebe der Schalter an, ohne dass je etwas ankommt
+            if let problem = await CloudKitSync.accountProblem() {
+                cloudKitProblem = problem
+                return
+            }
+            cloudKitProblem = nil
+            cloudKitRaw = true
             // Push von CloudKit: Änderungen der anderen Geräte kommen ohne Warten
             UIApplication.shared.registerForRemoteNotifications()
             model.startAutoSync()
-            Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
+            await model.syncWithPc(manual: true)
+            pairings = model.syncPairings
         }
     }
 
@@ -562,6 +576,8 @@ struct SyncSettingsView: View {
                             Spacer()
                             Text("Prüfcode \(p.checkCode)").font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                // Ziffern einzeln vorlesen, nicht als eine große Zahl
+                                .accessibilityLabel(Text("Prüfcode ") + Text(p.checkCode).speechSpellsOutCharacters())
                         }
                         if p.confirmed {
                             Text(Self.lastSyncText(p.lastSync)).font(.caption).foregroundStyle(.secondary)
@@ -576,8 +592,6 @@ struct SyncSettingsView: View {
                                     _ = PendingHello.take(for: p.peer)
                                 }
                                 pairings = model.syncPairings
-                                // Ziffern einzeln vorlesen, nicht als eine große Zahl
-                                .accessibilityLabel(Text("Prüfcode ") + Text(p.checkCode).speechSpellsOutCharacters())
                                 if AppModel.autoSyncOn {
                                     Task { await model.syncWithPc(manual: true); pairings = model.syncPairings }
                                 }
@@ -621,7 +635,12 @@ struct SyncSettingsView: View {
                 } header: {
                     Text("2 · iPad und iPhone")
                 } footer: {
-                    Text("Über deine private iCloud, fast sofort nach jeder Änderung. Dort liegen nur Ende-zu-Ende-verschlüsselte Pakete; Apple kann sie nicht lesen. Auf beiden Geräten einschalten.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let cloudKitProblem {
+                            Text(cloudKitProblem).foregroundStyle(Theme.neg)
+                        }
+                        Text("Über deine private iCloud, fast sofort nach jeder Änderung. Dort liegen nur Ende-zu-Ende-verschlüsselte Pakete; Apple kann sie nicht lesen. Auf beiden Geräten einschalten.")
+                    }
                 }
             }
 
@@ -884,6 +903,7 @@ private struct PairingSheet: View {
                     if canScan {
                         Section("QR-Code am PC oder am anderen Gerät scannen") {
                             QRScannerView { code in accept(code) }
+                                .accessibilityLabel("Kamera zum Scannen des QR-Codes")
                                 .frame(height: 320)
                                 .listRowInsets(EdgeInsets())
                         }
@@ -903,7 +923,6 @@ private struct PairingSheet: View {
             }
             .navigationTitle("Gerät koppeln")
             .toolbar {
-                                .accessibilityLabel("Kamera zum Scannen des QR-Codes")
                 ToolbarItem(placement: .confirmationAction) {
                     Button(done == nil ? "Abbrechen" : "Fertig") { dismiss() }
                 }

@@ -94,6 +94,26 @@ enum CloudKitSync {
         }
     }
 
+    /// Vor dem Einschalten: Ist auf dem Gerät ein iCloud-Konto bereit? Liefert einen Hinweis, wenn
+    /// sicher keines da ist (kein Konto, eingeschränkt); sonst `nil`. Unklare Fälle (offline,
+    /// vorübergehend) lassen das Einschalten zu, Fehler meldet dann der Abgleich selbst.
+    /// Ohne diese Prüfung blieb der Schalter an, ohne dass je etwas ankam (Prüfung 19.12.2026, S6).
+    static func accountProblem() async -> String? {
+        guard let id = containerID else { return CloudKitUnavailable().errorDescription }
+        do {
+            switch try await CKContainer(identifier: id).accountStatus() {
+            case .noAccount:
+                return "Auf diesem \(Device.name) ist kein Apple-Konto mit iCloud angemeldet. Melde dich in den Einstellungen unter „Apple-Konto“ an und schalte iCloud dann hier ein."
+            case .restricted:
+                return "iCloud ist auf diesem \(Device.name) eingeschränkt, etwa durch Bildschirmzeit oder eine Geräteverwaltung."
+            default:
+                return nil
+            }
+        } catch {
+            return nil
+        }
+    }
+
     /// Ein Durchgang: holen, mit dem Kern abgleichen (nur `peers`), eigene Dateien hochladen.
     static func sync(store: NokusStore, peers: [String], snapshot: String?) async throws -> SyncResult {
         let m = try mirror(store: store)

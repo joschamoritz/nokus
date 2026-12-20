@@ -80,11 +80,28 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$APP/Info.plist" \
             || { echo "CFBundleIconName fehlt: App-Symbol nicht übersetzt"; exit 1; }
           test ! -d "$APP/AppIcon.icon" || { echo "AppIcon.icon wurde nur kopiert, nicht übersetzt"; exit 1; }
-          # Required Reason APIs im Rust-Kern (Dateizeitstempel, Speicherplatz, Systemstart):
-          # Treffer außer stat/fstat/lstat/fstatat → Kategorie im Manifest ergänzen
+          # Required Reason APIs im Rust-Kern und im App-Binary (Swift): Jede gefundene Kategorie
+          # muss im Manifest stehen, sonst bricht der Schritt ab (App-Store-Prüfung 19.12.2026, K7)
           LIB=$(find apps/ios/Generated/NokusCore.xcframework -name "*.a" -path "*ios-arm64/*" | head -1)
           echo "Bibliothek: $LIB"
-          nm -u "$LIB" 2>/dev/null | grep -E "^_(stat|fstat|lstat|fstatat|stat64|fstat64|lstat64|statfs|fstatfs|statvfs|fstatvfs|getattrlist|fgetattrlist|getattrlistbulk|mach_absolute_time)(\\\$INODE64)?$" | sort -u || true
+          BINS="$LIB"
+          for b in "$APP/NoKuS" "$APP/NoKuS.debug.dylib"; do
+            if [ -f "$b" ]; then BINS="$BINS $b"; fi
+          done
+          echo "Geprüft: $BINS"
+          SYMS=$(for b in $BINS; do nm -u "$b" 2>/dev/null; done | sed -E 's/\$INODE64$//' | sort -u)
+          MANIFEST=apps/ios/Sources/PrivacyInfo.xcprivacy
+          need() {
+            FOUND=$( (echo "$SYMS" | grep -E "^_($2)$" || true) | tr '\n' ' ')
+            if [ -n "$FOUND" ]; then
+              echo "$1: $FOUND"
+              grep -q "NSPrivacyAccessedAPICategory$1<" "$MANIFEST" \
+                || { echo "::error::Kategorie $1 fehlt im Privacy Manifest (gefunden: $FOUND)"; exit 1; }
+            fi
+          }
+          need FileTimestamp "stat|fstat|lstat|fstatat|stat64|fstat64|lstat64|getattrlist|fgetattrlist|getattrlistbulk"
+          need DiskSpace "statfs|fstatfs|statvfs|fstatvfs"
+          need SystemBootTime "mach_absolute_time"
 
       - name: Signatur einrichten
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}

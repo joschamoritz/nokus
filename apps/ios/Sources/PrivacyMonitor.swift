@@ -83,6 +83,10 @@ final class PrivacyMonitor {
         let captured = scenes.contains { $0.traitCollection.sceneCaptureState == .active }
         // Ein Fenster der App liegt auf einem anderen als dem eingebauten Bildschirm
         // (Stage Manager mit externem Bildschirm): dort sieht die Klasse mit (M2)
+        // UIScreen.main bewusst: Es geht nur um die Identität des eingebauten Bildschirms, nicht um
+        // Größe oder Maßstab. Dafür gibt es keinen Ersatz ohne globalen Zustand; die Veraltungs-
+        // warnung ist hingenommen (iOS-27-Prüfung 14.12. Nr. 3, App-Store-Prüfung 19.12.2026, K1).
+        // Nur mit AirPlay- und Stage-Manager-Test ändern.
         let builtIn = UIScreen.main
         let elsewhere = scenes.contains {
             $0.activationState != .background && $0.activationState != .unattached && $0.screen !== builtIn
