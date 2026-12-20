@@ -157,7 +157,7 @@
           "title": "§ 2 Abs. 2 VO-DV I",
           "source": "VO-DV I · Fassung ab 01.08.2022",
           "text": "Die Verarbeitung auf privaten Geräten „bedarf der schriftlichen, ein Verzeichnis der Verarbeitungstätigkeiten … enthaltenden Genehmigung durch die Schulleiterin oder den Schulleiter … Die für die Verarbeitung zugelassenen Daten ergeben sich aus der Anlage 3.“",
-          "in_app": "NoKuS speichert nur Daten aus Anlage 3 (keine Geburtsdaten, Adressen, Gesundheitsdaten, Atteste); Datenbank verschlüsselt, nur auf diesem Gerät, nicht im iCloud-Backup."
+          "in_app": "NoKuS speichert nur Daten aus Anlage 3 (keine Geburtsdaten, Adressen, Gesundheitsdaten, Atteste); Datenbank verschlüsselt, nur auf diesem Gerät, nicht im iCloud-Backup; App-Sperre mit Face ID (iPad) bzw. Windows Hello (PC); die Selbstdokumentation ist die Anlage zur Genehmigung."
         },
         {
           "id": "vodv-9-2",

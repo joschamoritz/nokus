@@ -30,6 +30,8 @@ input { font: inherit; color: var(--text); background: var(--bg); border: 1px so
 
 /* Start */
 .start { height: 100%; display: grid; place-items: center; background: var(--sunk); }
+/* App-Sperre: über allem, auch über offenen Dialogen und der Druckvorschau */
+.lockscreen { position: fixed; inset: 0; z-index: 1000; }
 .card { width: 460px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 32px; }
 .card h1 { margin: 12px 0 0; font-size: 28px; }
 .card form { margin-top: 16px; }

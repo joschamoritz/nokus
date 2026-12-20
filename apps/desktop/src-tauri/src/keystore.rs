@@ -55,6 +55,10 @@ impl Paths {
     pub fn settings(&self) -> PathBuf {
         self.dir.join("einstellungen.json")
     }
+    /// App-Sperre (Leerlaufzeit), nur dieser PC
+    pub fn lock(&self) -> PathBuf {
+        self.dir.join("sperre.json")
+    }
 }
 
 /// Verschiebt Daten vom alten Ablageort, solange am neuen noch keine Datenbank liegt.

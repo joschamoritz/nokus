@@ -224,7 +224,7 @@ enum PasswordExport: String, Identifiable {
         case .backup:
             return "Ohne dieses Passwort lässt sich die Sicherung nicht wiederherstellen – auch nicht von dir."
         case .archive:
-            return "Je Lerngruppe Kursbuch, Notenbücher, Fehlzeiten und Eindrücke, dazu alle Rohdaten – als Tabellen (CSV) und Text (Markdown) in einer ZIP-Datei, verschlüsselt mit diesem Passwort. Öffnen lässt sie sich mit jedem Packprogramm, z. B. 7-Zip, auch ohne NoKuS."
+            return "Je Lerngruppe Kursbuch, Notenbücher, Fehlzeiten und Eindrücke, dazu alle Rohdaten – als Tabellen (CSV) und Text (Markdown) in einer ZIP-Datei, verschlüsselt mit diesem Passwort. Öffnen lässt sie sich mit jedem Packprogramm, z. B. 7-Zip, auch ohne NoKuS. Die ZIP-Verschlüsselung schützt das Passwort schwächer als die Sicherung: Wähle einen Satz aus vier, fünf Wörtern. Zum Aufbewahren nimm die Sicherung; die ZIP-Datei ist für die Weitergabe und zum Lesen ohne NoKuS gedacht."
         }
     }
     var afterwards: String {

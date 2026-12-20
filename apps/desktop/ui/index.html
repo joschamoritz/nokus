@@ -122,6 +122,17 @@
     </div>
   </section>
 
+  <!-- App-Sperre mit Windows Hello (S5): deckt alles ab, bis entsperrt ist -->
+  <section id="lockScreen" class="start lockscreen hidden" aria-live="polite">
+    <div class="card">
+      <span data-mark="72" class="mark-start"></span>
+      <h1 class="wordmark">NoKuS</h1>
+      <p class="muted">Gesperrt</p>
+      <button id="unlockBtn" class="primary">Mit Windows Hello entsperren</button>
+      <p id="lockError" class="error"></p>
+    </div>
+  </section>
+
   <dialog id="dlg"></dialog>
   <div id="printArea"></div>
 

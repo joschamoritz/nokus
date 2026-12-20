@@ -937,6 +937,27 @@ function backBar() {
       parent ? `‹ ${SETTINGS_PAGES[parent]}` : "‹ Einstellungen"));
 }
 
+/// App-Sperre mit Windows Hello (S5): Leerlaufzeit, gilt nur für diesen PC.
+async function lockRow() {
+  const ls = await invoke("lock_state").catch(() => null);
+  if (!ls) return null;
+  if (!ls.available) {
+    return el("div", { class: "setrow static" }, el("span", {}, "App-Sperre"),
+      el("span", { class: "muted small" }, "Windows Hello ist nicht eingerichtet, NoKuS sperrt deshalb nicht. Einrichten unter Windows-Einstellungen › Konten › Anmeldeoptionen."));
+  }
+  const pick = el("select", { style: "width: auto; margin: 0" },
+    [[0, "aus"], [1, "nach 1 Minute"], [5, "nach 5 Minuten"], [15, "nach 15 Minuten"], [30, "nach 30 Minuten"]]
+      .map(([v, t]) => el("option", { value: String(v) }, t)));
+  pick.value = String(ls.minutes);
+  pick.addEventListener("change", () => guarded(async () => {
+    const minutes = Number(pick.value);
+    await invoke("set_lock_minutes", { minutes });
+    watchIdle(minutes);
+  }));
+  return el("label", { class: "setrow static", title: "Sperrt beim Start und ohne Eingabe nach der gewählten Zeit; entsperrt wird mit Windows Hello (Gesicht, Fingerabdruck oder PIN)." },
+    el("span", {}, "App-Sperre mit Windows Hello"), pick);
+}
+
 function settingsRow(label, value, page) {
   return el("button", { class: "setrow", onclick: () => { state.settingsPage = page; render(); } },
     el("span", {}, label), el("span", { class: "muted" }, value ?? "", " ›"));
@@ -1047,6 +1068,7 @@ async function renderSettings() {
     settingsRow("Löschfristen", o.retention_due ? `${o.retention_due} fällig` : "", "retention"),
     settingsRow("Selbstdokumentation für die Genehmigung", "", "selfdoc"),
     settingsRow("Rechtsgrundlagen", "", "legal"),
+    await lockRow(),
     el("div", { class: "setrow static" }, await pseudonymSwitch()),
     el("p", { class: "muted small" }, "Dauerkürzel (K01, K02 …) je Lerngruppe, um Scans und Korrekturhilfen außerhalb von NoKuS ohne Namen zu führen. Die Liste erscheint im Kurs unter „Mehr …“."),
     el("p", { class: "muted small" }, "Für private Geräte braucht es je nach Land eine Genehmigung der Schulleitung oder eine Anzeige an die Schule; NoKuS erstellt die Anlage dazu. Fristen und Rechtsgrundlagen richten sich nach dem Land des Schuljahres und gelten für das Gymnasium.")));
@@ -1218,7 +1240,7 @@ function archiveDialog() {
     minLength: 12,
     // wie MIN_EXPORT_PASSWORD_DISTINCT im Kern: „aaaaaaaaaaaa“ und „121212121212“ reichen nicht
     minDistinct: 6,
-    pwHint: "Wähle einen Satz aus vier, fünf Wörtern, den sonst niemand kennt. Die ZIP-Verschlüsselung schützt schwächer als die Sicherung: Ein kurzes Passwort ließe sich an einer kopierten Datei durchprobieren.",
+    pwHint: "Wähle einen Satz aus vier, fünf Wörtern, den sonst niemand kennt. Die ZIP-Verschlüsselung schützt schwächer als die Sicherung: Ein kurzes Passwort ließe sich an einer kopierten Datei durchprobieren. Zum Aufbewahren nimm deshalb die Sicherung; die ZIP-Datei ist für die Weitergabe und zum Lesen ohne NoKuS gedacht.",
     file: `NoKuS-Export ${isoToday()}.zip`,
     filter: { name: "ZIP", extensions: ["zip"] },
     run: async (path, password) => {

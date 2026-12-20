@@ -19,6 +19,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use keystore::Paths;
+
+mod lock;
 use wlan_server::Server;
 
 /// Geöffnete Datenbank. Über `NokusStore` nutzt der PC dieselben Anwendungsfälle wie das iPad.
@@ -62,6 +64,8 @@ struct App {
     session: Mutex<Option<Session>>,
     server: Mutex<Option<Server>>,
     paths: Paths,
+    /// App-Sperre mit Windows Hello (S5): solange `true`, kein Zugriff auf die Datenbank
+    locked: Mutex<bool>,
 }
 
 fn err(e: impl ToString) -> String {
@@ -187,6 +191,9 @@ fn with<T>(app: &State<App>, f: impl FnOnce(&mut Ctx) -> Result<T, String>) -> R
 
 /// Geöffnete Datenbank (beim ersten Zugriff öffnen).
 fn session(app: &State<App>) -> Result<Arc<NokusStore>, String> {
+    if *app.locked.lock().map_err(err)? {
+        return Err(LOCKED.into());
+    }
     let mut guard = app.session.lock().map_err(err)?;
     if guard.is_none() {
         *guard = Some(open_session(&app.paths)?);
@@ -321,6 +328,60 @@ fn end_demo(app: State<App>) -> Result<Overview, String> {
 #[tauri::command]
 fn init(app: State<App>) -> Result<Overview, String> {
     overview(&app)
+}
+
+const LOCKED: &str = "NoKuS ist gesperrt. Entsperre mit Windows Hello.";
+
+/// Stand der App-Sperre für die Oberfläche.
+#[derive(Serialize)]
+struct LockInfo {
+    /// Windows Hello ist eingerichtet
+    available: bool,
+    /// Leerlaufzeit in Minuten, 0 = aus
+    minutes: u32,
+    locked: bool,
+}
+
+#[tauri::command]
+fn lock_state(app: State<App>) -> Result<LockInfo, String> {
+    Ok(LockInfo {
+        available: lock::available(),
+        minutes: lock::load(&app.paths.lock()).minutes,
+        locked: *app.locked.lock().map_err(err)?,
+    })
+}
+
+/// Sperren (Leerlauf erreicht). Ohne Windows Hello oder bei „aus“ bleibt es offen.
+#[tauri::command]
+fn lock_now(app: State<App>) -> Result<bool, String> {
+    let on = lock::load(&app.paths.lock()).minutes > 0 && lock::available();
+    if on {
+        *app.locked.lock().map_err(err)? = true;
+    }
+    Ok(on)
+}
+
+/// Mit Windows Hello entsperren. Läuft nicht im Hauptthread (async), weil die Abfrage blockiert.
+#[tauri::command]
+async fn unlock(app: State<'_, App>, window: tauri::WebviewWindow) -> Result<bool, String> {
+    if !*app.locked.lock().map_err(err)? {
+        return Ok(true);
+    }
+    let hwnd = window.hwnd().map_err(err)?.0 as isize;
+    let ok = tauri::async_runtime::spawn_blocking(move || lock::verify(hwnd, "NoKuS entsperren"))
+        .await
+        .map_err(err)??;
+    if ok {
+        *app.locked.lock().map_err(err)? = false;
+    }
+    Ok(ok)
+}
+
+/// Leerlaufzeit setzen (0 = aus). Gilt nur für diesen PC.
+#[tauri::command]
+fn set_lock_minutes(app: State<App>, minutes: u32) -> Result<(), String> {
+    session(&app)?; // nur entsperrt änderbar
+    lock::save(&app.paths.lock(), lock::LockPrefs { minutes })
 }
 
 /// Sicherung vom iPad übernehmen: ersetzt den Stand auf diesem PC.
@@ -1046,7 +1107,7 @@ fn call_on(
         retention_months(),
         set_retention_months(months: Option<u32>),
         dismiss_deviation(key: String),
-        self_documentation(device: String, sync_mode: String, cloud_service: String, cloud_kit: Option<bool>, lock_minutes: Option<u32>, today: String),
+        self_documentation(device: String, sync_mode: String, cloud_service: String, cloud_kit: Option<bool>, lock_minutes: Option<u32>, hello_minutes: Option<u32>, today: String),
         assessment_stats(assessment_id: String),
         retention_overview(today: String),
         deletion_log(),
@@ -1481,10 +1542,16 @@ fn main() {
         .manage(App {
             session: Mutex::new(None),
             server: Mutex::new(None),
+            // Beim Start gesperrt, wenn die Sperre an und Windows Hello eingerichtet ist
+            locked: Mutex::new(lock::load(&paths.lock()).minutes > 0 && lock::available()),
             paths,
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            lock_state,
+            lock_now,
+            unlock,
+            set_lock_minutes,
             select_school_year,
             init,
             start_demo,

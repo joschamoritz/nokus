@@ -4218,7 +4218,8 @@ pub struct DocDeviceInfo {
 impl NokusStore {
     /// Anlage zur Genehmigung mit dem aktuellen Stand. `sync_mode`: "off", "wlan", "folder";
     /// `cloud_kit`: iCloud-Abgleich zwischen iPad und iPhone an (am PC None);
-    /// `lock_minutes`: App-Sperre (iPad), None am PC.
+    /// `lock_minutes`: App-Sperre (iPad), None am PC; `hello_minutes`: Windows-Hello-Sperre (nur PC).
+    #[allow(clippy::too_many_arguments)]
     pub fn self_documentation(
         &self,
         device: String,
@@ -4226,6 +4227,7 @@ impl NokusStore {
         cloud_service: String,
         cloud_kit: Option<bool>,
         lock_minutes: Option<u32>,
+        hello_minutes: Option<u32>,
         today: String,
     ) -> Result<SelfDocInfo, NokusError> {
         let d = self
@@ -4236,6 +4238,7 @@ impl NokusStore {
                 cloud_service,
                 cloudkit: cloud_kit.unwrap_or(false),
                 lock_minutes,
+                hello_minutes,
                 today: date(&today)?,
             })?;
         Ok(SelfDocInfo {

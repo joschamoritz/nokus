@@ -31,6 +31,9 @@ pub struct SelfDocInput {
     pub cloudkit: bool,
     /// App-Sperre nach Minuten (iPad); None am PC (Windows-Anmeldung)
     pub lock_minutes: Option<u32>,
+    /// Nur PC: App-Sperre mit Windows Hello nach Minuten ohne Eingabe; None = aus oder Windows
+    /// Hello nicht eingerichtet (Datenschutzprüfung 20.12.2026, S5)
+    pub hello_minutes: Option<u32>,
     pub today: Date,
 }
 
@@ -1027,7 +1030,10 @@ impl Store {
                 match input.lock_minutes {
                     Some(0) => "App-Sperre mit Face ID oder Gerätecode, sofort im Hintergrund".into(),
                     Some(m) => format!("App-Sperre mit Face ID oder Gerätecode, spätestens nach {m} Minuten im Hintergrund"),
-                    None => "Windows-Anmeldung mit eigenem Benutzerkonto; Bildschirmsperre nach höchstens 15 Minuten".into(),
+                    None => match input.hello_minutes {
+                        Some(m) if m > 0 => format!("Windows-Anmeldung mit eigenem Benutzerkonto; zusätzlich App-Sperre mit Windows Hello beim Start und nach {m} Minuten ohne Eingabe"),
+                        _ => "Windows-Anmeldung mit eigenem Benutzerkonto; Bildschirmsperre nach höchstens 15 Minuten".into(),
+                    },
                 },
             ),
             (
@@ -1467,6 +1473,7 @@ mod tests {
             cloud_service: "iCloud Drive".into(),
             cloudkit: false,
             lock_minutes: Some(5),
+            hello_minutes: None,
             today: date!(2026 - 11 - 30),
         }
     }
@@ -2270,5 +2277,13 @@ mod tests {
         pc_input.lock_minutes = None;
         let t = serde_json::to_string(&s.self_documentation(&pc_input).unwrap()).unwrap();
         assert!(t.contains("DPAPI") && t.contains("lokalen WLAN"));
+        assert!(t.contains("Bildschirmsperre nach höchstens 15 Minuten"));
+        // App-Sperre mit Windows Hello (S5)
+        pc_input.hello_minutes = Some(5);
+        let t = serde_json::to_string(&s.self_documentation(&pc_input).unwrap()).unwrap();
+        assert!(t.contains("App-Sperre mit Windows Hello beim Start und nach 5 Minuten"));
+        pc_input.hello_minutes = Some(0);
+        let t = serde_json::to_string(&s.self_documentation(&pc_input).unwrap()).unwrap();
+        assert!(!t.contains("Windows Hello"));
     }
 }

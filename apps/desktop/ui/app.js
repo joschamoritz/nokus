@@ -111,9 +111,64 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), 6000);
 }
 
+// ------------------------------------------------------------ App-Sperre (S5)
+
+// Gesperrt wird beim Start und nach Leerlauf; durchgesetzt im Rust-Teil (kein Datenzugriff),
+// hier nur der Sperrbildschirm und die Leerlaufuhr.
+const lock = { minutes: 0, last: Date.now(), locked: false, timer: null };
+for (const ev of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+  window.addEventListener(ev, () => { lock.last = Date.now(); }, { passive: true });
+}
+
+function showLock() {
+  lock.locked = true;
+  if ($("#dlg").open) $("#dlg").close();
+  showError("#lockError", "");
+  $("#lockScreen").classList.remove("hidden");
+  $("#unlockBtn").focus();
+}
+
+async function tryUnlock() {
+  showError("#lockError", "");
+  $("#unlockBtn").disabled = true;
+  try {
+    if (await invoke("unlock")) {
+      lock.locked = false;
+      lock.last = Date.now();
+      $("#lockScreen").classList.add("hidden");
+      if (!state.overview) await boot();
+      return;
+    }
+    showError("#lockError", "Nicht bestätigt. Versuche es noch einmal.");
+  } catch (e) {
+    showError("#lockError", e);
+  } finally {
+    $("#unlockBtn").disabled = false;
+  }
+}
+$("#unlockBtn").addEventListener("click", tryUnlock);
+
+/// Leerlaufuhr neu stellen (beim Start und nach Änderung der Einstellung).
+function watchIdle(minutes) {
+  lock.minutes = minutes;
+  clearInterval(lock.timer);
+  if (!minutes) return;
+  lock.timer = setInterval(async () => {
+    if (lock.locked || Date.now() - lock.last < lock.minutes * 60000) return;
+    if (await invoke("lock_now").catch(() => false)) showLock();
+  }, 15000);
+}
+
 // ------------------------------------------------------------ Start
 
 async function boot() {
+  const ls = await invoke("lock_state").catch(() => null);
+  if (ls) watchIdle(ls.available ? ls.minutes : 0);
+  if (ls?.locked) {
+    showLock();
+    tryUnlock(); // gleich fragen, wie am iPad mit Face ID
+    return;
+  }
   try {
     apply(await invoke("init"));
   } catch (e) {
@@ -339,7 +394,7 @@ function autoSync() {
   let last = 0;
   let busy = false;
   const tick = async () => {
-    if (busy) return;
+    if (busy || lock.locked) return;
     busy = true;
     try {
       const stamp = await invoke("sync_stamp");

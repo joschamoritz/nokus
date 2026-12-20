@@ -292,8 +292,10 @@ async function renderSelfDoc() {
     : /icloud/i.test(folder) ? "iCloud Drive"
     : /nextcloud/i.test(folder) ? "Nextcloud"
     : folder.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const lockInfo = await invoke("lock_state").catch(() => null);
   const doc = await call("self_documentation", {
-    device: "PC (Windows)", sync_mode: s.mode || "off", cloud_service: service, lock_minutes: null, today: isoToday(),
+    device: "PC (Windows)", sync_mode: s.mode || "off", cloud_service: service, lock_minutes: null,
+    hello_minutes: (lockInfo?.available && lockInfo.minutes) || null, today: isoToday(),
   });
   const page = el("article", { class: "selfdoc" },
     el("h1", {}, doc.title),
