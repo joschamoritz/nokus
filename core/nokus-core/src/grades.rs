@@ -1873,6 +1873,63 @@ mod tests {
     /// „Entwicklung berücksichtigen“: Der k-te gezählte Eindruck (in zeitlicher Reihenfolge) hat
     /// das Gewicht k. Bisher von keinem Test erfasst; die Mutationstests vom 19.12.2026 konnten
     /// die Gewichte verfälschen, ohne dass etwas fehlschlug.
+    /// Vorlagenwahl nach dem Namen und feste Gewichte der Länder-Vorlagen, die sonst nur über
+    /// den Klausuranteil geprüft wären.
+    #[test]
+    fn vorlagenwahl_und_restgewichte() {
+        assert_eq!(
+            Template::suggest_for("8b Geschichte", "NW"),
+            Template::GeschichteSek1
+        );
+        assert_eq!(
+            Template::suggest_for("8b GE", "NW"),
+            Template::GeschichteSek1
+        );
+        assert_eq!(
+            Template::suggest_for("8b Deutsch", "NW"),
+            Template::DeutschSek1
+        );
+        let ge = Template::GeschichteSek1.nodes_for("x", "NW");
+        let top = |nodes: &[Node], label: &str| {
+            nodes
+                .iter()
+                .find(|n| n.parent.is_none() && n.label == label)
+                .unwrap()
+                .weight
+        };
+        // NRW Geschichte Sek I: keine Klassenarbeiten, nur Sonstige Mitarbeit
+        assert_eq!(top(&ge, "Sonstige Mitarbeit"), 100.0);
+        assert!(ge.iter().all(|n| n.label != "Klausuren"));
+        // Mecklenburg-Vorpommern, Einführungsphase Geschichte: 1/3 : 2/3, darin 75 : 25
+        let mvg = Template::GeschichteSek1.nodes_for_label("x", "MV", "10a Geschichte");
+        assert!((top(&mvg, "Sonstige Leistungen") - 200.0 / 3.0).abs() < 1e-9);
+        let inner: Vec<f64> = mvg
+            .iter()
+            .filter(|n| n.parent.is_some())
+            .map(|n| n.weight)
+            .collect();
+        assert_eq!(inner, vec![75.0, 25.0]);
+        // Berlin, Oberstufe: Klausuren 1/3, „Allgemeiner Teil“ 2/3, darin 70 : 30
+        let be = Template::OberstufeSchriftlich.nodes_for("x", "BE");
+        assert!((top(&be, "Allgemeiner Teil") - 200.0 / 3.0).abs() < 1e-9);
+        let inner: Vec<f64> = be
+            .iter()
+            .filter(|n| n.parent.is_some())
+            .map(|n| n.weight)
+            .collect();
+        assert_eq!(inner, vec![70.0, 30.0]);
+    }
+
+    /// Bayern: genau 1,0 Punkte bleiben 1 Punkt, nur darunter wird nicht aufgerundet.
+    #[test]
+    fn bayern_grenze_ein_punkt() {
+        let v = |p: f64| (17.0 - p) / 3.0;
+        assert_eq!(propose_points_by(v(1.0)).label, "1");
+        assert_eq!(propose_points_by(v(0.99)).label, "0");
+        assert_eq!(propose_points_by(v(0.0)).label, "0");
+        assert_eq!(propose_points_by(v(15.0)).label, "15");
+    }
+
     #[test]
     fn entwicklung_beruecksichtigen() {
         let mut dev = Curve::linear();

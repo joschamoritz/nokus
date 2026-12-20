@@ -1576,4 +1576,128 @@ mod tests {
         let b = s.gradebook(c.id, 1, 0, today).unwrap();
         assert!(b.assessments.is_empty());
     }
+
+    fn person(first: &str) -> ImportPerson {
+        ImportPerson {
+            last_name: "Muster".into(),
+            first_name: first.into(),
+            gender: String::new(),
+            source_ref: String::new(),
+        }
+    }
+
+    /// Von Hand gesetzte Teilnoten zählen im richtigen Abschnitt: im Quartal die SoMi des
+    /// Quartals, im Halbjahr die SoMi und die Klausurnote des Halbjahres; die gesetzte
+    /// Klausurnote nie im Quartal.
+    #[test]
+    fn gesetzte_teilnoten_je_abschnitt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_periods(
+            y.id,
+            None,
+            [
+                (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
+                (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
+            ],
+            Some([date!(2026 - 11 - 15), date!(2027 - 04 - 15)]),
+        )
+        .unwrap();
+        let c = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 01 - 20);
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        let klaus = b.nodes.iter().find(|n| n.label == "Klausuren").unwrap().id;
+        let k1 = s
+            .add_assessment(klaus, "Klausur 1", date!(2026 - 10 - 01), Scale::Points)
+            .unwrap();
+        let k2 = s
+            .add_assessment(klaus, "Klausur 2", date!(2026 - 12 - 10), Scale::Points)
+            .unwrap();
+        s.set_score(k1, anna, "6", ScoreStatus::Value).unwrap();
+        s.set_score(k2, anna, "10", ScoreStatus::Value).unwrap();
+        for (part, v) in [
+            ("somi_q1", "12"),
+            ("somi_q2", "4"),
+            ("somi", "8"),
+            ("klausur", "12"),
+        ] {
+            s.set_part_grade(c.id, 1, part, anna, Some(v)).unwrap();
+        }
+        let label = |s: &mut Store, part: u8| {
+            s.gradebook(c.id, 1, part, today).unwrap().rows[0]
+                .proposal
+                .clone()
+                .unwrap()
+                .label
+        };
+        // 50 : 50, Punkte linear: 1. Quartal (6 + 12) / 2, 2. Quartal (10 + 4) / 2,
+        // Halbjahr gesetzte Klausurnote und SoMi (12 + 8) / 2
+        assert_eq!(label(&mut s, 1), "9");
+        assert_eq!(label(&mut s, 2), "7");
+        assert_eq!(label(&mut s, 0), "10");
+        // ohne gesetzte Klausurnote zählen im Halbjahr die Klausuren selbst: (8 + 8) / 2
+        s.set_part_grade(c.id, 1, "klausur", anna, None).unwrap();
+        assert_eq!(label(&mut s, 0), "8");
+    }
+
+    /// Bayern: keine Aufrundung zur Endpunktzahl 1 (§ 29 Abs. 2 Satz 5 GSO) – auch im
+    /// Notenbuch; in NRW wird 0,5 Punkte zu 1 gerundet.
+    #[test]
+    fn bayern_keine_aufrundung_im_notenbuch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "BY",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "Q12 Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2026 - 12 - 01);
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        let node = b
+            .nodes
+            .iter()
+            .find(|n| n.kind == grades::NodeKind::Assessments)
+            .unwrap()
+            .id;
+        for (i, raw) in ["0", "1"].into_iter().enumerate() {
+            let a = s
+                .add_assessment(
+                    node,
+                    &format!("Nachweis {i}"),
+                    date!(2026 - 10 - 01),
+                    Scale::Points,
+                )
+                .unwrap();
+            s.set_score(a, anna, raw, ScoreStatus::Value).unwrap();
+        }
+        let label = |s: &mut Store| {
+            s.gradebook(c.id, 1, 0, today).unwrap().rows[0]
+                .proposal
+                .clone()
+                .unwrap()
+                .label
+        };
+        assert_eq!(label(&mut s), "0");
+        s.set_school_year_land(y.id, "NRW").unwrap();
+        assert_eq!(label(&mut s), "1");
+    }
 }
