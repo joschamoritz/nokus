@@ -195,6 +195,31 @@ pub fn restore_backup(
             actual: key.len(),
         });
     }
+    // Erst die Sicherungsdatei allein in den Ordner der Datenbank kopieren und nur die Kopie
+    // öffnen (Prüfung Abhängigkeiten 20.12.2026, M2): Am Ablageort (z. B. Downloads) könnte eine
+    // fremde `-wal`-Datei neben der Sicherung liegen, die SQLite beim Öffnen mitliest
+    // (CVE-2026-119375), und das Öffnen legte Begleitdateien neben die Sicherung der Lehrkraft.
+    // Die Kopie bleibt mit dem Sicherungspasswort verschlüsselt und wird in jedem Fall entfernt.
+    let copy = PathBuf::from(format!("{}.restore-src", target.display()));
+    remove_db_files(&copy)?;
+    if let Err(e) = std::fs::copy(backup, &copy) {
+        let _ = remove_db_files(&copy);
+        return Err(CoreError::Data(format!(
+            "Die Sicherung konnte nicht gelesen werden ({e})."
+        )));
+    }
+    let result = restore_from_copy(&copy, password, target, key);
+    let _ = remove_db_files(&copy);
+    result
+}
+
+/// Der eigentliche Ablauf von [`restore_backup`], auf der privaten Kopie `backup`.
+fn restore_from_copy(
+    backup: &Path,
+    password: &str,
+    target: &Path,
+    key: &[u8],
+) -> Result<(), CoreError> {
     let src = Connection::open(backup)?;
     crate::store::pin_cipher(&src)?;
     src.execute_batch(&format!("PRAGMA key = '{}';", password.replace('\'', "''")))?;
@@ -352,6 +377,60 @@ mod tests {
         // Vorhandene Datenbank wird ersetzt
         drop(r);
         restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+        assert_eq!(
+            Store::open(&target, &[2; 32])
+                .unwrap()
+                .school_years()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    /// M2 (Prüfung Abhängigkeiten 20.12.2026): Geöffnet wird nur eine private Kopie. Eine fremde
+    /// `-wal`-Datei neben der Sicherung bleibt unberührt, am Ablageort entsteht nichts, und die
+    /// Kopie ist danach weg, auch bei falschem Passwort.
+    #[test]
+    fn wiederherstellen_oeffnet_nur_eine_kopie() {
+        let dir = tempfile::tempdir().unwrap();
+        let ablage = dir.path().join("Downloads");
+        let geraet = dir.path().join("App");
+        std::fs::create_dir_all(&ablage).unwrap();
+        std::fs::create_dir_all(&geraet).unwrap();
+        let file = ablage.join("sicherung.nokus-backup");
+        {
+            let mut s = Store::open(&geraet.join("alt.db"), &[1; 32]).unwrap();
+            s.create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+            s.export_backup(&file, "Ein langes Passwort").unwrap();
+        }
+        let fremd = b"kein echtes Protokoll, aber eine fremde Datei";
+        let wal = ablage.join("sicherung.nokus-backup-wal");
+        std::fs::write(&wal, fremd).unwrap();
+        let vorher = std::fs::read(&file).unwrap();
+        let target = geraet.join("nokus.db");
+
+        assert!(restore_backup(&file, "falsches Passwort", &target, &[2; 32]).is_err());
+        restore_backup(&file, "Ein langes Passwort", &target, &[2; 32]).unwrap();
+
+        let mut namen: Vec<String> = std::fs::read_dir(&ablage)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        namen.sort();
+        assert_eq!(
+            namen,
+            ["sicherung.nokus-backup", "sicherung.nokus-backup-wal"]
+        );
+        assert_eq!(std::fs::read(&wal).unwrap(), fremd);
+        assert_eq!(std::fs::read(&file).unwrap(), vorher);
+        assert!(!geraet.join("nokus.db.restore-src").exists());
+        assert!(!geraet.join("nokus.db.restore-src-wal").exists());
         assert_eq!(
             Store::open(&target, &[2; 32])
                 .unwrap()

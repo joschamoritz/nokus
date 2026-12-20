@@ -1072,8 +1072,50 @@ async function renderSettings() {
     el("div", { class: "about" }, markSvg(40),
       el("div", {}, el("div", { class: "wordmark" }, "NoKuS"),
         el("div", { class: "muted small" }, "Noten- und Kurssystem"),
-        version ? el("div", { class: "muted small mono" }, `Version ${version}`) : null))));
+        version ? el("div", { class: "muted small mono" }, `Version ${version}`) : null)),
+    // Lizenzpflichten der mitgelieferten Bausteine (Prüfung Abhängigkeiten 20.12.2026)
+    actionRow("Lizenzen und Hinweise", licensesDialog)));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));
+}
+
+/// „Lizenzen und Hinweise“ (wie am iPad): je Lizenztext eine aufklappbare Gruppe mit Bausteinen,
+/// Fassung, Quelle und vollständigem Text. Die Datei `lizenzen.json` erzeugt scripts/lizenzen.sh
+/// aus den tatsächlich gebauten Abhängigkeiten; hier wird nur angezeigt.
+async function licensesDialog() {
+  let data = null;
+  try {
+    data = await (await fetch("lizenzen.json")).json();
+  } catch (_) { /* fehlt die Datei, steht unten der Hinweis */ }
+  const list = el("div", { class: "lic-list" });
+  const search = el("input", { type: "search", placeholder: "Baustein suchen", "aria-label": "Baustein suchen" });
+  const groups = (data?.lizenzen ?? []).map((l) => {
+    const names = [...new Set(l.bausteine.map((b) => b.name))];
+    const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` und ${names.length - 3} weitere` : "");
+    const d = el("details", { class: "ov-group" },
+      el("summary", {}, el("span", {}, shown), el("span", { class: "muted small" }, l.titel)),
+      el("ul", { class: "lic-items" }, l.bausteine.map((b) =>
+        el("li", {}, el("span", {}, b.name), el("span", { class: "muted small mono" }, b.version),
+          el("span", { class: "muted small" }, b.quelle)))),
+      el("pre", {}, l.text));
+    d.dataset.find = (l.titel + " " + names.join(" ")).toLowerCase();
+    return d;
+  });
+  list.replaceChildren(...(groups.length ? groups
+    : [el("p", {}, "Die Lizenzhinweise fehlen in dieser Fassung. Sie stehen auch im Quelltext der Bausteine.")]));
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    for (const g of groups) g.hidden = q !== "" && !g.dataset.find.includes(q);
+  });
+  const d = openDialog(...[
+    el("h3", {}, "Lizenzen und Hinweise"),
+    el("p", { class: "muted small" }, "NoKuS nutzt quelloffene Bausteine. Ihre Lizenzen verlangen, dass diese Hinweise mitgeliefert werden."),
+    groups.length ? search : null,
+    list,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("#dlg").close() }, "Schließen")),
+  ].filter(Boolean));
+  d.classList.add("licenses");
+  d.addEventListener("close", () => d.classList.remove("licenses"), { once: true });
+  if (groups.length) search.focus();
 }
 
 /// „Alles löschen“ bzw. „Daten vom anderen Gerät übernehmen“ (B29): leert diesen PC nach

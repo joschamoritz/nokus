@@ -480,3 +480,14 @@ a.plink:hover { text-decoration: underline; }
 table.book td.val.nd { background: var(--sunk); color: var(--text3); }
 table.book tr.ungraded td { color: var(--text3); }
 table.book td.name .tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; color: var(--text2); }
+
+/* Lizenzen und Hinweise (Über NoKuS; Prüfung Abhängigkeiten 20.12.2026) */
+dialog.licenses { width: 760px; }
+dialog.licenses input[type="search"] { width: 100%; margin: 4px 0 8px; }
+.lic-list { border-top: 1px solid var(--line); }
+.lic-list .ov-group { border-bottom: 1px solid var(--line); }
+.lic-list .ov-group > summary > span.muted { flex: 0 1 auto; text-align: right; }
+.lic-items { list-style: none; margin: 4px 0 8px; padding: 0; }
+.lic-items li { display: grid; grid-template-columns: minmax(140px, 1fr) auto minmax(0, 2fr); gap: 12px; align-items: baseline; padding: 2px 0; }
+.lic-items li > span:last-child { overflow-wrap: anywhere; user-select: text; }
+.lic-list pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--sunk); padding: 10px; border-radius: 8px; margin: 0 0 10px; user-select: text; }

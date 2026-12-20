@@ -176,6 +176,8 @@ struct SettingsView: View {
                 if UIApplication.shared.supportsAlternateIcons {
                     AppIconPicker().padding(.vertical, 4)
                 }
+                // Lizenzpflichten der mitgelieferten Bausteine (Prüfung Abhängigkeiten 20.12.2026)
+                NavigationLink("Lizenzen und Hinweise") { LicensesView() }
             } header: {
                 Text("Über NoKuS")
             } footer: {

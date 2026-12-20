@@ -1,0 +1,73 @@
+{
+  "_hinweis": "Ausgelieferte Bestandteile, die cargo-about nicht erfasst (C-Quellen in Crates, Build-Abhängigkeiten, vorgebaute Binaries, erzeugter Code). Gelesen von scripts/lizenzen.js. Texte kommen, wo möglich, aus dem Crate in der benutzten Fassung ('aus_crate'), sonst aus einer Datei in diesem Ordner ('datei') oder direkt ('text'). 'gruppe' hängt einen Baustein an einen schon vorhandenen Lizenztext an. Prüfung Abhängigkeiten und Lizenzen 20.12.2026.",
+  "bausteine": [
+    {
+      "name": "SQLCipher",
+      "plattformen": ["ios", "pc"],
+      "lizenz": "BSD-3-Clause",
+      "lizenzname": "SQLCipher-Lizenz (BSD 3-Clause, Zetetic LLC)",
+      "quelle": "https://github.com/sqlcipher/sqlcipher",
+      "aus_crate": {
+        "crate": "libsqlite3-sys",
+        "dateien": ["sqlcipher/LICENSE"],
+        "version": { "datei": "sqlcipher/sqlite3.c", "muster": "#define CIPHER_VERSION_NUMBER (\\S+)" }
+      }
+    },
+    {
+      "name": "SQLite",
+      "plattformen": ["ios", "pc"],
+      "lizenz": "blessing",
+      "lizenzname": "SQLite (gemeinfrei)",
+      "quelle": "https://sqlite.org/copyright.html",
+      "aus_crate": {
+        "crate": "libsqlite3-sys",
+        "version": { "datei": "sqlcipher/sqlite3.c", "muster": "#define SQLITE_VERSION +\"([^\"]+)\"" }
+      },
+      "text": "Der Quelltext von SQLite ist gemeinfrei (Public Domain). Die Autoren verzichten auf jedes Urheberrecht; eine Hinweispflicht besteht nicht. NoKuS nennt SQLite trotzdem, weil SQLCipher darauf aufbaut."
+    },
+    {
+      "name": "OpenSSL",
+      "plattformen": ["pc"],
+      "lizenz": "Apache-2.0",
+      "lizenzname": "OpenSSL-Lizenz (Apache License 2.0)",
+      "quelle": "https://github.com/openssl/openssl",
+      "aus_crate": {
+        "crate": "openssl-src",
+        "dateien": ["openssl/LICENSE.txt"],
+        "version": { "aus": "build-metadata" }
+      },
+      "vortext": "Copyright The OpenSSL Project Authors. All Rights Reserved.\nTeile beruhen auf SSLeay, Copyright Eric A. Young und Tim J. Hudson."
+    },
+    {
+      "name": "ring",
+      "plattformen": ["pc"],
+      "lizenz": "Apache-2.0 AND ISC",
+      "lizenzname": "ring (ISC, Apache 2.0; mit Teilen aus BoringSSL und once_cell)",
+      "quelle": "https://github.com/briansmith/ring",
+      "_ersetzt": "cargo-about liest bei ring die Köpfe einzelner Quelldateien (über 20 fast gleiche ISC-Texte); stattdessen die Lizenzdateien des Crates, ring fällt aus den übrigen Gruppen heraus.",
+      "ersetzt_crate": true,
+      "aus_crate": {
+        "crate": "ring",
+        "dateien": ["LICENSE", "LICENSE-other-bits", "LICENSE-BoringSSL", "src/polyfill/once_cell/LICENSE-MIT"]
+      }
+    },
+    {
+      "name": "Microsoft WebView2 SDK (WebView2Loader)",
+      "plattformen": ["pc"],
+      "lizenz": "BSD-3-Clause",
+      "lizenzname": "Microsoft WebView2 SDK",
+      "quelle": "https://www.nuget.org/packages/Microsoft.Web.WebView2",
+      "aus_crate": { "crate": "webview2-com-sys" },
+      "datei": "webview2-sdk.txt",
+      "version_text": "über webview2-com-sys"
+    },
+    {
+      "name": "Von UniFFI erzeugte Swift-Dateien",
+      "plattformen": ["ios"],
+      "gruppe": "MPL-2.0",
+      "gruppe_crate": "uniffi",
+      "quelle": "https://github.com/mozilla/uniffi-rs",
+      "aus_crate": { "crate": "uniffi_bindgen" }
+    }
+  ]
+}
