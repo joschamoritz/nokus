@@ -527,6 +527,12 @@ struct SyncSettingsView: View {
         guard on else {
             cloudKitRaw = false
             cloudKitProblem = nil
+            // Ausgeschaltet: Spiegel stilllegen und die Pakete aus iCloud entfernen (D2, 20.12.2026).
+            // Beim Wiedereinschalten lädt NoKuS alles neu hoch.
+            CloudKitSync.reset()
+            Task {
+                cloudKitProblem = await CloudKitSync.removeFromCloud()
+            }
             return
         }
         Task {
@@ -818,6 +824,10 @@ private struct CloudHintSheet: View {
             Form {
                 Section {
                     Text("Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten wie iCloud oder OneDrive. NoKuS legt dort nur Ende-zu-Ende-verschlüsselte Pakete ab; der Anbieter kann sie nicht lesen.")
+                    // Datenschutzprüfung 20.12.2026, D4: Anbieter, Verbindungsdaten, Drittland
+                    Text(title == "iCloud"
+                         ? "Anbieter ist Apple. Apple erhält die Verbindungs- und Kontodaten (Apple-ID, Zeitpunkt und Größe der Pakete); Speicherorte können außerhalb der EU liegen. Schaltest du iCloud wieder aus, entfernt NoKuS die Pakete aus iCloud."
+                         : "Der Anbieter des Ordners erhält die Verbindungs- und Kontodaten (z. B. Zeitpunkt und Größe der Dateien); seine Speicherorte können außerhalb der EU liegen.")
                     Text("Ob das an deiner Schule zulässig ist, entscheidet die Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten. Hole die Zustimmung vorher ein und nenne den Dienst in deiner Genehmigung nach § 2 Abs. 2 VO-DV I.")
                     Text("Ohne Zustimmung nutze den Abgleich im WLAN.").bold()
                 }

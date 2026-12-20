@@ -13,6 +13,10 @@ use time::Date;
 use crate::store::Store;
 use crate::CoreError;
 
+const NO_SYNC: &str = "Kein Abgleich. Die Daten liegen nur auf diesem Gerät; Sicherungen erstellt die Lehrkraft als passwortverschlüsselte Datei.";
+
+const ICLOUD_SYNC: &str = "Abgleich zwischen iPad und iPhone über die private iCloud-Datenbank (CloudKit) der Lehrkraft bei Apple. Dort liegen nur Ende-zu-Ende verschlüsselte Pakete (X25519, XChaCha20-Poly1305); der Schlüssel entsteht beim Koppeln auf den Geräten und verlässt sie nicht, Apple kann die Pakete nicht lesen. Apple erhält Verbindungs- und Kontodaten (Apple-ID, Zeitpunkt und Größe der Pakete); Speicherorte können außerhalb der EU liegen. Beim Ausschalten von iCloud und bei „Alles löschen“ entfernt NoKuS die Pakete aus iCloud.";
+
 /// Was nur das Gerät weiß, auf dem die Dokumentation entsteht.
 #[derive(Debug, Clone)]
 pub struct SelfDocInput {
@@ -22,6 +26,9 @@ pub struct SelfDocInput {
     pub sync_mode: String,
     /// Bei "folder": vermuteter Dienst (z. B. „iCloud Drive“), sonst leer
     pub cloud_service: String,
+    /// Abgleich zwischen iPad und iPhone über iCloud (CloudKit) eingeschaltet – zusätzlich zu
+    /// `sync_mode`, der den Weg zum PC beschreibt. Am PC immer `false`.
+    pub cloudkit: bool,
     /// App-Sperre nach Minuten (iPad); None am PC (Windows-Anmeldung)
     pub lock_minutes: Option<u32>,
     pub today: Date,
@@ -823,8 +830,29 @@ impl Store {
         }
         sections.push(s);
 
+        // Abgleichwege: iCloud (CloudKit, nur iPad/iPhone) kommt zum gewählten Weg hinzu.
+        // Beide setzen eine Kopplung voraus; ohne Kopplung geht nichts vom Gerät.
+        let paired = !pairings.is_empty();
+        let cloudkit = input.cloudkit && paired;
+        let folder = paired && !matches!(input.sync_mode.as_str(), "off" | "wlan");
+
         let mut s = section("5. Empfänger und Weitergabe");
-        s.paragraphs.push("Keine Empfänger außerhalb der Schule. NoKuS hat keinen Server, kein Konto und überträgt keine Nutzungsdaten. Weitergaben erfolgen nur durch die Lehrkraft auf dem dienstlich vorgesehenen Weg (z. B. die gefüllte Noten42-Datei an das Stufenteam, eine Auskunft an Eltern oder Schülerinnen und Schüler).".into());
+        if folder || cloudkit {
+            let mut services = Vec::new();
+            if folder {
+                services.push(if input.cloud_service.is_empty() {
+                    "des gewählten Cloud-Ordners".to_string()
+                } else {
+                    format!("des Cloud-Ordners ({})", input.cloud_service)
+                });
+            }
+            if cloudkit {
+                services.push("von iCloud (Apple)".to_string());
+            }
+            s.paragraphs.push(format!("Keine Empfänger lesbarer Schülerdaten außerhalb der Schule. NoKuS hat keinen Server, kein Konto und überträgt keine Nutzungsdaten. Für den Abgleich speichert der Anbieter {} Ende-zu-Ende verschlüsselte Pakete; er erhält dabei Verbindungs- und Kontodaten der Lehrkraft (z. B. Zeitpunkt und Größe der Pakete), aber keinen Schlüssel. Speicherorte des Anbieters können außerhalb der EU liegen (Art. 30 Abs. 1 Buchst. d, e DSGVO). Weitergaben erfolgen sonst nur durch die Lehrkraft auf dem dienstlich vorgesehenen Weg (z. B. die gefüllte Noten42-Datei an das Stufenteam, eine Auskunft an Eltern oder Schülerinnen und Schüler).", services.join(" und ")));
+        } else {
+            s.paragraphs.push("Keine Empfänger außerhalb der Schule. NoKuS hat keinen Server, kein Konto und überträgt keine Nutzungsdaten. Weitergaben erfolgen nur durch die Lehrkraft auf dem dienstlich vorgesehenen Weg (z. B. die gefüllte Noten42-Datei an das Stufenteam, eine Auskunft an Eltern oder Schülerinnen und Schüler).".into());
+        }
         if sh {
             s.paragraphs.push("Persönliche Notizen der Lehrkraft dürfen für Entscheidungen und Maßnahmen im Schulverhältnis verwendet werden; „eine Übermittlung der Daten ist nur an die zuständige Schulaufsichtsbehörde oder an ein Gericht für die Durchführung von Verwaltungs-, Rechtsbehelfs- oder Gerichtsverfahren zulässig“ (§ 30 Abs. 10 SchulG).".into());
         }
@@ -880,8 +908,13 @@ impl Store {
         sections.push(s);
 
         let mut s = section("7. Abgleich zwischen den Geräten");
-        match (input.sync_mode.as_str(), pairings.is_empty()) {
-            (_, true) | ("off", _) => s.paragraphs.push("Kein Abgleich. Die Daten liegen nur auf diesem Gerät; Sicherungen erstellt die Lehrkraft als passwortverschlüsselte Datei.".into()),
+        match (input.sync_mode.as_str(), paired) {
+            (_, false) => s.paragraphs.push(NO_SYNC.into()),
+            ("off", _) => {
+                if !cloudkit {
+                    s.paragraphs.push(NO_SYNC.into());
+                }
+            }
             ("wlan", _) => {
                 s.paragraphs.push("Abgleich direkt im lokalen WLAN zwischen den gekoppelten Geräten, ohne Cloud und ohne Server. Alle Daten sind Ende-zu-Ende verschlüsselt (Kopplung per QR-Code mit X25519, Pakete mit XChaCha20-Poly1305). Kein öffentliches WLAN.".into());
                 if hh {
@@ -895,41 +928,46 @@ impl Store {
                     input.cloud_service.clone()
                 };
                 s.paragraphs.push(format!("Abgleich über einen Cloud-Ordner ({service}). Dort liegen nur Ende-zu-Ende verschlüsselte Pakete (X25519, XChaCha20-Poly1305); der Anbieter kann sie nicht lesen. Dateinamen enthalten nur zufällige Gerätekennungen."));
-                if by {
-                    s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung im Rahmen der Datenschutz-Geschäftsordnung der Schule (VollzBek DS – Schulen Nr. 2, 3.2.4); der Dienst ist in dieser Anzeige genannt.".into());
-                } else if bw {
-                    s.paragraphs.push("Hinweis: Nach VwV Datenschutz Nr. 1.14.2 ist die Speicherung in einer Cloud unzulässig, „wenn die Voraussetzungen nach Artikel 28 EU-DSGVO nicht vorliegen oder wenn der Dienstleister oder die genutzten Server sich außerhalb des räumlichen Anwendungsbereichs der EU-DSGVO befinden“. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
-                } else if he {
-                    s.paragraphs.push("Hinweis: Die SchDSV regelt Cloud-Dienste für private Endgeräte nicht eigens; die Schule bleibt die datenverarbeitende Stelle und für die Datensicherheit verantwortlich (§ 20 Abs. 5 SchDSV). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in diesem Antrag genannt.".into());
-                } else if rp {
-                    s.paragraphs.push("Hinweis: Die ÜSchO regelt Cloud-Dienste für private Geräte nicht eigens; die Schule trifft die erforderlichen technischen und organisatorischen Maßnahmen gegen den Zugriff Unbefugter (§ 90 Abs. 1 ÜSchO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
-                } else if sl {
-                    s.paragraphs.push("Hinweis: Das Schulwesen-Datenschutzgesetz regelt Cloud-Dienste für private Geräte nicht eigens; die Schutzmaßnahmen müssen der besonderen Schutzbedürftigkeit von Schülerinnen und Schülern Rechnung tragen (§ 10 SchulwDSG). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
-                } else if sh {
-                    s.paragraphs.push("Achtung: „Eine Genehmigung nach Absatz 1 Satz 1 berechtigt nicht dazu, die personenbezogenen Daten durch Dritte verarbeiten zu lassen, auch nicht durch die Nutzung von so genannten „Cloud-Diensten“.“ (§ 14 Abs. 6 SchulDSVO) Ob das auch für Ende-zu-Ende verschlüsselte Pakete gilt, die der Anbieter nicht lesen kann, regelt die Verordnung nicht ausdrücklich; Ausnahmen kann nur das Bildungsministerium durch Verwaltungsvorschrift vorsehen. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
-                } else if bb {
-                    s.paragraphs.push("Hinweis: Die DSV regelt Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen nach § 11 Abs. 2 DSV (Vertraulichkeit, Integrität, Verfügbarkeit) gelten auch hier. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Gestattung; der Dienst ist in dieser Anlage genannt.".into());
-                } else if hh {
-                    s.paragraphs.push("Achtung: Nach der Richtlinie vom 1. Juli 1997 sind „Datenübertragungen und der Austausch von Datenträgern … grundsätzlich unzulässig. Ausgenommen ist lediglich der Bereich der eigenen Schule“ (Nr. 3). Der Abgleich über einen Cloud-Ordner und zwischen gekoppelten Geräten ist eine solche Übertragung, auch verschlüsselt. Kläre ihn vorher mit der Schulleitung; ohne ihre Zustimmung nutze NoKuS auf einem Gerät ohne Abgleich.".into());
-                } else if hb {
-                    s.paragraphs.push("Hinweis: Das Schuldatenschutzgesetz regelt Cloud-Dienste für private Geräte von Lehrkräften nicht eigens; du stellst sicher, dass die Daten „vor dem Zugriff Dritter geschützt sind“ (§ 4 Abs. 2 Satz 2 BremSchulDSG). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärst du mit der Schulleitung oder der oder dem behördlichen Datenschutzbeauftragten; der Dienst ist in dieser Anlage genannt.".into());
-                } else if mv {
-                    s.paragraphs.push("Hinweis: Die SchulDSVO M-V regelt Cloud-Dienste für private Anlagen nicht eigens; die Maßnahmen richten sich nach Art. 32 DSGVO, dem Standard-Datenschutzmodell und dem IT-Grundschutz (§ 7 Abs. 4). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Erlaubnis; der Dienst ist in dieser Anlage genannt.".into());
-                } else if st {
-                    s.paragraphs.push("Hinweis: Das Schulgesetz regelt Cloud-Dienste für die Aufzeichnungen der Lehrkräfte nicht eigens; für digitale Notenbücher verlangt § 84a Abs. 6 Satz 1 Nr. 4 SchulG LSA, dass die Daten nicht außerhalb des digitalen Unterrichtsdokumentationssystems gespeichert werden. Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
-                } else if be {
-                    s.paragraphs.push("Achtung: „Die Verarbeitung personenbezogener Daten erfolgt lokal oder im Rahmen einer Auftragsverarbeitung gemäß Artikel 28 und 29 der Datenschutz-Grundverordnung.“ (§ 17 Abs. 2 SchuldatenV) Ob Ende-zu-Ende verschlüsselte Pakete, die der Anbieter nicht lesen kann, ohne Auftragsverarbeitung zulässig sind, regelt die Verordnung nicht ausdrücklich. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
-                } else if th {
-                    s.paragraphs.push("Hinweis: Schulgesetz und Schulordnung regeln Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen müssen dem Schutzbedarf der Daten Rechnung tragen (§ 136 Abs. 6 ThürSchulO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
-                } else if sn {
-                    s.paragraphs.push("Hinweis: „Die Nutzung von Cloud-Computing-Diensten zur Notenverwaltung ist zulässig.“ (VwV Schuldatenschutz V.4 f) Welcher Dienst in Frage kommt, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
-                } else if ni {
-                    s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
-                } else if xx {
-                    s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner für diese Daten zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
-                } else {
-                    s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
-                }
+            }
+        }
+        if cloudkit {
+            s.paragraphs.push(ICLOUD_SYNC.into());
+        }
+        if folder || cloudkit {
+            if by {
+                s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung im Rahmen der Datenschutz-Geschäftsordnung der Schule (VollzBek DS – Schulen Nr. 2, 3.2.4); der Dienst ist in dieser Anzeige genannt.".into());
+            } else if bw {
+                s.paragraphs.push("Hinweis: Nach VwV Datenschutz Nr. 1.14.2 ist die Speicherung in einer Cloud unzulässig, „wenn die Voraussetzungen nach Artikel 28 EU-DSGVO nicht vorliegen oder wenn der Dienstleister oder die genutzten Server sich außerhalb des räumlichen Anwendungsbereichs der EU-DSGVO befinden“. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
+            } else if he {
+                s.paragraphs.push("Hinweis: Die SchDSV regelt Cloud-Dienste für private Endgeräte nicht eigens; die Schule bleibt die datenverarbeitende Stelle und für die Datensicherheit verantwortlich (§ 20 Abs. 5 SchDSV). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in diesem Antrag genannt.".into());
+            } else if rp {
+                s.paragraphs.push("Hinweis: Die ÜSchO regelt Cloud-Dienste für private Geräte nicht eigens; die Schule trifft die erforderlichen technischen und organisatorischen Maßnahmen gegen den Zugriff Unbefugter (§ 90 Abs. 1 ÜSchO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
+            } else if sl {
+                s.paragraphs.push("Hinweis: Das Schulwesen-Datenschutzgesetz regelt Cloud-Dienste für private Geräte nicht eigens; die Schutzmaßnahmen müssen der besonderen Schutzbedürftigkeit von Schülerinnen und Schülern Rechnung tragen (§ 10 SchulwDSG). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+            } else if sh {
+                s.paragraphs.push("Achtung: „Eine Genehmigung nach Absatz 1 Satz 1 berechtigt nicht dazu, die personenbezogenen Daten durch Dritte verarbeiten zu lassen, auch nicht durch die Nutzung von so genannten „Cloud-Diensten“.“ (§ 14 Abs. 6 SchulDSVO) Ob das auch für Ende-zu-Ende verschlüsselte Pakete gilt, die der Anbieter nicht lesen kann, regelt die Verordnung nicht ausdrücklich; Ausnahmen kann nur das Bildungsministerium durch Verwaltungsvorschrift vorsehen. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
+            } else if bb {
+                s.paragraphs.push("Hinweis: Die DSV regelt Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen nach § 11 Abs. 2 DSV (Vertraulichkeit, Integrität, Verfügbarkeit) gelten auch hier. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Gestattung; der Dienst ist in dieser Anlage genannt.".into());
+            } else if hh {
+                s.paragraphs.push("Achtung: Nach der Richtlinie vom 1. Juli 1997 sind „Datenübertragungen und der Austausch von Datenträgern … grundsätzlich unzulässig. Ausgenommen ist lediglich der Bereich der eigenen Schule“ (Nr. 3). Der Abgleich über einen Cloud-Ordner und zwischen gekoppelten Geräten ist eine solche Übertragung, auch verschlüsselt. Kläre ihn vorher mit der Schulleitung; ohne ihre Zustimmung nutze NoKuS auf einem Gerät ohne Abgleich.".into());
+            } else if hb {
+                s.paragraphs.push("Hinweis: Das Schuldatenschutzgesetz regelt Cloud-Dienste für private Geräte von Lehrkräften nicht eigens; du stellst sicher, dass die Daten „vor dem Zugriff Dritter geschützt sind“ (§ 4 Abs. 2 Satz 2 BremSchulDSG). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärst du mit der Schulleitung oder der oder dem behördlichen Datenschutzbeauftragten; der Dienst ist in dieser Anlage genannt.".into());
+            } else if mv {
+                s.paragraphs.push("Hinweis: Die SchulDSVO M-V regelt Cloud-Dienste für private Anlagen nicht eigens; die Maßnahmen richten sich nach Art. 32 DSGVO, dem Standard-Datenschutzmodell und dem IT-Grundschutz (§ 7 Abs. 4). Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung mit der Erlaubnis; der Dienst ist in dieser Anlage genannt.".into());
+            } else if st {
+                s.paragraphs.push("Hinweis: Das Schulgesetz regelt Cloud-Dienste für die Aufzeichnungen der Lehrkräfte nicht eigens; für digitale Notenbücher verlangt § 84a Abs. 6 Satz 1 Nr. 4 SchulG LSA, dass die Daten nicht außerhalb des digitalen Unterrichtsdokumentationssystems gespeichert werden. Der Anbieter sieht nur Ende-zu-Ende verschlüsselte Pakete. Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+            } else if be {
+                s.paragraphs.push("Achtung: „Die Verarbeitung personenbezogener Daten erfolgt lokal oder im Rahmen einer Auftragsverarbeitung gemäß Artikel 28 und 29 der Datenschutz-Grundverordnung.“ (§ 17 Abs. 2 SchuldatenV) Ob Ende-zu-Ende verschlüsselte Pakete, die der Anbieter nicht lesen kann, ohne Auftragsverarbeitung zulässig sind, regelt die Verordnung nicht ausdrücklich. Sicher ist der Abgleich im lokalen WLAN; den Cloud-Ordner nutzt du nur, wenn die Schulleitung ihn ausdrücklich in die Genehmigung aufnimmt.".into());
+            } else if th {
+                s.paragraphs.push("Hinweis: Schulgesetz und Schulordnung regeln Cloud-Dienste für private Geräte nicht eigens; die Maßnahmen müssen dem Schutzbedarf der Daten Rechnung tragen (§ 136 Abs. 6 ThürSchulO). Ob der Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+            } else if sn {
+                s.paragraphs.push("Hinweis: „Die Nutzung von Cloud-Computing-Diensten zur Notenverwaltung ist zulässig.“ (VwV Schuldatenschutz V.4 f) Welcher Dienst in Frage kommt, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+            } else if ni {
+                s.paragraphs.push("Hinweis: Nach PDVLKRdErl Nr. 1.1 dürfen private Endgeräte genutzt werden, um personenbezogene Daten „auf einem gesicherten Server der Schule oder einer beauftragten Stelle“ zu verarbeiten. Ob ein Cloud-Ordner zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Genehmigung genannt.".into());
+            } else if xx {
+                s.paragraphs.push("Hinweis: Ob ein Cloud-Ordner für diese Daten zulässig ist, klärt die Schulleitung; der Dienst ist in dieser Anlage genannt.".into());
+            } else {
+                s.paragraphs.push("Hinweis: Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten. Die Nutzung setzt die Zustimmung der Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten voraus; der Dienst ist in dieser Genehmigung genannt.".into());
             }
         }
         sections.push(s);
@@ -1380,9 +1418,77 @@ mod tests {
             device: "iPad".into(),
             sync_mode: mode.into(),
             cloud_service: "iCloud Drive".into(),
+            cloudkit: false,
             lock_minutes: Some(5),
             today: date!(2026 - 11 - 30),
         }
+    }
+
+    /// NRW-Schuljahr mit einem gekoppelten PC (Kopplung ist Voraussetzung für jeden Abgleich).
+    fn paired_store(dir: &std::path::Path) -> Store {
+        let mut s = Store::open(&dir.join("d.db"), &[3; 32]).unwrap();
+        crate::demo::build_unmarked(&mut s, date!(2026 - 11 - 30)).unwrap();
+        let mut pc = Store::open(&dir.join("p.db"), &[4; 32]).unwrap();
+        let qr = pc.start_pairing("iPad").unwrap();
+        s.accept_pairing(&qr, "PC").unwrap();
+        s
+    }
+
+    fn section_text(d: &SelfDoc, prefix: &str) -> String {
+        d.sections
+            .iter()
+            .find(|s| s.heading.starts_with(prefix))
+            .map(|s| s.paragraphs.join("\n"))
+            .unwrap_or_default()
+    }
+
+    /// iCloud (CloudKit) läuft neben dem Weg zum PC; die Anlage muss ihn nennen und Apple als
+    /// Empfänger von Chiffrat und Verbindungsdaten aufführen (Art. 30 Abs. 1 Buchst. d, e DSGVO).
+    #[test]
+    fn icloud_neben_wlan_und_ohne_pc_weg_wird_genannt() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = paired_store(dir.path());
+        for mode in ["wlan", "off", "folder"] {
+            let mut i = input(mode);
+            i.cloudkit = true;
+            let d = s.self_documentation(&i).unwrap();
+            let sync = section_text(&d, "7.");
+            let recv = section_text(&d, "5.");
+            assert!(
+                sync.contains("iCloud-Datenbank (CloudKit)"),
+                "{mode}: {sync}"
+            );
+            assert!(!sync.contains("Kein Abgleich"), "{mode}: {sync}");
+            assert!(
+                sync.contains("Handreichung des Landes NRW"),
+                "{mode}: {sync}"
+            );
+            assert!(recv.contains("von iCloud (Apple)"), "{mode}: {recv}");
+            assert!(recv.contains("außerhalb der EU"), "{mode}: {recv}");
+            assert!(!recv.starts_with("Keine Empfänger außerhalb der Schule"));
+        }
+    }
+
+    /// Ohne iCloud bleibt die bisherige Fassung: WLAN ohne Cloud, keine Empfänger.
+    #[test]
+    fn ohne_icloud_keine_empfaenger_und_ohne_kopplung_kein_abgleich() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = paired_store(dir.path());
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        assert!(!section_text(&d, "7.").contains("CloudKit"));
+        assert!(section_text(&d, "5.").starts_with("Keine Empfänger außerhalb der Schule"));
+        let d = s.self_documentation(&input("folder")).unwrap();
+        assert!(section_text(&d, "5.").contains("des Cloud-Ordners (iCloud Drive)"));
+
+        // Ohne Kopplung gelten iCloud und Ordner nicht: es geht nichts vom Gerät.
+        let dir = tempfile::tempdir().unwrap();
+        let mut lone = Store::open(&dir.path().join("l.db"), &[5; 32]).unwrap();
+        crate::demo::build_unmarked(&mut lone, date!(2026 - 11 - 30)).unwrap();
+        let mut i = input("folder");
+        i.cloudkit = true;
+        let d = lone.self_documentation(&i).unwrap();
+        assert!(section_text(&d, "7.").contains("Kein Abgleich"));
+        assert!(section_text(&d, "5.").starts_with("Keine Empfänger außerhalb der Schule"));
     }
 
     /// Beispiel als Markdown zum Gegenlesen (erfundene Testdaten, WLAN-Abgleich mit einem PC):

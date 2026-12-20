@@ -262,6 +262,8 @@ final class AppModel {
         courses = []
         status = nil
         phase = .loading
+        // Vor `reset()` merken: Pakete in iCloud gehören mit zu „alles“ (D2, 20.12.2026)
+        let cloudKitWasOn = CloudKitSync.enabled
         do {
             try StorageLocation.deleteAll()
             try KeyStore.delete()
@@ -273,6 +275,11 @@ final class AppModel {
             SyncFolder.clear()
             PendingHello.all = [:]
             CloudKitSync.reset()
+            if cloudKitWasOn {
+                // Ohne Netz bleibt nur Chiffrat ohne Schlüssel liegen; die Datenschutzerklärung
+                // nennt den Weg über die iOS-Einstellungen.
+                Task { _ = await CloudKitSync.removeFromCloud() }
+            }
             try? FileManager.default.removeItem(at: SyncPaths.snapshot())
             subjectColors = [:]
         } catch {

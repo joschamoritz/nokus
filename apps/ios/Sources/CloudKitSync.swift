@@ -143,8 +143,27 @@ enum CloudKitSync {
         return result
     }
 
-    /// Alles Lokale vergessen (beim Löschen aller Daten). Die Datensätze in iCloud bleiben,
-    /// enthalten aber nur versiegelte Pakete ohne Schlüssel.
+    /// Die Pakete in iCloud entfernen: die Zone „NoKuS“ in der privaten Datenbank löschen
+    /// (beim Ausschalten und bei „Alles löschen“, Datenschutzprüfung 20.12.2026, D2; Löschpflicht
+    /// § 9 Abs. 3 VO-DV I). Vorher `reset()`, sonst legt der eigene Spiegel die Zone gleich neu an.
+    /// Ein anderes Gerät, das iCloud weiter nutzt, legt die Zone und seine eigenen Pakete beim
+    /// nächsten Abgleich wieder an (`fetchedDatabaseChanges`). Liefert einen Hinweis, wenn es nicht
+    /// ging (z. B. offline), sonst `nil`.
+    static func removeFromCloud() async -> String? {
+        guard let id = containerID else { return nil }
+        do {
+            _ = try await CKContainer(identifier: id).privateCloudDatabase
+                .deleteRecordZone(withID: CloudMirror.zoneID)
+            return nil
+        } catch let error as CKError where error.code == .zoneNotFound || error.code == .unknownItem {
+            return nil
+        } catch {
+            return "Die verschlüsselten Pakete in iCloud ließen sich nicht entfernen (\(error.localizedDescription)). Du kannst sie in den iOS-Einstellungen unter Apple-Konto › iCloud › Speicher verwalten › NoKuS löschen."
+        }
+    }
+
+    /// Alles Lokale vergessen (beim Ausschalten und beim Löschen aller Daten). Die Pakete in
+    /// iCloud entfernt danach `removeFromCloud()`.
     static func reset() {
         lock.lock()
         // Die Engine bleibt im System registriert: alten Spiegel stilllegen, nicht nur vergessen

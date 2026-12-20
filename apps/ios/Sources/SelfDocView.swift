@@ -83,7 +83,9 @@ struct SelfDocView: View {
         }
         let minutes = UserDefaults.standard.object(forKey: AppLock.minutesKey) as? Int ?? 5
         doc = model.perform {
+            // iCloud (CloudKit) läuft neben dem Weg zum PC und gehört in die Anlage (Art. 30 DSGVO)
             try $0.selfDocumentation(device: Device.name, syncMode: mode.rawValue, cloudService: service,
+                                     cloudKit: CloudKitSync.enabled,
                                      lockMinutes: UInt32(max(0, minutes)), today: ISODay.string(.now))
         }
         // Inhalt hat sich geändert: altes PDF verwerfen

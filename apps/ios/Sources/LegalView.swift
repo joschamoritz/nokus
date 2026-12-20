@@ -57,7 +57,8 @@ struct PrivacyPolicyView: View {
             "Die Daten werden nicht an den Anbieter oder an Dritte übertragen.",
         ]),
         ("Wann Daten das Gerät verlassen – nur auf deinen Wunsch", [
-            "Abgleich zwischen deinen Geräten (iPad, iPhone, PC): Die Geräte werden paarweise per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Zwischen iPad und iPhone geht es auf Wunsch auch über deine private iCloud-Datenbank (CloudKit) mit denselben verschlüsselten Paketen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner dienstlich zulässig ist, klärst du mit deiner Schule.",
+            "Abgleich zwischen deinen Geräten (iPad, iPhone, PC): Die Geräte werden paarweise per QR-Code gekoppelt und tauschen Ende-zu-Ende-verschlüsselte Pakete aus, direkt im WLAN oder über einen Ordner, den du selbst auswählst (z. B. iCloud Drive, OneDrive). Dort liegen nur verschlüsselte Dateien mit Zufallsnamen. Zwischen iPad und iPhone geht es auf Wunsch auch über deine private iCloud-Datenbank (CloudKit) mit denselben verschlüsselten Paketen. Der Abgleich ist aus, bis du ihn einrichtest. Ob ein Cloud-Ordner oder iCloud dienstlich zulässig ist, klärst du mit deiner Schule.",
+            "Anbieter des Speichers ist dann der jeweilige Dienst, bei iCloud Apple. Er kann die Pakete nicht lesen, den Schlüssel gibt es nur auf deinen Geräten. Er erhält aber die Verbindungs- und Kontodaten, die jede Nutzung seines Dienstes mit sich bringt (z. B. deine Apple-ID, Zeitpunkt und Größe der Pakete), nach seinen eigenen Datenschutzbestimmungen. Seine Speicherorte können außerhalb der EU liegen.",
             "Sicherung und Export: verschlüsselt mit einem Passwort, das du festlegst. Wohin du die Datei speicherst, entscheidest du.",
             "Stundenplan aus WebUntis: Trägst du einen Kalender-Link (iCal) ein, lädt NoKuS diesen Kalender. Der Server deiner Schule bzw. von WebUntis erhält dabei die üblichen Verbindungsdaten (z. B. IP-Adresse). Der Anbieter von NoKuS erhält nichts.",
             "Sonst stellt NoKuS keine Verbindung ins Internet her.",
@@ -71,6 +72,7 @@ struct PrivacyPolicyView: View {
         ]),
         ("Löschen", [
             "Daten aus abgeschlossenen Schuljahren schlägt NoKuS nach der Löschfrist des Landes zum Löschen vor, das du für das Schuljahr gewählt hast. Du kannst eine eigene, kürzere Frist festlegen; arbeitest du ohne gewähltes Bundesland, gilt deine eigene Frist. Über „Alles löschen“ in den Einstellungen entfernst du alle Daten auf dem Gerät. Beim Löschen der App werden auch ihre Daten gelöscht.",
+            "Schaltest du iCloud in NoKuS aus oder wählst „Alles löschen“, entfernt NoKuS auch die verschlüsselten Pakete aus deiner iCloud. Klappt das nicht (etwa ohne Internet) oder hast du die App schon gelöscht, entfernst du sie in den iOS-Einstellungen unter Apple-Konto › iCloud › Speicher verwalten › NoKuS. Dateien in einem Cloud-Ordner löschst du selbst in diesem Ordner.",
         ]),
         ("Deine Rechte", [
             "Der Anbieter verarbeitet über die App keine personenbezogenen Daten und kann deshalb keine Auskunft über Daten in der App geben. Die App ist kostenlos und kommt ohne Konto aus. Den Download aus dem App Store wickelt Apple nach eigenen Datenschutzbestimmungen ab; der Anbieter erhält dabei keine Daten, die dich erkennen lassen.",
@@ -96,7 +98,7 @@ struct PrivacyPolicyView: View {
             } header: {
                 Text("Anbieter und Kontakt")
             } footer: {
-                Text("Stand: 09.12.2026")
+                Text("Stand: 20.12.2026")
             }
         }
         .navigationTitle("Datenschutzerklärung")

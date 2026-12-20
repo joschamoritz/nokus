@@ -1046,7 +1046,7 @@ fn call_on(
         retention_months(),
         set_retention_months(months: Option<u32>),
         dismiss_deviation(key: String),
-        self_documentation(device: String, sync_mode: String, cloud_service: String, lock_minutes: Option<u32>, today: String),
+        self_documentation(device: String, sync_mode: String, cloud_service: String, cloud_kit: Option<bool>, lock_minutes: Option<u32>, today: String),
         assessment_stats(assessment_id: String),
         retention_overview(today: String),
         deletion_log(),

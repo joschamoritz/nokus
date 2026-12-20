@@ -1405,7 +1405,7 @@ function yearDetail(r, o) {
 
 // ------------------------------------------------------------ Abgleich mit iPad und iPhone
 
-const CLOUD_HINT = "Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten wie iCloud oder OneDrive. NoKuS legt dort nur Ende-zu-Ende-verschlüsselte Pakete ab; der Anbieter kann sie nicht lesen. Ob das an deiner Schule zulässig ist, entscheidet die Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten. Hole die Zustimmung vorher ein und nenne den Dienst in deiner Genehmigung nach § 2 Abs. 2 VO-DV I. Ohne Zustimmung nutze den Abgleich im WLAN.";
+const CLOUD_HINT = "Die Handreichung des Landes NRW untersagt Kopien schulischer Daten in Cloud-Diensten wie iCloud oder OneDrive. NoKuS legt dort nur Ende-zu-Ende-verschlüsselte Pakete ab; der Anbieter kann sie nicht lesen. Er erhält die Verbindungs- und Kontodaten (z. B. Zeitpunkt und Größe der Dateien); seine Speicherorte können außerhalb der EU liegen. Ob das an deiner Schule zulässig ist, entscheidet die Schulleitung mit der behördlichen Datenschutzbeauftragten bzw. dem behördlichen Datenschutzbeauftragten. Hole die Zustimmung vorher ein und nenne den Dienst in deiner Genehmigung nach § 2 Abs. 2 VO-DV I. Ohne Zustimmung nutze den Abgleich im WLAN.";
 
 function stopPairPoll() {
   clearInterval(state.pairPoll);

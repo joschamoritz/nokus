@@ -4217,12 +4217,14 @@ pub struct DocDeviceInfo {
 #[uniffi::export]
 impl NokusStore {
     /// Anlage zur Genehmigung mit dem aktuellen Stand. `sync_mode`: "off", "wlan", "folder";
+    /// `cloud_kit`: iCloud-Abgleich zwischen iPad und iPhone an (am PC None);
     /// `lock_minutes`: App-Sperre (iPad), None am PC.
     pub fn self_documentation(
         &self,
         device: String,
         sync_mode: String,
         cloud_service: String,
+        cloud_kit: Option<bool>,
         lock_minutes: Option<u32>,
         today: String,
     ) -> Result<SelfDocInfo, NokusError> {
@@ -4232,6 +4234,7 @@ impl NokusStore {
                 device,
                 sync_mode,
                 cloud_service,
+                cloudkit: cloud_kit.unwrap_or(false),
                 lock_minutes,
                 today: date(&today)?,
             })?;
