@@ -172,6 +172,20 @@
           "source": "SchulG NRW · BASS 1-1 · Stand 21.07.2026",
           "text": "„Nur Eltern sowie die Schülerinnen und Schüler sind berechtigt, Einsicht in die sie betreffenden Unterlagen zu nehmen und Auskunft über die sie betreffenden Daten … zu erhalten …“",
           "in_app": "Auskunft je Person als PDF mit allen gespeicherten Daten (Notenbuch → Rechenweg → Auskunft)."
+        },
+        {
+          "id": "dsgvo-30-1",
+          "title": "Art. 30 Abs. 1 DSGVO",
+          "source": "DSGVO (EU) · Fassung vom 24.05.2016, gilt ab 25.05.2018 · nu:legal, Abruf 20.12.2026",
+          "text": "Das Verzeichnis der Verarbeitungstätigkeiten enthält u. a. „den Namen und die Kontaktdaten des Verantwortlichen … sowie eines etwaigen Datenschutzbeauftragten“, „die Kategorien von Empfängern … einschließlich Empfänger in Drittländern“ und „wenn möglich, die vorgesehenen Fristen für die Löschung der verschiedenen Datenkategorien“.",
+          "in_app": "Die Selbstdokumentation enthält diese Angaben: Datenschutzbeauftragte/r der Schule, Empfänger bei iCloud oder Cloud-Ordner, Löschfristen und nachlaufende Kopien."
+        },
+        {
+          "id": "dsgvo-35",
+          "title": "Art. 35 Abs. 1 und 4 DSGVO",
+          "source": "DSGVO (EU) · Fassung vom 24.05.2016, gilt ab 25.05.2018 · nu:legal, Abruf 20.12.2026",
+          "text": "„Hat eine Form der Verarbeitung … voraussichtlich ein hohes Risiko für die Rechte und Freiheiten natürlicher Personen zur Folge, so führt der Verantwortliche vorab eine Abschätzung der Folgen … durch.“ Die Aufsichtsbehörde veröffentlicht eine Liste der Verarbeitungsvorgänge, für die das gilt (Abs. 4); in NRW die Liste der Datenschutzkonferenz (Version 1.1 vom 17.10.2018) und die Liste der LDI NRW für den öffentlichen Bereich (Version 0.2, Stand 03.08.2018).",
+          "in_app": "Anhang „Schwellwertprüfung“ der Selbstdokumentation: die neun Kriterien mit dem Stand von NoKuS. Ob eine Folgenabschätzung nötig ist, entscheidet die Schule mit der oder dem Datenschutzbeauftragten."
         }
       ]
     }

@@ -115,7 +115,7 @@ mod tests {
     fn daten_sind_vollstaendig() {
         let b = legal_basis();
         let norms: Vec<&LegalNorm> = b.groups.iter().flat_map(|g| &g.norms).collect();
-        assert_eq!(norms.len(), 20);
+        assert_eq!(norms.len(), 22);
         // Kennungen, auf die die Apps verweisen
         for id in [
             "schulg-50-4",
