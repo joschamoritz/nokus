@@ -19,6 +19,8 @@ jobs:
   screenshots:
     # Image mit Xcode 27 (iOS-27-SDK): Pflicht für App Store Connect ab April 2027
     runs-on: xcode-27
+    # Ein hängender UI-Test lief am 20.12.2026 anderthalb Stunden (macOS zählt zehnfach)
+    timeout-minutes: 45
     steps:
       # Fremde Actions fest auf einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (= v7.0.1, Node 24)

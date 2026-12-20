@@ -111,14 +111,13 @@ final class ScreenshotTests: XCTestCase {
         if openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
             pause()
             shot("04-Notenbuch")
-            // Am iPhone liegt die Spalte „Vorschlag“ rechts außerhalb: die Tabelle erst waagrecht schieben
-            let proposal = app.buttons["gradebook.proposal"].firstMatch
-            revealHorizontally(proposal)
-            if tap(proposal, "Vorschlag") {
-                pause()
-                shot("05-Rechenweg")
-                closeSheet()
-            }
+            // Am iPhone zeigt das Notenbuch kompakt Name, Eindrücke, Vorschlag, Note. Eine Abfrage
+            // nach „gradebook.proposal“ lief über die große Tabelle in einen Timeout und hielt den Lauf
+            // eine Stunde auf (Lauf 20.12.2026). Deshalb die Zelle der ersten Zeile per Position tippen.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.727, dy: 0.307)).tap()
+            pause()
+            shot("05-Rechenweg")
+            closeSheet()
         }
 
         // Oberstufe mit Punkten
@@ -170,16 +169,6 @@ final class ScreenshotTests: XCTestCase {
     }
 
     // MARK: Hilfen
-
-    /// Liegt `e` nicht im sichtbaren Bereich, wischt die Tabelle nach links, bis es auftaucht (höchstens 6×).
-    private func revealHorizontally(_ e: XCUIElement) {
-        guard e.waitForExistence(timeout: 15) else { return }
-        for _ in 0..<6 where !onScreen(e) {
-            let row = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
-            row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)))
-            Thread.sleep(forTimeInterval: 0.8)
-        }
-    }
 
     /// Mittelpunkt des Elements liegt im Fenster (sicherer als `isHittable`, das bei Elementen
     /// außerhalb des Bildschirms den Test abbricht)
