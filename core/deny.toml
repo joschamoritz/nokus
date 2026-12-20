@@ -1,0 +1,64 @@
+# cargo-deny: Lizenzen, Quellen und Sicherheitsmeldungen der Abhängigkeiten
+# (Prüfung Abhängigkeiten und Lizenzen 20.12.2026).
+#
+#   cd core && cargo deny check                                                  # Kern
+#   cargo deny --manifest-path ../apps/desktop/src-tauri/Cargo.toml --config deny.toml check   # PC
+#
+# Geprüft wird, was iPad (aarch64-apple-ios) und PC (Windows) tatsächlich bauen; Dev-Abhängigkeiten
+# zählen nicht. Neue Lizenz erst nach Prüfung der Pflichten hier ergänzen. GPL, LGPL und AGPL
+# bleiben draußen (App Store, Weitergabe als Programm).
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-ios"]
+exclude-dev = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # zip 2.x: alle Meldungen betreffen Lesen/Entpacken; NoKuS schreibt nur (archive.rs, ZipWriter),
+    # ZipArchive nur in Tests. Behoben ab zip 9; mit dem nächsten Update entfernen.
+    { id = "RUSTSEC-2026-0367", reason = "zip: nur Entpacken betroffen, NoKuS schreibt nur" },
+    { id = "RUSTSEC-2026-0368", reason = "zip: nur Entpacken betroffen, NoKuS schreibt nur" },
+    { id = "RUSTSEC-2026-0369", reason = "zip: nur Entpacken betroffen, NoKuS schreibt nur" },
+    { id = "RUSTSEC-2026-0429", reason = "zip: nur Entpacken betroffen, NoKuS schreibt nur" },
+    { id = "RUSTSEC-2026-0545", reason = "zip: nur Lesen verschlüsselter Einträge, NoKuS schreibt nur" },
+    { id = "RUSTSEC-2026-0548", reason = "zip: nur ZipStreamReader, NoKuS schreibt nur" },
+    # curve25519-dalek 4.x: nur AVX-512-Backend mit nightly; NoKuS baut mit stable, x25519 nicht betroffen
+    { id = "RUSTSEC-2026-0620", reason = "nur nightly mit AVX-512, NoKuS baut mit stable" },
+    # SQLite CVE-2026-119375 (fremde -wal neben der Datei): restore_backup öffnet nur eine private
+    # Kopie (M2). Behoben erst mit libsqlite3-sys >= 0.40 (SQLCipher 4.20, SQLite 3.54.1).
+    { id = "RUSTSEC-2026-0459", reason = "Sicherung wird vor dem Öffnen privat kopiert; Update auf libsqlite3-sys >= 0.40 offen" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "0BSD",
+    "Unlicense",
+    # dateibezogenes Copyleft: unverändert nutzen, Quelle nennen (Lizenzseite in der App)
+    "MPL-2.0",
+    # webpki-roots (Stammzertifikate für den WebUntis-Abruf am PC)
+    "CDLA-Permissive-2.0",
+]
+# Die eigenen Crates sind nicht veröffentlicht (license = "UNLICENSED")
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

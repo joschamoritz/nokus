@@ -45,3 +45,38 @@ jobs:
 
       - name: Tests
         run: cargo test --locked --workspace
+
+  # Lizenzen und Lieferkette (Prüfung Abhängigkeiten und Lizenzen 20.12.2026): nur erlaubte Lizenzen,
+  # nur crates.io, keine offenen RustSec-Meldungen außer den in deny.toml begründeten; die
+  # Lizenzhinweise der Apps (Lizenzen.json / lizenzen.json) müssen zu den Lockfiles passen.
+  lizenzen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (Branch, Stand 10.12.2026)
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (= v2.9.3)
+        with:
+          workspaces: core
+          key: lizenzen
+
+      - name: Werkzeuge aus crates.io
+        run: |
+          cargo install --locked cargo-deny
+          cargo install --locked cargo-about --features cli
+
+      - name: cargo deny (Kern und iPad)
+        working-directory: core
+        run: cargo deny --locked check
+
+      - name: cargo deny (PC)
+        working-directory: core
+        run: cargo deny --locked --manifest-path ../apps/desktop/src-tauri/Cargo.toml --config deny.toml check
+
+      - name: Lizenzhinweise aktuell
+        run: bash scripts/lizenzen.sh --check

@@ -29,6 +29,13 @@ zeroize = { workspace = true }
 # Gilt für die lokale Entwicklung und später für die Desktop-App.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { workspace = true, features = ["bundled-sqlcipher-vendored-openssl"] }
+# Mitgebautes OpenSSL auf der Langzeitfassung 3.5 halten (Support bis 08.04.2030). OpenSSL 3.6 ist
+# seit 01.11.2026 ohne Sicherheitsupdates, openssl-sys ab 0.9.119 baut OpenSSL 4 (ohne Langzeitsupport).
+# Prüfung Abhängigkeiten 20.12.2026 (M1). Beim Anheben beide Zeilen gemeinsam ändern.
+openssl-sys = ">=0.9.103, <0.9.119"
+
+[target.'cfg(windows)'.build-dependencies]
+openssl-src = "~300.5"
 
 [dev-dependencies]
 tempfile = { workspace = true }
