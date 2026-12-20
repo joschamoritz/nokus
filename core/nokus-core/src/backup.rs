@@ -337,6 +337,20 @@ mod tests {
     use time::macros::date;
 
     #[test]
+    fn fehlende_sicherung_wird_nicht_angelegt() {
+        // Fuzzing 20.12.2026: Früher öffnete die Wiederherstellung die Sicherung direkt, und
+        // SQLite legte für einen falschen Pfad eine leere Datei an. Jetzt: Fehler, nichts angelegt.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("gibt-es-nicht.nokus");
+        let target = dir.path().join("ziel.db");
+        assert!(restore_backup(&missing, "Ein langes Passwort", &target, &[2; 32]).is_err());
+        assert!(!missing.exists());
+        assert!(!target.exists());
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
     fn sichern_und_wiederherstellen() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("a.db");

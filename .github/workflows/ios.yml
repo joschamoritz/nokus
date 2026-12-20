@@ -22,7 +22,7 @@ jobs:
     steps:
       # Fremder Code (Actions, XcodeGen, Crates) läuft nur vor „Signatur einrichten“; Actions fest auf
       # einen Commit (SHA), Tag nur als Kommentar (Sicherheitsprüfung 14.12.2026). Secrets erst ab dort.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (= v4.4.0)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (= v7.0.1, Node 24)
         with:
           # Kein GitHub-Token in .git/config für spätere Schritte (Sicherheitsprüfung 14.12.2026)
           persist-credentials: false

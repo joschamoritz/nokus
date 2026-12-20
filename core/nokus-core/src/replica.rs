@@ -497,7 +497,9 @@ fn is_constraint(e: &rusqlite::Error) -> bool {
 fn merge_timetables(conn: &Connection, rep: &mut ApplyReport) -> Result<(), CoreError> {
     let groups: Vec<String> = {
         let mut st = conn.prepare(
-            "SELECT group_concat(id) FROM (SELECT id, school_year, valid_from FROM timetable_version ORDER BY id)
+            // Als JSON-Liste statt mit Komma getrennt: Kennungen kommen auch von gekoppelten Geräten
+            // und dürfen Kommas enthalten (Fuzzing 20.12.2026).
+            "SELECT json_group_array(id) FROM (SELECT id, school_year, valid_from FROM timetable_version ORDER BY id)
              GROUP BY school_year, valid_from HAVING count(*) > 1",
         )?;
         let rows = st
@@ -522,9 +524,13 @@ fn merge_timetables(conn: &Connection, rep: &mut ApplyReport) -> Result<(), Core
         Ok((parts.join("\n"), origin))
     };
     for g in groups {
-        let mut ids: Vec<&str> = g.split(',').collect();
+        let mut ids: Vec<String> = serde_json::from_str(&g)
+            .map_err(|e| CoreError::Data(format!("Stundenplan-Kennungen unlesbar ({e}).")))?;
         ids.sort();
-        let (keep_sig, keep_origin) = signature(ids[0])?;
+        let Some(first) = ids.first().cloned() else {
+            continue;
+        };
+        let (keep_sig, keep_origin) = signature(&first)?;
         for other in &ids[1..] {
             let (sig, origin) = signature(other)?;
             if sig == keep_sig {
@@ -532,7 +538,8 @@ fn merge_timetables(conn: &Connection, rep: &mut ApplyReport) -> Result<(), Core
                 conn.execute("DELETE FROM timetable_version WHERE id = ?1", [other])?;
                 rep.deletes += 1;
             } else if origin != keep_origin {
-                let pk = serde_json::to_string(&[ids[0], other]).unwrap_or_default();
+                let pk =
+                    serde_json::to_string(&[first.as_str(), other.as_str()]).unwrap_or_default();
                 let added = conn.execute(
                     "INSERT OR IGNORE INTO sync_conflict(kind, tbl, pk, created)
                      VALUES ('timetable', 'timetable_version', ?1, ?2)",
@@ -2733,6 +2740,61 @@ mod tests {
         sync(&mut p);
         assert_eq!(snapshot(&p.a), snapshot(&p.b));
         assert_eq!(kinds(&p.a), vec![ConflictKind::Timetable]);
+    }
+
+    #[test]
+    fn stundenplan_kennung_mit_komma_haelt_den_abgleich_nicht_auf() {
+        // Fuzzing 20.12.2026: Die Kennungen wurden an Kommas getrennt; eine Kennung mit Komma
+        // aus einem Paket ließ das Übernehmen scheitern, der Abgleich blieb hängen.
+        let mut p = with_demo();
+        let year = p.a.school_years().unwrap()[0].id;
+        let slots =
+            p.a.timetable_versions(year)
+                .unwrap()
+                .last()
+                .unwrap()
+                .slots
+                .clone();
+        let fresh = |v: &[crate::schedule::Slot]| -> Vec<crate::schedule::Slot> {
+            v.iter()
+                .cloned()
+                .map(|mut s| {
+                    s.id = uuid::Uuid::now_v7();
+                    s
+                })
+                .collect()
+        };
+        let from = date!(2027 - 02 - 01);
+        p.a.save_timetable(year, from, &fresh(&slots), "test")
+            .unwrap();
+        p.b.save_timetable(year, from, &fresh(&slots), "test")
+            .unwrap();
+        let old = one(
+            &p.a,
+            "SELECT id FROM timetable_version WHERE valid_from = '2027-02-01'",
+        );
+        let odd = "zz,komma";
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        let mut renamed = 0;
+        for row in &mut pkg.rows {
+            for col in ["id", "version"] {
+                let hit = (row.table == "timetable_version" && col == "id")
+                    || (row.table == "timetable_slot" && col == "version");
+                if hit && row.data.get(col).and_then(|v| v.as_str()) == Some(old.as_str()) {
+                    row.data.insert(col.into(), odd.into());
+                    renamed += 1;
+                }
+            }
+        }
+        assert!(renamed > 1, "Stundenplan nicht im Paket");
+        p.b.apply_changes(&pkg).unwrap();
+        assert_eq!(
+            count(
+                &p.b,
+                "SELECT count(*) FROM timetable_version WHERE valid_from = '2027-02-01'"
+            ),
+            1
+        );
     }
 
     #[test]
