@@ -72,6 +72,9 @@ pub struct DocDevice {
 pub const KEY_TEACHER: &str = "selfdoc_teacher";
 pub const KEY_SCHOOL: &str = "selfdoc_school";
 pub const KEY_PLACE: &str = "selfdoc_place";
+/// Datenschutzbeauftragte/r der Schule (Art. 30 Abs. 1 Buchst. a DSGVO, Datenschutzprüfung
+/// 20.12.2026, S1)
+pub const KEY_DPO: &str = "selfdoc_dpo";
 
 fn owner_key(device: &str) -> String {
     format!("device_owner:{device}")
@@ -154,6 +157,7 @@ impl Store {
         let teacher = get(KEY_TEACHER)?;
         let school = get(KEY_SCHOOL)?;
         let place = get(KEY_PLACE)?;
+        let dpo = get(KEY_DPO)?;
         let this = self.device_id()?;
         let mut devices = vec![DocDevice {
             label: format!("{} (dieses Gerät)", input.device),
@@ -357,6 +361,7 @@ impl Store {
                         .into()
                 },
             ),
+            ("Datenschutzbeauftragte/r der Schule".into(), or_blank(dpo)),
             (
                 "Schuljahr".into(),
                 year.as_ref()
@@ -1284,6 +1289,8 @@ impl Store {
                 ));
             }
         }
+        // Nachlaufende Kopien (Datenschutzprüfung 20.12.2026, S2; Art. 30 Abs. 1 Buchst. f DSGVO)
+        s.paragraphs.push("Nachlaufende Kopien auf den Geräten: Gelöschte Leistungen und Gesprächsnotizen liegen 30 Tage im Papierkorb. Zur Seite gelegte Stände (vor einer Wiederherstellung oder einem Update der App) bleiben 30 Tage. Die wöchentliche Prüfkopie der Datenbank wird gleich behandelt, die letzten drei bleiben liegen. Alle sind wie die Datenbank verschlüsselt und werden bei „Alles löschen“ mit entfernt; nach einer Löschfrist gelöschte Daten stehen so noch höchstens 30 Tage in diesen Kopien. Den Papierkorb und die Kopie „Stand vor dem letzten Abgleich“ bereinigt das Löschen nach Frist sofort. Löschmarken für den Abgleich enthalten nur zufällige Kennungen, keine Namen, und werden nach 90 Tagen entfernt.".into());
         s.paragraphs.push("NoKuS zeigt fällige und in den nächsten drei Monaten fällige Löschfristen an und löscht auf Knopfdruck alle Daten dieser Personen; über den Abgleich auch auf dem gekoppelten Gerät. Ein Löschprotokoll ohne Personendaten hält Datum und Anzahl fest. Selbst erstellte Sicherungsdateien und Exporte löscht die Lehrkraft.".into());
         sections.push(s);
 
@@ -1354,6 +1361,46 @@ impl Store {
             ),
         ];
         sections.push(s);
+
+        // Schwellwertprüfung zur DSFA, nur NRW: Muss-Listen der DSK (Fassung 1.1 vom 17.10.2018)
+        // und der LDI NRW für den öffentlichen Bereich (Fassung 0.2, Stand 03.08.2018), beide
+        // abgerufen am 20.12.2026; Datenschutzprüfung 20.12.2026, S4. Andere Länder: eigene
+        // Listen, nicht geprüft.
+        let nw = !(by
+            || bw
+            || he
+            || rp
+            || sl
+            || sn
+            || sh
+            || bb
+            || hh
+            || hb
+            || be
+            || th
+            || ni
+            || mv
+            || st
+            || xx);
+        if nw {
+            let mut s = section(
+                "12. Anhang: Schwellwertprüfung zur Datenschutz-Folgenabschätzung (Art. 35 DSGVO)",
+            );
+            s.paragraphs.push("Eine Datenschutz-Folgenabschätzung ist nötig, wenn eine Verarbeitung voraussichtlich ein hohes Risiko für die Rechte und Freiheiten der Betroffenen hat (Art. 35 Abs. 1 DSGVO). Die Muss-Liste der Datenschutzkonferenz (Fassung 1.1 vom 17.10.2018, veröffentlicht bei der LDI NRW) und die Liste der LDI NRW für den öffentlichen Bereich (Fassung 0.2, Stand 03.08.2018) nennen diese Verarbeitung nicht (Abruf 20.12.2026). Beide Listen sind nicht abschließend; deshalb hier die neun Kriterien, an denen sich die Listen orientieren:".into());
+            s.rows = vec![
+                ("a) Vertrauliche oder höchst persönliche Daten".into(), "teilweise: Gesprächsnotizen; Gesundheitsdaten sind nicht vorgesehen".into()),
+                ("b) Daten zu schutzbedürftigen Betroffenen".into(), "ja: überwiegend Minderjährige".into()),
+                ("c) Datenverarbeitung in großem Umfang".into(), format!("nein: {persons} Personen aus den eigenen Lerngruppen, Geräte einer Lehrkraft")),
+                ("d) Systematische Überwachung".into(), "nein: Anwesenheit und Eindrücke nur aus dem eigenen Unterricht".into()),
+                ("e) Innovative Nutzung neuer Technologien".into(), "nein".into()),
+                ("f) Bewerten oder Einstufen (Scoring)".into(), "teilweise: Leistungsbewertung als schulische Aufgabe; kein Profiling, keine Prognose".into()),
+                ("g) Abgleichen oder Zusammenführen von Datensätzen".into(), "nein: nur Schülerlisten der eigenen Lerngruppen".into()),
+                ("h) Automatisierte Entscheidung mit Rechtswirkung".into(), "nein: NoKuS setzt keine Noten, Vorschläge sind mit ≈ gekennzeichnet".into()),
+                ("i) Betroffene werden an Rechten oder Leistungen gehindert".into(), "nein".into()),
+            ];
+            s.after.push("Einschätzung, keine Rechtsberatung: Kriterium b ist erfüllt, a und f sind berührt. Für zwei oder mehr Kriterien sehen die Leitlinien in den meisten Fällen eine Folgenabschätzung vor. Dagegen sprechen der geringe Umfang, die verschlüsselte Speicherung nur auf den Geräten der Lehrkraft, das Fehlen automatisierter Entscheidungen und dass die Leistungsbewertung selbst schulrechtlich vorgegeben ist. Ob eine Folgenabschätzung durchzuführen ist, entscheidet die Schule als Verantwortliche mit der oder dem behördlichen Datenschutzbeauftragten; diese Übersicht kann dafür als Grundlage dienen.".into());
+            sections.push(s);
+        }
 
         Ok(SelfDoc {
             title: "Selbstdokumentation NoKuS".into(),
@@ -1467,6 +1514,59 @@ mod tests {
             assert!(recv.contains("außerhalb der EU"), "{mode}: {recv}");
             assert!(!recv.starts_with("Keine Empfänger außerhalb der Schule"));
         }
+    }
+
+    /// Datenschutzbeauftragte/r (S1), nachlaufende Kopien (S2) und Schwellwertprüfung (S4, nur NRW).
+    #[test]
+    fn dsb_kopien_und_schwellwertpruefung() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = paired_store(dir.path());
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        let row = |d: &SelfDoc| {
+            d.sections[0]
+                .rows
+                .iter()
+                .find(|r| r.0.starts_with("Datenschutzbeauftragte"))
+                .map(|r| r.1.clone())
+                .unwrap()
+        };
+        assert_eq!(row(&d), BLANK);
+        s.set_setting(KEY_DPO, Some("Frau Beispiel, dsb@beispiel.invalid"))
+            .unwrap();
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        assert_eq!(row(&d), "Frau Beispiel, dsb@beispiel.invalid");
+
+        let deletion = section_text(&d, "9.");
+        assert!(deletion.contains("30 Tage im Papierkorb"));
+        assert!(deletion.contains("die letzten drei bleiben liegen"));
+        assert!(deletion.contains("nach 90 Tagen entfernt"));
+        assert_eq!(
+            crate::folder::TOMBSTONE_KEEP_DAYS,
+            90,
+            "Text in Abschnitt 9 nachziehen"
+        );
+
+        let dsfa = d
+            .sections
+            .iter()
+            .find(|x| x.heading.contains("Schwellwertprüfung"))
+            .expect("Schwellwertprüfung in NRW");
+        assert_eq!(dsfa.rows.len(), 9);
+        assert!(dsfa.after[0].starts_with("Einschätzung, keine Rechtsberatung"));
+        // Unterschriften bleiben davor, der Anhang ist der letzte Abschnitt
+        assert!(d.sections[d.sections.len() - 2]
+            .heading
+            .contains("Unterschriften"));
+
+        // Andere Länder: eigene Muss-Listen, nicht geprüft – kein Anhang
+        s.conn()
+            .execute("UPDATE school_year SET land = 'BY'", [])
+            .unwrap();
+        let d = s.self_documentation(&input("wlan")).unwrap();
+        assert!(!d
+            .sections
+            .iter()
+            .any(|x| x.heading.contains("Schwellwertprüfung")));
     }
 
     /// Ohne iCloud bleibt die bisherige Fassung: WLAN ohne Cloud, keine Empfänger.
@@ -2141,7 +2241,14 @@ mod tests {
         let geraete = rows(5);
         assert!(geraete[0].1.contains("☐ privat  ☒ dienstlich"));
         assert!(geraete[1].1.contains("☒ privat") && geraete[1].1.contains("Laptop zu Hause"));
-        let sign = d.sections.last().unwrap().rows[0].clone();
+        // Nach den Unterschriften kann in NRW noch der Anhang zur Schwellwertprüfung folgen
+        let sign = d
+            .sections
+            .iter()
+            .find(|x| x.heading.contains("Unterschriften"))
+            .unwrap()
+            .rows[0]
+            .clone();
         assert_eq!(sign.0, "Lehrkraft (Erika Beispiel)");
         assert!(sign.1.starts_with("Musterstadt, den"));
     }

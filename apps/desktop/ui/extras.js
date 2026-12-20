@@ -315,7 +315,7 @@ async function renderSelfDoc() {
 
 /// Angaben, die NoKuS nicht selbst weiß: einmal eintragen, gelten auf allen gekoppelten Geräten.
 async function selfDocFields(doc) {
-  const keys = [["selfdoc_teacher", "Lehrkraft", "Vor- und Nachname"], ["selfdoc_school", "Schule", "Name der Schule"], ["selfdoc_place", "Ort", "für die Unterschriftszeile"]];
+  const keys = [["selfdoc_teacher", "Lehrkraft", "Vor- und Nachname"], ["selfdoc_school", "Schule", "Name der Schule"], ["selfdoc_place", "Ort", "für die Unterschriftszeile"], ["selfdoc_dpo", "Datenschutz", "Beauftragte/r der Schule: Name, Kontakt"]];
   const values = await Promise.all(keys.map(([k]) => call("setting", { key: k })));
   const save = (key, value) => guarded(() => call("set_setting", { key, value: value.trim() || null }), renderSelfDoc);
   const text = (key, value, placeholder) => {

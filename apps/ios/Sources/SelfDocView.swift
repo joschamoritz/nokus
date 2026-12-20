@@ -27,6 +27,7 @@ struct SelfDocView: View {
                     SettingField(model: model, key: "selfdoc_teacher", label: "Lehrkraft", prompt: "Vor- und Nachname", changed: load)
                     SettingField(model: model, key: "selfdoc_school", label: "Schule", prompt: "Name der Schule", changed: load)
                     SettingField(model: model, key: "selfdoc_place", label: "Ort", prompt: "für die Unterschriftszeile", changed: load)
+                    SettingField(model: model, key: "selfdoc_dpo", label: "Datenschutzbeauftragte/r", prompt: "der Schule, Name und Kontakt", changed: load)
                     ForEach(doc.devices, id: \.ownerKey) { d in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(d.label).font(.callout.weight(.medium))

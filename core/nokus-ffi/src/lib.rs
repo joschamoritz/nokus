@@ -4204,7 +4204,7 @@ pub struct SelfDocInfo {
 
 /// Gerät in Abschnitt 6; `owner` ist `privat`, `dienstlich` oder leer. Gesetzt wird über
 /// `set_setting(owner_key | name_key, …)`; Lehrkraft, Schule, Ort über `selfdoc_teacher`,
-/// `selfdoc_school`, `selfdoc_place`.
+/// `selfdoc_school`, `selfdoc_place`, Datenschutzbeauftragte/r über `selfdoc_dpo`.
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct DocDeviceInfo {
     pub label: String,
