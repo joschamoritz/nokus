@@ -2035,6 +2035,35 @@ mod tests {
     }
 
     #[test]
+    fn zeitpunkt_ausserhalb_des_wertebereichs_im_paket() {
+        // Fuzzing 20.12.2026: Ein Zeitpunkt, der in UTC über das Jahr 9999 fiele, brachte das
+        // Übernehmen zum Absturz (`timestamp::format`). Er bleibt jetzt unverändert stehen.
+        let mut p = with_demo();
+        let id = one(&p.a, "SELECT id FROM person ORDER BY id LIMIT 1");
+        let odd = "9999-12-31 23:00:00.0 -05:00:00";
+        let mut pkg = p.a.export_changes(&p.idb).unwrap();
+        let mut row =
+            p.a.export_changes("00000000-0000-7000-8000-000000000000")
+                .unwrap()
+                .rows
+                .into_iter()
+                .find(|r| r.table == "person" && r.data["id"] == id.as_str())
+                .unwrap();
+        row.data.insert("created_at".into(), odd.into());
+        let ms = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+        row.hlc = format!("{ms:013}-0000-{}", p.ida);
+        pkg.rows = vec![row];
+        p.b.apply_changes(&pkg).unwrap();
+        assert_eq!(
+            one(
+                &p.b,
+                &format!("SELECT created_at FROM person WHERE id = '{id}'")
+            ),
+            odd
+        );
+    }
+
+    #[test]
     fn leeres_geraet_bekommt_alles() {
         let mut p = pair();
         crate::demo::build_unmarked(&mut p.a, date!(2026 - 11 - 30)).unwrap();

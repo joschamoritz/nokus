@@ -1,0 +1,6 @@
+# Erzeugt beim Fuzzen: Vorlagen-Datenbanken, Korpus, Funde, Build
+/target
+/vorlagen
+/corpus
+/artifacts
+/coverage
