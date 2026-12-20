@@ -1541,6 +1541,44 @@ mod tests {
         assert_eq!((st.distribution.n, st.missing, st.makeup), (1, 1, 0));
         assert_eq!(st.course_label, "9b Deutsch");
 
+        // befreit und nachschreiben zählen getrennt und nicht als fehlend; „befreit“ steht so
+        // auch im Rechenweg (nicht „unlesbar“)
+        let ben = b
+            .rows
+            .iter()
+            .find(|r| r.first_name == "Ben")
+            .unwrap()
+            .person_id;
+        s.set_score(ka1, ben, "", ScoreStatus::Exempt).unwrap();
+        let st = s.assessment_stats(ka1).unwrap();
+        assert_eq!(
+            (st.distribution.n, st.makeup, st.exempt, st.missing),
+            (1, 0, 1, 0)
+        );
+        let bb = s.gradebook(c.id, 1, 0, today).unwrap();
+        let ben_row = bb.rows.iter().find(|r| r.person_id == ben).unwrap();
+        let item = &ben_row
+            .evaluation
+            .breakdown
+            .iter()
+            .find(|r| r.label == "Schriftlich")
+            .unwrap()
+            .items[0];
+        assert_eq!(
+            (item.counts, item.note.as_deref()),
+            (false, Some("befreit"))
+        );
+        s.set_score(ka1, ben, "", ScoreStatus::MakeupPending)
+            .unwrap();
+        let st = s.assessment_stats(ka1).unwrap();
+        assert_eq!(
+            (st.distribution.n, st.makeup, st.exempt, st.missing),
+            (1, 1, 0, 0)
+        );
+        // wieder leer: fehlt
+        s.set_score(ka1, ben, "", ScoreStatus::Value).unwrap();
+        assert_eq!(s.assessment_stats(ka1).unwrap().missing, 1);
+
         let b = s.gradebook(c.id, 1, 0, today).unwrap();
         let r = b.rows.iter().find(|r| r.person_id == anna).unwrap();
         assert_eq!(r.impressions, vec!["+", "+"]);
@@ -1551,12 +1589,29 @@ mod tests {
         assert!(r.proposal.is_some());
 
         // Gesperrtes Gewicht in der Oberstufe, Vorlage nur ohne Leistungen
-        assert!(s.apply_template(c.id, 1, Template::GeschichteSek1).is_err());
+        // eigene Meldung statt eines Fehlers der Datenbank, und der Baum bleibt
+        let err = s
+            .apply_template(c.id, 1, Template::GeschichteSek1)
+            .unwrap_err();
+        assert!(
+            matches!(&err, CoreError::Data(m) if m.contains("keine Leistungen")),
+            "{err:?}"
+        );
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        assert_eq!(b.template, Template::DeutschSek1);
+        assert_eq!(b.assessments.len(), 1);
         let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
         let qb = s.gradebook(q.id, 1, 0, today).unwrap();
         assert_eq!(qb.scale, Scale::Points);
         let klaus = qb.nodes.iter().find(|n| n.label == "Klausuren").unwrap().id;
         assert!(s.set_node_weight(klaus, 60.0).is_err());
+        // die Sperre kommt auch in der Ansicht an: Q-Phase gesperrt, Sek I frei
+        assert!(qb
+            .nodes
+            .iter()
+            .filter(|n| n.parent.is_none())
+            .all(|n| n.locked));
+        assert!(b.nodes.iter().all(|n| !n.locked));
 
         // Note setzen und entfernen
         s.set_grade(c.id, 1, anna, Some("2")).unwrap();
@@ -1584,6 +1639,64 @@ mod tests {
             gender: String::new(),
             source_ref: String::new(),
         }
+    }
+
+    /// Jahresnote über das ganze Schuljahr: Leistungen des 1. Halbjahres zählen im Bereich
+    /// gleichen Namens im 2.; ohne Gegenstück werden sie gezählt und nicht eingerechnet.
+    #[test]
+    fn jahresnote_ordnet_bereiche_nach_namen_zu() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 06 - 01);
+        let b1 = s.gradebook(c.id, 1, 0, today).unwrap();
+        let node = |l: &str| b1.nodes.iter().find(|n| n.label == l).unwrap().id;
+        let ka = s
+            .add_assessment(
+                node("Schriftlich"),
+                "KA 1",
+                date!(2026 - 10 - 01),
+                Scale::GradesTendency,
+            )
+            .unwrap();
+        let su = s
+            .add_assessment(
+                node("Abgaben/SÜ"),
+                "SÜ 1",
+                date!(2026 - 10 - 02),
+                Scale::GradesTendency,
+            )
+            .unwrap();
+        s.set_score(ka, anna, "5", ScoreStatus::Value).unwrap();
+        s.set_score(su, anna, "2", ScoreStatus::Value).unwrap();
+        s.gradebook(c.id, 2, 0, today).unwrap();
+        let (ev, unmapped) = s.year_evaluations(c.id, today).unwrap();
+        assert_eq!(unmapped, 0);
+        let mit_ka = ev[0].1.value.unwrap();
+        assert!(mit_ka > 2.0 + 1e-9, "KA 1 zählt mit: {mit_ka}");
+        // „Schriftlich“ heißt im 1. Halbjahr anders: KA 1 fällt heraus und wird gemeldet
+        s.conn()
+            .execute(
+                "UPDATE grade_node SET label = 'Klassenarbeiten'
+                  WHERE course = ?1 AND half = 1 AND label = 'Schriftlich'",
+                [c.id.to_string()],
+            )
+            .unwrap();
+        let (ev, unmapped) = s.year_evaluations(c.id, today).unwrap();
+        assert_eq!(unmapped, 1);
+        assert!((ev[0].1.value.unwrap() - 2.0).abs() < 1e-9);
     }
 
     /// Von Hand gesetzte Teilnoten zählen im richtigen Abschnitt: im Quartal die SoMi des

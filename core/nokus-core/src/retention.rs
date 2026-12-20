@@ -725,7 +725,9 @@ mod tests {
         assert_eq!(g[0].courses.len(), 5);
         let soon = s.retention_overview(date!(2028 - 11 - 01)).unwrap();
         assert!(soon[0].soon);
-        assert!(s.retention_overview(date!(2028 - 12 - 31)).unwrap()[0].due);
+        // am Fristtag fällig und nicht mehr „bald“
+        let am = s.retention_overview(date!(2028 - 12 - 31)).unwrap();
+        assert!(am[0].due && !am[0].soon);
     }
 
     #[test]
@@ -852,6 +854,36 @@ mod tests {
         assert_eq!((r.persons, r.school_years), (101, 1));
     }
 
+    /// Jedes Land und „ohne Bundesland“ nennen ihre eigene Norm; nur ein unbekanntes Kürzel
+    /// bekommt die vorläufige NRW-Regel mit Hinweis (Mutationstest 20.12.2026: die Zweige NI,
+    /// BY, NW und ohne Land ließen sich streichen, ohne dass ein Test fehlschlug).
+    #[test]
+    fn regel_je_land_nennt_die_eigene_norm() {
+        assert_eq!(rule_for_land("NI").0, "PDVLKRdErl Nr. 4.3");
+        assert_eq!(rule_for_land("BY").0, "BaySchO Anlage 1 Abschnitt 2 Nr. 5");
+        assert_eq!(rule_for_land("NW").0, "§ 9 Abs. 2 VO-DV I");
+        assert_eq!(rule_for_land("NRW").0, "§ 9 Abs. 2 VO-DV I");
+        assert_eq!(
+            rule_for_land(crate::laender::OHNE_LAND).0,
+            "Art. 5 Abs. 1 Buchst. e DSGVO"
+        );
+        let vorlaeufig = rule_for_land("ZZ");
+        assert!(vorlaeufig.1.contains("noch nicht geprüft"));
+        for (k, _) in crate::laender::LAENDER {
+            assert_ne!(rule_for_land(k), vorlaeufig, "{k}");
+            assert!(!rule_for_land(k).1.contains("noch nicht geprüft"), "{k}");
+        }
+    }
+
+    /// Endet ein Schuljahr am 29.02., gibt es den Tag im Folgejahr nicht: dann ein bzw. zwei
+    /// Jahre in Tagen.
+    #[test]
+    fn frist_ab_dem_29_februar() {
+        let end = date!(2028 - 02 - 29);
+        assert_eq!(deadline_for_land(end, "BW"), date!(2029 - 02 - 28));
+        assert_eq!(deadline_for_land(end, "SH"), date!(2030 - 02 - 28));
+    }
+
     #[test]
     fn eigene_frist() {
         let end = date!(2027 - 07 - 31);
@@ -869,6 +901,9 @@ mod tests {
 
         let (_d, mut s) = demo();
         assert!(s.set_retention_months(Some(121)).is_err());
+        // der Höchstwert selbst ist erlaubt
+        s.set_retention_months(Some(RETENTION_MAX_MONTHS)).unwrap();
+        assert_eq!(s.retention_months().unwrap(), Some(120));
         s.set_retention_months(Some(6)).unwrap();
         assert_eq!(s.retention_months().unwrap(), Some(6));
         let g = s.retention_overview(date!(2028 - 02 - 01)).unwrap();
@@ -1042,6 +1077,26 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!((g[0].persons, g[0].due), (101, true));
         assert_eq!((g[1].persons, g[1].due), (1, false));
+        // „bald fällig“ auch für die Gruppe je Schuljahr: in den 90 Tagen vor der Frist,
+        // am Fristtag selbst fällig und nicht mehr „bald“
+        {
+            let frist = g[0].deadline;
+            let am = |d: Date| {
+                s.retention_overview(d)
+                    .unwrap()
+                    .into_iter()
+                    .find(|x| x.school_year == old_year.label)
+                    .unwrap()
+            };
+            let g = am(frist - Duration::days(10));
+            assert!(g.soon && !g.due);
+            let g = am(frist - Duration::days(SOON_DAYS));
+            assert!(g.soon && !g.due);
+            let g = am(frist - Duration::days(SOON_DAYS + 1));
+            assert!(!g.soon && !g.due);
+            let g = am(frist);
+            assert!(g.due && !g.soon);
+        }
         let r = s.delete_due_data(today).unwrap();
         // alle Lerngruppen des alten Schuljahres weg, auch mit der bleibenden Person
         assert_eq!((r.persons, r.courses, r.school_years), (100, 5, 1));

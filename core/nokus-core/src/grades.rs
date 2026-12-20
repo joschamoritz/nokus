@@ -2592,6 +2592,12 @@ mod tests {
         let g10 = Template::GeschichteSek1.nodes_for_label("x", "BB", "10b Geschichte");
         let s = g10.iter().find(|n| n.label == "Schriftlich").unwrap();
         assert!(s.locked && s.weight == 25.0);
+        // beide Seiten gesperrt, sonst ließe sich der Anteil über die andere Seite verschieben
+        let m = g10
+            .iter()
+            .find(|n| n.label == "Sonstige Leistungen")
+            .unwrap();
+        assert!(m.locked && m.weight == 75.0);
         let g8 = Template::GeschichteSek1.nodes_for_label("x", "BB", "8b Geschichte");
         assert!(!g8.iter().any(|n| n.label == "Schriftlich"));
         // andere Länder: nodes_for_label = nodes_for
@@ -2599,5 +2605,80 @@ mod tests {
             Template::DeutschSek1.nodes_for_label("x", "BB", "10a Deutsch"),
             Template::DeutschSek1.nodes_for("x", "BB")
         );
+        // Die SH-Sonderregel der Einführungsphase betrifft nur die Deutsch-Vorlage: Geschichte
+        // in Jg. 11 behält ihren eigenen Baum
+        assert_eq!(
+            Template::GeschichteSek1.nodes_for_label("x", "SH", "11 Geschichte"),
+            Template::GeschichteSek1.nodes_for("x", "SH")
+        );
+    }
+
+    /// Ohne einen einzigen Eindruck stützt sich der Vorschlag nur auf den Rest: „unsicher“.
+    /// Hat der Bereich Eindrücke das Gewicht 0, fehlt nichts, dann nicht (Mutationstest
+    /// 20.12.2026: das Kennzeichen ließ sich abschalten, ohne dass ein Test fehlschlug).
+    #[test]
+    fn ohne_eindruecke_unsicher() {
+        let mut b = Book::new(Template::DeutschSek1);
+        b.add("Schriftlich", "KA 1", Scale::GradesTendency, Some("2"));
+        b.add("Abgaben/SÜ", "SÜ 1", Scale::GradesTendency, Some("3"));
+        let e = b.eval(None);
+        assert!(e.value.is_some());
+        assert!(e.uncertain);
+        // genug Eindrücke: sicher
+        let imp = evaluate_impressions(&["+"; 4], &Curve::linear()).unwrap();
+        assert!(!b.eval(Some(&imp)).uncertain);
+        // Eindrücke mit Gewicht 0: ihr Fehlen macht nichts unsicher
+        let i = b.nodes.iter().position(|n| n.label == "Eindrücke").unwrap();
+        b.nodes[i].weight = 0.0;
+        let e = b.eval(None);
+        assert!(e.value.is_some() && !e.uncertain);
+    }
+
+    /// „Schlechteste zählt nicht“ markiert in der Aufstellung genau die gestrichene Leistung,
+    /// auch wenn zwei Leistungen gleich heißen.
+    #[test]
+    fn streichung_trifft_die_richtige_bei_gleichen_namen() {
+        let mut b = Book::new(Template::DeutschSek1);
+        let i = b
+            .nodes
+            .iter()
+            .position(|n| n.label == "Schriftlich")
+            .unwrap();
+        b.nodes[i].method = Method::MeanDropWorst;
+        b.add("Schriftlich", "Test", Scale::GradesTendency, Some("2"));
+        b.add("Schriftlich", "Test", Scale::GradesTendency, Some("5"));
+        b.add("Schriftlich", "Test", Scale::GradesTendency, Some("3"));
+        let e = b.eval(None);
+        let row = e
+            .breakdown
+            .iter()
+            .find(|r| r.label == "Schriftlich")
+            .unwrap();
+        approx(row.value.unwrap(), 2.5);
+        let counts: Vec<bool> = row.items.iter().map(|it| it.counts).collect();
+        assert_eq!(counts, vec![true, false, true]);
+        assert_eq!(
+            row.items[1].note.as_deref(),
+            Some("schlechteste, zählt nicht")
+        );
+        // Eine andere Leistung davor wird nicht gestrichen
+        let mut b = Book::new(Template::DeutschSek1);
+        let i = b
+            .nodes
+            .iter()
+            .position(|n| n.label == "Schriftlich")
+            .unwrap();
+        b.nodes[i].method = Method::MeanDropWorst;
+        b.add("Schriftlich", "KA", Scale::GradesTendency, Some("2"));
+        b.add("Schriftlich", "Test", Scale::GradesTendency, Some("5"));
+        b.add("Schriftlich", "Test", Scale::GradesTendency, Some("3"));
+        let e = b.eval(None);
+        let row = e
+            .breakdown
+            .iter()
+            .find(|r| r.label == "Schriftlich")
+            .unwrap();
+        let counts: Vec<bool> = row.items.iter().map(|it| it.counts).collect();
+        assert_eq!(counts, vec![true, false, true]);
     }
 }
