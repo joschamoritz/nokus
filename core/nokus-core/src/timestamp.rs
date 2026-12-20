@@ -35,7 +35,11 @@ pub(crate) fn now() -> String {
 
 /// `t` in UTC, RFC 3339, auf Millisekunden, immer 24 Zeichen.
 pub(crate) fn format(t: OffsetDateTime) -> String {
-    let t = t.to_offset(UtcOffset::UTC);
+    // `to_offset` bräche ab, wenn die Umrechnung über das Jahr 9999 oder unter −9999 fiele
+    // (Fuzzing 20.12.2026). `parse` lässt solche Werte nicht durch; hier nur zur Sicherheit.
+    let Some(t) = t.checked_to_offset(UtcOffset::UTC) else {
+        return t.to_string();
+    };
     let fmt =
         format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
     t.format(fmt).unwrap_or_else(|_| t.to_string())
@@ -50,6 +54,10 @@ pub(crate) fn parse(stored: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(stored, old)
         .or_else(|_| OffsetDateTime::parse(stored, &Rfc3339))
         .ok()
+        // In UTC nicht darstellbar (z. B. „9999-12-31 23:00 -05:00“): gilt als unlesbar und bleibt
+        // beim Angleichen stehen. Sonst brach `format` beim Übernehmen eines Pakets und in
+        // Migration 28 ab (Fuzzing 20.12.2026).
+        .filter(|t| t.checked_to_offset(UtcOffset::UTC).is_some())
 }
 
 /// Ein gespeicherter Zeitpunkt im neuen Format; Unlesbares bleibt, wie es ist.
@@ -172,5 +180,29 @@ mod tests {
         other.insert("kind".into(), "seen".into());
         other.insert("value".into(), "2026-12-14 8:24:31.1 +00:00:00".into());
         assert!(!normalize_row("closing_mark", &mut other));
+    }
+
+    #[test]
+    fn zeitpunkt_am_rand_des_wertebereichs_bleibt_stehen() {
+        // Fuzzing 20.12.2026: Die Umrechnung nach UTC fiel aus dem Wertebereich von `time`, und
+        // `to_offset` brach ab. Erreichbar über ein Abgleichpaket (`normalize_row`) und über
+        // Migration 28 beim Öffnen oder Wiederherstellen einer älteren Datenbank.
+        for s in [
+            "9999-12-31 23:00:00.0 -05:00:00",
+            "9999-12-31T23:00:00.000-05:00",
+            "-9999-01-01 0:00:00.0 +05:00:00",
+        ] {
+            assert_eq!(parse(s), None, "{s}");
+            assert_eq!(normalize(s), s);
+            let mut d = Map::new();
+            d.insert("set_at".into(), s.into());
+            assert!(!normalize_row("set_grade", &mut d));
+            assert_eq!(d["set_at"], s);
+        }
+        // knapp innerhalb bleibt lesbar
+        assert_eq!(
+            normalize("9999-12-31 18:59:59.0 -05:00:00"),
+            "9999-12-31T23:59:59.000Z"
+        );
     }
 }

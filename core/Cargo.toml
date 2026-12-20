@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["nokus-core", "nokus-ffi", "uniffi-bindgen"]
+# Fuzzing (eigener Workspace, nightly, nur von Hand): siehe fuzz/README.md
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.9.1"

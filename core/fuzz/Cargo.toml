@@ -1,0 +1,66 @@
+[package]
+name = "nokus-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+description = "Fuzzing der Eingänge mit fremden Dateien (Abgleich, Sicherung, Noten42). Nicht Teil des Workspace und nicht in CI."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Eigener Workspace: `cargo test --workspace` im Ordner `core/` sieht diesen Ordner nicht.
+[workspace]
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+nokus-core = { path = "../nokus-core" }
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "functions"] }
+serde_json = "1"
+time = { version = "0.3", features = ["macros"] }
+tempfile = "3"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "noten42"
+path = "fuzz_targets/noten42.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "paket_json"
+path = "fuzz_targets/paket_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "paket_struktur"
+path = "fuzz_targets/paket_struktur.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "umschlag"
+path = "fuzz_targets/umschlag.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sicherung"
+path = "fuzz_targets/sicherung.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
