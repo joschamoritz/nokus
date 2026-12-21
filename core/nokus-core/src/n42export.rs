@@ -25,7 +25,29 @@ use crate::CoreError;
 pub type KlausurSlot = (Uuid, String, Scale, u8, Option<u8>);
 
 /// Teilnoten, die gesetzt werden können.
-pub const PARTS: [&str; 4] = ["somi_q1", "somi_q2", "somi", "klausur"];
+pub const PARTS: [&str; 6] = [
+    "somi_q1", "somi_q2", "somi", "klausur", "note_q1", "note_q2",
+];
+
+/// Quartal im Schuljahr (1–4) einer Quartalsnote: SoMi (Oberstufe) oder Gesamtnote (Sek I).
+pub fn quarter_of(part: &str, half: u8) -> Option<u8> {
+    let q = match part {
+        "somi_q1" | "note_q1" => 1,
+        "somi_q2" | "note_q2" => 2,
+        _ => return None,
+    };
+    Some((half.max(1) - 1) * 2 + q)
+}
+
+/// Name einer Teilnote für Tabellen, z. B. „Quartalsnote 3. Quartal“.
+pub fn part_label(part: &str, half: u8) -> String {
+    match (part, quarter_of(part, half)) {
+        (p, Some(q)) if p.starts_with("note") => format!("Quartalsnote {q}. Quartal"),
+        (_, Some(q)) => format!("SoMi {q}. Quartal"),
+        ("klausur", _) => "Klausurnote (KG)".into(),
+        _ => "SoMi Halbjahr".into(),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct N42Row {
@@ -63,7 +85,7 @@ fn to_points(raw: &str, scale: Scale) -> Option<u8> {
 }
 
 impl Store {
-    fn book_meta(&self, course: Uuid, half: u8) -> Result<(Template, Scale), CoreError> {
+    pub(crate) fn book_meta(&self, course: Uuid, half: u8) -> Result<(Template, Scale), CoreError> {
         let (t, s): (String, String) = self
             .conn()
             .query_row(
@@ -326,7 +348,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Teilnote setzen (`part`: "somi_q1", "somi_q2", "somi", "klausur"); `None` entfernt sie.
+    /// Teilnote setzen (`part`: "somi_q1", "somi_q2", "somi", "klausur"; Sek I: "note_q1", "note_q2"); `None` entfernt sie.
     pub fn set_part_grade(
         &mut self,
         course: Uuid,

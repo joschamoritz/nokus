@@ -289,7 +289,7 @@ async function closingPeriodDialog() {
   pick.addEventListener("change", load);
   openDialog(el("h3", {}, "Was ist noch offen?"),
     el("label", {}, "Zeitraum", pick),
-    el("p", { class: "muted small" }, "Im Quartal: Quartalsnoten der Oberstufe, fehlende Werte, Nachschreiben, Fehlstunden, wenige Eindrücke. Im Halbjahr und am Schuljahresende dazu Noten, Teilnoten, Vermerke und Jahresnote. NoKuS setzt nichts selbst."),
+    el("p", { class: "muted small" }, "Im Quartal: Quartalsnoten, fehlende Werte, Nachschreiben, Fehlstunden, wenige Eindrücke. Im Halbjahr und am Schuljahresende dazu Noten, Teilnoten, Vermerke und Jahresnote. NoKuS setzt nichts selbst."),
     body,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: () => $("#dlg").close() }, "Fertig")));
   await load();

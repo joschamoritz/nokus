@@ -2415,7 +2415,7 @@ impl NokusStore {
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PartGradeInfo {
-    /// "somi_q1", "somi_q2", "somi", "klausur"
+    /// "somi_q1", "somi_q2", "somi", "klausur"; Sek I: "note_q1", "note_q2" (Gesamtnote)
     pub part: String,
     pub value: String,
 }
@@ -2451,7 +2451,7 @@ pub struct Noten42ExportInfo {
 
 #[uniffi::export]
 impl NokusStore {
-    /// Teilnote setzen: `part` "somi_q1", "somi_q2", "somi" oder "klausur" (KG); `None` entfernt sie.
+    /// Teilnote setzen: `part` "somi_q1", "somi_q2", "somi" oder "klausur" (KG), Sek I "note_q1"/"note_q2"; `None` entfernt sie.
     /// Notenvermerk je Person und Halbjahr: `kind` = "ungraded" (nicht benotet) oder "oral"
     /// (mündlich, ohne Klausuren).
     pub fn set_grade_flag(
@@ -3300,6 +3300,13 @@ pub struct ProfileMarkInfo {
 
 /// Personenprofil: alles zu einer Person in einem Halbjahr (Notenbesprechung, Elternsprechtag).
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct QuarterGradeInfo {
+    /// Quartal im Schuljahr (1–4)
+    pub quarter: u8,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PersonProfileInfo {
     pub person_id: String,
     pub last_name: String,
@@ -3311,6 +3318,9 @@ pub struct PersonProfileInfo {
     pub proposal: Option<String>,
     pub proposal_alternative: Option<String>,
     pub set_grade: Option<String>,
+    /// gesetzte Quartalsnoten
+    #[serde(default)]
+    pub quarter_grades: Vec<QuarterGradeInfo>,
     /// neueste zuerst
     pub impressions: Vec<ProfileImpressionInfo>,
     pub marks: Vec<ProfileMarkInfo>,
@@ -3535,6 +3545,11 @@ impl NokusStore {
             proposal: p.proposal,
             proposal_alternative: p.proposal_alternative,
             set_grade: p.set_grade,
+            quarter_grades: p
+                .quarter_grades
+                .into_iter()
+                .map(|(quarter, value)| QuarterGradeInfo { quarter, value })
+                .collect(),
             impressions: p
                 .impressions
                 .into_iter()

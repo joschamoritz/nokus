@@ -44,7 +44,7 @@ struct ClosingPeriodSheet: View {
                 } footer: {
                     Text(period.part == 0
                          ? "Geprüft werden Noten, Teilnoten, fehlende Werte, Nachschreiben, Fehlstunden und Zeugnisvermerke\(period == .half2 ? ", dazu die Jahresnote" : ""). NoKuS setzt nichts selbst."
-                         : "Geprüft werden Quartalsnoten der Oberstufe, fehlende Werte, Nachschreiben, Fehlstunden und wenige Eindrücke in diesem Quartal. NoKuS setzt nichts selbst.")
+                         : "Geprüft werden Quartalsnoten, fehlende Werte, Nachschreiben, Fehlstunden und wenige Eindrücke in diesem Quartal. NoKuS setzt nichts selbst.")
                 }
                 if let failure {
                     Section { Label(failure, systemImage: "calendar.badge.exclamationmark") }

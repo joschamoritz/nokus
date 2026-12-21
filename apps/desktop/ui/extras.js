@@ -531,7 +531,6 @@ function printElement(node) {
 
 /// Auskunft je Person als Druckseite (§ 120 Abs. 9 SchulG, Art. 15 DSGVO) – Inhalt wie am iPad.
 function printReport(r) {
-  const part = (p) => (p === "somi_q1" ? "SoMi 1. Quartal" : p === "somi_q2" ? "SoMi 2. Quartal" : p === "klausur" ? "Klausuren (KG)" : "SoMi Halbjahr");
   const exc = { yes: "entschuldigt", no: "unentschuldigt", open: "offen" };
   const doc = el("article", { class: "selfdoc" },
     el("h1", {}, "Auskunft über gespeicherte Daten"),
@@ -543,7 +542,7 @@ function printReport(r) {
     r.halves.map((h) => el("section", {},
       el("h2", {}, `${h.half}. Halbjahr (${dateDe(h.start)} – ${dateDe(h.end)})`),
       h.set_grade ? el("p", {}, `Gesetzte Note: ${minus(h.set_grade)}`) : null,
-      h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `Teilnote ${part(p)}: ${v}`).join(" · ")) : null,
+      h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `${p.startsWith("note_q") ? "" : "Teilnote "}${partName(p, h.half)}: ${minus(v)}`).join(" · ")) : null,
       el("p", {}, el("strong", {}, "Leistungen: "), h.scores.length ? "" : "keine"),
       h.scores.length ? el("ul", {}, h.scores.map((s) => el("li", {}, `${dateDe(s.date)} ${s.label}: ${minus(s.value)}`))) : null,
       el("p", {}, el("strong", {}, `Eindrücke aus dem Unterricht (${h.impressions.length}): `), h.impressions.length ? "" : "keine"),
@@ -642,11 +641,12 @@ async function noten42FillDialog() {
   const preview = async () => {
     try {
       result = await call("noten42_export", { course_id: state.course.id, half: state.half, data: f.data, file_course: sel.value });
-      box.replaceChildren(
+      box.replaceChildren(...[
         result.notes.length ? el("ul", { class: "small" }, result.notes.map((n) => el("li", {}, n))) : null,
-        noten42Table(result.rows.filter((r) => r.internal_id !== null))
-        , result.without_id.length || result.not_in_file.length
-          ? el("p", { class: "small" }, `Nicht zugeordnet: ${[...result.without_id, result.not_in_file.length ? result.not_in_file.length + " Personen fehlen in der Datei" : ""].filter(Boolean).join(", ")}`) : null);
+        noten42Table(result.rows.filter((r) => r.internal_id !== null)),
+        result.without_id.length || result.not_in_file.length
+          ? el("p", { class: "small" }, `Nicht zugeordnet: ${[...result.without_id, result.not_in_file.length ? result.not_in_file.length + " Personen fehlen in der Datei" : ""].filter(Boolean).join(", ")}`) : null,
+      ].filter(Boolean));
     } catch (e) { errP.textContent = String(e); }
   };
   sel.addEventListener("change", preview);

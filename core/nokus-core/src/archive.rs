@@ -512,6 +512,13 @@ impl Store {
             head.push(format!("{} ({})", a.label, date_de(&d.to_string())));
         }
         head.extend(["Vorschlag".to_string(), "gesetzte Note".into()]);
+        // Gesetzte Quartals- und Teilnoten, soweit in diesem Halbjahr vorhanden
+        let set_parts = self.part_grades(course, half)?;
+        let parts: Vec<&str> = crate::n42export::PARTS
+            .into_iter()
+            .filter(|p| set_parts.keys().any(|(_, k)| k == p))
+            .collect();
+        head.extend(parts.iter().map(|p| crate::n42export::part_label(p, half)));
         let mut out = vec![head];
         for r in &book.rows {
             let mut line = vec![
@@ -538,6 +545,10 @@ impl Store {
                 None => String::new(),
             });
             line.push(r.set_grade.clone().unwrap_or_default());
+            line.extend(parts.iter().map(|p| {
+                let set = set_parts.get(&(r.person_id, p.to_string()));
+                set.cloned().unwrap_or_default()
+            }));
             out.push(line);
         }
         Ok(Ok(Some(out)))

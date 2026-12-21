@@ -1,7 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Teilnote setzen (Oberstufe, für Noten42): SoMi (So1, So2, SoG) oder Klausurnote (KG).
+/// Teilnote setzen: Oberstufe SoMi (So1, So2, SoG) oder Klausurnote (KG) für Noten42, Sek I die
+/// Quartalsnote als Gesamtnote.
 struct PartGradeSheet: View {
     let model: GradebookModel
     let personId: String
@@ -11,6 +12,18 @@ struct PartGradeSheet: View {
     private var row: GradeRowInfo? { model.book?.rows.first { $0.personId == personId } }
     private var isKg: Bool { key == GradebookModel.kgKey }
     private var title: String { model.partLabel(for: key) }
+    private var isTotal: Bool { key.hasPrefix("note_q") }
+    private var points: Bool { model.book?.scale == "points" }
+
+    private var hint: String {
+        if isTotal {
+            return "Tippen setzt die Quartalsnote als Gesamtnote. Sie steht in der Halbjahresansicht zur Übersicht und ändert den Vorschlag für das Halbjahr nicht."
+        }
+        if isKg {
+            return "Tippen setzt die Note. Diese Note setzt du für die Klausuren des Halbjahres (KG). K1 und K2 übernimmt NoKuS aus den eingetragenen Klausuren. In die Noten42-Datei kommt nur die gesetzte Note, nie der Vorschlag."
+        }
+        return "Tippen setzt die Note für die sonstige Mitarbeit, Zeitraum „\(title)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag."
+    }
 
     var body: some View { content.privacyGuarded(model.app, "Die Teilnoten") }
 
@@ -21,16 +34,16 @@ struct PartGradeSheet: View {
                     Section {
                         if let p = model.partProposal(r, key: key) {
                             HStack {
-                                Text(isKg ? "Vorschlag aus Klausuren" : "Vorschlag Sonstige Mitarbeit").foregroundStyle(.secondary)
+                                Text(isTotal ? "Vorschlag" : isKg ? "Vorschlag aus Klausuren" : "Vorschlag Sonstige Mitarbeit").foregroundStyle(.secondary)
                                 Spacer()
-                                Text("≈ \(p) P").monospacedDigit().foregroundStyle(Theme.text2)
+                                Text(points ? "≈ \(p) P" : "≈ \(Theme.glyph(p))").monospacedDigit().foregroundStyle(Theme.text2)
                             }
                         }
                         if key == "somi", let q = quarterText(r) {
                             LabeledContent("Quartalsnoten", value: q)
                         }
                         // Ein Tipp setzt die Teilnote und schließt das Blatt
-                        GradeKeypad(points: true, selected: model.partGrade(r, key: key) ?? "") { v in
+                        GradeKeypad(points: points, selected: model.partGrade(r, key: key) ?? "") { v in
                             if model.setPartGrade(person: personId, value: v, key: key) { dismiss() }
                         }
                         .padding(.vertical, 4)
@@ -41,9 +54,7 @@ struct PartGradeSheet: View {
                         }
                         if let m = model.app.message { Text(m).foregroundStyle(Theme.neg) }
                     } footer: {
-                        Text(isKg
-                             ? "Tippen setzt die Note. Diese Note setzt du für die Klausuren des Halbjahres (KG). K1 und K2 übernimmt NoKuS aus den eingetragenen Klausuren. In die Noten42-Datei kommt nur die gesetzte Note, nie der Vorschlag."
-                             : "Tippen setzt die Note für die sonstige Mitarbeit, Zeitraum „\(title)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag.")
+                        Text(hint)
                     }
                 }
             }

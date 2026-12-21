@@ -918,22 +918,25 @@ async function renderBook() {
   const pts = (x) => (g ? pointsLabel(x) : minus(x));
   const big = (v) => (v === null || v === undefined ? "" : pts(gradeOf(v, b.scale)));
   const stack = (v) => gradeStack(big(v), disp(v));
-  const parts = b.scale === "Points" ? await invoke("part_grades", { course: state.course.id, half: state.half }) : [];
+  const parts = await invoke("part_grades", { course: state.course.id, half: state.half });
   const partOf = (p, key) => parts.find(([q, k]) => q === p && k === key)?.[2] ?? "";
   // Gesetzte Teilnoten. Im Halbjahr stehen auch die beiden Quartalsnoten (Rückmeldung vom
   // 21.12.2026); „klausur“ ist die Klausurnote KG für Noten42 (gesetzt, nie berechnet).
+  // Sek I: Quartalsnote als Gesamtnote, nur zur Übersicht (Entscheidung 21.12.2026).
   const q0 = state.half === 1 ? 0 : 2;
   const PART = {
     somi_q1: [`SoMi ${q0 + 1}. Q.`, "Quartalsnote für die sonstige Mitarbeit"],
     somi_q2: [`SoMi ${q0 + 2}. Q.`, "Quartalsnote für die sonstige Mitarbeit"],
+    note_q1: [`${q0 + 1}. Quartal`, "Quartalsnote (Gesamtnote)"],
+    note_q2: [`${q0 + 2}. Quartal`, "Quartalsnote (Gesamtnote)"],
     somi: ["SoMi Hj.", "Halbjahresnote für die sonstige Mitarbeit"],
     klausur: ["Klausurnote", "Klausurnote des Halbjahres (KG in Noten42)"],
   };
-  const hasQuarters = b.scale === "Points" && state.part === 0
+  const quarterKey = b.template.startsWith("Oberstufe") ? "somi_q" : "note_q";
+  const hasQuarters = state.part === 0
     && !!(await call("periods", { course_id: state.course.id }).catch(() => null))?.q1_end;
-  const partKeys = b.scale !== "Points" ? []
-    : state.part ? [`somi_q${state.part}`]
-    : [...["somi_q1", "somi_q2"].filter((k) => hasQuarters || parts.some(([, x]) => x === k)),
+  const partKeys = state.part ? [`${quarterKey}${state.part}`]
+    : [...[`${quarterKey}1`, `${quarterKey}2`].filter((k) => hasQuarters || parts.some(([, x]) => x === k)),
       ...(b.template === "OberstufeSchriftlich" ? ["somi", "klausur"] : [])];
   const partHeads = (attrs) => partKeys.map((k) => el("th", { ...attrs, title: PART[k][1] }, PART[k][0]));
   const top = b.nodes.filter((n) => !n.parent).sort((a, c) => a.position - c.position);
@@ -1003,7 +1006,9 @@ async function renderBook() {
       el("th", {}, "Vorschlag"), partHeads({}), state.part === 0 && el("th", {}, "Note"))];
 
   const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...allCols.map((c) => c.a.label),
-    ...top.map((n) => `Σ ${n.label}`), "Vorschlag", "Note"]];
+    ...top.map((n) => `Σ ${n.label}`), "Vorschlag",
+    // Im Quartal ist die Quartalsnote die Note der Liste, die Halbjahresnote gehört nicht hinein
+    ...partKeys.map((k) => (state.part ? "Quartalsnote" : PART[k][0])), ...(state.part ? [] : ["Note"])]];
 
   // Ausgegraute Zeilen gelöschter Personen an ihrer alten Stelle (wie `retention::merge_gaps`)
   const slots = mergeGaps(b.rows.length, b.gaps ?? []);
@@ -1044,7 +1049,7 @@ async function renderBook() {
     csv.push([r.last_name, r.first_name, ...(hasImp ? [imp ? display(imp.value, b.scale) : ""] : []),
       ...allCols.map(({ a }) => { const s = r.scores[a.id]; return s ? s[0] : ""; }),
       ...top.map((n) => display(r.evaluation.nodes.find((x) => x.node === n.id)?.value, b.scale)),
-      prop, r.set_grade ?? ""]);
+      prop, ...partKeys.map((k) => partOf(r.person_id, k)), ...(state.part ? [] : [r.set_grade ?? ""])]);
     const tr = el("tr", { class: r.ungraded ? "ungraded" : "" },
       el("td", { class: "name" }, nr(posOf.get(i) ?? i), el("a", { href: "#", class: "plink", title: "Profil öffnen", onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(r.person_id); } }, `${r.last_name}, ${r.first_name}`), r.left ? el("span", { class: "muted small", title: r.moved_to ? `nach ${r.moved_to} gewechselt – die Note gibt die neue Lerngruppe` : "im Halbjahr ausgetreten" }, ` bis ${dateDe(r.left)}${r.moved_to ? ` → ${r.moved_to}` : ""}`) : null,
         r.joined ? el("span", { class: "muted small", title: "im Halbjahr dazugekommen" }, ` ab ${dateDe(r.joined)}`) : null,
@@ -1083,7 +1088,7 @@ async function renderBook() {
       el("td", { class: "name" }, nr(p), el("span", { class: "muted" }, "gelöscht")),
       span > 1 ? el("td", { colspan: span - 1 }) : null)));
 
-  state.table = { name: `Notenliste ${state.course.label} ${state.half}. Hj`, rows: csv };
+  state.table = { name: `Notenliste ${state.course.label} ${state.part ? `${q0 + state.part}. Quartal` : `${state.half}. Hj`}`, rows: csv };
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
     el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
@@ -1262,19 +1267,27 @@ function flagSwitches(b, r) {
 
 function closeDetail() { $("#detail").classList.add("hidden"); }
 
+/// Name einer gesetzten Quartals- oder Teilnote (wie `part_label` im Kern).
+function partName(p, half) {
+  const q = (half - 1) * 2 + (p.endsWith("2") ? 2 : 1);
+  return p.startsWith("note_q") ? `Quartalsnote ${q}. Quartal` : p.startsWith("somi_q") ? `SoMi ${q}. Quartal`
+    : p === "klausur" ? "Klausuren (KG)" : "SoMi Halbjahr";
+}
+
 async function showReport(person) {
   const r = await invoke("person_report", { course: state.course.id, person });
   const d = $("#detail");
   const blocks = r.halves.map((h) => el("div", {},
     el("h4", {}, `${h.half}. Halbjahr (${dateDe(h.start)} – ${dateDe(h.end)})`),
     h.set_grade && el("p", {}, `Gesetzte Note: ${minus(h.set_grade)}`),
-    h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `${p === "somi_q1" ? "SoMi 1. Q." : p === "somi_q2" ? "SoMi 2. Q." : p === "klausur" ? "Klausuren (KG)" : "SoMi Hj."}: ${v}`).join(" · ")) : null,
+    h.part_grades.length ? el("p", {}, h.part_grades.map(([p, v]) => `${partName(p, h.half)}: ${minus(v)}`).join(" · ")) : null,
     el("p", { class: "small" }, el("strong", {}, "Leistungen: "), h.scores.length ? h.scores.map((s) => `${dateDe(s.date)} ${s.label} ${minus(s.value)}`).join(" · ") : "keine"),
     el("p", { class: "small" }, el("strong", {}, `Eindrücke (${h.impressions.length}): `),
       h.impressions.map((i) => `${dateDe(i.date)} ${minus(i.value)}${i.comment ? " – " + i.comment : ""}`).join(" · ") || "keine"),
     el("p", { class: "small" }, el("strong", {}, "Fehlzeiten: "),
       `${h.absence_totals.total} Std. (entschuldigt ${h.absence_totals.excused}, unentschuldigt ${h.absence_totals.unexcused}, offen ${h.absence_totals.open})`)));
-  d.replaceChildren(
+  // replaceChildren nimmt weder Listen noch null: erst auflösen
+  d.replaceChildren(...[
     el("h3", {}, `Auskunft · ${r.first_name} ${r.last_name}`),
     el("p", { class: "muted small" }, `${r.course_label} · Mitglied seit ${dateDe(r.member_from)}${r.member_to ? " bis " + dateDe(r.member_to) : ""}${(r.pauses ?? []).map((p) => ` · Pause ${dateDe(p.start)} – ${dateDe(p.end)}`).join("")}`),
     r.year_grade && el("p", {}, `Jahresnote: ${minus(r.year_grade)}`),
@@ -1284,7 +1297,8 @@ async function showReport(person) {
     (r.extra ?? []).length ? el("p", { class: "small" }, el("strong", {}, "Weitere Angaben: "), r.extra.join(" · ")) : null,
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => printReport(r) }, "Drucken oder als PDF …"),
-      el("button", { class: "ghost", onclick: closeDetail }, "Schließen")));
+      el("button", { class: "ghost", onclick: closeDetail }, "Schließen")),
+  ].flat().filter(Boolean));
 }
 
 // ------------------------------------------------------------ Stunden-Matrix
@@ -1420,7 +1434,7 @@ async function renderYear() {
       shareBar),
     el("table", { class: "year" }, el("thead", {}, el("tr", {}, el("th", { class: "name" }, "Name"), el("th", {}, "1. → 2. Halbjahr"),
       el("th", {}, "Vorschlag"), el("th", {}, "Jahresnote"))), el("tbody", {}, rows)),
-    foot ? el("p", { class: "muted small", style: "margin: 8px 16px" }, foot) : null);
+    foot ? el("p", { class: "muted small", style: "margin: 8px 16px" }, foot) : "");
 }
 
 /// 2. Halbjahr in der Jahresübersicht: gesetzt = gepunktet unterstrichen, sonst Vorschlag mit ≈.

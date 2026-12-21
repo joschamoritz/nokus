@@ -417,7 +417,15 @@ impl Store {
                 book.template,
                 Template::OberstufeSchriftlich | Template::OberstufeMuendlich
             );
-        let parts = if oberstufe || quarter_grade {
+        // Sek I: Quartalsnote als Gesamtnote (Entscheidung 21.12.2026). Nur im 1. und 3. Quartal;
+        // das 2. und 4. enden mit der Halbjahres- bzw. Zeugnisnote
+        let quarter_total = part == 1
+            && nrw
+            && matches!(
+                book.template,
+                Template::DeutschSek1 | Template::GeschichteSek1
+            );
+        let parts = if oberstufe || quarter_grade || quarter_total {
             self.part_grades(course, half)?
         } else {
             Default::default()
@@ -438,6 +446,14 @@ impl Store {
                     r,
                     ClosingKind::PartMissing,
                     "Quartalsnote (SoMi) nicht gesetzt".into(),
+                    None,
+                ));
+            }
+            if quarter_total && !parts.contains_key(&(r.person_id, "note_q1".to_string())) {
+                items.push(item(
+                    r,
+                    ClosingKind::PartMissing,
+                    "Quartalsnote nicht gesetzt".into(),
                     None,
                 ));
             }
@@ -830,9 +846,10 @@ impl Store {
         Ok(out)
     }
 
-    /// Abschnitt „Quartalsnoten“ unter „Offen“: Lerngruppen der Oberstufe, denen Quartalsnoten
+    /// Abschnitt „Quartalsnoten“ unter „Offen“: Lerngruppen, denen Quartalsnoten
     /// fehlen, ab zwei Wochen vor dem Quartalsende, bis sie gesetzt sind oder das Halbjahr
-    /// endet. Ohne Quartalsgrenzen erscheint nichts.
+    /// endet; in der Sek I nur, bis der Halbjahresabschluss beginnt (dann zählt die Halbjahres-
+    /// note). Ohne Quartalsgrenzen erscheint nichts.
     pub fn quarter_overview(
         &mut self,
         school_year: Uuid,
@@ -851,6 +868,14 @@ impl Store {
                 }
                 let mut check = self.closing_check_part(c.id, half, part, today)?;
                 check.items.retain(|i| i.kind == ClosingKind::PartMissing);
+                let sek1 = matches!(
+                    self.book_meta(c.id, half)?.0,
+                    Template::DeutschSek1 | Template::GeschichteSek1
+                );
+                let (close, _) = self.grade_close(c.id, half)?;
+                if sek1 && today >= close - Duration::days(LEAD_DAYS) {
+                    continue;
+                }
                 check.open = check.items.len() as u32;
                 if check.open > 0 {
                     out.push(check);
@@ -1089,6 +1114,18 @@ mod tests {
             .collect();
         assert_eq!(missing.len(), 2);
         assert!(missing.iter().all(|i| i.detail.starts_with("KA 1")));
+        // Sek I: Gesamtnote des Quartals, aus dem 2. Quartal wird nichts verlangt
+        let totals = |s: &mut Store, part: u8, day: Date| {
+            let list = s.closing_for(y.id, 1, part, day).unwrap();
+            let it = list[0].items.iter();
+            it.filter(|i| i.kind == ClosingKind::PartMissing).count()
+        };
+        assert_eq!(totals(&mut s, 1, today), 2);
+        assert_eq!(totals(&mut s, 2, date!(2027 - 01 - 20)), 0);
+        let anna_k = s.members(k.id, today).unwrap()[0].person_id;
+        s.set_part_grade(k.id, 1, "note_q1", anna_k, Some("2-"))
+            .unwrap();
+        assert_eq!(totals(&mut s, 1, today), 1);
         // Oberstufe: Quartalsnote fehlt nur noch bei Ben, sonst nichts vom Zeugnis
         let must = |c: &ClosingCourse| {
             c.items
@@ -1101,8 +1138,8 @@ mod tests {
             must(&list[1]),
             [(ClosingKind::PartMissing, "Ben".to_string())]
         );
-        // Von selbst unter „Offen“: ab zwei Wochen vor dem Quartalsende, nur die Quartalsnote
-        // und nur in der Oberstufe, bis sie gesetzt ist
+        // Von selbst unter „Offen“: ab zwei Wochen vor dem Quartalsende, nur die Quartalsnote,
+        // bis sie gesetzt ist
         assert!(s
             .quarter_overview(y.id, date!(2026 - 10 - 29))
             .unwrap()
@@ -1114,12 +1151,13 @@ mod tests {
                 .map(|c| (c.course_label.clone(), c.half, c.part, c.open))
                 .collect::<Vec<_>>()
         };
+        let sek1 = ("9b Deutsch".to_string(), 1, 1, 1);
         let q1 = ("Q1 Deutsch G3".to_string(), 1, 1, 1);
         assert_eq!(
             open(&mut s, date!(2026 - 10 - 30)),
-            std::slice::from_ref(&q1)
+            [sek1.clone(), q1.clone()]
         );
-        assert_eq!(open(&mut s, date!(2026 - 12 - 01)), [q1]);
+        assert_eq!(open(&mut s, date!(2026 - 12 - 01)), [sek1.clone(), q1]);
         // Sobald der Halbjahresabschluss dieselbe Lücke nennt, steht sie nicht doppelt da
         assert!(open(&mut s, date!(2027 - 01 - 20)).is_empty());
         let ov = s.open_overview(y.id, date!(2027 - 01 - 20)).unwrap();
@@ -1131,7 +1169,7 @@ mod tests {
         let ben = s.members(q.id, today).unwrap()[1].person_id;
         s.set_part_grade(q.id, 1, "somi_q1", ben, Some("8"))
             .unwrap();
-        assert!(open(&mut s, date!(2026 - 12 - 01)).is_empty());
+        assert_eq!(open(&mut s, date!(2026 - 12 - 01)), [sek1]);
         s.set_part_grade(q.id, 1, "somi_q1", ben, None).unwrap();
         // Im 2. Quartal fehlt sie bei beiden; das Halbjahr verlangt zusätzlich die Note
         let q2 = s.closing_for(y.id, 1, 2, date!(2027 - 01 - 20)).unwrap();

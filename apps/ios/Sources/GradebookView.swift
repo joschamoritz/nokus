@@ -79,7 +79,8 @@ final class GradebookModel {
 
     /// Teilnote der aktuellen Ansicht; im Zusatzkurs ist die Halbjahres-SoMi die Kursnote (keine eigene Spalte).
     var partKey: String? {
-        guard isOberstufe else { return nil }
+        // Sek I: Quartalsnote als Gesamtnote, im Halbjahr gibt es nur die Note selbst
+        guard isOberstufe else { return part == 0 ? nil : "note_q\(part)" }
         switch part {
         case 1: return "somi_q1"
         case 2: return "somi_q2"
@@ -93,14 +94,17 @@ final class GradebookModel {
     static let kgKey = "klausur"
 
     /// Spalten der gesetzten Teilnoten. Im Halbjahr stehen auch die beiden Quartalsnoten
-    /// (Rückmeldung vom 21.12.2026); sind beide gesetzt, zählt ihr Mittel im Vorschlag (Kern).
+    /// (Rückmeldung vom 21.12.2026); in der Oberstufe zählt ihr Mittel im
+    /// Vorschlag (Kern), in der Sek I stehen sie nur zur Übersicht.
     var partKeys: [String] {
-        guard isOberstufe else { return [] }
         guard part == 0 else { return partKey.map { [$0] } ?? [] }
-        let quarters = ["somi_q1", "somi_q2"].filter { k in
+        let keys: [String] = isOberstufe ? ["somi_q1", "somi_q2"] : ["note_q1", "note_q2"]
+        let quarters: [String] = keys.filter { k in
             quartersAvailable || (book?.rows.contains { partGrade($0, key: k) != nil } ?? false)
         }
-        return quarters + [partKey, showsKg ? Self.kgKey : nil].compactMap { $0 }
+        // Typ ausschreiben: sonst liest der Compiler die zweite Liste als [String?]
+        let whole: [String?] = [partKey, showsKg ? Self.kgKey : nil]
+        return quarters + whole.compactMap { $0 }
     }
 
     func partLabel(for key: String) -> String {
@@ -108,6 +112,8 @@ final class GradebookModel {
         case Self.kgKey: return "Klausurnote"
         case "somi_q1": return "SoMi \(half == 1 ? 1 : 3). Q."
         case "somi_q2": return "SoMi \(half == 1 ? 2 : 4). Q."
+        case "note_q1": return "\(half == 1 ? 1 : 3). Quartal"
+        case "note_q2": return "\(half == 1 ? 2 : 4). Quartal"
         default: return "SoMi Hj."
         }
     }
@@ -121,7 +127,9 @@ final class GradebookModel {
     /// Vorschlag aus dem Zwischenergebnis „Sonstige Mitarbeit“ bzw. „Klausuren“ (Punkte, gerundet).
     func partProposal(_ r: GradeRowInfo, key: String? = nil) -> String? {
         // Quartalsnote aus der Halbjahresansicht: Der Bereich zeigt hier das ganze Halbjahr
-        if part == 0, let key, key.hasPrefix("somi_q") { return nil }
+        if part == 0, let key, key.contains("_q") { return nil }
+        // Sek I: Vorschlag des ganzen Quartals
+        if let key, key.hasPrefix("note_q") { return r.proposal }
         let node = key == Self.kgKey
             ? topNodes.first(where: { $0.label.contains("Klausur") })
             : topNodes.first(where: { $0.label.contains("Sonstige") }) ?? topNodes.last

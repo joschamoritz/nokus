@@ -305,7 +305,10 @@ struct GradeListExportSheet: View {
         var h: [String] = ["Name", "Vorname", "Eindrücke"]
         h += model.columns.map { $0.assessment.label }
         h += model.topNodes.map { "Σ \($0.label)" }
-        h += ["Vorschlag", "Note"]
+        h.append("Vorschlag")
+        // Im Quartal ist die Quartalsnote die Note der Liste, die Halbjahresnote gehört nicht hinein
+        h += model.partKeys.map { model.part == 0 ? model.partLabel(for: $0) : "Quartalsnote" }
+        if model.part == 0 { h.append("Note") }
         return h
     }
 
@@ -315,7 +318,8 @@ struct GradeListExportSheet: View {
         out += model.topNodes.map { model.nodeValue(r, $0)?.display ?? "" }
         let proposal: [String] = [r.proposal, r.proposalAlternative].compactMap { $0 }.map(Theme.glyph)
         out.append(proposal.joined(separator: " / "))
-        out.append(r.setGrade.map(Theme.glyph) ?? "")
+        out += model.partKeys.map { model.partGrade(r, key: $0).map(Theme.glyph) ?? "" }
+        if model.part == 0 { out.append(r.setGrade.map(Theme.glyph) ?? "") }
         return out
     }
 

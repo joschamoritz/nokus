@@ -77,6 +77,8 @@ pub struct PersonProfile {
     pub proposal: Option<String>,
     pub proposal_alternative: Option<String>,
     pub set_grade: Option<String>,
+    /// gesetzte Quartalsnoten: (Quartal im Schuljahr 1–4, Wert)
+    pub quarter_grades: Vec<(u8, String)>,
     pub impressions: Vec<ProfileImpression>,
     pub marks: Vec<ProfileMark>,
     pub scores: Vec<ScoreLine>,
@@ -230,6 +232,11 @@ impl Store {
             proposal: proposal.as_ref().map(|p| p.label.clone()),
             proposal_alternative: proposal.and_then(|p| p.alternative),
             set_grade: h.set_grade,
+            quarter_grades: h
+                .part_grades
+                .into_iter()
+                .filter_map(|(p, v)| Some((crate::n42export::quarter_of(&p, half)?, v)))
+                .collect(),
             impressions,
             marks,
             scores: h.scores,

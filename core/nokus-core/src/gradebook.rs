@@ -1782,6 +1782,48 @@ mod tests {
         assert_eq!(label(&mut s, 0), "8");
     }
 
+    /// Entscheidung 21.12.2026: Quartalsnoten der Sek I (Gesamtnote) stehen im Profil und im
+    /// Export, ändern aber den Vorschlag des Halbjahres nicht.
+    #[test]
+    fn quartalsnoten_sek1_nur_zur_uebersicht() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let (a, b) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        let y = s.create_school_year("2026/27", a, b, "NRW").unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 03 - 20);
+        let book = s.gradebook(c.id, 2, 0, today).unwrap();
+        let mut areas = book.nodes.iter();
+        let node = areas.find(|n| n.kind == grades::NodeKind::Assessments);
+        let day = date!(2027 - 03 - 01);
+        let ka = s
+            .add_assessment(node.unwrap().id, "KA 1", day, Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "2", ScoreStatus::Value).unwrap();
+        let before = s.gradebook(c.id, 2, 0, today).unwrap().rows.remove(0);
+        for (part, v) in [("note_q1", "4-"), ("note_q2", "5")] {
+            s.set_part_grade(c.id, 2, part, anna, Some(v)).unwrap();
+        }
+        assert!(s
+            .set_part_grade(c.id, 2, "note_q1", anna, Some("7"))
+            .is_err());
+        let after = s.gradebook(c.id, 2, 0, today).unwrap().rows.remove(0);
+        assert!(before.proposal.is_some());
+        assert_eq!(before.proposal, after.proposal);
+        assert_eq!(before.evaluation, after.evaluation);
+        // 2. Halbjahr: 3. und 4. Quartal
+        let p = s.person_profile(c.id, anna, 2, today).unwrap();
+        assert_eq!(p.quarter_grades, [(3, "4-".into()), (4, "5".into())]);
+        assert_eq!(
+            crate::n42export::part_label("note_q1", 2),
+            "Quartalsnote 3. Quartal"
+        );
+    }
+
     /// Entscheidung 21.12.2026: Ohne gesetzte SoMi-Halbjahresnote zählt im Halbjahr das Mittel
     /// der beiden Quartalsnoten; mit nur einer zählen die Einzelwerte, eine gesetzte geht vor.
     #[test]

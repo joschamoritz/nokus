@@ -262,7 +262,8 @@ struct PersonProfileView: View {
         let mat = p.marks.filter { $0.kind == "material_missing" }.count
         let proposalFact = fact("Vorschlag", p.proposal.map { "\(grade($0))\(p.proposalAlternative.map { " / \(grade($0))" } ?? "")" } ?? "–",
                                 sub: p.total.map { "Schnitt \($0.display)" })
-        let gradeFact = fact("Note", p.setGrade.map(grade) ?? "–")
+        let quarters = p.quarterGrades.map { "\($0.quarter). Q. \(grade($0.value))" }.joined(separator: " · ")
+        let gradeFact = fact("Note", p.setGrade.map(grade) ?? "–", sub: quarters.isEmpty ? nil : quarters)
         let impressionFact = fact("Eindrücke", p.impressions.isEmpty ? "keine" : "\(p.impressions.count)",
                                   sub: dist.isEmpty ? nil : dist.joined(separator: " "))
         let absence = absenceFact(p)

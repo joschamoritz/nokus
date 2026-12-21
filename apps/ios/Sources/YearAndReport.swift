@@ -326,7 +326,7 @@ enum PersonReportPDF {
             add("")
             add("\(h.half). Halbjahr (\(ISODay.short(h.start)) – \(ISODay.short(h.end)))", bold: true)
             if let g = h.setGrade { add("Gesetzte Note: \(Theme.glyph(g))") }
-            for p in h.partGrades { add("Teilnote \(partName(p.part)): \(p.value)") }
+            for p in h.partGrades { add("\(partName(p.part, half: h.half)): \(Theme.glyph(p.value))") }
             if let f = h.feedbackGiven { add("Rückmeldung zum Leistungsstand gegeben am \(ISODay.short(f))") }
             add("Leistungen:", bold: true)
             if h.scores.isEmpty { add("  keine") }
@@ -371,12 +371,14 @@ enum PersonReportPDF {
         return Export.pdf(name: "Auskunft \(r.courseLabel) \(ISODay.string(.now)).pdf", size: Export.a4, pages: pages)
     }
 
-    static func partName(_ p: String) -> String {
+    static func partName(_ p: String, half: UInt8) -> String {
         switch p {
-        case "somi_q1": "SoMi 1. Quartal"
-        case "somi_q2": "SoMi 2. Quartal"
-        case "klausur": "Klausuren (KG)"
-        default: "SoMi Halbjahr"
+        case "note_q1": "Quartalsnote \(half == 1 ? 1 : 3). Quartal"
+        case "note_q2": "Quartalsnote \(half == 1 ? 2 : 4). Quartal"
+        case "somi_q1": "Teilnote SoMi \(half == 1 ? 1 : 3). Quartal"
+        case "somi_q2": "Teilnote SoMi \(half == 1 ? 2 : 4). Quartal"
+        case "klausur": "Teilnote Klausuren (KG)"
+        default: "Teilnote SoMi Halbjahr"
         }
     }
 }
