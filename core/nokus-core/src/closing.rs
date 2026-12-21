@@ -27,6 +27,9 @@ use crate::CoreError;
 
 /// So lange vor dem Notenschluss erscheint die Liste unter „Offen“.
 pub const LEAD_DAYS: i64 = 21;
+/// So lange vor dem Quartalsende erinnert „Offen“ an fehlende Quartalsnoten; viele Schulen
+/// setzen die Frist zum Eintragen etwas früher (Entscheidung 21.12.2026).
+pub const QUARTER_LEAD_DAYS: i64 = 14;
 /// Notenschluss ohne eigenes Datum: so viele Tage vor dem Halbjahresende.
 pub const DEFAULT_CLOSE_DAYS: i64 = 14;
 
@@ -826,6 +829,37 @@ impl Store {
         out.sort_by_key(|c| (c.grade_close, c.course_label.clone()));
         Ok(out)
     }
+
+    /// Abschnitt „Quartalsnoten“ unter „Offen“: Lerngruppen der Oberstufe, denen Quartalsnoten
+    /// fehlen, ab zwei Wochen vor dem Quartalsende, bis sie gesetzt sind oder das Halbjahr
+    /// endet. Ohne Quartalsgrenzen erscheint nichts.
+    pub fn quarter_overview(
+        &mut self,
+        school_year: Uuid,
+        today: Date,
+    ) -> Result<Vec<ClosingCourse>, CoreError> {
+        let mut out = Vec::new();
+        for c in self.courses(school_year)? {
+            let periods = self.periods_for(c.id)?;
+            for (half, part) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+                let Some((_, end)) = periods.range(half, part) else {
+                    continue;
+                };
+                let half_end = periods.halves[half as usize - 1].1;
+                if today < end - Duration::days(QUARTER_LEAD_DAYS) || today > half_end {
+                    continue;
+                }
+                let mut check = self.closing_check_part(c.id, half, part, today)?;
+                check.items.retain(|i| i.kind == ClosingKind::PartMissing);
+                check.open = check.items.len() as u32;
+                if check.open > 0 {
+                    out.push(check);
+                }
+            }
+        }
+        out.sort_by_key(|c| (c.grade_close, c.course_label.clone()));
+        Ok(out)
+    }
 }
 
 fn kind_is_seen(seen: &HashSet<(String, String)>, person: Uuid, kind: ClosingKind) -> bool {
@@ -1067,6 +1101,38 @@ mod tests {
             must(&list[1]),
             [(ClosingKind::PartMissing, "Ben".to_string())]
         );
+        // Von selbst unter „Offen“: ab zwei Wochen vor dem Quartalsende, nur die Quartalsnote
+        // und nur in der Oberstufe, bis sie gesetzt ist
+        assert!(s
+            .quarter_overview(y.id, date!(2026 - 10 - 29))
+            .unwrap()
+            .is_empty());
+        let open = |s: &mut Store, day: Date| {
+            let ov = s.open_overview(y.id, day).unwrap();
+            ov.quarters
+                .iter()
+                .map(|c| (c.course_label.clone(), c.half, c.part, c.open))
+                .collect::<Vec<_>>()
+        };
+        let q1 = ("Q1 Deutsch G3".to_string(), 1, 1, 1);
+        assert_eq!(
+            open(&mut s, date!(2026 - 10 - 30)),
+            std::slice::from_ref(&q1)
+        );
+        assert_eq!(open(&mut s, date!(2026 - 12 - 01)), [q1]);
+        // Sobald der Halbjahresabschluss dieselbe Lücke nennt, steht sie nicht doppelt da
+        assert!(open(&mut s, date!(2027 - 01 - 20)).is_empty());
+        let ov = s.open_overview(y.id, date!(2027 - 01 - 20)).unwrap();
+        assert!(ov
+            .closing
+            .iter()
+            .flat_map(|c| &c.items)
+            .any(|i| { i.last_name == "Ben" && i.detail.contains("SoMi 1. Quartal") }));
+        let ben = s.members(q.id, today).unwrap()[1].person_id;
+        s.set_part_grade(q.id, 1, "somi_q1", ben, Some("8"))
+            .unwrap();
+        assert!(open(&mut s, date!(2026 - 12 - 01)).is_empty());
+        s.set_part_grade(q.id, 1, "somi_q1", ben, None).unwrap();
         // Im 2. Quartal fehlt sie bei beiden; das Halbjahr verlangt zusätzlich die Note
         let q2 = s.closing_for(y.id, 1, 2, date!(2027 - 01 - 20)).unwrap();
         assert_eq!(must(&q2[1]).len(), 2);

@@ -30,7 +30,7 @@ async function refreshOpenCount(soft) {
     return o;
   } catch (e) {
     // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
-    const o = { deadlines: [], follow_ups: [], checklists: [], closing: [], makeups: [], unrecorded: [], course_book: [],
+    const o = { deadlines: [], follow_ups: [], checklists: [], quarters: [], closing: [], makeups: [], unrecorded: [], course_book: [],
       course_book_on: false, open: 1, errors: [`„Offen“ ließ sich nicht berechnen: ${e}`], setup_hints: [] };
     state.openOverview = o;
     btn.classList.remove("hidden");
@@ -71,6 +71,8 @@ async function renderOpen() {
       el("div", { class: "item" }, o.setup_hints.map((m) => el("p", {}, m)))] : null,
     allDeadlines.length ? [el("div", { class: "seclabel" }, "Fristen"), ...deadlineBlocks(allDeadlines, again)] : null,
     o.follow_ups.length ? [el("div", { class: "seclabel" }, "Wiedervorlage"), followUpBlock(o.follow_ups, again)] : null,
+    o.quarters.length ? [el("div", { class: "seclabel" }, "Quartalsnoten"),
+      ...o.quarters.map((c) => closingBlock(c, `${c.course_label} · ${periodLabel(c)}`))] : null,
     o.closing.length ? [el("div", { class: "seclabel" }, "Halbjahresabschluss"),
       ...o.closing.map((c) => closingBlock(c, `${c.course_label} · ${c.half}. Halbjahr`))] : null,
     o.makeups.length ? [el("div", { class: "seclabel" }, "Nachschreiben"), ...o.makeups.map(makeupBlock)] : null,
@@ -83,7 +85,7 @@ async function renderOpen() {
       el("div", { class: "item" }, o.course_book.map((l) => lessonRow(l, [topicInput(l.lesson_id, "", again),
         el("button", { title: "Stunde ohne Thema abhaken, z. B. Klassenarbeit oder Vertretung", onclick: () => guarded(() => call("set_no_topic", { lesson_id: l.lesson_id, on: true, today: isoToday() }), again) }, "Leer lassen")])),
         el("p", { class: "muted small" }, "Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen. „Leer lassen“ hakt eine Stunde ohne Thema ab."))] : null,
-    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende. Früher oder zum Quartalsende prüfst du oben mit „Quartal oder Halbjahr prüfen“.")));
+    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Fehlende Quartalsnoten erscheinen zwei Wochen vor dem Quartalsende, der Halbjahresabschluss drei Wochen vor dem Notenschluss. Alles andere prüfst du jederzeit oben mit „Quartal oder Halbjahr prüfen“.")));
 }
 
 /// Beschriftung eines Vermerks wie `deadlines::vermerk_label` im Kern: RP Kl. 9/10 gesonderte

@@ -2799,6 +2799,9 @@ pub struct OpenOverviewInfo {
     pub deadlines: Vec<DeadlineInfo>,
     pub follow_ups: Vec<FollowUpInfo>,
     pub checklists: Vec<OverdueChecklistInfo>,
+    /// Fehlende Quartalsnoten ab zwei Wochen vor dem Quartalsende
+    #[serde(default)]
+    pub quarters: Vec<ClosingCourseInfo>,
     pub closing: Vec<ClosingCourseInfo>,
     pub makeups: Vec<MakeupGroupInfo>,
     pub unrecorded: Vec<OpenLessonInfo>,
@@ -2827,7 +2830,7 @@ fn open_lesson_info(l: nokus_core::inbox::OpenLesson) -> OpenLessonInfo {
 
 #[uniffi::export]
 impl NokusStore {
-    /// Alles unter „Offen“: Fristen, Halbjahresabschluss, Nachschreiben, Stunden ohne Eintrag,
+    /// Alles unter „Offen“: Fristen, Quartalsnoten, Halbjahresabschluss, Nachschreiben, Stunden ohne Eintrag,
     /// Kursbuch fehlt (20 Konzept/Offen.md).
     pub fn open_overview(
         &self,
@@ -2857,6 +2860,7 @@ impl NokusStore {
                     text: f.text,
                 })
                 .collect(),
+            quarters: o.quarters.into_iter().map(Into::into).collect(),
             closing: o.closing.into_iter().map(Into::into).collect(),
             checklists: o
                 .checklists

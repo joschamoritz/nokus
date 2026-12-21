@@ -1,12 +1,14 @@
 //! „Offen“ – Sammelstelle für Liegengebliebenes (20 Konzept/Offen.md, entschieden 07.12.2026).
 //!
-//! Abschnitte in fester Reihenfolge: Fristen · Wiedervorlage · Halbjahresabschluss · Nachschreiben ·
-//! Häkchen · Stunden ohne Eintrag · Kursbuch fehlt. NoKuS prüft nur und setzt nichts selbst.
+//! Abschnitte in fester Reihenfolge: Fristen · Wiedervorlage · Quartalsnoten · Halbjahresabschluss ·
+//! Nachschreiben · Häkchen · Stunden ohne Eintrag · Kursbuch fehlt. NoKuS prüft nur und setzt nichts selbst.
 //!
 //! - **Häkchen:** Listen mit Frist ≤ heute, je Liste die aktuellen Mitglieder ohne Häkchen.
 //!
 //! - **Fristen:** nur noch nicht vermerkte (Quelle `deadlines`).
 //! - **Wiedervorlage:** Gesprächsnotizen mit `follow_up` ≤ heute, bis sie erledigt sind.
+//! - **Quartalsnoten:** fehlende Quartalsnoten der Oberstufe ab zwei Wochen vor dem Quartalsende
+//!   (`quarter_overview`), ohne die, die der Halbjahresabschluss schon nennt.
 //! - **Halbjahresabschluss:** wie `closing_overview`, aber ohne Nachschreiben und Zeugnisvermerk –
 //!   die stehen in eigenen Abschnitten.
 //! - **Nachschreiben:** ganzjährig, je zählende Leistung mit Datum ≤ heute.
@@ -90,6 +92,8 @@ pub struct OpenOverview {
     pub deadlines: Vec<DeadlineItem>,
     /// Wiedervorlagen aus Gesprächsnotizen, fällig bis heute
     pub follow_ups: Vec<FollowUp>,
+    /// fehlende Quartalsnoten (`part` 1/2)
+    pub quarters: Vec<ClosingCourse>,
     pub closing: Vec<ClosingCourse>,
     pub makeups: Vec<MakeupGroup>,
     /// Häkchen-Listen nach ihrer Frist mit Personen ohne Häkchen
@@ -214,6 +218,26 @@ impl Store {
                 .count() as u32;
             if c.open > 0 {
                 closing.push(c);
+            }
+        }
+
+        // Quartalsnoten; was der Halbjahresabschluss schon nennt, nicht doppelt
+        let mut quarters = Vec::new();
+        for mut q in keep(
+            &mut errors,
+            "Quartalsnoten",
+            self.quarter_overview(school_year, today),
+        ) {
+            q.items.retain(|i| {
+                !closing
+                    .iter()
+                    .filter(|c| c.course == q.course && c.half == q.half)
+                    .flat_map(|c| &c.items)
+                    .any(|c| c.kind == ClosingKind::PartMissing && c.person == i.person)
+            });
+            q.open = q.items.len() as u32;
+            if q.open > 0 {
+                quarters.push(q);
             }
         }
 
@@ -343,6 +367,7 @@ impl Store {
                 .iter()
                 .map(|c| c.missing.len() as u32)
                 .sum::<u32>()
+            + quarters.iter().map(|c| c.open).sum::<u32>()
             + closing.iter().map(|c| c.open).sum::<u32>()
             + makeups.iter().map(|m| m.persons.len() as u32).sum::<u32>()
             + unrecorded.len() as u32
@@ -351,6 +376,7 @@ impl Store {
         Ok(OpenOverview {
             deadlines,
             follow_ups,
+            quarters,
             closing,
             makeups,
             checklists,

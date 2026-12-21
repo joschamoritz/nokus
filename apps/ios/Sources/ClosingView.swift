@@ -4,6 +4,10 @@ import SwiftUI
 // Halbjahresabschluss ab drei Wochen vor dem Notenschluss, „Abschluss prüfen …“ jederzeit im
 // Notenbuch. Alles kommt aus dem Kern (openOverview / closingCheck), hier wird nur angezeigt.
 
+extension ClosingCourseInfo {
+    var openKey: String { "\(courseId)-\(half)-\(part)" }
+}
+
 enum ClosingText {
     static func title(_ c: ClosingCourseInfo) -> String { "\(c.courseLabel) · \(period(c))" }
 
@@ -217,7 +221,7 @@ struct ClosingSections: View {
     }
 }
 
-/// „Offen“ in der Seitenleiste (20 Konzept/Offen.md): Fristen · Wiedervorlage · Halbjahresabschluss · Häkchen ·
+/// „Offen“ in der Seitenleiste (20 Konzept/Offen.md): Fristen · Wiedervorlage · Quartalsnoten · Halbjahresabschluss · Häkchen ·
 /// Nachschreiben · Stunden ohne Eintrag · Kursbuch fehlt.
 struct OpenListView: View {
     @Bindable var model: AppModel
@@ -298,7 +302,12 @@ struct OpenListView: View {
                             }
                         }
                     }
-                    ForEach(o.closing, id: \.courseId) { c in
+                    // Kennung mit Zeitraum: Eine Lerngruppe kann mit zwei Quartalen oder Halbjahren dastehen
+                    ForEach(o.quarters, id: \.openKey) { c in
+                        ClosingSections(app: model, course: c, showTitle: true,
+                                        onOpen: { onOpen(c, $0) }, changed: { model.refreshOpen() })
+                    }
+                    ForEach(o.closing, id: \.openKey) { c in
                         ClosingSections(app: model, course: c, showTitle: true,
                                         onOpen: { onOpen(c, $0) }, changed: { model.refreshOpen() })
                     }
@@ -405,7 +414,7 @@ struct OpenListView: View {
                     }
                     Section {
                     } footer: {
-                        Text("NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende. Früher oder zum Quartalsende prüfst du oben mit „Quartal oder Halbjahr prüfen“.")
+                        Text("NoKuS prüft nur und setzt nichts selbst. Fehlende Quartalsnoten erscheinen zwei Wochen vor dem Quartalsende, der Halbjahresabschluss drei Wochen vor dem Notenschluss. Alles andere prüfst du jederzeit oben mit „Quartal oder Halbjahr prüfen“.")
                     }
                 }
             } else if celebrate {

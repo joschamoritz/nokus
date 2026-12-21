@@ -560,7 +560,7 @@ final class AppModel {
         } catch {
             // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
             openOverview = OpenOverviewInfo(
-                deadlines: [], followUps: [], checklists: [], closing: [], makeups: [],
+                deadlines: [], followUps: [], checklists: [], quarters: [], closing: [], makeups: [],
                 unrecorded: [], courseBook: [], courseBookOn: false, open: 1,
                 errors: ["„Offen“ ließ sich nicht berechnen: \(error.localizedDescription)"],
                 setupHints: [])
