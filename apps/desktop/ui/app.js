@@ -444,6 +444,13 @@ function markNav() {
   document.querySelectorAll(".navitem").forEach((b) => {
     const on = state.view === "course" ? b.dataset.id === state.course?.id : b.dataset.view === state.view;
     b.classList.toggle("on", on);
+    // Lerngruppe der geöffneten Stunde leicht hervorheben: schnell ins Notenbuch (wie am iPad)
+    if (b.dataset.id) {
+      const lc = state.lessonCourse;
+      const inLesson = state.view === "today" && !!state.lesson && lc?.lesson === state.lesson && lc.course === b.dataset.id;
+      b.classList.toggle("lesson", inLesson);
+      b.title = inLesson ? "Stunde geöffnet – zum Notenbuch" : "";
+    }
   });
   const courseView = state.view === "course" && !!state.course;
   const book = courseView && state.tab === "book";

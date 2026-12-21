@@ -531,6 +531,7 @@ async function rosterView(lessonId) {
   const [r0, courseBookOn] = await Promise.all([call("roster", { lesson_id: lessonId }), call("course_book_on", {})]);
   const r = { ...r0, course_book_on: courseBookOn };
   const l = r.lesson;
+  state.lessonCourse = { lesson: l.id, course: l.course_id };
   const refreshRoster = () => render();
   // Rückgängig gilt für die geöffnete Stunde (wie am iPad)
   if (state.undoLesson !== l.id) { state.undo = []; state.undoLesson = l.id; }

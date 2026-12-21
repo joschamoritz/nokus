@@ -22,6 +22,8 @@ struct MainView: View {
     @AppStorage(Shortcut.key) private var shortcutsRaw = ""
     @State private var day = Date.now
     @State private var pickedStartDay = false
+    /// Lerngruppe der unter „Stunden“ geöffneten Stunde: in der Seitenleiste leicht hervorgehoben
+    @State private var lessonCourse: String?
     @State private var columns: NavigationSplitViewVisibility = .automatic
     /// App-weiter Bildschirmwächter (M3)
     private var monitor: PrivacyMonitor { model.privacy }
@@ -55,16 +57,20 @@ struct MainView: View {
                 }
                 Section {
                     ForEach(model.sortedCourses, id: \.id) { c in
+                        let inLesson = selection == .today && lessonCourse == c.id
                         HStack(spacing: 8) {
                             SubjectDot(color: model.color(forCourse: c.label))
                             Text(c.label)
+                                .fontWeight(inLesson ? .semibold : nil)
                             Spacer()
                             Text("\(model.members(of: c).count)")
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         .tag(Item.course(c.id))
+                        .listRowBackground(inLesson ? LessonCourseBackground() : nil)
                         .accessibilityElement(children: .combine)
+                        .accessibilityValue(Text(inLesson ? "Stunde geöffnet" : ""))
                         .accessibilityIdentifier("sidebar.course.\(c.label)")
                     }
                 } header: {
@@ -144,7 +150,7 @@ struct MainView: View {
                 }
             default:
                 NavigationStack {
-                    TodayView(model: model, day: $day, columns: $columns)
+                    TodayView(model: model, day: $day, columns: $columns, lessonCourse: $lessonCourse)
                 }
             }
         }
@@ -241,6 +247,13 @@ struct MainView: View {
     }
 }
 
+/// Lerngruppe der geöffneten Stunde: heller Akzentgrund, leiser als die Auswahl des Systems.
+private struct LessonCourseBackground: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 12).fill(Theme.accentSoft)
+    }
+}
+
 /// Was beim Öffnen der App erscheint; gilt je Gerät.
 enum StartView: String, CaseIterable {
     case lesson, day, week, open
@@ -270,6 +283,7 @@ private struct TodayView: View {
     @Bindable var model: AppModel
     @Binding var day: Date
     @Binding var columns: NavigationSplitViewVisibility
+    @Binding var lessonCourse: String?
     @AppStorage("todayMode") private var mode = "day"
     @State private var openLesson: String?
     /// App-weiter Bildschirmwächter (M3)
@@ -316,6 +330,11 @@ private struct TodayView: View {
         // Die Seitenleiste bleibt, wie sie ist: kein automatisches Aus- und Einblenden mehr
         .navigationDestination(item: $openLesson) { id in
             LessonView(app: model, lessonId: id)
+        }
+        .onChange(of: openLesson, initial: true) {
+            lessonCourse = openLesson.flatMap { id in
+                model.perform { try $0.roster(lessonId: id) }?.lesson.courseId
+            }
         }
         .onAppear(perform: takeLessonRequest)
         .onChange(of: model.openLessonRequest) { takeLessonRequest() }
