@@ -132,7 +132,7 @@ Ergebnis einer Person (`person`) in einer Leistung (`assessment`). `raw`: Eingab
 Von der Lehrkraft gesetzte Halbjahresnote je Lerngruppe (`course`), Halbjahr (`half`) und Person (`person`). `value` in der Skala der Lerngruppe; `set_at`.
 
 #### `set_part_grade`
-Gesetzte Teilnote (Oberstufe) je Lerngruppe (`course`), Halbjahr (`half`) und Person (`person`). `part`: `somi_q1`, `somi_q2` (Sonstige Mitarbeit je Quartal), `somi` (Halbjahr), `klausur` (Klausurnote KG); `value` in Punkten; `set_at`. Seit 10.12.2026 rechnet der Vorschlag für die Kursnote mit der gesetzten Teilnote statt mit den Einzelwerten dieses Bereichs.
+Gesetzte Teilnote (Oberstufe) je Lerngruppe (`course`), Halbjahr (`half`) und Person (`person`). `part`: `somi_q1`, `somi_q2` (Sonstige Mitarbeit je Quartal), `somi` (Halbjahr), `klausur` (Klausurnote KG); `value` in Punkten; `set_at`. Seit 10.12.2026 rechnet der Vorschlag für die Kursnote mit der gesetzten Teilnote statt mit den Einzelwerten dieses Bereichs; seit 21.12.2026 im Halbjahr ohne `somi` mit dem Mittel aus `somi_q1` und `somi_q2`, wenn beide gesetzt sind.
 
 #### `grade_flag`
 Seit Format 25. Vermerk je Lerngruppe (`course`), Halbjahr (`half`) und Person (`person`): `kind` = `ungraded` (in diesem Halbjahr nicht benotet, z. B. Gast; fällt aus Prüfliste und Noten42-Export) oder `oral` (mündlich: Klausuren entfallen, der Vorschlag rechnet nur mit der Sonstigen Mitarbeit).

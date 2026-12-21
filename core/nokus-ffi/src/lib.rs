@@ -164,6 +164,17 @@ pub struct NextSchoolYear {
     pub land: String,
 }
 
+/// Schuljahr zur Auswahl beim Einrichten (alle Daten JJJJ-MM-TT).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct SchoolYearOption {
+    pub label: String,
+    pub start: String,
+    pub end: String,
+    pub second_half_start: String,
+    /// Ferien dieses Schuljahres sind für das Land hinterlegt
+    pub holidays_known: bool,
+}
+
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CourseInfo {
     pub id: String,
@@ -608,6 +619,26 @@ impl NokusStore {
             second_half_start: day(y + 1, time::Month::February, 1).to_string(),
             land: laender::code(&land),
         })
+    }
+
+    /// Schuljahre zur Auswahl: beim ersten Einrichten ab dem laufenden, sonst ab dem Jahr nach
+    /// dem letzten vorhandenen; Schultage aus den hinterlegten Ferien des Landes.
+    pub fn school_year_options(
+        &self,
+        land: String,
+        today: String,
+    ) -> Result<Vec<SchoolYearOption>, NokusError> {
+        let existing = self.lock()?.school_years()?;
+        Ok(setup::year_options(&land, date(&today)?, &existing)
+            .into_iter()
+            .map(|o| SchoolYearOption {
+                label: o.label,
+                start: o.start.to_string(),
+                end: o.end.to_string(),
+                second_half_start: o.second_half_start.to_string(),
+                holidays_known: o.holidays_known,
+            })
+            .collect())
     }
 
     /// Vorschlag für das Schuljahr nach `school_year_id` (Bezeichnung, Beginn, Ende, 2. Halbjahr).
@@ -2568,6 +2599,8 @@ pub struct ClosingCourseInfo {
     pub course_id: String,
     pub course_label: String,
     pub half: u8,
+    /// 0 = Halbjahr, 1/2 = Quartal darin (dann ist `grade_close` das Quartalsende)
+    pub part: u8,
     pub grade_close: String,
     pub grade_close_set: bool,
     pub items: Vec<ClosingItemInfo>,
@@ -2580,6 +2613,7 @@ impl From<nokus_core::closing::ClosingCourse> for ClosingCourseInfo {
             course_id: c.course.to_string(),
             course_label: c.course_label,
             half: c.half,
+            part: c.part,
             grade_close: c.grade_close.to_string(),
             grade_close_set: c.grade_close_set,
             items: c
@@ -2628,6 +2662,23 @@ impl NokusStore {
             .lock()?
             .closing_check(id(&course_id)?, half, date(&today)?)?
             .into())
+    }
+
+    /// „Was ist noch offen?“ für alle Lerngruppen: `part` 0 = Halbjahr, 1/2 = Quartal darin.
+    /// Lerngruppen ohne offene Punkte kommen mit.
+    pub fn closing_for(
+        &self,
+        school_year_id: String,
+        half: u8,
+        part: u8,
+        today: String,
+    ) -> Result<Vec<ClosingCourseInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .closing_for(id(&school_year_id)?, half, part, date(&today)?)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     /// „prüfen“-Punkt abhaken (`seen` = true) oder Haken entfernen.

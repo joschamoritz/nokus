@@ -737,11 +737,20 @@ async function renderLegal() {
       el("p", { class: "muted small" }, "NoKuS zeigt deshalb keine Fristen und keine Vorschriften an. Die Notenverwaltung funktioniert wie gewohnt; Gewichte und Noten legst du fest.")));
     return;
   }
+  // Je Norm auf- und zuklappbar, der Titel bleibt sichtbar (Rückmeldung vom 21.12.2026)
+  const toggleAll = el("button", { class: "ghost" }, "Alle aufklappen");
+  toggleAll.addEventListener("click", () => {
+    const all = [...document.querySelectorAll("#view details.norm")];
+    const open = !all.every((d) => d.open);
+    all.forEach((d) => { d.open = open; });
+    toggleAll.textContent = open ? "Alle zuklappen" : "Alle aufklappen";
+  });
   $("#view").replaceChildren(backBar(), el("div", { class: "list" },
     el("p", {}, el("strong", {}, b.note)),
     el("p", { class: "muted small" }, b.disclaimer),
-    b.groups.map((g) => section(g.title, g.norms.map((n) => el("div", { class: "norm", id: `norm-${n.id}` },
-      el("div", {}, el("span", { class: "badge" }, tag), " ", el("strong", {}, n.title)),
+    el("div", { class: "row end" }, toggleAll),
+    b.groups.map((g) => section(g.title, g.norms.map((n) => el("details", { class: "norm", id: `norm-${n.id}` },
+      el("summary", {}, el("span", { class: "badge" }, tag), " ", el("strong", {}, n.title)),
       el("p", {}, n.text),
       el("p", { class: "small" }, "In NoKuS: ", n.in_app),
       el("p", { class: "muted small" }, n.source))))),

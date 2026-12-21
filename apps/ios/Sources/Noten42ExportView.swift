@@ -6,8 +6,6 @@ struct PartGradeSheet: View {
     let model: GradebookModel
     let personId: String
     let key: String
-    @State private var value = ""
-    @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
 
     private var row: GradeRowInfo? { model.book?.rows.first { $0.personId == personId } }
@@ -23,45 +21,45 @@ struct PartGradeSheet: View {
                     Section {
                         if let p = model.partProposal(r, key: key) {
                             HStack {
-                                Text(isKg ? "Vorschlag aus Klausuren" : "Vorschlag aus Sonstige Mitarbeit").foregroundStyle(.secondary)
+                                Text(isKg ? "Vorschlag aus Klausuren" : "Vorschlag Sonstige Mitarbeit").foregroundStyle(.secondary)
                                 Spacer()
-                                Button("\(p) P") { value = p }.buttonStyle(.bordered)
+                                Text("≈ \(p) P").monospacedDigit().foregroundStyle(Theme.text2)
                             }
                         }
-                        TextField("Punkte 0–15", text: $value)
-                            .keyboardType(.numberPad)
-                            .font(.title3.monospacedDigit())
-                        HStack {
-                            Button("Setzen") {
-                                if model.setPartGrade(person: personId, value: value, key: key) { dismiss() }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
-                            if model.partGrade(r, key: key) != nil {
-                                Button("Entfernen", role: .destructive) {
-                                    if model.setPartGrade(person: personId, value: nil, key: key) { dismiss() }
-                                }
+                        if key == "somi", let q = quarterText(r) {
+                            LabeledContent("Quartalsnoten", value: q)
+                        }
+                        // Ein Tipp setzt die Teilnote und schließt das Blatt
+                        GradeKeypad(points: true, selected: model.partGrade(r, key: key) ?? "") { v in
+                            if model.setPartGrade(person: personId, value: v, key: key) { dismiss() }
+                        }
+                        .padding(.vertical, 4)
+                        if model.partGrade(r, key: key) != nil {
+                            Button("Entfernen", role: .destructive) {
+                                if model.setPartGrade(person: personId, value: nil, key: key) { dismiss() }
                             }
                         }
                         if let m = model.app.message { Text(m).foregroundStyle(Theme.neg) }
                     } footer: {
                         Text(isKg
-                             ? "Diese Note setzt du für die Klausuren des Halbjahres (KG). K1 und K2 übernimmt NoKuS aus den eingetragenen Klausuren. In die Noten42-Datei kommt nur die gesetzte Note, nie der Vorschlag."
-                             : "Diese Note setzt du für die sonstige Mitarbeit im Zeitraum „\(model.partTitle)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag.")
+                             ? "Tippen setzt die Note. Diese Note setzt du für die Klausuren des Halbjahres (KG). K1 und K2 übernimmt NoKuS aus den eingetragenen Klausuren. In die Noten42-Datei kommt nur die gesetzte Note, nie der Vorschlag."
+                             : "Tippen setzt die Note für die sonstige Mitarbeit, Zeitraum „\(title)“. NoKuS schreibt sie in die Noten42-Datei, nie den Vorschlag.")
                     }
                 }
             }
             .navigationTitle(row.map { "\($0.firstName) \($0.lastName) · \(title)" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-            // Nur beim ersten Erscheinen: nach dem Sichtschutz bleibt die getippte Eingabe stehen (L5)
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                value = row.flatMap { model.partGrade($0, key: key) } ?? ""
-            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    /// Gesetzte Quartalsnoten beim Setzen der Halbjahresnote; das Mittel steckt schon im Vorschlag des Kerns
+    private func quarterText(_ r: GradeRowInfo) -> String? {
+        let set = ["somi_q1", "somi_q2"].compactMap { k in
+            model.partGrade(r, key: k).map { "\(model.partLabel(for: k)): \($0)" }
+        }
+        return set.isEmpty ? nil : set.joined(separator: " · ")
     }
 }
 

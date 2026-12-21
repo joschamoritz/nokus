@@ -228,6 +228,55 @@ pub fn next_school_year(y: &SchoolYear) -> (String, Date, Date, Date) {
     (label, start, end, second)
 }
 
+/// Ein Schuljahr zur Auswahl beim Einrichten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YearOption {
+    pub label: String,
+    pub start: Date,
+    pub end: Date,
+    pub second_half_start: Date,
+    /// Ferien dieses Schuljahres sind für das Land hinterlegt
+    pub holidays_known: bool,
+}
+
+/// So viele Schuljahre stehen beim Einrichten zur Auswahl.
+pub const YEAR_OPTIONS: i32 = 4;
+
+/// Schuljahre zur Auswahl: ohne vorhandenes Jahr ab dem laufenden (ab Juli dem kommenden), sonst
+/// ab dem Jahr nach dem letzten vorhandenen. Erster und letzter Schultag aus den hinterlegten
+/// Sommerferien des Landes, sonst 1. August bis 31. Juli; zweites Halbjahr ab 1. Februar.
+pub fn year_options(land: &str, today: Date, existing: &[SchoolYear]) -> Vec<YearOption> {
+    let summer = |d: Date| {
+        if d.month() as u8 >= 7 {
+            d.year()
+        } else {
+            d.year() - 1
+        }
+    };
+    let first = existing
+        .iter()
+        .map(|y| summer(y.start) + 1)
+        .max()
+        .unwrap_or_else(|| summer(today));
+    let day =
+        |y: i32, m: time::Month, d: u8| Date::from_calendar_date(y, m, d).expect("gültiges Datum");
+    (first..first + YEAR_OPTIONS)
+        .map(|y| {
+            let (s, e) = crate::laender::school_days(land, y);
+            let start = s.unwrap_or_else(|| day(y, time::Month::August, 1));
+            let end = e.unwrap_or_else(|| day(y + 1, time::Month::July, 31));
+            YearOption {
+                label: format!("{y}/{:02}", (y + 1).rem_euclid(100)),
+                start,
+                end,
+                second_half_start: day(y + 1, time::Month::February, 1),
+                holidays_known: crate::laender::code(land) != crate::laender::OHNE_LAND
+                    && crate::laender::holidays(land, start, end).is_some(),
+            }
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------- Datentypen
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1546,6 +1595,49 @@ mod tests {
         assert_eq!(cur(&s, date!(2026 - 06 - 01), None), alt.id);
         // Nach dem Ende aller Jahre das zuletzt begonnene
         assert_eq!(cur(&s, date!(2029 - 01 - 01), None), neu.id);
+    }
+
+    #[test]
+    fn schuljahre_zur_auswahl() {
+        let labels = |o: &[YearOption]| o.iter().map(|y| y.label.clone()).collect::<Vec<_>>();
+        // Ohne Schuljahr: ab dem laufenden, im Juli schon ab dem kommenden
+        let o = year_options("NW", date!(2027 - 06 - 10), &[]);
+        assert_eq!(labels(&o), ["2026/27", "2027/28", "2028/29", "2029/30"]);
+        assert_eq!(
+            year_options("NW", date!(2027 - 07 - 01), &[])[0].label,
+            "2027/28"
+        );
+        // Schultage und Ferien aus dem Kalender des Landes
+        assert!(o.iter().all(|y| y.holidays_known));
+        assert_eq!(
+            (Some(o[1].start), Some(o[1].end)),
+            crate::laender::school_days("NW", 2027)
+        );
+        assert!(o[0].end < o[1].start);
+        assert_eq!(o[1].second_half_start, date!(2028 - 02 - 01));
+        // Mit vorhandenem Schuljahr: ab dem folgenden, auch wenn das laufende noch läuft
+        let old = SchoolYear {
+            id: Uuid::nil(),
+            label: "Mein Jahr".into(),
+            start: date!(2026 - 08 - 31),
+            end: date!(2027 - 07 - 16),
+            land: "NW".into(),
+        };
+        let o = year_options("NW", date!(2026 - 12 - 21), &[old]);
+        assert_eq!(o[0].label, "2027/28");
+        // Nicht hinterlegt: 1.8. bis 31.7., und das ist erkennbar
+        let o = year_options("NW", date!(2034 - 10 - 01), &[]);
+        assert!(!o[0].holidays_known);
+        assert_eq!(
+            (o[0].start, o[0].end),
+            (date!(2034 - 08 - 01), date!(2035 - 07 - 31))
+        );
+        // Ohne Bundesland gibt es keine hinterlegten Ferien
+        assert!(!year_options("XX", date!(2026 - 10 - 01), &[])[0].holidays_known);
+        assert_eq!(
+            year_options("XX", date!(2098 - 10 - 01), &[])[1].label,
+            "2099/00"
+        );
     }
 
     #[test]

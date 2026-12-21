@@ -250,11 +250,13 @@ private struct YearGradeEditor: View {
                             }
                         }
                     }
-                    TextField("Jahresnote, z. B. 2\u{2212}", text: $value.gradeGlyphs)
+                    GradeKeypad(points: false, selected: value) { value = $0 }
+                        .padding(.vertical, 4)
                     Button("Jahresnote setzen") {
                         if app.perform({ try $0.setYearGrade(courseId: course.id, personId: row.personId, value: value) }) != nil { dismiss() }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(value.isEmpty)
                     if row.yearGrade != nil {
                         Button("Entfernen", role: .destructive) {
                             if app.perform({ try $0.setYearGrade(courseId: course.id, personId: row.personId, value: nil) }) != nil { dismiss() }

@@ -111,8 +111,15 @@ struct LegalView: View {
     var land: String = "NW"
     /// Norm, die hervorgehoben und angesprungen wird (z. B. aus dem Rechenweg)
     var highlight: String?
+    /// Auf- und Zuklappen je Norm; ohne Eintrag ist nur die angesprungene offen
+    @State private var expanded: [String: Bool] = [:]
+
+    private func isOpen(_ id: String) -> Bool { expanded[id] ?? (id == highlight) }
+
+    private var allNorms: [String] { LegalNorms.groups(land).flatMap { $0.1.map(\.id) } }
 
     var body: some View {
+        let allOpen = !allNorms.isEmpty && allNorms.allSatisfy(isOpen)
         ScrollViewReader { proxy in
             List {
                 if let basis = LegalNorms.basis(land) {
@@ -125,8 +132,11 @@ struct LegalView: View {
                     ForEach(LegalNorms.groups(land), id: \.0) { group in
                         Section(group.0) {
                             ForEach(group.1) { n in
-                                NormRow(norm: n, badge: LegalNorms.badge(land), highlighted: n.id == highlight)
-                                    .id(n.id)
+                                NormRow(norm: n, badge: LegalNorms.badge(land), highlighted: n.id == highlight,
+                                        open: isOpen(n.id)) {
+                                    withAnimation { expanded[n.id] = !isOpen(n.id) }
+                                }
+                                .id(n.id)
                             }
                         }
                     }
@@ -149,6 +159,15 @@ struct LegalView: View {
                 }
             }
             .navigationTitle("Rechtsgrundlagen")
+            .toolbar {
+                if !allNorms.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(allOpen ? "Alle zuklappen" : "Alle aufklappen") {
+                            withAnimation { for id in allNorms { expanded[id] = !allOpen } }
+                        }
+                    }
+                }
+            }
             .onAppear {
                 if let highlight { DispatchQueue.main.async { proxy.scrollTo(highlight, anchor: .top) } }
             }
@@ -160,20 +179,36 @@ private struct NormRow: View {
     let norm: LegalNorm
     let badge: String
     let highlighted: Bool
+    let open: Bool
+    let toggle: () -> Void
 
+    // Eine Zeile je Norm statt DisclosureGroup: So trifft das Anspringen aus dem Rechenweg sicher
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(badge).font(.caption2.weight(.bold))
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(Theme.accent)
-                Text(norm.title).font(.headline)
+            Button(action: toggle) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(badge).font(.caption2.weight(.bold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 4))
+                        .foregroundStyle(Theme.accent)
+                    Text(norm.title).font(.headline).multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.text3)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
             }
-            Text(norm.text).font(.callout)
-            Label(norm.inApp, systemImage: "app.badge.checkmark")
-                .font(.footnote).foregroundStyle(Theme.text2)
-            Text(norm.source).font(.caption2).foregroundStyle(Theme.text3)
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(open ? "aufgeklappt" : "zugeklappt"))
+            if open {
+                Text(norm.text).font(.callout)
+                Label(norm.inApp, systemImage: "app.badge.checkmark")
+                    .font(.footnote).foregroundStyle(Theme.text2)
+                Text(norm.source).font(.caption2).foregroundStyle(Theme.text3)
+            }
         }
         .padding(.vertical, 4)
         .listRowBackground(highlighted ? Theme.accentSoft : nil)

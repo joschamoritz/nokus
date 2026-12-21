@@ -87,20 +87,30 @@ final class GradebookModel {
         }
     }
 
-    var partTitle: String {
-        switch part {
-        case 1: return "SoMi \(half == 1 ? 1 : 3). Q."
-        case 2: return "SoMi \(half == 1 ? 2 : 4). Q."
-        default: return "SoMi Hj."
-        }
-    }
-
     /// Schriftlicher Oberstufenkurs, ganzes Halbjahr: Klausurnote KG für Noten42 (gesetzt, nie berechnet)
     var showsKg: Bool { part == 0 && book?.template == "oberstufe_schriftlich" }
 
     static let kgKey = "klausur"
 
-    func partLabel(for key: String) -> String { key == Self.kgKey ? "KG" : partTitle }
+    /// Spalten der gesetzten Teilnoten. Im Halbjahr stehen auch die beiden Quartalsnoten
+    /// (Rückmeldung vom 21.12.2026); sind beide gesetzt, zählt ihr Mittel im Vorschlag (Kern).
+    var partKeys: [String] {
+        guard isOberstufe else { return [] }
+        guard part == 0 else { return partKey.map { [$0] } ?? [] }
+        let quarters = ["somi_q1", "somi_q2"].filter { k in
+            quartersAvailable || (book?.rows.contains { partGrade($0, key: k) != nil } ?? false)
+        }
+        return quarters + [partKey, showsKg ? Self.kgKey : nil].compactMap { $0 }
+    }
+
+    func partLabel(for key: String) -> String {
+        switch key {
+        case Self.kgKey: return "Klausurnote"
+        case "somi_q1": return "SoMi \(half == 1 ? 1 : 3). Q."
+        case "somi_q2": return "SoMi \(half == 1 ? 2 : 4). Q."
+        default: return "SoMi Hj."
+        }
+    }
 
     /// Gesetzte Teilnote; ohne `key` die SoMi-Teilnote der aktuellen Ansicht.
     func partGrade(_ r: GradeRowInfo, key: String? = nil) -> String? {
@@ -110,6 +120,8 @@ final class GradebookModel {
 
     /// Vorschlag aus dem Zwischenergebnis „Sonstige Mitarbeit“ bzw. „Klausuren“ (Punkte, gerundet).
     func partProposal(_ r: GradeRowInfo, key: String? = nil) -> String? {
+        // Quartalsnote aus der Halbjahresansicht: Der Bereich zeigt hier das ganze Halbjahr
+        if part == 0, let key, key.hasPrefix("somi_q") { return nil }
         let node = key == Self.kgKey
             ? topNodes.first(where: { $0.label.contains("Klausur") })
             : topNodes.first(where: { $0.label.contains("Sonstige") }) ?? topNodes.last
@@ -562,7 +574,7 @@ struct GradebookView: View {
             if let t = model.app.closingTarget, t.course == model.course.id {
                 model.app.closingTarget = nil
                 page = "book"
-                model.part = 0
+                model.part = t.part
                 model.half = t.half
                 model.reload()
                 go(t.kind)
@@ -657,7 +669,7 @@ struct GradebookView: View {
         let natural = (impNode != nil ? impWidth : 0)
             + (overview ? 0 : CGFloat(visibleCount) * colWidth + 44 * typeK + CGFloat(model.topNodes.count) * 96 * typeK)
             + proposalWidth
-            + (model.showsKg ? 90 * typeK : 0) + (model.partKey != nil ? 90 * typeK : 0) + (model.part == 0 ? noteWidth : 0)
+            + CGFloat(model.partKeys.count) * 90 * typeK + (model.part == 0 ? noteWidth : 0)
         return GeometryReader { geo in
             let k = max(1, (geo.size.width - nameWidth - 1) / natural)
             ScrollView(.vertical) {
@@ -779,8 +791,10 @@ struct GradebookView: View {
                                 ForEach(model.topNodes, id: \.id) { n in headerCell("Σ \(n.label)", width: 96 * typeK * k, height: headHeight) }
                                 }
                                 headerCell("Vorschlag", width: proposalWidth * k, height: headHeight)
-                                if model.showsKg { headerCell("KG", width: 90 * typeK * k, height: headHeight) }
-                                if model.partKey != nil { headerCell(model.partTitle, width: 90 * typeK * k, height: headHeight) }
+                                ForEach(model.partKeys, id: \.self) { key in
+                                    headerCell(model.partLabel(for: key), width: 90 * typeK * k, height: headHeight)
+                                        .accessibilityLabel(Text("Teilnote \(model.partLabel(for: key))"))
+                                }
                                 if model.part == 0 { headerCell("Note", width: noteWidth * k, height: headHeight) }
                             }
                             .background(Theme.sunk)
@@ -867,7 +881,7 @@ struct GradebookView: View {
                                     .accessibilityLabel(Text("\(who), Vorschlag"))
                                     .accessibilityValue(Text(proposalSpoken(r, grades: grades)))
                                     .accessibilityHint(Text("Zeigt den Rechenweg und setzt die Note"))
-                                    ForEach([model.showsKg ? GradebookModel.kgKey : nil, model.partKey].compactMap { $0 }, id: \.self) { key in
+                                    ForEach(model.partKeys, id: \.self) { key in
                                         Button { partEntry = PartTarget(personId: r.personId, key: key) } label: {
                                             Text(model.partGrade(r, key: key).map(shown) ?? "")
                                                 .font(.body.monospacedDigit().bold())
@@ -1008,6 +1022,8 @@ private struct ScoreEntrySheet: View {
     private var rows: [GradeRowInfo] { model.book?.rows ?? [] }
     private var row: GradeRowInfo? { rows.indices.contains(target.personIndex) ? rows[target.personIndex] : nil }
     private var scale: String { target.assessment.scale }
+    /// Punkte und Noten über das Tastenfeld; nur Prozentwerte werden getippt
+    private var hasKeypad: Bool { scale == "points" || scale == "grades_tendency" }
 
     // Name und bisheriger Wert hinter dem Sichtschutz, auch wenn die Freigabe erst bei offenem Blatt beginnt
     // (Audit F-47523617d8)
@@ -1020,13 +1036,18 @@ private struct ScoreEntrySheet: View {
                     Text("\(r.firstName) \(r.lastName)").font(.title2.weight(.semibold))
                     Text("Bisher: \(GradeLabels.score(model.score(r, target.assessment)).isEmpty ? "–" : GradeLabels.score(model.score(r, target.assessment)))")
                         .foregroundStyle(.secondary)
-                    TextField(scale == "points" ? "Punkte" : scale == "percent" ? "Prozent" : "Note, z. B. 2\u{2212}", text: $raw.gradeGlyphs)
-                        .font(.title.monospacedDigit())
-                        .multilineTextAlignment(.center)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 240)
-                        .onSubmit(save)
-                    keypad
+                    if hasKeypad {
+                        // Antippen sichert und geht weiter; ein Textfeld holte nur die Tastatur dazu
+                        GradeKeypad(points: scale == "points", selected: raw) { raw = $0; save() }
+                    } else {
+                        TextField(scale == "percent" ? "Prozent" : "Wert", text: $raw)
+                            .keyboardType(.decimalPad)
+                            .font(.title.monospacedDigit())
+                            .multilineTextAlignment(.center)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 240)
+                            .onSubmit(save)
+                    }
                     HStack {
                         Button("Nachschreiben") { saveStatus("makeup_pending") }.buttonStyle(.bordered)
                         Button("Befreit") { saveStatus("exempt") }.buttonStyle(.bordered)
@@ -1036,7 +1057,11 @@ private struct ScoreEntrySheet: View {
                         Button { move(-1) } label: { Label("Zurück", systemImage: "chevron.left") }
                             .disabled(target.personIndex == 0)
                         Spacer()
-                        Button("Sichern und weiter", action: save).buttonStyle(.borderedProminent)
+                        if hasKeypad {
+                            Button("Weiter ohne Eintrag") { move(1) }.buttonStyle(.bordered)
+                        } else {
+                            Button("Sichern und weiter", action: save).buttonStyle(.borderedProminent)
+                        }
                     }
                     .padding(.top, 8)
                 }
@@ -1055,33 +1080,6 @@ private struct ScoreEntrySheet: View {
             }
         }
         .presentationDetents([.large])
-    }
-
-    @ViewBuilder private var keypad: some View {
-        if scale == "points" {
-            // Mindestmaße statt fester: wachsen mit großer Schrift (N4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 64, maximum: 96)), count: 4), spacing: 8) {
-                ForEach((0...15).reversed(), id: \.self) { p in
-                    Button("\(p)") { raw = "\(p)"; save() }
-                        .font(.title3.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityLabel(Text("\(p) Punkte"))
-                }
-            }
-        } else if scale == "grades_tendency" {
-            VStack(spacing: 8) {
-                ForEach(1...6, id: \.self) { n in
-                    HStack(spacing: 8) {
-                        ForEach(n == 6 ? ["6"] : ["\(n)+", "\(n)", "\(n)-"], id: \.self) { g in
-                            Button(Theme.glyph(g)) { raw = g; save() }
-                                .font(.title3.monospacedDigit()).frame(minWidth: 64, minHeight: 44)
-                                .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
-                                .accessibilityLabel(Text(Theme.spoken(g)))
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private func loadCurrent() {
@@ -1171,8 +1169,8 @@ private struct ExplanationSheet: View {
                                 Text("Zu wenige Eindrücke – der Vorschlag ist unsicher.").font(.footnote).foregroundStyle(Theme.late)
                             }
                         }
-                        TextField(model.book?.scale == "points" ? "Punkte" : "Note, z. B. 2\u{2212}", text: $grade.gradeGlyphs)
-                            .font(.title3.monospacedDigit())
+                        GradeKeypad(points: model.book?.scale == "points", selected: grade) { grade = $0 }
+                            .padding(.vertical, 4)
                         HStack {
                             Button("Note setzen") {
                                 model.setGrade(person: personId, value: grade)

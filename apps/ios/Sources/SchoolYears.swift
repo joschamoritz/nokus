@@ -46,6 +46,24 @@ struct SchoolYearMenu: View {
     }
 }
 
+/// Auswahl des Schuljahres beim Einrichten (Kern: `schoolYearOptions`) statt freier Eingabe.
+struct SchoolYearPicker: View {
+    let options: [SchoolYearOption]
+    @Binding var label: String
+
+    var body: some View {
+        Picker("Schuljahr", selection: $label) {
+            ForEach(options, id: \.label) { Text($0.label).tag($0.label) }
+        }
+    }
+
+    static func note(_ options: [SchoolYearOption], _ label: String) -> String {
+        options.first { $0.label == label }?.holidaysKnown == true
+            ? "Erster und letzter Schultag kommen aus dem Ferienplan des Landes. Ferien und Feiertage trägt NoKuS im nächsten Schritt ein."
+            : "Für dieses Schuljahr sind keine Ferien hinterlegt. Prüf den ersten und letzten Schultag; die Ferien trägst du im nächsten Schritt ein."
+    }
+}
+
 /// Geführter Schuljahreswechsel: Schuljahr anlegen → Ferien → Lerngruppen fortführen →
 /// Stundenplan → Überblick. Das alte Schuljahr bleibt unverändert.
 struct NewSchoolYearView: View {
@@ -68,6 +86,7 @@ struct NewSchoolYearView: View {
     @State private var step: Step = .year
     @State private var previous: SchoolYearInfo?
     @State private var label = ""
+    @State private var options: [SchoolYearOption] = []
     @State private var start = Date.now
     @State private var end = Date.now
     @State private var secondHalf = Date.now
@@ -131,6 +150,9 @@ struct NewSchoolYearView: View {
         }
         .interactiveDismissDisabled(step != .year && step != .done)
         .onAppear(perform: suggest)
+        // Nur vor dem Anlegen; danach gehören die Tage dem angelegten Schuljahr
+        .onChange(of: land) { if step == .year { loadOptions() } }
+        .onChange(of: label) { if step == .year { applyOption() } }
     }
 
     // MARK: Schritt 1
@@ -153,7 +175,7 @@ struct NewSchoolYearView: View {
                 Text("Bundesland")
             }
             Section {
-                TextField("Bezeichnung", text: $label)
+                SchoolYearPicker(options: options, label: $label)
                 DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
                 DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
                 DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
@@ -164,7 +186,7 @@ struct NewSchoolYearView: View {
                     Text("Das neue Schuljahr muss nach dem letzten Tag von \(previous?.label ?? "") beginnen.")
                         .foregroundStyle(Theme.neg)
                 } else {
-                    Text("Vorschlag aus dem bisherigen Schuljahr, ein Jahr weiter. Prüf die Tage mit dem Ferienplan; die Halbjahresgrenze legst du jedes Jahr neu fest.")
+                    Text(SchoolYearPicker.note(options, label) + " Die Halbjahresgrenze legst du jedes Jahr neu fest.")
                 }
             }
             Section {
@@ -178,12 +200,23 @@ struct NewSchoolYearView: View {
         guard previous == nil, let p = model.schoolYears.last else { return }
         previous = p
         land = p.land
-        guard let s = model.perform({ try $0.nextSchoolYearSuggestion(schoolYearId: p.id) }) else { return }
-        label = s.label
+        loadOptions()
+    }
+
+    /// Die nächsten Schuljahre nach dem letzten vorhandenen
+    private func loadOptions() {
+        guard let list = model.perform({ try $0.schoolYearOptions(land: land, today: ISODay.string(.now)) })
+        else { return }
+        options = list
+        if !list.contains(where: { $0.label == label }) { label = list.first?.label ?? "" }
+        applyOption()
+    }
+
+    private func applyOption() {
+        guard let s = options.first(where: { $0.label == label }) else { return }
         start = ISODay.date(s.start) ?? start
         end = ISODay.date(s.end) ?? end
         secondHalf = ISODay.date(s.secondHalfStart) ?? secondHalf
-        land = s.land
     }
 
     private func create() {

@@ -131,7 +131,7 @@ struct MainView: View {
                     OpenListView(model: model, onOpen: { c, i in
                         // Der Vermerk steht unter „Fristen“ auf derselben Seite
                         guard i.kind != "vermerk" else { return }
-                        model.closingTarget = .init(course: c.courseId, half: c.half, kind: i.kind)
+                        model.closingTarget = .init(course: c.courseId, half: c.half, part: c.part, kind: i.kind)
                         selection = .course(c.courseId)
                     }, onMakeup: { m in
                         model.closingTarget = .init(course: m.courseId, half: m.half, kind: "makeup_pending")

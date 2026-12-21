@@ -919,14 +919,23 @@ async function renderBook() {
   const big = (v) => (v === null || v === undefined ? "" : pts(gradeOf(v, b.scale)));
   const stack = (v) => gradeStack(big(v), disp(v));
   const parts = b.scale === "Points" ? await invoke("part_grades", { course: state.course.id, half: state.half }) : [];
-  const partKey = state.part === 1 ? "somi_q1" : state.part === 2 ? "somi_q2" : "somi";
-  const partOf = (p) => parts.find(([q, k]) => q === p && k === partKey)?.[2] ?? "";
-  const showPart = b.scale === "Points" && (state.part !== 0 || b.template === "OberstufeSchriftlich");
-  const qn = state.half === 1 ? state.part : state.part + 2;
-  const partTitle = state.part ? `SoMi ${qn}. Q.` : "SoMi Hj.";
-  // Schriftlicher Oberstufenkurs: Klausurnote KG für Noten42 (gesetzt, nie berechnet)
-  const showKg = b.scale === "Points" && state.part === 0 && b.template === "OberstufeSchriftlich";
-  const kgOf = (p) => parts.find(([q, k]) => q === p && k === "klausur")?.[2] ?? "";
+  const partOf = (p, key) => parts.find(([q, k]) => q === p && k === key)?.[2] ?? "";
+  // Gesetzte Teilnoten. Im Halbjahr stehen auch die beiden Quartalsnoten (Rückmeldung vom
+  // 21.12.2026); „klausur“ ist die Klausurnote KG für Noten42 (gesetzt, nie berechnet).
+  const q0 = state.half === 1 ? 0 : 2;
+  const PART = {
+    somi_q1: [`SoMi ${q0 + 1}. Q.`, "Quartalsnote für die sonstige Mitarbeit"],
+    somi_q2: [`SoMi ${q0 + 2}. Q.`, "Quartalsnote für die sonstige Mitarbeit"],
+    somi: ["SoMi Hj.", "Halbjahresnote für die sonstige Mitarbeit"],
+    klausur: ["Klausurnote", "Klausurnote des Halbjahres (KG in Noten42)"],
+  };
+  const hasQuarters = b.scale === "Points" && state.part === 0
+    && !!(await call("periods", { course_id: state.course.id }).catch(() => null))?.q1_end;
+  const partKeys = b.scale !== "Points" ? []
+    : state.part ? [`somi_q${state.part}`]
+    : [...["somi_q1", "somi_q2"].filter((k) => hasQuarters || parts.some(([, x]) => x === k)),
+      ...(b.template === "OberstufeSchriftlich" ? ["somi", "klausur"] : [])];
+  const partHeads = (attrs) => partKeys.map((k) => el("th", { ...attrs, title: PART[k][1] }, PART[k][0]));
   const top = b.nodes.filter((n) => !n.parent).sort((a, c) => a.position - c.position);
   const order = [];
   const walk = (p) => b.nodes.filter((n) => n.parent === p).sort((a, c) => a.position - c.position)
@@ -976,7 +985,7 @@ async function renderBook() {
     groupHead,
     el("th", { class: "addcol", ...r2 }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
     top.map((n) => el("th", r2, `Σ ${n.label}`)),
-    el("th", r2, "Vorschlag"), showKg && el("th", r2, "KG"), showPart && el("th", r2, partTitle), state.part === 0 && el("th", r2, "Note"));
+    el("th", r2, "Vorschlag"), partHeads(r2), state.part === 0 && el("th", r2, "Note"));
 
   const colHeads = groups.flatMap(({ node, cols: gc }) => collapsed.has(node.id)
     ? [el("th", { class: `shut${tinted(nodeColor(node.id))}`, ...tint(nodeColor(node.id)), title: `Wert des Bereichs ${pathOf(node)}` }, "Ø")]
@@ -991,7 +1000,7 @@ async function renderBook() {
       hasImp && el("th", {}, "Eindrücke"),
       el("th", { class: "addcol" }, el("button", { class: "ghost", title: "Leistung hinzufügen", onclick: () => $("#addAssessment").click() }, "+")),
       top.map((n) => el("th", {}, `Σ ${n.label}`)),
-      el("th", {}, "Vorschlag"), showKg && el("th", {}, "KG"), showPart && el("th", {}, partTitle), state.part === 0 && el("th", {}, "Note"))];
+      el("th", {}, "Vorschlag"), partHeads({}), state.part === 0 && el("th", {}, "Note"))];
 
   const csv = [["Name", "Vorname", ...(hasImp ? ["Eindrücke"] : []), ...allCols.map((c) => c.a.label),
     ...top.map((n) => `Σ ${n.label}`), "Vorschlag", "Note"]];
@@ -1050,16 +1059,12 @@ async function renderBook() {
         imp?.below_threshold ? el("span", { class: "unc", title: "zu wenige Eindrücke" }, " !") : null),
       cells, el("td", { class: "addcol" }), sums,
       el("td", { class: "prop", title: "So wurde gerechnet" }, gradeStack(prop, disp(r.evaluation.value)), r.evaluation.uncertain ? el("span", { class: "unc" }, " !") : null),
-      showKg && (() => {
-        const td = el("td", { class: "grade" }, pts(kgOf(r.person_id)));
-        editable(td, kgOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: "klausur", person: r.person_id, value: v || null }), "Doppelklick: Klausurnote KG setzen (leer = löschen)");
+      partKeys.map((key) => {
+        const now = partOf(r.person_id, key);
+        const td = el("td", { class: "grade" }, pts(now));
+        editable(td, now, (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: key, person: r.person_id, value: v || null }), `Doppelklick: ${PART[key][1]} setzen (leer = löschen)`);
         return td;
-      })(),
-      showPart && (() => {
-        const td = el("td", { class: "grade" }, pts(partOf(r.person_id)));
-        editable(td, partOf(r.person_id), (v) => invoke("set_part_grade", { course: state.course.id, half: state.half, part: partKey, person: r.person_id, value: v || null }), "Doppelklick: Teilnote setzen (leer = löschen)");
-        return td;
-      })(),
+      }),
       state.part === 0 && (() => {
         const td = el("td", { class: "grade" }, b.scale === "Points" ? pts(r.set_grade ?? "") : minus(r.set_grade ?? ""));
         editable(td, r.set_grade ?? "", (v) => invoke("set_grade", { course: state.course.id, half: state.half, person: r.person_id, value: v || null }), "Doppelklick: Note setzen (leer = löschen)");

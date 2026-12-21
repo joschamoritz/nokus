@@ -29,28 +29,42 @@ async function guarded(fn, after) {
 function yearForm(next = null) {
   const now = new Date();
   const y0 = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
-  const label = el("input", { value: next?.label ?? `${y0}/${String(y0 + 1).slice(2)}`, required: true });
+  // Auswahl statt freier Eingabe: laufendes bzw. nächstes Schuljahr und die folgenden
+  const label = el("select", { required: true });
+  let options = [];
+  const optionNote = el("p", { class: "muted small" });
   const start = el("input", { type: "date", value: next?.start ?? `${y0}-08-01`, required: true });
   const end = el("input", { type: "date", value: next?.end ?? `${y0 + 1}-07-31`, required: true });
   const second = el("input", { type: "date", value: next?.second_half_start ?? `${y0 + 1}-02-01`, required: true });
   const land = landSelect(next?.land ?? "NW");
   const last = (state.overview?.school_years ?? []).at(-1);
-  // Erstes Schuljahr: Schultage aus den Sommerferien des gewählten Landes vorbelegen
-  const suggest = async () => {
-    const s = await call("first_school_year_suggestion", { land: land.value, today: isoToday() }).catch(() => null);
+  // Schultage aus den Sommerferien des gewählten Landes vorbelegen
+  const applyOption = () => {
+    const s = options.find((o) => o.label === label.value);
     if (!s) return;
-    label.value = s.label;
     start.value = s.start;
     end.value = s.end;
     second.value = s.second_half_start;
+    optionNote.textContent = s.holidays_known
+      ? "Erster und letzter Schultag kommen aus dem Ferienplan des Landes; Ferien und Feiertage trägt NoKuS beim Anlegen ein."
+      : "Für dieses Schuljahr sind keine Ferien hinterlegt. Prüf den ersten und letzten Schultag und trag die Ferien danach selbst ein.";
   };
-  if (!next) {
-    land.addEventListener("change", suggest);
-    suggest();
-  }
+  const suggest = async () => {
+    const list = await call("school_year_options", { land: land.value, today: isoToday() }).catch((e) => { showError("#error", e); return null; });
+    if (!list) return;
+    const chosen = label.value;
+    options = list;
+    label.replaceChildren(...list.map((o) => el("option", { value: o.label }, o.label)));
+    label.value = list.some((o) => o.label === chosen) ? chosen : list[0]?.label ?? "";
+    applyOption();
+  };
+  land.addEventListener("change", suggest);
+  label.addEventListener("change", applyOption);
+  suggest();
   const form = el("form", {},
     el("label", {}, "Bundesland", land),
-    el("label", {}, "Bezeichnung", label),
+    el("label", {}, "Schuljahr", label),
+    optionNote,
     el("label", {}, "Beginn", start),
     el("label", {}, "Ende", end),
     el("label", {}, "Beginn 2. Halbjahr", second),
@@ -62,7 +76,7 @@ function yearForm(next = null) {
       return;
     }
     guarded(async () => {
-      const sy = await call("create_school_year", { label: label.value.trim(), start: start.value, end: end.value, second_half_start: second.value, land: land.value });
+      const sy = await call("create_school_year", { label: label.value, start: start.value, end: end.value, second_half_start: second.value, land: land.value });
       const c = await call("load_official_calendar", { school_year_id: sy.id });
       if (next) apply(await invoke("select_school_year", { id: sy.id }));
       toast(land.value === "XX" ? "Schuljahr ohne Bundesland angelegt. Ferien und Feiertage trägst du unter „Ferien und freie Tage“ selbst ein." : c.holidays_available ? `Schuljahr angelegt: ${c.holidays} Ferienabschnitte, ${c.public_holidays} Feiertage.` : `Schuljahr angelegt, ${c.public_holidays} Feiertage. Ferien für dieses Jahr sind nicht hinterlegt.`);
@@ -75,7 +89,7 @@ function yearForm(next = null) {
   });
   if (next) {
     return section("Neues Schuljahr",
-      el("p", { class: "small" }, `Vorschlag aus ${last?.label ?? "dem bisherigen Schuljahr"}, ein Jahr weiter. Prüf die Tage mit dem Ferienplan. Das alte Schuljahr bleibt mit allen Einträgen erhalten und lässt sich unter „Schuljahr“ wieder öffnen, bis seine Löschfrist erreicht ist. Danach führst du unter „Lerngruppen und Namen“ die Lerngruppen fort und liest den Stundenplan ein.`),
+      el("p", { class: "small" }, `Wähl das neue Schuljahr aus. Das alte Schuljahr bleibt mit allen Einträgen erhalten und lässt sich unter „Schuljahr“ wieder öffnen, bis seine Löschfrist erreicht ist. Danach führst du unter „Lerngruppen und Namen“ die Lerngruppen fort und liest den Stundenplan ein.`),
       form);
   }
   return section("Schuljahr anlegen",

@@ -1036,16 +1036,34 @@ impl Store {
             2 => "somi_q2",
             _ => "somi",
         };
-        let fixed_for = |person: Uuid| -> HashMap<Uuid, (String, f64)> {
+        let part_value = |person: Uuid, p: &str| {
+            let raw = part_set.get(&(person, p.to_string()))?;
+            Some((raw, grades::score_value(raw, scale, &key)?))
+        };
+        let fixed_for = |person: Uuid| -> HashMap<Uuid, grades::FixedPart> {
             let mut m = HashMap::new();
             for (node, p) in [(klausur_node, "klausur"), (somi_node, somi_part)] {
                 // Die Klausurnote KG gilt nur für das ganze Halbjahr
                 if p == "klausur" && part != 0 {
                     continue;
                 }
-                if let (Some(node), Some(raw)) = (node, part_set.get(&(person, p.to_string()))) {
-                    if let Some(v) = grades::score_value(raw, scale, &key) {
-                        m.insert(node, (raw.clone(), v));
+                let Some(node) = node else { continue };
+                if let Some((raw, value)) = part_value(person, p) {
+                    let detail = "von Hand gesetzt";
+                    let raw = raw.clone();
+                    m.insert(node, grades::FixedPart { detail, raw, value });
+                } else if p == "somi" {
+                    // Halbjahr ohne gesetzte SoMi-Note: Mittel der beiden Quartalsnoten
+                    // (Entscheidung 21.12.2026). Mit nur einer zählen die Einzelwerte.
+                    if let (Some((r1, v1)), Some((r2, v2))) =
+                        (part_value(person, "somi_q1"), part_value(person, "somi_q2"))
+                    {
+                        let fixed = grades::FixedPart {
+                            detail: "Mittel der Quartalsnoten",
+                            raw: format!("{r1} und {r2}"),
+                            value: (v1 + v2) / 2.0,
+                        };
+                        m.insert(node, fixed);
                     }
                 }
             }
@@ -1762,6 +1780,54 @@ mod tests {
         // ohne gesetzte Klausurnote zählen im Halbjahr die Klausuren selbst: (8 + 8) / 2
         s.set_part_grade(c.id, 1, "klausur", anna, None).unwrap();
         assert_eq!(label(&mut s, 0), "8");
+    }
+
+    /// Entscheidung 21.12.2026: Ohne gesetzte SoMi-Halbjahresnote zählt im Halbjahr das Mittel
+    /// der beiden Quartalsnoten; mit nur einer zählen die Einzelwerte, eine gesetzte geht vor.
+    #[test]
+    fn quartalsnoten_im_halbjahresvorschlag() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let (a, b) = (date!(2026 - 08 - 01), date!(2027 - 07 - 31));
+        let y = s.create_school_year("2026/27", a, b, "NRW").unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2027 - 01 - 20);
+        let book = s.gradebook(c.id, 1, 0, today).unwrap();
+        let (klaus, somi) = part_nodes(&book.nodes);
+        let k1 = s
+            .add_assessment(klaus.unwrap(), "K1", date!(2026 - 10 - 01), Scale::Points)
+            .unwrap();
+        s.set_score(k1, anna, "6", ScoreStatus::Value).unwrap();
+        let mut set = |part: &str, v: Option<&str>| {
+            s.set_part_grade(c.id, 1, part, anna, v).unwrap();
+            let r = s.gradebook(c.id, 1, 0, today).unwrap().rows.remove(0);
+            let row = r
+                .evaluation
+                .breakdown
+                .into_iter()
+                .find(|x| Some(x.node) == somi)
+                .unwrap();
+            // Der Kern rechnet in Notenwerten; hier zurück in Punkte
+            let points = |v: f64| ((17.0 - 3.0 * v) * 1e6).round() / 1e6;
+            let total = points(r.evaluation.value.unwrap());
+            (total, row.value.map(points), row.detail, row.fixed)
+        };
+        // Nur eine Quartalsnote: SoMi bleibt leer, es zählt die Klausur allein
+        let (v, somi_value, _, fixed) = set("somi_q1", Some("12"));
+        assert_eq!((v, somi_value, fixed), (6.0, None, None));
+        // Beide: (12 + 9) / 2 = 10,5 ungerundet, 50 : 50 mit der Klausur
+        let (v, somi_value, detail, fixed) = set("somi_q2", Some("9"));
+        assert_eq!((v, somi_value), (8.25, Some(10.5)));
+        assert_eq!(detail.as_deref(), Some("Mittel der Quartalsnoten"));
+        assert_eq!(fixed.as_deref(), Some("12 und 9"));
+        // Gesetzte Halbjahresnote geht vor
+        let (v, somi_value, detail, _) = set("somi", Some("14"));
+        assert_eq!((v, somi_value), (10.0, Some(14.0)));
+        assert_eq!(detail.as_deref(), Some("von Hand gesetzt"));
     }
 
     /// Bayern: keine Aufrundung zur Endpunktzahl 1 (§ 29 Abs. 2 Satz 5 GSO) – auch im

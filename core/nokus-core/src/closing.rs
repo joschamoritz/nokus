@@ -129,6 +129,8 @@ pub struct ClosingCourse {
     pub course: Uuid,
     pub course_label: String,
     pub half: u8,
+    /// 0 = Halbjahr, 1/2 = erstes/zweites Quartal darin (dann ist `grade_close` das Quartalsende)
+    pub part: u8,
     pub grade_close: Date,
     /// Notenschluss ist eingetragen (sonst Halbjahresende − 14 Tage)
     pub grade_close_set: bool,
@@ -314,19 +316,70 @@ impl Store {
         half: u8,
         today: Date,
     ) -> Result<ClosingCourse, CoreError> {
+        self.closing_check_part(course, half, 0, today)
+    }
+
+    /// „Was ist noch offen?“ für alle Lerngruppen eines Schuljahres, jederzeit (Knopf unter
+    /// „Offen“): `part` 0 = Halbjahr (im zweiten mit Jahresnote), 1/2 = Quartal darin. Auch
+    /// Lerngruppen ohne offene Punkte kommen mit. Lerngruppen ohne Quartalsgrenze fehlen bei
+    /// einem Quartal; hat keine eine Grenze, kommt eine Meldung statt einer leeren Liste.
+    pub fn closing_for(
+        &mut self,
+        school_year: Uuid,
+        half: u8,
+        part: u8,
+        today: Date,
+    ) -> Result<Vec<ClosingCourse>, CoreError> {
+        let courses = self.courses(school_year)?;
+        let none = courses.is_empty();
+        let mut out = Vec::new();
+        for c in courses {
+            if self.periods_for(c.id)?.range(half, part).is_some() {
+                out.push(self.closing_check_part(c.id, half, part, today)?);
+            }
+        }
+        if out.is_empty() && !none && matches!(part, 1 | 2) {
+            return Err(data(
+                "Für Quartale zuerst die Quartalsgrenzen festlegen (Einstellungen → Schuljahr einrichten → Halbjahre und Quartale).",
+            ));
+        }
+        out.sort_by(|a, b| a.course_label.cmp(&b.course_label));
+        Ok(out)
+    }
+
+    /// Quartal (`part` 1/2): Quartalsnote der Oberstufe, Nachschreiben, fehlende Werte,
+    /// Fehlstunden und wenige Eindrücke in diesem Zeitraum. Alles, was erst zum Zeugnis gehört
+    /// (Note, Vermerk, Jahresnote, Noten42), bleibt dem Halbjahr vorbehalten.
+    fn closing_check_part(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        part: u8,
+        today: Date,
+    ) -> Result<ClosingCourse, CoreError> {
+        let whole = part == 0;
         let label: String = self.conn().query_row(
             "SELECT label FROM course WHERE id = ?1",
             [course.to_string()],
             |r| r.get(0),
         )?;
-        let (close, close_set) = self.grade_close(course, half)?;
         let periods = self.periods_for(course)?;
         let (hs, he) = periods
-            .range(half, 0)
-            .ok_or_else(|| data("Halbjahresgrenzen fehlen."))?;
-        let book = self.gradebook(course, half, 0, today)?;
+            .range(half, part)
+            .ok_or_else(|| data("Halbjahres- oder Quartalsgrenzen fehlen."))?;
+        let (close, close_set) = if whole {
+            self.grade_close(course, half)?
+        } else {
+            (he, true)
+        };
+        let book = self.gradebook(course, half, part, today)?;
         let key = self.grading_key(course)?;
-        let seen = self.closing_marks(course, half)?;
+        // Haken gelten für das Halbjahr, nicht für den Zwischenstand
+        let seen = if whole {
+            self.closing_marks(course, half)?
+        } else {
+            HashSet::new()
+        };
         // Noten42 und die Teilnoten SoMi/KG gibt es nur in NRW (B5, zweite Runde)
         let nrw = self.course_land(course)? == "NW";
         let mut items: Vec<ClosingItem> = Vec::new();
@@ -351,8 +404,17 @@ impl Store {
             .collect();
         // Oberstufe: Teilnoten für Noten42 (SoMi-Halbjahresnote, bei Klausuren auch KG)
         let (klausur_node, somi_node) = crate::gradebook::part_nodes(&book.nodes);
-        let oberstufe = nrw && book.template == crate::grades::Template::OberstufeSchriftlich;
-        let parts = if oberstufe {
+        let oberstufe =
+            whole && nrw && book.template == crate::grades::Template::OberstufeSchriftlich;
+        // Quartalsnote: in allen Kursen der Oberstufe (Noten42 So1/So2)
+        let quarter_grade = !whole
+            && nrw
+            && somi_node.is_some()
+            && matches!(
+                book.template,
+                Template::OberstufeSchriftlich | Template::OberstufeMuendlich
+            );
+        let parts = if oberstufe || quarter_grade {
             self.part_grades(course, half)?
         } else {
             Default::default()
@@ -362,6 +424,19 @@ impl Store {
             // In diesem Halbjahr nicht benotet oder gewechselt: nichts zu prüfen
             if !r.graded() {
                 continue;
+            }
+            if quarter_grade
+                && !parts.contains_key(&(
+                    r.person_id,
+                    if part == 1 { "somi_q1" } else { "somi_q2" }.to_string(),
+                ))
+            {
+                items.push(item(
+                    r,
+                    ClosingKind::PartMissing,
+                    "Quartalsnote (SoMi) nicht gesetzt".into(),
+                    None,
+                ));
             }
             if oberstufe {
                 let mut missing = Vec::new();
@@ -393,7 +468,7 @@ impl Store {
                 }
             }
             // 1 Note nicht gesetzt (mit Vorschlag, Grenzfall, unsicher)
-            if r.set_grade.is_none() {
+            if whole && r.set_grade.is_none() {
                 let mut detail = String::from("Note nicht gesetzt");
                 let mut extra = Vec::new();
                 if let Some(p) = &r.proposal {
@@ -466,7 +541,7 @@ impl Store {
                 ));
             }
             // prüfen: starke Abweichung vom Vorschlag
-            if let (Some(set), Some(v)) = (&r.set_grade, r.evaluation.value) {
+            if let (true, Some(set), Some(v)) = (whole, &r.set_grade, r.evaluation.value) {
                 if let Some(sv) = grades::score_value(set, book.scale, &key) {
                     if (sv - v).abs() >= 1.0 - 1e-9 {
                         let prop = r
@@ -515,7 +590,7 @@ impl Store {
             Template::DeutschSek1 | Template::GeschichteSek1
         );
         // 5 Zeugnisvermerk (nur im laufenden 1. Halbjahr bekannt)
-        if sek1 && half == 1 {
+        if whole && sek1 && half == 1 {
             let year: String = self.conn().query_row(
                 "SELECT school_year FROM course WHERE id = ?1",
                 [course.to_string()],
@@ -547,7 +622,7 @@ impl Store {
         }
 
         // 10 Jahresnote (2. Hj. Sek I/EF)
-        if half == 2 {
+        if whole && half == 2 {
             let yo = self.year_overview(course, today)?;
             if yo.applicable {
                 for r in yo
@@ -574,7 +649,9 @@ impl Store {
         }
 
         // 7 Noten42 (Oberstufe in NRW)
-        if nrw
+        if !whole {
+            // Noten42 und Änderungen nach dem Notenschluss gehören zum Halbjahr
+        } else if nrw
             && matches!(
                 book.template,
                 Template::OberstufeSchriftlich | Template::OberstufeMuendlich
@@ -699,6 +776,7 @@ impl Store {
             course,
             course_label: label,
             half,
+            part,
             grade_close: close,
             grade_close_set: close_set,
             items,
@@ -901,6 +979,105 @@ mod tests {
         let ov = s.closing_overview(y.id, date!(2027 - 01 - 01)).unwrap();
         assert_eq!(ov.len(), 1);
         assert_eq!(ov[0].course_label, "9b Deutsch");
+    }
+
+    /// Knopf unter „Offen“ (21.12.2026): alle Lerngruppen, für ein Quartal oder Halbjahr.
+    #[test]
+    fn was_ist_zum_quartalsende_offen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let today = date!(2026 - 11 - 12);
+        // Ohne Lerngruppen: leer, ohne Meldung
+        assert!(s.closing_for(y.id, 1, 1, today).unwrap().is_empty());
+        let q = s.create_course(y.id, "Q1 Deutsch G3", "", "", "").unwrap();
+        let k = s.create_course(y.id, "9b Deutsch", "", "", "").unwrap();
+        for c in [q.id, k.id] {
+            s.add_people(c, &[p("Anna"), p("Ben")], date!(2026 - 09 - 01))
+                .unwrap();
+        }
+        // Ohne Quartalsgrenze eine Meldung statt „nichts offen“
+        assert!(s.closing_for(y.id, 1, 1, today).is_err());
+        assert_eq!(s.closing_for(y.id, 1, 0, today).unwrap().len(), 2);
+
+        s.set_periods(
+            y.id,
+            None,
+            [
+                (date!(2026 - 08 - 01), date!(2027 - 01 - 31)),
+                (date!(2027 - 02 - 01), date!(2027 - 07 - 31)),
+            ],
+            Some([date!(2026 - 11 - 13), date!(2027 - 04 - 16)]),
+        )
+        .unwrap();
+        // Klassenarbeiten im 1. und im 2. Quartal, niemand hat einen Wert
+        let node = s
+            .gradebook(k.id, 1, 0, today)
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Assessments)
+            .unwrap()
+            .id;
+        for (label, day) in [
+            ("KA 1", date!(2026 - 10 - 30)),
+            ("KA 2", date!(2026 - 12 - 04)),
+        ] {
+            s.add_assessment(node, label, day, crate::grades::Scale::GradesTendency)
+                .unwrap();
+        }
+        s.gradebook(q.id, 1, 0, today).unwrap();
+        let anna = s.members(q.id, today).unwrap()[0].person_id;
+        s.set_part_grade(q.id, 1, "somi_q1", anna, Some("11"))
+            .unwrap();
+
+        let list = s.closing_for(y.id, 1, 1, date!(2026 - 12 - 21)).unwrap();
+        assert_eq!(
+            list.iter().map(|c| &c.course_label[..]).collect::<Vec<_>>(),
+            ["9b Deutsch", "Q1 Deutsch G3"]
+        );
+        assert!(list
+            .iter()
+            .all(|c| c.part == 1 && c.grade_close == date!(2026 - 11 - 13)));
+        // Sek I: nur die Arbeit aus dem 1. Quartal, keine Zeugnisnote
+        let missing: Vec<_> = list[0]
+            .items
+            .iter()
+            .filter(|i| i.kind == ClosingKind::ScoreMissing)
+            .collect();
+        assert_eq!(missing.len(), 2);
+        assert!(missing.iter().all(|i| i.detail.starts_with("KA 1")));
+        // Oberstufe: Quartalsnote fehlt nur noch bei Ben, sonst nichts vom Zeugnis
+        let must = |c: &ClosingCourse| {
+            c.items
+                .iter()
+                .filter(|i| !i.kind.is_check())
+                .map(|i| (i.kind, i.last_name.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            must(&list[1]),
+            [(ClosingKind::PartMissing, "Ben".to_string())]
+        );
+        // Im 2. Quartal fehlt sie bei beiden; das Halbjahr verlangt zusätzlich die Note
+        let q2 = s.closing_for(y.id, 1, 2, date!(2027 - 01 - 20)).unwrap();
+        assert_eq!(must(&q2[1]).len(), 2);
+        let hj = s.closing_for(y.id, 1, 0, date!(2027 - 01 - 20)).unwrap();
+        assert!(must(&hj[1])
+            .iter()
+            .any(|(k, _)| *k == ClosingKind::GradeMissing));
+        assert_eq!(
+            hj[1],
+            s.closing_check(q.id, 1, date!(2027 - 01 - 20)).unwrap()
+        );
     }
 
     #[test]

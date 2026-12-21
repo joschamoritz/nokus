@@ -5,7 +5,11 @@ import SwiftUI
 // Notenbuch. Alles kommt aus dem Kern (openOverview / closingCheck), hier wird nur angezeigt.
 
 enum ClosingText {
-    static func title(_ c: ClosingCourseInfo) -> String { "\(c.courseLabel) · \(c.half). Halbjahr" }
+    static func title(_ c: ClosingCourseInfo) -> String { "\(c.courseLabel) · \(period(c))" }
+
+    static func period(_ c: ClosingCourseInfo) -> String {
+        c.part == 0 ? "\(c.half). Halbjahr" : "\((c.half - 1) * 2 + c.part). Quartal"
+    }
 
     static func close(_ c: ClosingCourseInfo) -> String {
         let day = ISODay.date(c.gradeClose)?
@@ -117,7 +121,8 @@ struct ClosingSections: View {
                 .accessibilityElement(children: .combine)
             }
             if must.isEmpty {
-                Text("Alles, was das Zeugnis braucht, ist erledigt.").foregroundStyle(Theme.text2)
+                Text(course.part == 0 ? "Alles, was das Zeugnis braucht, ist erledigt." : "Keine Lücken in diesem Quartal.")
+                    .foregroundStyle(Theme.text2)
             }
             ForEach(ClosingKindGroup.make(must)) { g in
                 DisclosureGroup(isExpanded: expansion(g.kind, open: true)) {
@@ -138,7 +143,7 @@ struct ClosingSections: View {
                 HStack(spacing: 8) {
                     Text(showTitle ? ClosingText.title(course) : "Halbjahresabschluss")
                     Spacer()
-                    Text("Notenschluss \(ClosingText.closeShort(course))")
+                    Text("\(course.part == 0 ? "Notenschluss" : "Quartalsende") \(ClosingText.closeShort(course))")
                         .monospacedDigit()
                 }
                 if !course.gradeCloseSet {
@@ -152,18 +157,23 @@ struct ClosingSections: View {
                     let open = g.items.filter { !$0.seen }.count
                     DisclosureGroup(isExpanded: expansion(g.kind, open: open > 0)) {
                         ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
-                            Toggle(isOn: Binding(get: { i.seen }, set: { seen in
-                                if let p = i.personId {
-                                    app.perform {
-                                        try $0.setClosingSeen(courseId: course.courseId, half: course.half, personId: p,
-                                                              kind: i.kind, seen: seen, today: ISODay.string(.now))
-                                    }
-                                }
-                                changed()
-                            })) {
+                            // Haken gelten für das Halbjahr; im Quartal ist es nur ein Hinweis
+                            if course.part != 0 {
                                 line(i)
+                            } else {
+                                Toggle(isOn: Binding(get: { i.seen }, set: { seen in
+                                    if let p = i.personId {
+                                        app.perform {
+                                            try $0.setClosingSeen(courseId: course.courseId, half: course.half, personId: p,
+                                                                  kind: i.kind, seen: seen, today: ISODay.string(.now))
+                                        }
+                                    }
+                                    changed()
+                                })) {
+                                    line(i)
+                                }
+                                .foregroundStyle(i.seen ? Theme.text3 : .primary)
                             }
-                            .foregroundStyle(i.seen ? Theme.text3 : .primary)
                         }
                     } label: {
                         groupLabel(g.kind, pill: open > 0 ? "\(open) offen" : "erledigt",
@@ -222,6 +232,7 @@ struct OpenListView: View {
     @AppStorage("closingCelebrated") private var closingCelebrated = ""
     @AppStorage("closingUntil") private var closingUntil = ""
     @State private var celebrate = false
+    @State private var showPeriod = false
 
     var body: some View {
         Group {
@@ -394,7 +405,7 @@ struct OpenListView: View {
                     }
                     Section {
                     } footer: {
-                        Text("NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")
+                        Text("NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende. Früher oder zum Quartalsende prüfst du oben mit „Quartal oder Halbjahr prüfen“.")
                     }
                 }
             } else if celebrate {
@@ -413,6 +424,22 @@ struct OpenListView: View {
             }
         }
         .navigationTitle("Offen")
+        .toolbar {
+            if model.schoolYear != nil, !model.courses.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showPeriod = true } label: {
+                        Label("Quartal oder Halbjahr prüfen", systemImage: "checklist")
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+            }
+        }
+        .sheet(isPresented: $showPeriod) {
+            ClosingPeriodSheet(app: model) { c, i in
+                // Erst nach dem Schließen des Blatts zur Lerngruppe wechseln
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onOpen(c, i) }
+            }
+        }
         .onAppear {
             monitor.refresh()
             model.refreshOpen()

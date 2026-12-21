@@ -125,19 +125,6 @@ impl Store {
     /// Selbstdokumentation mit dem aktuellen Stand.
     pub fn self_documentation(&self, input: &SelfDocInput) -> Result<SelfDoc, CoreError> {
         let year = self.current_school_year(input.today, None)?;
-        let courses = match &year {
-            Some(y) => self.courses(y.id)?,
-            None => vec![],
-        };
-        let persons = match &year {
-            Some(y) => self.conn().query_row(
-                "SELECT count(DISTINCT m.person) FROM membership m JOIN course c ON c.id = m.course
-                 WHERE c.school_year = ?1",
-                [y.id.to_string()],
-                |r| r.get::<_, i64>(0),
-            )?,
-            None => 0,
-        };
         let with_gender = self.count("SELECT count(*) FROM person WHERE gender <> ''")?;
         let with_n42 =
             self.count("SELECT count(*) FROM person WHERE source_ref LIKE 'noten42:%'")?;
@@ -413,18 +400,9 @@ impl Store {
         sections.push(s);
 
         let mut s = section("3. Betroffene Personen");
-        s.paragraphs.push(format!(
-            "Schülerinnen und Schüler der eigenen Lerngruppen: {} Lerngruppen, {} Personen (Stand {}).",
-            courses.len(),
-            persons,
-            de(input.today)
-        ));
-        if !courses.is_empty() {
-            let mut labels: Vec<String> = courses.iter().map(|c| c.label.clone()).collect();
-            labels.sort();
-            s.paragraphs
-                .push(format!("Lerngruppen: {}.", labels.join(", ")));
-        }
+        // Ohne Zahlen und Namen der Lerngruppen: Der Antrag soll über mehrere Schuljahre gelten
+        // (Entscheidung 21.12.2026)
+        s.paragraphs.push("Schülerinnen und Schüler der eigenen Lerngruppen. Die Lerngruppen wechseln mit jedem Schuljahr; gespeichert werden jeweils nur die Personen, die die Lehrkraft selbst unterrichtet.".into());
         sections.push(s);
 
         let mut s = section("4. Datenarten (Anlage 3 Teil I VO-DV I)");
@@ -1396,7 +1374,7 @@ impl Store {
             s.rows = vec![
                 ("a) Vertrauliche oder höchst persönliche Daten".into(), "teilweise: Gesprächsnotizen; Gesundheitsdaten sind nicht vorgesehen".into()),
                 ("b) Daten zu schutzbedürftigen Betroffenen".into(), "ja: überwiegend Minderjährige".into()),
-                ("c) Datenverarbeitung in großem Umfang".into(), format!("nein: {persons} Personen aus den eigenen Lerngruppen, Geräte einer Lehrkraft")),
+                ("c) Datenverarbeitung in großem Umfang".into(), "nein: nur Personen aus den eigenen Lerngruppen, Geräte einer Lehrkraft".into()),
                 ("d) Systematische Überwachung".into(), "nein: Anwesenheit und Eindrücke nur aus dem eigenen Unterricht".into()),
                 ("e) Innovative Nutzung neuer Technologien".into(), "nein".into()),
                 ("f) Bewerten oder Einstufen (Scoring)".into(), "teilweise: Leistungsbewertung als schulische Aufgabe; kein Profiling, keine Prognose".into()),
@@ -1641,7 +1619,15 @@ mod tests {
         crate::demo::build(&mut s, date!(2026 - 11 - 30)).unwrap();
         let d = s.self_documentation(&input("off")).unwrap();
         let text = serde_json::to_string(&d).unwrap();
-        assert!(text.contains("5 Lerngruppen"), "{text}");
+        // Betroffene allgemein: Der Antrag gilt über das laufende Schuljahr hinaus
+        let betroffene = &d.sections[2];
+        assert!(betroffene.heading.contains("Betroffene Personen"));
+        assert!(betroffene.paragraphs[0]
+            .starts_with("Schülerinnen und Schüler der eigenen Lerngruppen."));
+        assert!(!betroffene
+            .paragraphs
+            .join(" ")
+            .contains(|c: char| c.is_ascii_digit()));
         assert!(text.contains("Nr. 10") && text.contains("Nr. 11") && text.contains("Nr. 12"));
         assert!(text.contains("Nr. 7"), "Noten42-Kennungen der Q2 fehlen");
         assert!(text.contains("31.12.2028"));

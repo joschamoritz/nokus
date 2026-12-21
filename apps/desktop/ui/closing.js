@@ -6,7 +6,8 @@
 
 let openCountAt = 0;
 
-/// Zahl neben „Offen“; „Offen“ erscheint nur, wenn etwas ansteht. Gibt die Übersicht zurück.
+/// Zahl neben „Offen“. „Offen“ steht immer da (wie am iPad): Dort liegt auch „Quartal oder
+/// Halbjahr prüfen“. Gibt die Übersicht zurück.
 /// `soft`: nur neu rechnen, wenn die letzte Rechnung über 30 s her ist (Sichtschutz gilt sofort).
 async function refreshOpenCount(soft) {
   const btn = $("#openNav");
@@ -23,10 +24,9 @@ async function refreshOpenCount(soft) {
     openCountAt = Date.now();
     const o = await call("open_overview", { school_year_id: yearId(), today: isoToday() });
     state.openOverview = o;
-    btn.classList.toggle("hidden", !o.open);
+    btn.classList.remove("hidden");
     // Sichtschutz verrät nichts: keine Anzahlen
     $("#openCount").textContent = state.privacy || !o.open ? "" : String(o.open);
-    if (!o.open && state.view === "open") state.view = "today";
     return o;
   } catch (e) {
     // Nie still „nichts offen“: Der Fehler erscheint unter „Offen“
@@ -53,14 +53,16 @@ async function renderOpen() {
     return;
   }
   const o = await refreshOpenCount();
+  const checkPeriod = el("button", { onclick: closingPeriodDialog }, "Quartal oder Halbjahr prüfen …");
   if (!o || !o.open) {
-    $("#view").replaceChildren(el("div", { class: "empty" }, markSvg(56), el("p", {}, "Nichts offen.")));
+    $("#view").replaceChildren(el("div", { class: "empty" }, markSvg(56), el("p", {}, "Nichts offen."), o ? checkPeriod : null));
     return;
   }
   const again = () => render();
   // Fristen mit den erledigten (zum Zurücknehmen), solange eine offen ist
   const allDeadlines = o.deadlines.length ? await call("deadlines", { school_year_id: yearId(), today: isoToday() }) : [];
   $("#view").replaceChildren(el("div", { class: "list" },
+    el("div", { class: "row end" }, checkPeriod),
     o.errors?.length ? [el("div", { class: "seclabel" }, "Nicht geprüft"),
       el("div", { class: "item" }, o.errors.map((m) => el("p", { class: "error" }, m)),
         el("p", { class: "muted small" }, "Die übrigen Abschnitte sind vollständig. Bitte melden, wenn das bleibt."))] : null,
@@ -81,7 +83,7 @@ async function renderOpen() {
       el("div", { class: "item" }, o.course_book.map((l) => lessonRow(l, [topicInput(l.lesson_id, "", again),
         el("button", { title: "Stunde ohne Thema abhaken, z. B. Klassenarbeit oder Vertretung", onclick: () => guarded(() => call("set_no_topic", { lesson_id: l.lesson_id, on: true, today: isoToday() }), again) }, "Leer lassen")])),
         el("p", { class: "muted small" }, "Stunden dieses Halbjahres ohne Thema. Themen aus deinen Stundenentwürfen werden beim Abgleich übernommen. „Leer lassen“ hakt eine Stunde ohne Thema ab."))] : null,
-    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende.")));
+    el("p", { class: "note" }, "NoKuS prüft nur und setzt nichts selbst. Der Halbjahresabschluss erscheint drei Wochen vor dem Notenschluss und verschwindet mit dem Halbjahresende. Früher oder zum Quartalsende prüfst du oben mit „Quartal oder Halbjahr prüfen“.")));
 }
 
 /// Beschriftung eines Vermerks wie `deadlines::vermerk_label` im Kern: RP Kl. 9/10 gesonderte
@@ -235,7 +237,7 @@ function openLesson(l) {
 }
 
 /// Lerngruppe im Halbjahr öffnen, Reiter wählen.
-async function openCourse(courseId, half, tab) {
+async function openCourse(courseId, half, tab, part = 0) {
   if ($("#dlg").open) $("#dlg").close();
   const course = state.courses.find((x) => x.id === courseId);
   if (!course) return;
@@ -243,10 +245,10 @@ async function openCourse(courseId, half, tab) {
   state.view = "course";
   state.lesson = null;
   state.half = half;
-  state.part = 0;
+  state.part = part;
   state.tab = tab;
   $("#halfSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.half) === state.half));
-  $("#partSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.part) === 0));
+  $("#partSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.part) === state.part));
   await render();
 }
 
@@ -259,7 +261,44 @@ async function closingDialog() {
     el("div", { class: "row" }, el("button", { class: "primary", onclick: () => $("#dlg").close() }, "Fertig")));
 }
 
+/// „Offen“ → „Quartal oder Halbjahr prüfen …“: Prüfliste aller Lerngruppen, jederzeit.
+async function closingPeriodDialog() {
+  const periods = await call("school_periods", { school_year_id: yearId() }).catch(() => null);
+  // [Titel, Halbjahr, Teil]; das 2. Quartal steckt im Halbjahr
+  const all = [["Ende 1. Quartal", 1, 1], ["Ende 1. Halbjahr", 1, 0], ["Ende 3. Quartal", 2, 1], ["Ende Schuljahr", 2, 0]];
+  // Vorgabe: der nächste Abschluss; ein Quartal bleibt es noch zwei Wochen nach seinem Ende
+  const recent = (iso) => iso && daysSince(iso) <= 14;
+  const start = recent(periods?.q1_end) ? 0 : !periods || isoToday() <= periods.half1_end ? 1 : recent(periods.q3_end) ? 2 : 3;
+  const pick = el("select", { "aria-label": "Zeitraum" }, all.map(([t], i) => el("option", { value: String(i) }, t)));
+  pick.value = String(start);
+  const body = el("div", {});
+  const load = async () => {
+    const [, half, part] = all[Number(pick.value)];
+    try {
+      const list = await call("closing_for", { school_year_id: yearId(), half, part, today: isoToday() });
+      const done = list.filter((c) => !c.items.length);
+      body.replaceChildren(
+        ...list.filter((c) => c.items.length).map((c) => closingBlock(c, `${c.course_label} · ${periodLabel(c)}`)),
+        ...(done.length ? [el("p", { class: "small" }, `Nichts offen: ${done.map((c) => c.course_label).join(", ")}`)] : []));
+    } catch (e) {
+      body.replaceChildren(el("p", { class: "error" }, String(e)));
+    }
+  };
+  pick.addEventListener("change", load);
+  openDialog(el("h3", {}, "Was ist noch offen?"),
+    el("label", {}, "Zeitraum", pick),
+    el("p", { class: "muted small" }, "Im Quartal: Quartalsnoten der Oberstufe, fehlende Werte, Nachschreiben, Fehlstunden, wenige Eindrücke. Im Halbjahr und am Schuljahresende dazu Noten, Teilnoten, Vermerke und Jahresnote. NoKuS setzt nichts selbst."),
+    body,
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: () => $("#dlg").close() }, "Fertig")));
+  await load();
+}
+
+function periodLabel(c) {
+  return c.part ? `${(c.half - 1) * 2 + c.part}. Quartal` : `${c.half}. Halbjahr`;
+}
+
 function closeLabel(c) {
+  if (c.part) return `Quartalsende ${dateDe(c.grade_close)}`;
   return `Notenschluss ${dateDe(c.grade_close)}${c.grade_close_set ? "" : " (14 Tage vor Halbjahresende)"}`;
 }
 
@@ -270,7 +309,8 @@ function closingBlock(c, title) {
   const who = (i) => (i.person_id ? `${i.last_name}, ${i.first_name}` : "Lerngruppe");
   const row = (i) => el("div", { class: `row person${i.seen ? " dim" : ""}` },
     el("span", {}, who(i), el("span", { class: "muted small" }, ` · ${minus(i.detail)}`)),
-    i.is_check
+    // Haken gelten für das Halbjahr; im Quartal ist es nur ein Hinweis
+    i.is_check && c.part ? null : i.is_check
       ? el("label", { class: "check" }, (() => {
         const box = el("input", { type: "checkbox" });
         box.checked = i.seen;
@@ -302,8 +342,8 @@ function closingBlock(c, title) {
     el("div", { class: "ov-head" }, el("strong", {}, title ?? closeLabel(c)),
       c.open ? pill(`${c.open} offen`, "late") : pill("alles erledigt", "pos")),
     title ? el("div", { class: "muted small" }, closeLabel(c)) : null,
-    total ? progress(total - c.open, total) : null,
-    must.length ? groups(must) : el("p", { class: "small" }, "Alles, was das Zeugnis braucht, ist erledigt."),
+    total && !c.part ? progress(total - c.open, total) : null,
+    must.length ? groups(must) : el("p", { class: "small" }, c.part ? "Keine Lücken in diesem Quartal." : "Alles, was das Zeugnis braucht, ist erledigt."),
     check.length ? [el("div", { class: "seclabel" }, "Prüfen"), ...groups(check)] : null);
 }
 
@@ -327,6 +367,6 @@ const CLOSING_KIND = {
 async function closingGo(c, i) {
   if ($("#dlg").open) $("#dlg").close();
   if (i.kind === "vermerk") return goOpen(); // Fristen stehen unter „Offen“
-  await openCourse(c.course_id, c.half, i.kind === "absence_open" ? "absences" : i.kind === "year_grade_missing" ? "year" : "book");
+  await openCourse(c.course_id, c.half, i.kind === "absence_open" ? "absences" : i.kind === "year_grade_missing" ? "year" : "book", c.part ?? 0);
   if (i.kind === "noten42_not_filled" || i.kind === "noten42_changed") noten42FillDialog();
 }

@@ -443,6 +443,7 @@ dialog:has(table.manual) { width: 900px; }
 body.privacy .wcard .sub { visibility: hidden; }
 .norm { padding: 8px 0; border-top: 1px dashed var(--line); }
 .norm p { margin: 4px 0; }
+.norm > summary { cursor: pointer; }
 
 /* Beispiel: Band über dem Inhalt, solange das erfundene Schuljahr offen ist */
 .demo-band { display: flex; align-items: center; gap: 16px; padding: 8px 16px; background: var(--accent); color: #fff; font-size: 13px; }

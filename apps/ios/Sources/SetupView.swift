@@ -84,6 +84,7 @@ private struct SchoolYearStep: View {
 
     // Vorbelegung aus dem heutigen Datum und den Sommerferien des gewählten Landes (siehe `suggest`)
     @State private var label = ""
+    @State private var options: [SchoolYearOption] = []
     @State private var start = Date.now
     @State private var end = Date.now
     @State private var secondHalf = Date.now
@@ -145,11 +146,13 @@ private struct SchoolYearStep: View {
                     }
                 }
                 Section {
-                    TextField("Bezeichnung", text: $label)
+                    SchoolYearPicker(options: options, label: $label)
                     DatePicker("Erster Schultag", selection: $start, displayedComponents: .date)
                     DatePicker("Letzter Schultag", selection: $end, displayedComponents: .date)
                 } header: {
                     Text("Schuljahr")
+                } footer: {
+                    if !land.isEmpty { Text(SchoolYearPicker.note(options, label)) }
                 }
                 Section {
                     DatePicker("Beginn 2. Halbjahr", selection: $secondHalf, displayedComponents: .date)
@@ -183,6 +186,7 @@ private struct SchoolYearStep: View {
         }
         // Schultage passend zum Land: Tag nach den Sommerferien bis Tag davor
         .onChange(of: land) { suggest() }
+        .onChange(of: label) { applyOption() }
         // Nach „Daten vom anderen Gerät übernehmen“ gleich das Koppeln öffnen
         .onAppear {
             if label.isEmpty { suggest() }
@@ -218,12 +222,19 @@ private struct SchoolYearStep: View {
         }
     }
 
-    /// Laufendes (ab Juli kommendes) Schuljahr; Schultage aus den Ferien des Landes, sonst 1.8.–31.7.
+    /// Laufendes (ab Juli kommendes) und die nächsten Schuljahre; Schultage aus den Ferien des
+    /// Landes, sonst 1.8.–31.7. Eine schon getroffene Wahl bleibt beim Wechsel des Landes.
     private func suggest() {
         let code = land.isEmpty ? "XX" : land
-        guard let s = model.perform({ try $0.firstSchoolYearSuggestion(land: code, today: ISODay.string(.now)) })
+        guard let list = model.perform({ try $0.schoolYearOptions(land: code, today: ISODay.string(.now)) })
         else { return }
-        label = s.label
+        options = list
+        if !list.contains(where: { $0.label == label }) { label = list.first?.label ?? "" }
+        applyOption()
+    }
+
+    private func applyOption() {
+        guard let s = options.first(where: { $0.label == label }) else { return }
         start = ISODay.date(s.start) ?? start
         end = ISODay.date(s.end) ?? end
         secondHalf = ISODay.date(s.secondHalfStart) ?? secondHalf

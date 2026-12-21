@@ -550,7 +550,7 @@ pub struct BreakdownRow {
     /// Anteil an der Gesamtnote in Prozent; `None`: zählt (noch) nicht
     pub total_share: Option<f64>,
     pub value: Option<f64>,
-    /// von Hand gesetzte Teilnote (Rohwert)
+    /// gesetzte Teilnote oder beide Quartalsnoten (Rohwert), Herkunft in `detail`
     pub fixed: Option<String>,
     /// kurze Angabe unter dem Namen, z. B. „8 Eindrücke, ohne besten und schlechtesten“
     pub detail: Option<String>,
@@ -593,8 +593,17 @@ pub fn evaluate(
     evaluate_fixed(nodes, assessments, score, impressions, key, &HashMap::new())
 }
 
-/// Wie [`evaluate`], aber Bereiche mit einer von Hand gesetzten Teilnote (`fixed`: Bereich →
-/// (gesetzter Rohwert, Notenwert)) rechnen mit dieser Note statt mit ihren Einzelwerten
+/// Vorgegebener Wert eines Bereichs: gesetzte Teilnote oder Mittel der Quartalsnoten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FixedPart {
+    /// Herkunft, z. B. „von Hand gesetzt“
+    pub detail: &'static str,
+    /// Rohwert für die Anzeige, z. B. „12“ oder „12 und 9“
+    pub raw: String,
+    pub value: f64,
+}
+
+/// Wie [`evaluate`], aber Bereiche mit einer von Hand gesetzten Teilnote (`fixed`) rechnen mit dieser Note statt mit ihren Einzelwerten
 /// (Entscheidung 10.12.2026: die gesetzte Teilnote zählt im Vorschlag).
 pub fn evaluate_fixed(
     nodes: &[Node],
@@ -602,7 +611,7 @@ pub fn evaluate_fixed(
     score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
     impressions: Option<&ImpressionResult>,
     key: &GradingKey,
-    fixed: &HashMap<Uuid, (String, f64)>,
+    fixed: &HashMap<Uuid, FixedPart>,
 ) -> Evaluation {
     let mut results = Vec::new();
     let mut lines = Vec::new();
@@ -664,7 +673,7 @@ fn eval_level(
     score: &dyn Fn(Uuid) -> Option<(String, ScoreStatus)>,
     impressions: Option<&ImpressionResult>,
     key: &GradingKey,
-    fixed: &HashMap<Uuid, (String, f64)>,
+    fixed: &HashMap<Uuid, FixedPart>,
     depth: usize,
     results: &mut Vec<NodeResult>,
     lines: &mut Vec<String>,
@@ -696,11 +705,16 @@ fn eval_level(
             items: Vec::new(),
         });
         let me = rows.len() - 1;
-        if let Some((raw, v)) = fixed.get(&n.id) {
+        if let Some(FixedPart {
+            detail,
+            raw,
+            value: v,
+        }) = fixed.get(&n.id)
+        {
             rows[me].fixed = Some(raw.clone());
-            rows[me].detail = Some("von Hand gesetzt".into());
+            rows[me].detail = Some((*detail).into());
             lines.push(format!(
-                "{indent}{} ({}): von Hand gesetzt {raw} → {}",
+                "{indent}{} ({}): {detail} {raw} → {}",
                 n.label,
                 fmt_weight(n.weight),
                 fmt2(*v)

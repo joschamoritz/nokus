@@ -526,6 +526,8 @@ final class AppModel {
     struct ClosingTarget {
         let course: String
         let half: UInt8
+        /// 0 = Halbjahr, 1/2 = Quartal darin
+        var part: UInt8 = 0
         let kind: String
     }
     var closingTarget: ClosingTarget?

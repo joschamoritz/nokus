@@ -1027,6 +1027,7 @@ fn call_on(
         school_years(),
         next_school_year_suggestion(school_year_id: String),
         first_school_year_suggestion(land: String, today: String),
+        school_year_options(land: String, today: String),
         start_membership(course_id: String, person_id: String, first_day: String),
         rename_course(course_id: String, label: String),
         rename_effects(course_id: String, label: String),
@@ -1120,6 +1121,7 @@ fn call_on(
         obsidian_name(course_id: String),
         closing_overview(school_year_id: String, today: String),
         closing_check(course_id: String, half: u8, today: String),
+        closing_for(school_year_id: String, half: u8, part: u8, today: String),
         set_closing_seen(course_id: String, half: u8, person_id: String, kind: String, seen: bool, today: String),
         grade_close_entry(school_year_id: String, course_id: Option<String>, half: u8),
         set_grade_close(school_year_id: String, course_id: Option<String>, half: u8, date_value: Option<String>),
@@ -1793,6 +1795,14 @@ mod tests {
             (
                 "closing_check",
                 json!({ "course_id": c, "half": 1, "today": "2026-11-30" }),
+            ),
+            (
+                "closing_for",
+                json!({ "school_year_id": y, "half": 1, "part": 1, "today": "2026-11-30" }),
+            ),
+            (
+                "school_year_options",
+                json!({ "land": "NW", "today": "2026-11-30" }),
             ),
             (
                 "closing_overview",
