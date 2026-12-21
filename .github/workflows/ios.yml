@@ -59,15 +59,45 @@ jobs:
             grep -n "AppIcon.icon" "$PBX" | head -3
           fi
 
-      - name: Tests im iPad-Simulator
+      # Bauen, Simulator starten und Testen getrennt: Am 20. und 21.12.2026 blieb `xcodebuild test`
+      # über eine Stunde hängen (macOS-Minuten zählen zehnfach).
+      - name: App und Tests für den Simulator bauen
+        timeout-minutes: 20
         run: |
-          SIM=$(xcrun simctl list devices available | grep -m1 -E "iPad \(" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          echo "Simulator: $SIM"
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project apps/ios/NoKuS.xcodeproj \
             -scheme NoKuS \
-            -destination "id=$SIM" \
+            -destination "generic/platform=iOS Simulator" \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Tests im iPad-Simulator
+        timeout-minutes: 25
+        run: |
+          # macOS kennt kein `timeout`: bricht den Befehl nach so vielen Sekunden ab
+          limit() { perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$@"; }
+          run_tests() {
+            echo "== Simulator starten: $1"
+            limit 60 xcrun simctl boot "$1" || true
+            limit 300 xcrun simctl bootstatus "$1" -b || return 1
+            echo "== Tests"
+            limit 300 xcodebuild test-without-building \
+              -project apps/ios/NoKuS.xcodeproj \
+              -scheme NoKuS \
+              -destination "id=$1"
+          }
+          # Zweiter Versuch mit einem anderen iPad-Simulator und neu gestartetem Simulatordienst
+          SIMS=$(xcrun simctl list devices available | grep -E "iPad" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' | head -2)
+          test -n "$SIMS" || { echo "::error::Kein iPad-Simulator vorhanden"; exit 1; }
+          for SIM in $SIMS; do
+            if run_tests "$SIM"; then exit 0; fi
+            echo "::warning::Versuch mit $SIM gescheitert oder nach Zeitlimit abgebrochen"
+            limit 60 xcrun simctl shutdown all || true
+            killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
+            sleep 5
+          done
+          echo "::error::Tests im Simulator auch im zweiten Versuch nicht bestanden"
+          exit 1
 
       - name: Privacy Manifest und Kern-Symbole prüfen
         run: |
