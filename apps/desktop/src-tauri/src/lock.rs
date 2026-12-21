@@ -107,6 +107,9 @@ mod windows_tests {
     fn hello_verfuegbarkeit() {
         use windows::Security::Credentials::UI::UserConsentVerifier;
         let raw = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join());
-        println!("Windows Hello: {raw:?} → eingerichtet: {}", super::available());
+        println!(
+            "Windows Hello: {raw:?} → eingerichtet: {}",
+            super::available()
+        );
     }
 }

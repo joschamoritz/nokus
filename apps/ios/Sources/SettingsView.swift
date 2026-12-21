@@ -129,6 +129,7 @@ struct SettingsView: View {
                 Link(destination: AppLinks.support) {
                     Label("Hilfe und Kontakt", systemImage: "questionmark.circle")
                 }
+                FeedbackRow()
             } header: {
                 Text("Datenschutz und Recht")
             } footer: {

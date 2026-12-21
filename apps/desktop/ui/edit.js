@@ -1095,6 +1095,8 @@ async function renderSettings() {
       el("div", {}, el("div", { class: "wordmark" }, "NoKuS"),
         el("div", { class: "muted small" }, "Noten- und Kurssystem"),
         version ? el("div", { class: "muted small mono" }, `Version ${version}`) : null)),
+    // Öffnet nur eine vorausgefüllte Mail im eigenen Mailprogramm (feedback.rs), wie am iPad
+    actionRow("Feedback und Wünsche senden", () => invoke("feedback_mail").catch((e) => toast(String(e)))),
     // Lizenzpflichten der mitgelieferten Bausteine (Prüfung Abhängigkeiten 20.12.2026)
     actionRow("Lizenzen und Hinweise", licensesDialog)));
   $("#view").replaceChildren(el("div", { class: "list settings" }, groups));

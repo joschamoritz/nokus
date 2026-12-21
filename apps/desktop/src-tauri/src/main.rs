@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod feedback;
 mod keystore;
 mod wlan_server;
 
@@ -1548,6 +1549,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            feedback::feedback_mail,
             lock_state,
             lock_now,
             unlock,

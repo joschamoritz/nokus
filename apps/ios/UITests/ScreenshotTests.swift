@@ -25,7 +25,7 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
 
         let course9b = element("sidebar.course.9b Deutsch")
-        guard course9b.waitForExistence(timeout: 90) else {
+        guard course9b.waitForExistence(timeout: 240) else {
             shot("00-Fehler-Start")
             XCTFail("Beispiel wurde nicht geladen")
             return
@@ -78,52 +78,21 @@ final class ScreenshotTests: XCTestCase {
 
     /// iPhone (6,9", hoch): Die Seitenleiste ist eine eigene Seite; jede Ansicht wird von dort
     /// geöffnet und danach mit „Zurück“ verlassen. Ohne Wochenraster (gibt es am iPhone nicht).
+    ///
+    /// Die Notenbücher kommen zuletzt und je mit frischem Start: Abfragen bei offenem Notenbuch
+    /// liefen am 20.12.2026 in Timeouts und hielten den Lauf auf. Dort wird nur noch per
+    /// Position getippt und fotografiert.
     @MainActor
     private func phoneScreenshots() {
         XCUIDevice.shared.orientation = .portrait
-        app = XCUIApplication()
-        app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launchEnvironment["TZ"] = "Europe/Berlin"
-        app.launch()
-
-        // Je nach Startzustand erscheint zuerst die Seitenleiste oder schon die Tagesliste
-        let course9b = element("sidebar.course.9b Deutsch")
+        guard launchPhone() else { return }
         let lessonRow = app.buttons["lesson.row"].firstMatch
-        let deadline = Date.now.addingTimeInterval(90)
-        while !course9b.exists && !lessonRow.exists && Date.now < deadline {
-            Thread.sleep(forTimeInterval: 1)
-        }
-        guard course9b.exists || lessonRow.exists else {
-            shot("00-Fehler-Start")
-            XCTFail("Beispiel wurde nicht geladen")
-            return
-        }
-        pause()
 
         // Stunden des Tages
         if !lessonRow.exists { tap(element("sidebar.today"), "Stunden") }
-        if lessonRow.waitForExistence(timeout: 15) {
+        if lessonRow.waitForExistence(timeout: 30) {
             pause()
             shot("01-Stunden")
-        }
-
-        // Notenbuch 9b, dann „So wurde gerechnet“
-        if openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
-            pause()
-            shot("04-Notenbuch")
-            // Am iPhone zeigt das Notenbuch kompakt Name, Eindrücke, Vorschlag, Note. Eine Abfrage
-            // nach „gradebook.proposal“ lief über die große Tabelle in einen Timeout und hielt den Lauf
-            // eine Stunde auf (Lauf 20.12.2026). Deshalb die Zelle der ersten Zeile per Position tippen.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.727, dy: 0.307)).tap()
-            pause()
-            shot("05-Rechenweg")
-            closeSheet()
-        }
-
-        // Oberstufe mit Punkten
-        if openFromSidebar("sidebar.course.Q1 Deutsch G3", "Q1") {
-            pause()
-            shot("06-Notenbuch-Oberstufe")
         }
 
         // Offen
@@ -132,7 +101,7 @@ final class ScreenshotTests: XCTestCase {
             shot("07-Offen")
         }
 
-        // Zuletzt: Stunde öffnen (Liste), dann Sitzplan
+        // Stunde öffnen (Liste), dann Sitzplan
         if openFromSidebar("sidebar.today", "Stunden"), tap(lessonRow, "Stunde") {
             pause()
             shot("02-Stunde")
@@ -141,6 +110,45 @@ final class ScreenshotTests: XCTestCase {
                 shot("03-Sitzplan")
             }
         }
+
+        // Oberstufe mit Punkten
+        if launchPhone(), openFromSidebar("sidebar.course.Q1 Deutsch G3", "Q1") {
+            pause()
+            shot("06-Notenbuch-Oberstufe")
+        }
+
+        // Notenbuch 9b, dann „So wurde gerechnet“: Zelle „Vorschlag“ der ersten Zeile
+        if launchPhone(), openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
+            pause()
+            shot("04-Notenbuch")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.727, dy: 0.307)).tap()
+            pause()
+            shot("05-Rechenweg")
+        }
+    }
+
+    /// Startet die App (neu) im Beispiel; je nach Startzustand erscheint zuerst die Seitenleiste
+    /// oder schon die Tagesliste.
+    @MainActor
+    private func launchPhone() -> Bool {
+        app = XCUIApplication()
+        app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchEnvironment["TZ"] = "Europe/Berlin"
+        app.launch()
+
+        let course = element("sidebar.course.9b Deutsch")
+        let lessonRow = app.buttons["lesson.row"].firstMatch
+        let deadline = Date.now.addingTimeInterval(240)
+        while !course.exists && !lessonRow.exists && Date.now < deadline {
+            Thread.sleep(forTimeInterval: 1)
+        }
+        guard course.exists || lessonRow.exists else {
+            shot("00-Fehler-Start")
+            XCTFail("Beispiel wurde nicht geladen")
+            return false
+        }
+        pause()
+        return true
     }
 
     /// iPhone: zurück zur Seitenleiste (falls nötig) und dort einen Eintrag antippen.
@@ -203,7 +211,7 @@ final class ScreenshotTests: XCTestCase {
 
     private func pause() {
         // Animationen und Nachladen abwarten
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 4)
     }
 
     private func closeSheet() {

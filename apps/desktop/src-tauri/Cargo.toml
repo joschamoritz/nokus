@@ -32,4 +32,6 @@ zeroize = "1.8"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 # App-Sperre mit Windows Hello (S5); dieselbe Fassung, die Tauri schon mitbringt
 windows-future = "0.3"
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Windows-Version für die Feedback-Mail; bringt Tauri schon mit
+windows-version = "0.1"
