@@ -9,6 +9,11 @@ on:
         description: "Build nach TestFlight hochladen"
         type: boolean
         default: false
+      # Ausweg, solange die Tests auf dem GitHub-Mac hängen (21.12.2026); nur bewusst setzen
+      ohne_simulatortests:
+        description: "Simulatortests auslassen (nur wenn der Simulator hängt)"
+        type: boolean
+        default: false
   # Kein Zeitplan: Der einmalige Nachholtermin vom 09.12.2026 ist entfernt (liefe sonst jedes
   # Jahr am 9. Dezember mit Signatur-Secrets; Sicherheitsprüfung 14.12.2026).
 
@@ -72,6 +77,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Tests im iPad-Simulator
+        if: ${{ !inputs.ohne_simulatortests }}
         timeout-minutes: 25
         run: |
           # macOS kennt kein `timeout`: bricht den Befehl nach so vielen Sekunden ab
