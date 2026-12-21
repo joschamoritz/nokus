@@ -437,11 +437,11 @@ pub struct FreeCellInfo {
     pub pattern: String,
 }
 
-/// Freie Felder je Tag und Stunde (`double`: Doppelstunden) neben den schon belegten.
+/// Freie Felder je Tag und Stunde (`double_lessons`: Doppelstunden) neben den schon belegten.
 #[uniffi::export]
 pub fn free_cells(
     bell: Vec<BellPeriodInfo>,
-    double: bool,
+    double_lessons: bool,
     taken: Vec<SlotAssignment>,
 ) -> Result<Vec<FreeCellInfo>, NokusError> {
     let taken = taken
@@ -456,7 +456,7 @@ pub fn free_cells(
         })
         .collect::<Result<Vec<_>, NokusError>>()?;
     Ok(bell_from(&bell)?
-        .free_cells(double, &taken)
+        .free_cells(double_lessons, &taken)
         .into_iter()
         .map(|(weekday, b, p)| FreeCellInfo {
             weekday,

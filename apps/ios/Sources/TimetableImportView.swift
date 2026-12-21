@@ -451,7 +451,7 @@ struct TimetableImportView: View {
 
     /// Freie Felder rechnet der Kern aus (Stundenzeiten, uW/gW, Überschneidungen)
     private var freeCellList: [FreeCellInfo] {
-        (try? freeCells(bell: bell, double: doubleLessons, taken: rows.map(\.assignment))) ?? []
+        (try? freeCells(bell: bell, doubleLessons: doubleLessons, taken: rows.map(\.assignment))) ?? []
     }
 
     private var gridEntries: [GridEntry] {
