@@ -1,4 +1,4 @@
-// NoKuS Desktop – Fächerfarben, Kursbuch, Sitzplan, WebUntis, Stundenplan von Hand.
+// NoKuS Desktop – Fächerfarben, Kursbuch, Sitzplan, WebUntis.
 // Gleiche Logik wie am iPad; alles läuft über `call` bzw. die Tauri-Befehle.
 "use strict";
 
@@ -197,78 +197,14 @@ async function webuntisBlock() {
   const link = (await call("setting", { key: "webuntis_link" })) ?? "";
   const input = el("input", { value: link, placeholder: "webcal://… oder https://…" });
   return section("WebUntis-Kalender",
-    el("p", { class: "small" }, "WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem iPad abgeglichen. NoKuS vergleicht damit die gespeicherten Stunden (Entfall, Raum) und schlägt Änderungen vor."),
+    el("p", { class: "small" }, "WebUntis: „Mein Stundenplan“ → ⋮ → „iCal-Abo verwalten“. Der Link enthält nur deinen Plan, keine Schülernamen. Er wird verschlüsselt gespeichert und mit dem iPad abgeglichen."),
+    el("div", { class: "live" }, el("strong", {}, "Dauerhafter Abgleich mit WebUntis"),
+      el("p", { class: "small" }, "Mit dem Link schaut NoKuS bei der Benutzung regelmäßig nach. Entfall, Raumänderungen und Zusatztermine erkennt es automatisch und zeigt sie dir als Vorschlag. Geändert wird erst, wenn du bestätigst.")),
     input,
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => guarded(() => call("set_setting", { key: "webuntis_link", value: input.value.trim() || null }),
         async () => { state.webuntis = null; await refresh(); toast(input.value.trim() ? "Link gespeichert." : "Link entfernt."); render(); }) }, "Speichern"),
       el("button", { class: "ghost", onclick: () => { input.value = ""; } }, "Leeren")));
-}
-
-// ------------------------------------------------------------ Stundenplan von Hand
-
-async function manualTimetable(y) {
-  const versions = await call("timetables", { school_year_id: y });
-  const last = versions[versions.length - 1];
-  const rows = (last?.slots ?? []).map((s) => ({ ...s }));
-  if (!rows.length) rows.push({ course_label: "", weekday: 0, start: "07:55", end: "09:25", periods: [1, 2], pattern: "all", room: "" });
-  const from = el("input", { type: "date", value: isoToday() });
-  const box = el("div");
-  const errP = el("p", { class: "error" });
-  const draw = () => {
-    box.replaceChildren(el("table", { class: "plain manual" },
-      el("thead", {}, el("tr", {}, ["Tag", "Beginn", "Ende", "Std.", "Lerngruppe", "Raum", "Woche", ""].map((t) => el("th", {}, t)))),
-      el("tbody", {}, rows.map((r, i) => {
-        const wd = el("select", {}, WEEKDAYS.slice(0, 5).map((t, n) => el("option", { value: n }, t)));
-        wd.value = r.weekday;
-        wd.addEventListener("change", () => { r.weekday = Number(wd.value); });
-        const st = el("input", { type: "time", value: r.start });
-        st.addEventListener("change", () => { r.start = st.value; });
-        const en = el("input", { type: "time", value: r.end });
-        en.addEventListener("change", () => { r.end = en.value; });
-        const pe = el("input", { value: r.periods.join("./") + (r.periods.length ? "." : ""), style: "width: 5em" });
-        pe.addEventListener("change", () => {
-          const nums = (pe.value.match(/[0-9]+/g) ?? []).map(Number);
-          r.periods = pe.value.includes("-") && nums.length === 2 && nums[0] < nums[1]
-            ? Array.from({ length: nums[1] - nums[0] + 1 }, (_, k) => nums[0] + k) : nums;
-        });
-        const co = el("input", { value: r.course_label, placeholder: "z. B. 9b Deutsch", list: "courseLabels" });
-        co.addEventListener("change", () => { r.course_label = co.value; });
-        const ro = el("input", { value: r.room, style: "width: 6em" });
-        ro.addEventListener("change", () => { r.room = ro.value; });
-        const pa = el("select", {}, el("option", { value: "all" }, "jede"), el("option", { value: "odd" }, "uW"), el("option", { value: "even" }, "gW"));
-        pa.value = r.pattern;
-        pa.addEventListener("change", () => { r.pattern = pa.value; });
-        return el("tr", {}, el("td", {}, wd), el("td", {}, st), el("td", {}, en), el("td", {}, pe), el("td", {}, co), el("td", {}, ro), el("td", {}, pa),
-          el("td", {}, el("button", { class: "ghost", title: "Zeile entfernen", onclick: () => { rows.splice(i, 1); draw(); } }, "✕")));
-      }))),
-      el("datalist", { id: "courseLabels" }, state.courses.map((c) => el("option", { value: c.label }))));
-  };
-  draw();
-  openDialog(
-    el("h3", {}, "Stundenplan von Hand"),
-    el("p", { class: "muted small" }, last ? `Vorausgefüllt mit dem Plan ab ${dateDe(last.valid_from)}. Ändern, ergänzen, dann ab einem Datum übernehmen.` : "Eine Zeile je wöchentlicher Stunde. Gleiche Namen ergeben eine Lerngruppe."),
-    box,
-    el("div", { class: "row" }, el("button", { onclick: () => {
-      const prev = rows[rows.length - 1];
-      rows.push(prev ? { ...prev, start: prev.end, end: prev.end, periods: [] } : { course_label: "", weekday: 0, start: "07:55", end: "09:25", periods: [], pattern: "all", room: "" });
-      draw();
-    } }, "+ Zeile")),
-    el("label", {}, "Gültig ab", from),
-    errP,
-    el("div", { class: "row" },
-      el("button", { class: "primary", onclick: async () => {
-        const assignments = rows.filter((r) => r.course_label.trim()).map((r) => ({ ...r, course_label: r.course_label.trim() }));
-        if (assignments.some((r) => !r.start || !r.end || r.start >= r.end)) { errP.textContent = "Bitte bei jeder Zeile Beginn vor Ende eintragen."; return; }
-        try {
-          const s = await call("apply_timetable", { school_year_id: y, valid_from: from.value, assignments });
-          $("#dlg").close();
-          toast(`Stundenplan übernommen: ${s.added} Stunden neu, ${s.kept} behalten, ${s.removed} entfernt${s.to_review ? `, ${s.to_review} zu prüfen` : ""}.`);
-          await refresh();
-          render();
-        } catch (e) { errP.textContent = String(e); }
-      } }, "Übernehmen"),
-      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
 }
 
 // ------------------------------------------------------------ Kalenderwoche

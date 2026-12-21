@@ -173,13 +173,148 @@ pub fn is_duty_title(summary: &str) -> bool {
 /// WebUntis schreibt (Stand 2026) das Fach in den Titel und Klasse + Lehrkraft in die Beschreibung;
 /// ältere Freigaben hatten die Klasse im Titel. Beides wird erkannt.
 pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> Vec<SlotCandidate> {
+    slots_where(events, bell, |d| d >= from)
+}
+
+/// Eine Kalenderwoche der Freigabe, aus der gelesen werden kann.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarWeek {
+    pub monday: Date,
+    pub week_type: WeekType,
+    /// Unterrichtstermine in dieser Woche (ohne Aufsichten und Bereitschaft)
+    pub lessons: usize,
+    /// Tage mit Unterricht (0–7)
+    pub days: usize,
+    /// So voll wie die übrigen Wochen (mindestens drei Viertel der vollsten)
+    pub full: bool,
+    /// Wird ohne eigene Auswahl zum Erkennen genommen
+    pub automatic: bool,
+}
+
+fn monday_of(d: Date) -> Date {
+    d - time::Duration::days(i64::from(d.weekday().number_days_from_monday()))
+}
+
+/// Tag eines Termins, wenn er nach Unterricht aussieht (mindestens 30 Minuten, mit Fach,
+/// keine Aufsicht oder Bereitschaft).
+fn teaching_day(e: &IcsEvent) -> Option<Date> {
+    match (e.start, e.end) {
+        (IcsTime::Local(s), IcsTime::Local(en))
+            if s.date() == en.date()
+                && (en.time() - s.time()).whole_minutes() >= 30
+                && !e.summary.trim().is_empty()
+                && !is_duty(&e.summary) =>
+        {
+            Some(s.date())
+        }
+        _ => None,
+    }
+}
+
+/// Wochen des Kalenders und welche davon von selbst zum Erkennen taugen.
+///
+/// Wochen mit Ferien, Feiertagen oder viel Ausfall zeigen den Plan nur zum Teil (Rückmeldung
+/// 21.12.2026: Link in der Woche vor den Weihnachtsferien geladen, kein Plan erkannt). Genommen
+/// werden deshalb die vollen Wochen ab `from`. Fehlt dort die gerade oder ungerade Woche ganz,
+/// kommen die letzten vollen Wochen davor dazu, höchstens zwei je Wochentyp.
+///
+/// Weiter zurück als `earliest` (Schuljahresbeginn) geht es nie von selbst: Wer in den
+/// Sommerferien einrichtet, bekäme sonst den Plan der letzten Wochen des alten Schuljahres.
+pub fn calendar_weeks(events: &[IcsEvent], from: Date, earliest: Date) -> Vec<CalendarWeek> {
+    // Die Woche des Schuljahresbeginns selbst zählt mit
+    let earliest = monday_of(earliest);
+    let mut by_week: BTreeMap<Date, (usize, std::collections::BTreeSet<Date>)> = BTreeMap::new();
+    for d in events.iter().filter_map(teaching_day) {
+        let w = by_week.entry(monday_of(d)).or_default();
+        w.0 += 1;
+        w.1.insert(d);
+    }
+    let most_since = |from: Option<Date>| {
+        by_week
+            .iter()
+            .filter(|(m, _)| from.is_none_or(|f| **m >= f))
+            .map(|(_, (n, _))| *n)
+            .max()
+    };
+    let most = most_since(Some(earliest))
+        .or_else(|| most_since(None))
+        .unwrap_or(0);
+    let mut weeks: Vec<CalendarWeek> = by_week
+        .into_iter()
+        .map(|(monday, (lessons, days))| CalendarWeek {
+            monday,
+            week_type: week_type(monday),
+            lessons,
+            days: days.len(),
+            full: lessons * 4 >= most * 3,
+            automatic: false,
+        })
+        .collect();
+    // Die laufende Woche zählt nur, wenn sie ganz ab `from` liegt
+    for w in weeks.iter_mut() {
+        w.automatic = w.full && w.monday >= from.max(earliest);
+    }
+    for t in [WeekType::Odd, WeekType::Even] {
+        if weeks.iter().any(|w| w.automatic && w.week_type == t) {
+            continue;
+        }
+        let mut left = 2;
+        for w in weeks.iter_mut().rev() {
+            if left > 0 && w.full && w.week_type == t && !w.automatic && w.monday >= earliest {
+                w.automatic = true;
+                left -= 1;
+            }
+        }
+    }
+    weeks
+}
+
+/// Wie `slots_from_ics`, aber nur aus den angegebenen Wochen (Montage).
+pub fn slots_from_weeks(
+    events: &[IcsEvent],
+    bell: &BellSchedule,
+    mondays: &[Date],
+) -> Vec<SlotCandidate> {
+    slots_where(events, bell, |d| mondays.contains(&monday_of(d)))
+}
+
+fn slots_where(
+    events: &[IcsEvent],
+    bell: &BellSchedule,
+    take: impl Fn(Date) -> bool,
+) -> Vec<SlotCandidate> {
+    // An welchen Tagen hätte eine Stunde stehen können? Tage mit Unterricht; in vollen Wochen
+    // auch Tage ohne (dort ist dann wirklich frei – oder Feiertag, dann mit Hinweis).
+    let mut busy: std::collections::BTreeSet<Date> = Default::default();
+    let mut per_week: BTreeMap<Date, usize> = BTreeMap::new();
+    for d in events.iter().filter_map(teaching_day).filter(|d| take(*d)) {
+        busy.insert(d);
+        *per_week.entry(monday_of(d)).or_default() += 1;
+    }
+    let most = per_week.values().copied().max().unwrap_or(0);
+    let mut possible = busy.clone();
+    for (monday, n) in &per_week {
+        if n * 4 >= most * 3 {
+            for i in 0..5 {
+                let d = *monday + time::Duration::days(i);
+                if take(d) {
+                    possible.insert(d);
+                }
+            }
+        }
+    }
+    let days_of = |set: &std::collections::BTreeSet<Date>, wd: Weekday, t: WeekType| {
+        set.iter()
+            .filter(|d| d.weekday() == wd && week_type(**d) == t)
+            .count()
+    };
     type Key = (String, String, u8, Time, Time);
     let mut groups: BTreeMap<Key, Vec<(Date, String)>> = BTreeMap::new();
     for e in events {
         let (IcsTime::Local(s), IcsTime::Local(en)) = (e.start, e.end) else {
             continue;
         };
-        if s.date() < from || s.date() != en.date() {
+        if !take(s.date()) || s.date() != en.date() {
             continue;
         }
         let (class, _, _) = split_title(&e.summary, &e.description);
@@ -196,6 +331,35 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
             .push((s.date(), e.location.trim().to_string()));
     }
 
+    // Wie viele verschiedene Stunden je Woche hat eine Lerngruppe (Titel und Klasse)?
+    let mut slots_per_course: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for k in groups.keys() {
+        *slots_per_course
+            .entry((k.0.clone(), k.1.clone()))
+            .or_default() += 1;
+    }
+
+    // Steht zur selben Zeit in den anderen Wochen etwas anderes (8a/8e im Wechsel, Bereitschaft)?
+    let times: Vec<(u8, Time, Time, bool, bool)> = groups
+        .iter()
+        .map(|(k, dates)| {
+            let odd = dates.iter().any(|(d, _)| week_type(*d) == WeekType::Odd);
+            let even = dates.iter().any(|(d, _)| week_type(*d) == WeekType::Even);
+            (k.2, k.3, k.4, odd, even)
+        })
+        .collect();
+    let has_partner = |wd: u8, start: Time, end: Time, own: WeekType| {
+        times.iter().any(|(d, s, e, odd, even)| {
+            *d == wd
+                && *s < end
+                && start < *e
+                && match own {
+                    WeekType::Odd => *even && !*odd,
+                    WeekType::Even => *odd && !*even,
+                }
+        })
+    };
+
     let mut out: Vec<SlotCandidate> = groups
         .into_iter()
         .map(|((summary, class_name, _, start, end), mut dates)| {
@@ -205,12 +369,30 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
                 .filter(|(d, _)| week_type(*d) == WeekType::Odd)
                 .count();
             let even = dates.len() - odd;
-            let pattern = match (odd, even) {
-                (_, 0) => WeekPattern::Odd,
-                (0, _) => WeekPattern::Even,
-                _ => WeekPattern::All,
-            };
             let mut notes = Vec::new();
+            let wd = dates[0].0.weekday();
+            let pattern = if odd > 0 && even > 0 {
+                WeekPattern::All
+            } else {
+                let (own, other, this, that) = if odd > 0 {
+                    (WeekPattern::Odd, WeekType::Even, "ungeraden", "geraden")
+                } else {
+                    (WeekPattern::Even, WeekType::Odd, "geraden", "ungeraden")
+                };
+                if days_of(&possible, wd, other) == 0 {
+                    notes.push(format!(
+                        "Nur in {this} Wochen nachgesehen – prüfe, ob die Stunde jede Woche stattfindet."
+                    ));
+                    WeekPattern::All
+                } else {
+                    if days_of(&busy, wd, other) == 0 {
+                        notes.push(format!(
+                            "In den {that} Wochen ist dieser Tag im Kalender leer – prüfe uW/gW."
+                        ));
+                    }
+                    own
+                }
+            };
             if pattern == WeekPattern::All && dates.len() > 1 && odd.min(even) * 3 < odd.max(even) {
                 notes.push(format!(
                     "Unregelmäßig: {odd} Termine in ungeraden, {even} in geraden Wochen."
@@ -247,7 +429,21 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
             } else if class_name.is_empty() {
                 Some("Keine Klasse oder Stufe angegeben".to_string())
             } else if dates.len() == 1 {
-                Some("Nur ein Termin – vermutlich Vertretung oder Verlegung".to_string())
+                // Hätte die Stunde öfter vorkommen können? Dann ist ein einzelner Termin keine
+                // Planstunde. Gab es nur diese eine Gelegenheit, zählt sie mit Hinweis.
+                let own = if odd > 0 {
+                    WeekType::Odd
+                } else {
+                    WeekType::Even
+                };
+                let single = slots_per_course[&(summary.clone(), class_name.clone())] == 1
+                    && !has_partner(wd.number_days_from_monday(), start, end, own);
+                if days_of(&possible, wd, own) > 1 || (pattern != WeekPattern::All && single) {
+                    Some("Nur ein Termin – vermutlich Vertretung oder Verlegung".to_string())
+                } else {
+                    notes.push("Nur einmal im Kalender gefunden – bitte prüfen.".to_string());
+                    None
+                }
             } else {
                 None
             };
@@ -264,7 +460,7 @@ pub fn slots_from_ics(events: &[IcsEvent], bell: &BellSchedule, from: Date) -> V
             };
 
             SlotCandidate {
-                weekday: dates[0].0.weekday(),
+                weekday: wd,
                 periods: bell.periods_for(start, end),
                 first: dates[0].0,
                 last: dates[dates.len() - 1].0,
@@ -541,6 +737,107 @@ DTSTART;TZID=Europe/Vienna:{day}T{from}00\nDTEND;TZID=Europe/Vienna:{day}T{to}00
         assert!(vber.skip_reason.is_some());
         assert!(find("Q2 Physik G1").skip_reason.is_some());
         assert_eq!(c.iter().filter(|x| x.skip_reason.is_none()).count(), 4);
+    }
+
+    /// Sechs Wochen Plan (Mo–Fr je zwei Stunden, Di 3./4. im Wechsel), davon KW 52 mit nur zwei
+    /// Schultagen vor den Ferien, danach Ferien bis 6.1., dann wieder volle Wochen.
+    fn vor_den_ferien(until: Date) -> Vec<IcsEvent> {
+        let mut s = String::from("BEGIN:VCALENDAR\n");
+        let mut d = date!(2026 - 11 - 30);
+        while d <= until {
+            let wd = d.weekday().number_days_from_monday();
+            let free = d >= date!(2026 - 12 - 23) && d <= date!(2027 - 01 - 06);
+            if wd < 5 && !free {
+                let day = format!("{}{:02}{:02}", d.year(), u8::from(d.month()), d.day());
+                let class = ["9b", "10c", "8e", "9b", "10c"][wd as usize];
+                s += &ev(&format!("D {class}"), "B104", &day, "0755", "0925");
+                if wd == 1 {
+                    let odd = week_type(d) == WeekType::Odd;
+                    let c = if odd { "GE 8a" } else { "GE 8e" };
+                    s += &ev(c, "B108", &day, "0945", "1115");
+                } else {
+                    s += &ev(&format!("GE {class}"), "B104", &day, "0945", "1115");
+                }
+            }
+            d += time::Duration::days(1);
+        }
+        s += "END:VCALENDAR\n";
+        ical::parse(&s).unwrap()
+    }
+
+    fn auto(events: &[IcsEvent], from: Date) -> Vec<Date> {
+        calendar_weeks(events, from, date!(2026 - 09 - 02))
+            .iter()
+            .filter(|w| w.automatic)
+            .map(|w| w.monday)
+            .collect()
+    }
+
+    /// Rückmeldung 21.12.2026: Link in der Woche vor den Weihnachtsferien geladen.
+    #[test]
+    fn plan_trotz_ferienwoche() {
+        let bell = BellSchedule::asgsg();
+        let from = date!(2026 - 12 - 21);
+        // Vorher: Ab heute steht fast alles nur einmal im Kalender
+        let events = vor_den_ferien(date!(2027 - 01 - 22));
+        assert_eq!(
+            auto(&events, from),
+            vec![date!(2027 - 01 - 11), date!(2027 - 01 - 18)],
+            "die vollen Wochen nach den Ferien, nicht KW 52 und nicht KW 1"
+        );
+        let c = slots_from_weeks(&events, &bell, &auto(&events, from));
+        assert_eq!(c.len(), 11, "zehn Stunden, Di 3./4. zweimal: {c:#?}");
+        assert!(c.iter().all(|x| x.skip_reason.is_none()), "{c:#?}");
+        let find = |l: &str| c.iter().find(|x| x.course_label == l).unwrap();
+        assert_eq!(find("8a Geschichte").pattern, WeekPattern::Odd);
+        assert_eq!(find("9b Deutsch").pattern, WeekPattern::All);
+        assert_eq!(
+            c.iter()
+                .find(|x| x.course_label == "8e Geschichte" && x.weekday == Weekday::Tuesday)
+                .unwrap()
+                .pattern,
+            WeekPattern::Even
+        );
+
+        // Reicht der Kalender nur bis vor die Ferien, gelten die letzten vollen Wochen davor
+        let events = vor_den_ferien(date!(2026 - 12 - 22));
+        assert_eq!(
+            auto(&events, from),
+            vec![
+                date!(2026 - 11 - 30),
+                date!(2026 - 12 - 07),
+                date!(2026 - 12 - 14)
+            ]
+        );
+        let c = slots_from_weeks(&events, &bell, &auto(&events, from));
+        assert_eq!(c.iter().filter(|x| x.skip_reason.is_none()).count(), 11);
+    }
+
+    /// Einrichtung in den Sommerferien: Die letzten Wochen des alten Schuljahres stehen noch im
+    /// Kalender, gelten aber nicht für das neue. Auswählen lassen sie sich trotzdem.
+    #[test]
+    fn altes_schuljahr_nie_von_selbst() {
+        let events = vor_den_ferien(date!(2026 - 12 - 18));
+        let start = date!(2027 - 01 - 07);
+        let weeks = calendar_weeks(&events, start, start);
+        assert_eq!(weeks.len(), 3);
+        assert!(weeks.iter().all(|w| w.full && !w.automatic));
+    }
+
+    #[test]
+    fn eine_einzige_woche_reicht_mit_hinweis() {
+        let events = vor_den_ferien(date!(2027 - 01 - 22));
+        let c = slots_from_weeks(&events, &BellSchedule::asgsg(), &[date!(2027 - 01 - 11)]);
+        assert_eq!(c.len(), 10);
+        assert!(c.iter().all(|x| x.skip_reason.is_none()
+            && x.pattern == WeekPattern::All
+            && !x.notes.is_empty()));
+    }
+
+    #[test]
+    fn leerer_kalender_ohne_wochen() {
+        assert!(calendar_weeks(&[], date!(2026 - 12 - 21), date!(2026 - 09 - 02)).is_empty());
+        assert!(slots_from_weeks(&[], &BellSchedule::asgsg(), &[]).is_empty());
     }
 
     /// Lokal mit echter Freigabe: `NOKUS_ICS_REAL=pfad cargo test -- --ignored echte_webuntis`

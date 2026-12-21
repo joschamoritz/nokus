@@ -405,8 +405,6 @@ label.inline input, label.inline select { margin: 0; padding: 5px 6px; }
 .board.left .desk { left: 8px; } .board.right .desk { right: 8px; } .board.center .desk { left: calc(50% + 40px); }
 
 /* Stundenplan von Hand */
-table.manual input, table.manual select { margin: 0; padding: 4px 6px; }
-dialog:has(table.manual) { width: 900px; }
 .kw { margin-left: 8px; }
 
 .toolbar .spacer { flex: 1; }
@@ -496,3 +494,26 @@ dialog.licenses input[type="search"] { width: 100%; margin: 4px 0 8px; }
 .lic-items li { display: grid; grid-template-columns: minmax(140px, 1fr) auto minmax(0, 2fr); gap: 12px; align-items: baseline; padding: 2px 0; }
 .lic-items li > span:last-child { overflow-wrap: anywhere; user-select: text; }
 .lic-list pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--sunk); padding: 10px; border-radius: 8px; margin: 0 0 10px; user-select: text; }
+
+/* Stundenplan einrichten */
+.ways { display: grid; gap: 10px; margin: 8px 0; }
+.way { display: grid; gap: 3px; text-align: left; padding: 12px 16px; border-radius: 10px; }
+.way strong { font-size: 15px; }
+.way span { color: var(--text2); white-space: normal; }
+.way:hover { border-color: var(--accent); }
+.live { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.live p { margin: 4px 0 0; }
+.wfree { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 1px dashed var(--line-strong); border-radius: 6px; background: transparent; color: var(--text3); font-size: 15px; line-height: 1.1; }
+.wfree span { font-size: 11px; }
+.wfree:hover, .wfree:focus-visible { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.wcard.skipped { border-style: dashed; background: var(--sunk); color: var(--text2); }
+.warn { color: var(--late) !important; }
+.timetable label.check { display: block; margin: 6px 0; }
+.timetable label.check input { width: auto; }
+.stampbar { margin: 10px 0; }
+.stampbar .row { margin: 6px 0; }
+.stampbar button.on, dialog button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.row.bell > span { min-width: 5.5em; }
+.row.bell input { width: auto; }
+.stampbar input, .stampbar select { width: auto; margin: 0; }
+.wcard.skipped .sub { white-space: normal; }

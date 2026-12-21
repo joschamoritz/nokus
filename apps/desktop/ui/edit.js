@@ -282,57 +282,6 @@ function landNote(code) {
   return `Gesetzliche Feiertage rechnet NoKuS selbst. ${ferien} ${recht}`;
 }
 
-async function timetableBlock(y) {
-  const versions = await call("timetables", { school_year_id: y });
-  return section("Stundenplan",
-    versions.length
-      ? el("p", { class: "small" }, versions.map((v) => `ab ${dateDe(v.valid_from)}: ${v.slots.length} Stunden je Woche`).join(" · "))
-      : el("p", { class: "small" }, "Noch kein Stundenplan."),
-    el("div", { class: "row" },
-      el("button", { onclick: () => importTimetable(y) }, "Aus WebUntis (.ics) einlesen …"),
-      el("button", { onclick: () => manualTimetable(y) }, "Von Hand eintragen oder ändern …")),
-    el("p", { class: "muted small" }, "In WebUntis: Mein Stundenplan → Export als iCal. Danach prüfst du, welche Einträge Unterricht sind."));
-}
-
-async function importTimetable(y) {
-  const path = await dialog.open({ multiple: false, filters: [{ name: "Kalender", extensions: ["ics"] }] });
-  if (!path) return;
-  const text = await guarded(() => invoke("read_text", { path }));
-  if (text === null) return;
-  const from = el("input", { type: "date", value: yearFrom(y) });
-  let proposals = [];
-  const box = el("div");
-  const load = async () => {
-    proposals = await guarded(() => call("preview_timetable", { ics_text: text, valid_from: from.value })) ?? [];
-    box.replaceChildren(el("table", { class: "plain" }, el("tbody", {}, proposals.map((p, i) => {
-      const on = el("input", { type: "checkbox", "data-i": i });
-      on.checked = !p.skip_reason;
-      const lab = el("input", { value: p.course_label, "data-l": i });
-      return el("tr", {}, el("td", {}, on), el("td", {}, `${WEEKDAYS[p.weekday]} ${p.start}–${p.end}`),
-        el("td", {}, lab), el("td", { class: "muted small" }, p.room), el("td", { class: "muted small" }, p.skip_reason ?? ""));
-    }))));
-  };
-  from.addEventListener("change", load);
-  await load();
-  const errP = el("p", { class: "error" });
-  openDialog(el("h3", {}, "Stundenplan einlesen"), el("label", {}, "Gültig ab", from), box, errP,
-    el("div", { class: "row" },
-      el("button", { class: "primary", onclick: async () => {
-        const assignments = proposals.map((p, i) => ({ p, i }))
-          .filter(({ i }) => box.querySelector(`[data-i="${i}"]`).checked)
-          .map(({ p, i }) => ({ course_label: box.querySelector(`[data-l="${i}"]`).value.trim(), weekday: p.weekday, start: p.start, end: p.end, periods: p.periods, pattern: p.pattern, room: p.room }))
-          .filter((a) => a.course_label);
-        try {
-          const s = await call("apply_timetable", { school_year_id: y, valid_from: from.value, assignments });
-          $("#dlg").close();
-          toast(`Stundenplan übernommen: ${s.added} Stunden neu, ${s.kept} behalten, ${s.removed} entfernt${s.to_review ? `, ${s.to_review} zu prüfen` : ""}.`);
-          await refresh();
-          render();
-        } catch (e) { errP.textContent = String(e); }
-      } }, "Übernehmen"),
-      el("button", { onclick: () => $("#dlg").close() }, "Abbrechen")));
-}
-
 async function coursesBlock(y) {
   const courses = await call("courses", { school_year_id: y });
   courses.sort((a, b) => (sortKey(a.label) < sortKey(b.label) ? -1 : 1));
@@ -1265,7 +1214,7 @@ async function renderSchoolSetup() {
     el("div", { class: "setgroup" }, el("h4", {}, "Kalender und Stundenplan"),
       settingsRow("Ferien und freie Tage", "", "calendar"),
       settingsRow("Halbjahre und Quartale", "", "periods"),
-      settingsRow("Stundenplan einlesen (WebUntis oder von Hand)", "", "timetable"),
+      settingsRow("Stundenplan (WebUntis, PDF oder Bild, selbst eintragen)", "", "timetable"),
       settingsRow("WebUntis-Kalender", o.webuntis ? "eingetragen" : "", "webuntis")),
     el("div", { class: "setgroup" }, el("h4", {}, "Darstellung"),
       settingsRow("Fächerfarben", "", "colors"))));
@@ -1614,21 +1563,9 @@ function lessonTimeDialog(l, pre) {
 }
 
 /// Woche im Untis-Raster wie am iPad: Spalten Mo–Fr, Höhe nach Uhrzeit, entfallene gestrichelt.
-async function renderWeek() {
-  const monday = mondayOf(state.day);
-  const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
-  const all = (await Promise.all(days.map((d) => call("lessons_on", { day: d })))).flatMap((ls, i) => ls.map((l) => ({ ...l, wd: i })));
-  const friday = parseIso(days[4]);
-  const parts = [dayNav(7, `Woche ${parseIso(monday).getDate()}.${parseIso(monday).getMonth() + 1}. – ${friday.getDate()}.${friday.getMonth() + 1}.`)];
-  if (!all.length) {
-    parts.push(el("p", { class: "empty" }, "Kein Unterricht in dieser Woche – Ferien, Feiertage oder noch kein Stundenplan."));
-    $("#view").replaceChildren(el("div", { class: "list" }, parts));
-    return;
-  }
-  const PER_MIN = 1.25, AXIS = 52, HEAD = 28;
-  const from = Math.min(...all.map((l) => minutes(l.start))) - 5;
-  const to = Math.max(...all.map((l) => minutes(l.end))) + 5;
-  // Spuren für Überschneidungen (wie am iPad)
+/// Spuren für Überschneidungen (wie am iPad): id → [Spur, Zahl der Spuren].
+/// Einträge mit id, wd (0 = Montag), start, end.
+function weekLanes(all) {
   const lanes = new Map();
   for (let d = 0; d < 5; d++) {
     const items = all.filter((l) => l.wd === d).sort((a, b) => minutes(a.start) - minutes(b.start));
@@ -1645,6 +1582,24 @@ async function renderWeek() {
       lanes.set(l.id, [laneOf.get(l.id), Math.max(...over.map((o) => laneOf.get(o.id))) + 1]);
     }
   }
+  return lanes;
+}
+
+async function renderWeek() {
+  const monday = mondayOf(state.day);
+  const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
+  const all = (await Promise.all(days.map((d) => call("lessons_on", { day: d })))).flatMap((ls, i) => ls.map((l) => ({ ...l, wd: i })));
+  const friday = parseIso(days[4]);
+  const parts = [dayNav(7, `Woche ${parseIso(monday).getDate()}.${parseIso(monday).getMonth() + 1}. – ${friday.getDate()}.${friday.getMonth() + 1}.`)];
+  if (!all.length) {
+    parts.push(el("p", { class: "empty" }, "Kein Unterricht in dieser Woche – Ferien, Feiertage oder noch kein Stundenplan."));
+    $("#view").replaceChildren(el("div", { class: "list" }, parts));
+    return;
+  }
+  const PER_MIN = 1.25, AXIS = 52, HEAD = 28;
+  const from = Math.min(...all.map((l) => minutes(l.start))) - 5;
+  const to = Math.max(...all.map((l) => minutes(l.end))) + 5;
+  const lanes = weekLanes(all);
   const grid = el("div", { class: "week", style: `height: ${HEAD + (to - from) * PER_MIN + 8}px` });
   days.forEach((d, i) => {
     const dt = parseIso(d);

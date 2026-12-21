@@ -30,8 +30,9 @@ zeroize = "1.8"
 [target.'cfg(windows)'.dependencies]
 # Datenschlüssel mit Windows DPAPI schützen
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
-# App-Sperre mit Windows Hello (S5); dieselbe Fassung, die Tauri schon mitbringt
+# App-Sperre mit Windows Hello (S5); dieselbe Fassung, die Tauri schon mitbringt.
+# Data_Pdf, Graphics_Imaging, Media_Ocr, Storage*: Stundenplan aus PDF oder Bild, ganz auf dem PC
 windows-future = "0.3"
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Pdf", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Security_Credentials_UI", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Windows-Version für die Feedback-Mail; bringt Tauri schon mit
 windows-version = "0.1"

@@ -1,4 +1,5 @@
 import os
+import PDFKit
 import UIKit
 import Vision
 
@@ -21,6 +22,77 @@ enum TextRecognition {
         try await items(in: image).map { i in
             TextBoxInput(text: i.text, x: Double(i.box.minX), y: Double(1 - i.box.maxY),
                          w: Double(i.box.width), h: Double(i.box.height))
+        }
+    }
+
+    // MARK: Stundenplan
+
+    /// Bild eines Stundenplans. Kleine Bilder werden vorher vergrößert: Untis druckt die
+    /// Uhrzeiten in den Kästen winzig („7.55“ wurde als „7.95“ gelesen).
+    static func timetableBoxes(in image: UIImage) async throws -> [TextBoxInput] {
+        try await boxes(in: enlarged(image, toWidth: 2400))
+    }
+
+    /// Erste Seite eines PDF: vorhandener Text mit Lage; ohne Text (Scan) als Bild gelesen.
+    static func timetableBoxes(inPDF data: Data) async throws -> [TextBoxInput] {
+        guard let page = PDFDocument(data: data)?.page(at: 0) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let words = pdfWords(page)
+        if words.count >= 15 { return words }
+        let size = page.bounds(for: .cropBox).size
+        guard size.width > 0, size.height > 0 else { throw Failed() }
+        let k = 2400 / max(size.width, size.height)
+        return try await boxes(in: page.thumbnail(of: CGSize(width: size.width * k, height: size.height * k), for: .cropBox))
+    }
+
+    /// Wörter einer PDF-Seite, relativ zur Seite (0…1, Ursprung oben links; PDF zählt von unten).
+    private static func pdfWords(_ page: PDFPage) -> [TextBoxInput] {
+        let area = page.bounds(for: .cropBox)
+        // Gedrehte Seiten: Die Lage der Zeichen gilt für die ungedrehte, dann lieber als Bild lesen
+        guard page.rotation == 0, area.width > 0, area.height > 0, let text = page.string as NSString? else { return [] }
+        var out: [TextBoxInput] = []
+        var word = ""
+        var box = CGRect.null
+        func finish() {
+            if !word.isEmpty, !box.isNull {
+                out.append(TextBoxInput(text: word,
+                                        x: Double((box.minX - area.minX) / area.width),
+                                        y: Double((area.maxY - box.maxY) / area.height),
+                                        w: Double(box.width / area.width),
+                                        h: Double(box.height / area.height)))
+            }
+            word = ""
+            box = .null
+        }
+        for i in 0..<min(text.length, page.numberOfCharacters) {
+            let c = text.substring(with: NSRange(location: i, length: 1))
+            if c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                finish()
+                continue
+            }
+            let b = page.characterBounds(at: i)
+            // Ohne Leerzeichen dazwischen, aber weit weg oder in einer anderen Zeile: neues Wort
+            if !box.isNull, b.minX - box.maxX > box.height * 0.5 || b.maxX < box.minX || abs(b.midY - box.midY) > box.height * 0.6 {
+                finish()
+            }
+            word += c
+            box = box.union(b)
+        }
+        finish()
+        return out
+    }
+
+    private static func enlarged(_ image: UIImage, toWidth width: CGFloat) -> UIImage {
+        let pixels = image.size.width * image.scale
+        guard pixels > 0, pixels < width else { return image }
+        let k = min(5, width / pixels)
+        let size = CGSize(width: pixels * k, height: image.size.height * image.scale * k)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            ctx.cgContext.interpolationQuality = .high
+            image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
 

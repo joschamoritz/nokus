@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use nokus_core::calendar::{BellSchedule, ExceptionKind, WeekPattern};
+use nokus_core::calendar::{BellPeriod, BellSchedule, ExceptionKind, WeekPattern};
 use nokus_core::import::{self, NameCandidate, NameOrder};
 use nokus_core::schedule::{LessonStatus, Slot};
 use nokus_core::sync::DeviationKind;
@@ -354,18 +354,163 @@ pub fn key_length() -> u32 {
     nokus_core::KEY_LEN as u32
 }
 
-/// Vorschau: erkennt Stundenplan-Slots aus einer WebUntis-ics (ab `valid_from`).
+/// Eine Stunde der Stundenzeiten (Zeitraster der Schule).
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct BellPeriodInfo {
+    pub number: u8,
+    pub start: String,
+    pub end: String,
+}
+
+/// Leere Liste = Vorlage.
+fn bell_from(list: &[BellPeriodInfo]) -> Result<BellSchedule, NokusError> {
+    if list.is_empty() {
+        return Ok(BellSchedule::asgsg());
+    }
+    let periods = list
+        .iter()
+        .map(|p| {
+            Ok(BellPeriod {
+                number: p.number,
+                start: time_of(&p.start)?,
+                end: time_of(&p.end)?,
+            })
+        })
+        .collect::<Result<Vec<_>, NokusError>>()?;
+    let bell = BellSchedule { periods };
+    bell.check().map_err(invalid)?;
+    Ok(bell)
+}
+
+/// Eine Woche des WebUntis-Kalenders, aus der der Stundenplan gelesen werden kann.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct CalendarWeekInfo {
+    pub monday: String,
+    pub friday: String,
+    /// Kalenderwoche
+    pub week: u8,
+    /// ungerade Woche (uW)
+    pub odd: bool,
+    /// Unterrichtstermine und Tage mit Unterricht
+    pub lessons: u32,
+    pub days: u32,
+    /// So voll wie die übrigen Wochen (keine Ferien, wenig Ausfall)
+    pub full: bool,
+    /// Wird ohne eigene Auswahl genommen
+    pub automatic: bool,
+}
+
+/// Wochen des Kalenders zur Auswahl; `automatic` nennt die vollen Wochen, die NoKuS von selbst
+/// nimmt (ab `valid_from`, sonst die letzten davor, nie vor dem Schuljahresbeginn `year_start`).
+#[uniffi::export]
+pub fn timetable_weeks(
+    ics_text: String,
+    valid_from: String,
+    year_start: String,
+) -> Result<Vec<CalendarWeekInfo>, NokusError> {
+    let events = ical::parse(&ics_text)?;
+    Ok(
+        import::calendar_weeks(&events, date(&valid_from)?, date(&year_start)?)
+            .into_iter()
+            .map(|w| CalendarWeekInfo {
+                monday: w.monday.to_string(),
+                friday: (w.monday + time::Duration::days(4)).to_string(),
+                week: w.monday.iso_week(),
+                odd: w.week_type == nokus_core::calendar::WeekType::Odd,
+                lessons: w.lessons as u32,
+                days: w.days as u32,
+                full: w.full,
+                automatic: w.automatic,
+            })
+            .collect(),
+    )
+}
+
+/// Freies Feld im Wochenraster zum Eintragen.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct FreeCellInfo {
+    pub weekday: u8,
+    pub periods: Vec<u32>,
+    pub start: String,
+    pub end: String,
+    /// noch frei: "all", nur "odd" (uW) oder nur "even" (gW)
+    pub pattern: String,
+}
+
+/// Freie Felder je Tag und Stunde (`double`: Doppelstunden) neben den schon belegten.
+#[uniffi::export]
+pub fn free_cells(
+    bell: Vec<BellPeriodInfo>,
+    double: bool,
+    taken: Vec<SlotAssignment>,
+) -> Result<Vec<FreeCellInfo>, NokusError> {
+    let taken = taken
+        .iter()
+        .map(|t| {
+            Ok((
+                t.weekday,
+                time_of(&t.start)?,
+                time_of(&t.end)?,
+                pattern_from(&t.pattern)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, NokusError>>()?;
+    Ok(bell_from(&bell)?
+        .free_cells(double, &taken)
+        .into_iter()
+        .map(|(weekday, b, p)| FreeCellInfo {
+            weekday,
+            periods: b.periods.into_iter().map(u32::from).collect(),
+            start: hm(&b.start),
+            end: hm(&b.end),
+            pattern: pattern_str(p),
+        })
+        .collect())
+}
+
+/// Stundennummern zu einer Uhrzeit, z. B. 9:45–11:15 → 3, 4 (leer, wenn nichts passt).
+#[uniffi::export]
+pub fn bell_periods(
+    bell: Vec<BellPeriodInfo>,
+    start: String,
+    end: String,
+) -> Result<Vec<u32>, NokusError> {
+    Ok(bell_from(&bell)?
+        .periods_for(time_of(&start)?, time_of(&end)?)
+        .into_iter()
+        .map(u32::from)
+        .collect())
+}
+
+/// Vorschau: erkennt Stundenplan-Slots aus einer WebUntis-ics. `weeks` (Montage) legt fest, aus
+/// welchen Wochen gelesen wird; leer = die vollen Wochen (siehe `timetable_weeks`). `bell`: eigene
+/// Stundenzeiten, leer = Vorlage.
 #[uniffi::export]
 pub fn preview_timetable(
     ics_text: String,
     valid_from: String,
+    year_start: String,
+    weeks: Vec<String>,
+    bell: Vec<BellPeriodInfo>,
 ) -> Result<Vec<SlotProposal>, NokusError> {
     let events = ical::parse(&ics_text)?;
     let from = date(&valid_from)?;
-    let candidates = import::slots_from_ics(&events, &BellSchedule::asgsg(), from);
+    let mondays = if weeks.is_empty() {
+        import::calendar_weeks(&events, from, date(&year_start)?)
+            .into_iter()
+            .filter(|w| w.automatic)
+            .map(|w| w.monday)
+            .collect()
+    } else {
+        weeks
+            .iter()
+            .map(|w| date(w))
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let candidates = import::slots_from_weeks(&events, &bell_from(&bell)?, &mondays);
     if candidates.is_empty() {
         return Err(invalid(
-            "Im Kalender wurden ab diesem Datum keine Unterrichtstermine gefunden.",
+            "Im Kalender stehen gerade keine Unterrichtstermine, zum Beispiel wegen der Ferien. Lies den Plan später noch einmal ein oder nimm ein PDF, ein Bild oder das Wochenraster.",
         ));
     }
     Ok(candidates.into_iter().map(slot_proposal).collect())
@@ -408,6 +553,7 @@ pub fn preview_timetable_screenshot(
     known_labels: Vec<String>,
     valid_from: String,
     fill_down: bool,
+    bell: Vec<BellPeriodInfo>,
 ) -> Result<Vec<SlotProposal>, NokusError> {
     let boxes: Vec<nokus_core::screenshot::TextBox> = boxes
         .into_iter()
@@ -421,7 +567,7 @@ pub fn preview_timetable_screenshot(
         .collect();
     let slots = nokus_core::screenshot::slots_from_screenshot(
         &boxes,
-        &BellSchedule::asgsg(),
+        &bell_from(&bell)?,
         &known_labels,
         date(&valid_from)?,
         fill_down,
@@ -3985,6 +4131,31 @@ impl NokusStore {
         Ok(self.lock()?.set_setting(&key, value.as_deref())?)
     }
 
+    /// Stundenzeiten der Schule (eigene oder Vorlage).
+    pub fn bell_schedule(&self) -> Result<Vec<BellPeriodInfo>, NokusError> {
+        Ok(self
+            .lock()?
+            .bell_schedule()?
+            .periods
+            .iter()
+            .map(|p| BellPeriodInfo {
+                number: p.number,
+                start: hm(&p.start),
+                end: hm(&p.end),
+            })
+            .collect())
+    }
+
+    /// Eigene Stundenzeiten speichern; eine leere Liste stellt die Vorlage wieder her.
+    pub fn set_bell_schedule(&self, periods: Vec<BellPeriodInfo>) -> Result<(), NokusError> {
+        let bell = if periods.is_empty() {
+            None
+        } else {
+            Some(bell_from(&periods)?)
+        };
+        Ok(self.lock()?.set_bell_schedule(bell.as_ref())?)
+    }
+
     /// Notenschlüssel für Prozentwerte: der eigene, sonst der Vorschlag nach Land (Sek I).
     pub fn grading_key(&self, land: String) -> Result<GradingKeyInfo, NokusError> {
         let store = self.lock()?;
@@ -4960,8 +5131,29 @@ END:VCALENDAR\n";
             )
             .unwrap();
 
-        let props = preview_timetable(PLAN.into(), "2026-11-02".into()).unwrap();
+        let props = preview_timetable(
+            PLAN.into(),
+            "2026-11-02".into(),
+            "2026-09-02".into(),
+            vec![],
+            vec![],
+        )
+        .unwrap();
         assert_eq!(props.len(), 1);
+        let weeks = timetable_weeks(PLAN.into(), "2026-11-02".into(), "2026-09-02".into()).unwrap();
+        assert!(weeks.iter().any(|w| w.automatic));
+        assert_eq!(store.bell_schedule().unwrap().len(), 8);
+        store
+            .set_bell_schedule(vec![BellPeriodInfo {
+                number: 1,
+                start: "08:00".into(),
+                end: "08:45".into(),
+            }])
+            .unwrap();
+        let bell = store.bell_schedule().unwrap();
+        assert_eq!(free_cells(bell, true, vec![]).unwrap().len(), 5);
+        store.set_bell_schedule(vec![]).unwrap();
+        assert_eq!(store.bell_schedule().unwrap().len(), 8);
         assert_eq!((props[0].weekday, props[0].pattern.as_str()), (4, "all"));
 
         let a = SlotAssignment {

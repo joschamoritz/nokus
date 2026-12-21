@@ -4,13 +4,73 @@
 
 use rusqlite::{params, OptionalExtension};
 
+use crate::calendar::{BellPeriod, BellSchedule};
 use crate::store::Store;
 use crate::CoreError;
 
 /// Schlüssel des WebUntis-Kalenderlinks.
 pub const WEBUNTIS_LINK: &str = "webuntis_link";
 
+/// Schlüssel der eigenen Stundenzeiten: JSON-Liste `[{"number":1,"start":"07:55","end":"08:40"}]`.
+pub const BELL_SCHEDULE: &str = "bell_schedule";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BellRow {
+    number: u8,
+    start: String,
+    end: String,
+}
+
+fn hm(s: &str) -> Option<time::Time> {
+    let (h, m) = s.split_once(':')?;
+    time::Time::from_hms(h.parse().ok()?, m.parse().ok()?, 0).ok()
+}
+
+fn parse_bell(json: &str) -> Option<BellSchedule> {
+    let rows: Vec<BellRow> = serde_json::from_str(json).ok()?;
+    let periods = rows
+        .iter()
+        .map(|r| {
+            Some(BellPeriod {
+                number: r.number,
+                start: hm(&r.start)?,
+                end: hm(&r.end)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let bell = BellSchedule { periods };
+    bell.check().is_ok().then_some(bell)
+}
+
 impl Store {
+    /// Stundenzeiten der Schule; ohne eigene (oder mit unlesbaren) die Vorlage.
+    pub fn bell_schedule(&self) -> Result<BellSchedule, CoreError> {
+        Ok(self
+            .setting(BELL_SCHEDULE)?
+            .and_then(|j| parse_bell(&j))
+            .unwrap_or_else(BellSchedule::asgsg))
+    }
+
+    /// Eigene Stundenzeiten speichern; `None` stellt die Vorlage wieder her.
+    pub fn set_bell_schedule(&mut self, bell: Option<&BellSchedule>) -> Result<(), CoreError> {
+        let Some(bell) = bell else {
+            return self.set_setting(BELL_SCHEDULE, None);
+        };
+        bell.check().map_err(CoreError::Data)?;
+        let t = |t: time::Time| format!("{:02}:{:02}", t.hour(), t.minute());
+        let rows: Vec<BellRow> = bell
+            .periods
+            .iter()
+            .map(|p| BellRow {
+                number: p.number,
+                start: t(p.start),
+                end: t(p.end),
+            })
+            .collect();
+        let json = serde_json::to_string(&rows).map_err(|e| CoreError::Data(e.to_string()))?;
+        self.set_setting(BELL_SCHEDULE, Some(&json))
+    }
+
     /// Fächerfarben: (Fach, Index in der Farbpalette), nach Fach sortiert.
     pub fn subject_colors(&self) -> Result<Vec<(String, i64)>, CoreError> {
         let mut st = self
@@ -144,6 +204,43 @@ mod tests {
         a.apply_changes(&b.export_changes(&ida).unwrap()).unwrap();
         assert_eq!(a.subject_colors().unwrap().len(), 1);
         assert!(a.set_subject_color(" ", Some(1)).is_err());
+    }
+
+    #[test]
+    fn stundenzeiten_speichern_und_zuruecksetzen() {
+        use crate::calendar::{BellPeriod, BellSchedule};
+        use time::macros::time;
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Store::open(&dir.path().join("a.db"), &[1; 32]).unwrap();
+        assert_eq!(a.bell_schedule().unwrap(), BellSchedule::asgsg());
+        let own = BellSchedule {
+            periods: vec![
+                BellPeriod {
+                    number: 1,
+                    start: time!(8:00),
+                    end: time!(8:45),
+                },
+                BellPeriod {
+                    number: 2,
+                    start: time!(8:50),
+                    end: time!(9:35),
+                },
+            ],
+        };
+        a.set_bell_schedule(Some(&own)).unwrap();
+        assert_eq!(a.bell_schedule().unwrap(), own);
+        assert_eq!(
+            a.setting(super::BELL_SCHEDULE).unwrap().unwrap(),
+            r#"[{"number":1,"start":"08:00","end":"08:45"},{"number":2,"start":"08:50","end":"09:35"}]"#
+        );
+        assert!(a
+            .set_bell_schedule(Some(&BellSchedule { periods: vec![] }))
+            .is_err());
+        // Unlesbares (z. B. von Hand in der Datenbank geändert) fällt auf die Vorlage zurück
+        a.set_setting(super::BELL_SCHEDULE, Some("kaputt")).unwrap();
+        assert_eq!(a.bell_schedule().unwrap(), BellSchedule::asgsg());
+        a.set_bell_schedule(None).unwrap();
+        assert_eq!(a.setting(super::BELL_SCHEDULE).unwrap(), None);
     }
 
     #[test]

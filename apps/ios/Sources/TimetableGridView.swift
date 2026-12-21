@@ -61,6 +61,8 @@ struct GridEntry: Identifiable {
     var color: Color? = nil
     /// Entfall, Prüfung oder Änderung (nur in der Wochenansicht mit echten Stunden)
     var mark: GridMark = .none
+    /// Freies Feld zum Eintragen (nur beim Einrichten des Stundenplans)
+    var free = false
 }
 
 /// Wochenraster wie in Untis: Spalten Mo–Fr, Höhe nach Uhrzeit, uW/gW nebeneinander.
@@ -233,6 +235,27 @@ struct TimetableGridView: View {
 
     @ViewBuilder
     private func card(_ e: GridEntry) -> some View {
+        if e.free {
+            Button { onTap?(e) } label: { FreeGridCard(pattern: e.pattern) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.freeLabel(e))
+                .accessibilityHint("Stunde eintragen")
+        } else {
+            entryCard(e)
+        }
+    }
+
+    private static func freeLabel(_ e: GridEntry) -> String {
+        let label = "Frei: \(Labels.weekday(e.weekday)) \(e.start) bis \(e.end)"
+        switch e.pattern {
+        case "odd": return label + ", ungerade Woche"
+        case "even": return label + ", gerade Woche"
+        default: return label
+        }
+    }
+
+    @ViewBuilder
+    private func entryCard(_ e: GridEntry) -> some View {
         let base = GridCard(entry: e)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 6))
             .onTapGesture { onTap?(e) }
@@ -271,6 +294,24 @@ struct GridLegend: View {
         }
         .font(.caption)
         .foregroundStyle(Theme.text2)
+    }
+}
+
+/// Freies Feld: gestrichelter Rahmen mit Plus.
+private struct FreeGridCard: View {
+    let pattern: String
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(systemName: "plus")
+            if pattern != "all" { Text(Labels.pattern(pattern)).font(.caption2) }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Theme.text3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(RoundedRectangle(cornerRadius: 6)
+            .stroke(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .contentShape(Rectangle())
     }
 }
 

@@ -348,7 +348,13 @@ struct BackupRestoreSheet: View {
 struct TimetableSettingsView: View {
     @Bindable var model: AppModel
     @State private var plans: [TimetableInfo] = []
-    @State private var importing = false
+    @State private var opening: Opening?
+
+    /// Womit die Einrichtung geöffnet wird: Auswahl der Wege oder gleich der Plan im Raster
+    private enum Opening: String, Identifiable {
+        case new, change
+        var id: String { rawValue }
+    }
 
     var body: some View {
         Form {
@@ -368,7 +374,10 @@ struct TimetableSettingsView: View {
                 Section { Text("Noch kein Stundenplan gespeichert.").foregroundStyle(.secondary) }
             }
             Section {
-                Button("Neuen Plan einlesen …") { importing = true }.bold()
+                if !plans.isEmpty {
+                    Button("Plan im Raster ändern …") { opening = .change }.bold()
+                }
+                Button("Neuen Plan einlesen …") { opening = .new }.bold()
             } footer: {
                 Text("Bei einem Planwechsel: ab dem Gültigkeitsdatum werden die Stunden neu erzeugt. Stunden mit Eindrücken oder Anwesenheit bleiben erhalten und werden zur Prüfung angezeigt.")
             }
@@ -382,12 +391,13 @@ struct TimetableSettingsView: View {
         }
         .navigationTitle("Stundenplan")
         .onAppear(perform: refresh)
-        .sheet(isPresented: $importing, onDismiss: refresh) {
+        .sheet(item: $opening, onDismiss: refresh) { what in
             NavigationStack {
-                TimetableImportView(model: model, next: { importing = false }, nextTitle: "Fertig")
-                    .navigationTitle("Neuen Plan einlesen")
+                TimetableImportView(model: model, next: { opening = nil }, nextTitle: "Fertig",
+                                    startWith: what == .change ? .manual : nil)
+                    .navigationTitle(what == .change ? "Stundenplan ändern" : "Neuen Plan einlesen")
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Schließen") { importing = false } }
+                        ToolbarItem(placement: .cancellationAction) { Button("Schließen") { opening = nil } }
                     }
             }
         }
@@ -449,7 +459,7 @@ struct SchoolSetupSettingsView: View {
                     CalendarView(model: model).navigationTitle("Ferien und freie Tage")
                 }
                 NavigationLink("Halbjahre und Quartale") { SchoolPeriodsView(app: model) }
-                NavigationLink("Stundenplan einlesen (WebUntis oder von Hand)") { TimetableSettingsView(model: model) }
+                NavigationLink("Stundenplan (WebUntis, PDF oder Bild, selbst eintragen)") { TimetableSettingsView(model: model) }
             } header: {
                 Text("Kalender und Stundenplan")
             }

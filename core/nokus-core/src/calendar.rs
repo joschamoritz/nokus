@@ -129,6 +129,14 @@ pub struct BellPeriod {
     pub end: Time,
 }
 
+/// Eine Zeile des Wochenrasters: Einzel- oder Doppelstunde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BellBlock {
+    pub periods: Vec<u8>,
+    pub start: Time,
+    pub end: Time,
+}
+
 /// Stundenraster der Schule (Einzelstunden). Doppelstunden ergeben sich aus der Überlappung.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BellSchedule {
@@ -143,6 +151,83 @@ impl BellSchedule {
             .filter(|p| p.start < end && start < p.end)
             .map(|p| p.number)
             .collect()
+    }
+
+    /// Zeilen des Wochenrasters zum Eintragen: Einzelstunden oder, mit `double`, je zwei Stunden
+    /// ohne Pause dazwischen (höchstens 5 Minuten) als Doppelstunde.
+    pub fn blocks(&self, double: bool) -> Vec<BellBlock> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.periods.len() {
+            let p = self.periods[i];
+            let next = self
+                .periods
+                .get(i + 1)
+                .filter(|n| double && (n.start - p.end).whole_minutes() <= 5);
+            out.push(BellBlock {
+                periods: std::iter::once(p.number)
+                    .chain(next.map(|n| n.number))
+                    .collect(),
+                start: p.start,
+                end: next.map_or(p.end, |n| n.end),
+            });
+            i += if next.is_some() { 2 } else { 1 };
+        }
+        out
+    }
+
+    /// Prüft ein eigenes Stundenraster: 1 bis 16 Stunden, Beginn vor Ende, ohne Überschneidung,
+    /// Nummern aufsteigend.
+    pub fn check(&self) -> Result<(), String> {
+        if self.periods.is_empty() || self.periods.len() > 16 {
+            return Err("Trag 1 bis 16 Stunden ein.".into());
+        }
+        for p in &self.periods {
+            if p.start >= p.end {
+                return Err(format!(
+                    "{}. Stunde: Der Beginn muss vor dem Ende liegen.",
+                    p.number
+                ));
+            }
+        }
+        for w in self.periods.windows(2) {
+            if w[1].start < w[0].end || w[1].number <= w[0].number {
+                return Err(format!(
+                    "Die {}. Stunde beginnt, bevor die {}. Stunde endet.",
+                    w[1].number, w[0].number
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Freie Felder im Wochenraster (Mo–Fr): je Block und Tag das Wochenmuster, das noch frei ist.
+    /// Liegt dort nur in ungeraden Wochen etwas, bleibt das Feld für die geraden Wochen frei.
+    pub fn free_cells(
+        &self,
+        double: bool,
+        taken: &[(u8, Time, Time, WeekPattern)],
+    ) -> Vec<(u8, BellBlock, WeekPattern)> {
+        let mut out = Vec::new();
+        for day in 0..5u8 {
+            for b in self.blocks(double) {
+                let (mut odd, mut even) = (false, false);
+                for (d, s, e, p) in taken {
+                    if *d == day && *s < b.end && b.start < *e {
+                        odd |= *p != WeekPattern::Even;
+                        even |= *p != WeekPattern::Odd;
+                    }
+                }
+                let free = match (odd, even) {
+                    (false, false) => WeekPattern::All,
+                    (true, false) => WeekPattern::Even,
+                    (false, true) => WeekPattern::Odd,
+                    _ => continue,
+                };
+                out.push((day, b, free));
+            }
+        }
+        out
     }
 
     /// Stundenraster des ASGSG (Stand Stundenplan 2026/27). Dient als Vorlage in der Einrichtung.
@@ -168,6 +253,58 @@ impl BellSchedule {
 mod tests {
     use super::*;
     use time::macros::{date, time};
+
+    #[test]
+    fn raster_mit_doppelstunden_und_freien_feldern() {
+        let bell = BellSchedule::asgsg();
+        let b = bell.blocks(true);
+        assert_eq!(
+            b.iter().map(|b| b.periods.clone()).collect::<Vec<_>>(),
+            vec![vec![1, 2], vec![3, 4], vec![5, 6], vec![7, 8]]
+        );
+        assert_eq!((b[1].start, b[1].end), (time!(9:45), time!(11:15)));
+        assert_eq!(bell.blocks(false).len(), 8);
+
+        // Mo 3./4. nur uW, Di 1./2. jede Woche, Mo 13:50 überschneidet den Block 7/8
+        let taken = [
+            (0, time!(9:45), time!(11:15), WeekPattern::Odd),
+            (1, time!(7:55), time!(9:25), WeekPattern::All),
+            (0, time!(13:50), time!(15:20), WeekPattern::All),
+        ];
+        let free = bell.free_cells(true, &taken);
+        assert_eq!(free.len(), 18, "20 Felder, zwei belegt, eines halb");
+        let half: Vec<_> = free.iter().filter(|f| f.2 != WeekPattern::All).collect();
+        assert_eq!(half.len(), 1);
+        assert_eq!(
+            (half[0].0, half[0].1.periods.clone(), half[0].2),
+            (0, vec![3, 4], WeekPattern::Even)
+        );
+        // uW und gW zusammen belegen das Feld ganz
+        let both = [
+            (0, time!(7:55), time!(8:40), WeekPattern::Odd),
+            (0, time!(7:55), time!(8:40), WeekPattern::Even),
+        ];
+        assert_eq!(bell.free_cells(false, &both).len(), 39);
+    }
+
+    #[test]
+    fn stundenraster_wird_geprueft() {
+        let p = |number, start, end| BellPeriod { number, start, end };
+        let ok = |v: Vec<BellPeriod>| BellSchedule { periods: v }.check();
+        assert!(BellSchedule::asgsg().check().is_ok());
+        assert!(ok(vec![]).is_err());
+        assert!(ok(vec![p(1, time!(8:45), time!(8:00))]).is_err());
+        assert!(ok(vec![
+            p(1, time!(8:00), time!(8:45)),
+            p(2, time!(8:40), time!(9:30))
+        ])
+        .is_err());
+        assert!(ok(vec![
+            p(2, time!(8:00), time!(8:45)),
+            p(1, time!(8:45), time!(9:30))
+        ])
+        .is_err());
+    }
 
     fn exc(kind: ExceptionKind, start: Date, end: Date, courses: Vec<Uuid>) -> CalendarException {
         CalendarException {

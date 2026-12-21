@@ -22,6 +22,7 @@ use uuid::Uuid;
 use keystore::Paths;
 
 mod lock;
+mod ocr;
 use wlan_server::Server;
 
 /// Geöffnete Datenbank. Über `NokusStore` nutzt der PC dieselben Anwendungsfälle wie das iPad.
@@ -956,10 +957,76 @@ fn call_on(
             struct A {
                 ics_text: String,
                 valid_from: String,
+                year_start: String,
+                #[serde(default)]
+                weeks: Vec<String>,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            let bell = store.bell_schedule().map_err(err)?;
+            return serde_json::to_value(
+                nokus_ffi::preview_timetable(a.ics_text, a.valid_from, a.year_start, a.weeks, bell)
+                    .map_err(err)?,
+            )
+            .map_err(err);
+        }
+        "timetable_weeks" => {
+            #[derive(Deserialize)]
+            struct A {
+                ics_text: String,
+                valid_from: String,
+                year_start: String,
             }
             let a: A = serde_json::from_value(args).map_err(err)?;
             return serde_json::to_value(
-                nokus_ffi::preview_timetable(a.ics_text, a.valid_from).map_err(err)?,
+                nokus_ffi::timetable_weeks(a.ics_text, a.valid_from, a.year_start).map_err(err)?,
+            )
+            .map_err(err);
+        }
+        "preview_timetable_screenshot" => {
+            #[derive(Deserialize)]
+            struct A {
+                boxes: Vec<nokus_ffi::TextBoxInput>,
+                known_labels: Vec<String>,
+                valid_from: String,
+                fill_down: bool,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            let bell = store.bell_schedule().map_err(err)?;
+            return serde_json::to_value(
+                nokus_ffi::preview_timetable_screenshot(
+                    a.boxes,
+                    a.known_labels,
+                    a.valid_from,
+                    a.fill_down,
+                    bell,
+                )
+                .map_err(err)?,
+            )
+            .map_err(err);
+        }
+        "bell_periods" => {
+            #[derive(Deserialize)]
+            struct A {
+                start: String,
+                end: String,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            let bell = store.bell_schedule().map_err(err)?;
+            return serde_json::to_value(
+                nokus_ffi::bell_periods(bell, a.start, a.end).map_err(err)?,
+            )
+            .map_err(err);
+        }
+        "free_cells" => {
+            #[derive(Deserialize)]
+            struct A {
+                double: bool,
+                taken: Vec<SlotAssignment>,
+            }
+            let a: A = serde_json::from_value(args).map_err(err)?;
+            let bell = store.bell_schedule().map_err(err)?;
+            return serde_json::to_value(
+                nokus_ffi::free_cells(bell, a.double, a.taken).map_err(err)?,
             )
             .map_err(err);
         }
@@ -1055,6 +1122,8 @@ fn call_on(
         add_free_day(school_year_id: String, day: String, label: String, pedagogical: bool),
         add_holiday_range(school_year_id: String, start: String, end: String, label: String, public_holiday: bool),
         timetables(school_year_id: String),
+        bell_schedule(),
+        set_bell_schedule(periods: Vec<nokus_ffi::BellPeriodInfo>),
         apply_timetable(school_year_id: String, valid_from: String, assignments: Vec<SlotAssignment>),
         courses(school_year_id: String),
         members(course_id: String, on: String),
@@ -1318,29 +1387,7 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
         .map_err(err)?
         .map_err(err)?
         .ok_or("Kein WebUntis-Link eingetragen (Einstellungen → WebUntis).")?;
-    let mut url = link.trim().to_string();
-    if url.to_lowercase().starts_with("webcal://") {
-        url = format!("https://{}", &url["webcal://".len()..]);
-    }
-    if !url.starts_with("https://") {
-        return Err("Der WebUntis-Link muss mit https:// oder webcal:// beginnen.".into());
-    }
-    let text = tauri::async_runtime::spawn_blocking(move || {
-        // Nur https, auch nach Weiterleitungen: ureq 2 folgt sonst einer Weiterleitung auf
-        // http und holte den Kalender unverschlüsselt (Sicherheitsprüfung 14.12.2026, O-001)
-        ureq::AgentBuilder::new()
-            .https_only(true)
-            .redirects(5)
-            .timeout(std::time::Duration::from_secs(20))
-            .build()
-            .get(&url)
-            .call()
-            .map_err(webuntis_error)?
-            .into_string()
-            .map_err(err)
-    })
-    .await
-    .map_err(err)??;
+    let text = load_calendar(link).await?;
     let today = today();
     let deviations = store
         .check_webuntis(
@@ -1359,6 +1406,52 @@ async fn fetch_webuntis(app: State<'_, App>) -> Result<WebUntisOut, String> {
         deviations,
         fetched_at: format!("{:02}:{:02}", now.hour(), now.minute()),
     })
+}
+
+/// Kalender zum Einlesen des Stundenplans laden (Link, den die Lehrkraft eingibt). Gespeichert
+/// wird der Link erst von der Oberfläche, wenn das Laden geklappt hat.
+#[tauri::command]
+async fn fetch_calendar(app: State<'_, App>, link: String) -> Result<String, String> {
+    session(&app)?;
+    load_calendar(link).await
+}
+
+/// Text aus einem PDF oder Bild des Stundenplans, vollständig auf diesem PC.
+#[tauri::command]
+async fn read_timetable_file(
+    app: State<'_, App>,
+    path: String,
+) -> Result<Vec<nokus_ffi::TextBoxInput>, String> {
+    session(&app)?;
+    tauri::async_runtime::spawn_blocking(move || ocr::boxes_from_file(std::path::Path::new(&path)))
+        .await
+        .map_err(err)?
+}
+
+async fn load_calendar(link: String) -> Result<String, String> {
+    let mut url = link.trim().to_string();
+    if url.to_lowercase().starts_with("webcal://") {
+        url = format!("https://{}", &url["webcal://".len()..]);
+    }
+    if !url.starts_with("https://") {
+        return Err("Der WebUntis-Link muss mit https:// oder webcal:// beginnen.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        // Nur https, auch nach Weiterleitungen: ureq 2 folgt sonst einer Weiterleitung auf
+        // http und holte den Kalender unverschlüsselt (Sicherheitsprüfung 14.12.2026, O-001)
+        ureq::AgentBuilder::new()
+            .https_only(true)
+            .redirects(5)
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .get(&url)
+            .call()
+            .map_err(webuntis_error)?
+            .into_string()
+            .map_err(err)
+    })
+    .await
+    .map_err(err)?
 }
 
 /// Fällige Daten löschen (§ 9 Abs. 2 VO-DV I); die Kopie „Stand vor dem letzten Abgleich“
@@ -1597,6 +1690,8 @@ fn main() {
             write_bytes,
             sync_notes,
             fetch_webuntis,
+            fetch_calendar,
+            read_timetable_file,
             delete_due,
             export_backup,
             export_archive,
@@ -1661,6 +1756,14 @@ mod tests {
                 json!({ "key": "webuntis_link", "value": "https://beispiel.invalid/x" }),
             ),
             ("setting", json!({ "key": "webuntis_link" })),
+            ("bell_schedule", json!({})),
+            (
+                "set_bell_schedule",
+                json!({ "periods": [{ "number": 1, "start": "08:00", "end": "08:45" }] }),
+            ),
+            ("free_cells", json!({ "double": true, "taken": [] })),
+            ("bell_periods", json!({ "start": "08:00", "end": "08:45" })),
+            ("set_bell_schedule", json!({ "periods": [] })),
             (
                 "self_documentation",
                 json!({ "device": "PC (Windows)", "sync_mode": "wlan", "cloud_service": "", "lock_minutes": null, "today": "2026-11-30" }),
