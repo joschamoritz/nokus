@@ -391,15 +391,18 @@ struct TimetableSettingsView: View {
         }
         .navigationTitle("Stundenplan")
         .onAppear(perform: refresh)
-        .sheet(item: $opening, onDismiss: refresh) { what in
+        // Ganzer Bildschirm wie in der Ersteinrichtung: Im Blatt war das Raster zu klein (iPad-Test 21.12.2026)
+        .fullScreenCover(item: $opening, onDismiss: refresh) { what in
             NavigationStack {
                 TimetableImportView(model: model, next: { opening = nil }, nextTitle: "Fertig",
                                     startWith: what == .change ? .manual : nil)
                     .navigationTitle(what == .change ? "Stundenplan ändern" : "Neuen Plan einlesen")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Schließen") { opening = nil } }
                     }
             }
+            .tint(Theme.accent)
         }
     }
 

@@ -517,3 +517,4 @@ dialog.licenses input[type="search"] { width: 100%; margin: 4px 0 8px; }
 .row.bell input { width: auto; }
 .stampbar input, .stampbar select { width: auto; margin: 0; }
 .wcard.skipped .sub { white-space: normal; }
+.stampbar .step { color: var(--accent); font-weight: 600; margin: 8px 0; }

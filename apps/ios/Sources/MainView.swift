@@ -188,7 +188,8 @@ struct MainView: View {
             NavigationStack { ShortcutsSettingsView(model: model) }
         }
         .modifier(SeparateSetupAlert(model: model))
-        .sheet(isPresented: $newYear) {
+        // Ganzer Bildschirm: Der Schritt „Stundenplan“ braucht die Breite fürs Wochenraster
+        .fullScreenCover(isPresented: $newYear) {
             NewSchoolYearView(model: model)
         }
         // Anderes Schuljahr: zur Stundenansicht an einem Tag dieses Jahres

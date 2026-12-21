@@ -17,6 +17,8 @@ struct NamesImportView: View {
     @State private var noten42: Noten42Preview?
     @State private var takeGender = false
     @State private var noten42Added: UInt32?
+    @State private var noten42Error: String?
+    @State private var imageError: String?
     @State private var photo: PhotosPickerItem?
     @State private var pickingImage = false
     @State private var recognizing = false
@@ -32,7 +34,11 @@ struct NamesImportView: View {
         NavigationStack {
             Form {
                 Section {
-                    Button("Noten42-Datei wählen") { pickingNoten42 = true }
+                    // Dateidialog direkt am eigenen Knopf: Ein gemeinsamer Dialog für Noten42 und Bild
+                    // öffnete sich nicht oder verwechselte beide (iPad-Test 21.12.2026)
+                    Button("Noten42-Datei wählen …") { pickingNoten42 = true }
+                        .fileImporter(isPresented: $pickingNoten42,
+                                      allowedContentTypes: [UTType(filenameExtension: "not") ?? .data, .data]) { readNoten42($0) }
                     if let p = noten42 {
                         LabeledContent("Jahrgang", value: "\(p.level) · \(p.term)")
                         LabeledContent("Eigener Kurs", value: p.ownCourse ?? "nicht eindeutig")
@@ -43,6 +49,7 @@ struct NamesImportView: View {
                             noten42Added = model.perform {
                                 try $0.importNoten42(courseId: course.id, data: data, takeGender: takeGender, validFrom: ISODay.string(validFrom))
                             }
+                            noten42Error = noten42Added == nil ? model.message : nil
                             model.reload()
                         }
                         .bold()
@@ -54,19 +61,21 @@ struct NamesImportView: View {
                                 .foregroundStyle(Theme.pos)
                         }
                     }
-                    if let m = model.message {
+                    if let m = noten42Error {
                         Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.neg)
                     }
                 } header: {
-                    Text("Aus Noten42 (Oberstufe)")
+                    Text("Aus Noten42")
                 } footer: {
-                    Text("Übernommen werden nur Name, Vorname und die Noten42-Kennung, auf Wunsch das Geschlecht. Geburtsdatum, E-Mail-Adressen und Noten liest NoKuS nicht. Lösche die Datei danach aus iCloud und Downloads.")
+                    Text("Die .not-Datei, die du aus Noten42 gespeichert hast. Übernommen werden nur Name, Vorname und die Noten42-Kennung, auf Wunsch das Geschlecht. Geburtsdatum, E-Mail-Adressen und Noten liest NoKuS nicht. Lösche die Datei danach aus iCloud und Downloads.")
                 }
                 Section {
-                    HStack {
-                        PhotosPicker("Screenshot aus Fotos", selection: $photo, matching: .images)
-                        Spacer()
-                        Button("Bild aus Dateien") { pickingImage = true }
+                    // Je Knopf eine eigene Zeile: Zwei Knöpfe in einer Formularzeile lösen beide aus
+                    PhotosPicker("Bild aus den Fotos wählen …", selection: $photo, matching: .images)
+                    Button("Bild aus Dateien wählen …") { pickingImage = true }
+                        .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image]) { readImageFile($0) }
+                    if let m = imageError {
+                        Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.neg)
                     }
                     if recognizing {
                         ProgressView("Text wird erkannt …")
@@ -84,6 +93,8 @@ struct NamesImportView: View {
                         if let data = try? await item.loadTransferable(type: Data.self),
                            let image = UIImage(data: data) {
                             await recognize(image)
+                        } else {
+                            imageError = "Das Bild konnte nicht geöffnet werden."
                         }
                         photo = nil
                     }
@@ -121,35 +132,14 @@ struct NamesImportView: View {
                             model.reload()
                         }
                         .bold()
+                        if added == nil, let m = model.message {
+                            Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.neg)
+                        }
                         if let n = added {
                             Label("\(n) Personen aufgenommen (bereits vorhandene übersprungen)", systemImage: "checkmark.circle")
                         }
                     }
                 }
-            }
-            // Ein gemeinsamer Dateiauswahl-Dialog: mehrere .fileImporter in einer Ansicht vertragen sich nicht.
-            .fileImporter(isPresented: Binding(get: { pickingNoten42 || pickingImage },
-                                               set: { if !$0 { pickingNoten42 = false; pickingImage = false } }),
-                          allowedContentTypes: pickingImage ? [.image] : [UTType(filenameExtension: "not") ?? .data, .data]) { result in
-                guard case .success(let url) = result else { return }
-                if pickingImage {
-                    pickingImage = false
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
-                        Task { await recognize(image) }
-                    }
-                    return
-                }
-                let data: Data? = model.perform { _ in
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    return try Data(contentsOf: url)
-                }
-                guard let data else { return }
-                noten42Data = data
-                noten42Added = nil
-                noten42 = model.perform { _ in try previewNoten42(data: data) }
             }
             .navigationTitle(course.label)
             .toolbar {
@@ -157,6 +147,36 @@ struct NamesImportView: View {
             }
         }
         .tint(Theme.accent)
+    }
+
+    /// Inhalt der gewählten Datei (mit Zugriffsrecht für Dateien außerhalb der App)
+    private func contents(_ result: Result<URL, any Error>) throws -> Data {
+        let url = try result.get()
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try Data(contentsOf: url)
+    }
+
+    private func readNoten42(_ result: Result<URL, any Error>) {
+        noten42 = nil
+        noten42Data = nil
+        noten42Added = nil
+        noten42Error = nil
+        do {
+            let data = try contents(result)
+            noten42 = try previewNoten42(data: data)
+            noten42Data = data
+        } catch {
+            noten42Error = error.localizedDescription
+        }
+    }
+
+    private func readImageFile(_ result: Result<URL, any Error>) {
+        guard let data = try? contents(result), let image = UIImage(data: data) else {
+            imageError = "Das Bild konnte nicht geöffnet werden."
+            return
+        }
+        Task { await recognize(image) }
     }
 
     /// Erkannte Zeilen in das Eingabefeld übernehmen; die Vorschau darunter prüft sie wie eine eingefügte Liste.
@@ -167,10 +187,10 @@ struct NamesImportView: View {
             let lines = try await TextRecognition.lines(in: image)
             recognized = lines.count
             text = (text.isEmpty ? "" : text + "\n") + lines.joined(separator: "\n")
-            model.message = nil
+            imageError = nil
         } catch {
             recognized = nil
-            model.message = error.localizedDescription
+            imageError = error.localizedDescription
         }
     }
 }

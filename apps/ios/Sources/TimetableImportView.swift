@@ -141,6 +141,10 @@ struct TimetableImportView: View {
     @State private var stampPattern = "all"
     @State private var stampRoom = ""
 
+    /// Vorhandener Plan, wie er ins Raster geladen wurde (zum Erkennen eigener Änderungen)
+    @State private var loadedPlan: [SlotAssignment] = []
+    @State private var confirmingBack = false
+
     struct AddTarget: Identifiable {
         let id = UUID().uuidString
         let cell: FreeCellInfo
@@ -154,6 +158,7 @@ struct TimetableImportView: View {
     var body: some View {
         Form {
             if let source {
+                backSection
                 sourceSection(source)
             } else {
                 chooserSection
@@ -174,7 +179,7 @@ struct TimetableImportView: View {
         }
         .fileImporter(isPresented: $pickingCalendar,
                       allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data]) { result in
-            guard case .success(let url) = result else { return }
+            guard let url = picked(result) else { return }
             attempt {
                 let text = try readPickedText(url)
                 linked = false
@@ -185,7 +190,7 @@ struct TimetableImportView: View {
         // überschreiben sich in SwiftUI
         .background {
             Color.clear.fileImporter(isPresented: $pickingFile, allowedContentTypes: [.pdf, .image]) { result in
-                guard case .success(let url) = result else { return }
+                guard let url = picked(result) else { return }
                 Task { await readFile(url) }
             }
         }
@@ -275,6 +280,7 @@ struct TimetableImportView: View {
         source = nil
         errorText = nil
         rows = []
+        loadedPlan = []
         weeks = []
         icsText = ""
         shotBoxes = []
@@ -313,7 +319,6 @@ struct TimetableImportView: View {
             }
             Section {
                 Button("Kalenderdatei (.ics) wählen …") { pickingCalendar = true }
-                otherSourceButton
             } footer: {
                 Text("Eine Datei ist nur eine Momentaufnahme. Den Abgleich gibt es nur mit dem Link.")
             }
@@ -322,25 +327,46 @@ struct TimetableImportView: View {
                 Button("PDF oder Bilddatei wählen …") { pickingFile = true }
                 PhotosPicker("Bild aus den Fotos wählen …", selection: $photo, matching: .images)
                 if loading { ProgressView() }
-                otherSourceButton
             } header: {
                 Text("Aus PDF oder Bild")
             } footer: {
                 Text("Am besten klappt das PDF aus Untis oder WebUntis. Bei Bildern: die ganze Woche mit den Wochentagen oben, möglichst groß. Die Datei wird nur auf diesem Gerät gelesen und nicht gespeichert.")
             }
         case .manual:
-            Section {
-                otherSourceButton
-            } header: {
-                Text("Selbst eintragen")
-            } footer: {
+            Section("Selbst eintragen") {
                 Text("Tippe unten auf ein freies Feld und wähle die Lerngruppe. Weichen die Zeiten deiner Schule ab, stelle zuerst die Stundenzeiten ein.")
+                    .foregroundStyle(Theme.text2)
             }
         }
     }
 
-    private var otherSourceButton: some View {
-        Button("Anderen Weg wählen", action: reset)
+    /// Immer oben: zurück zu den drei Wegen. Fragt nach, wenn dabei Einträge verloren gehen.
+    private var backSection: some View {
+        Section {
+            Button {
+                let untouched = rows.map(\.assignment) == loadedPlan
+                if rows.isEmpty || untouched || summary != nil { reset() } else { confirmingBack = true }
+            } label: {
+                Label("Zurück zur Auswahl", systemImage: "chevron.backward")
+            }
+            .confirmationDialog("Zurück zur Auswahl?", isPresented: $confirmingBack, titleVisibility: .visible) {
+                Button("Raster verwerfen", role: .destructive, action: reset)
+                Button("Hier bleiben", role: .cancel) {}
+            } message: {
+                Text("Die Stunden im Raster sind noch nicht übernommen und gehen verloren.")
+            }
+        }
+    }
+
+    /// Gewählte Datei; einen Fehler des Dateidialogs zeigen statt still nichts zu tun
+    private func picked(_ result: Result<URL, any Error>) -> URL? {
+        switch result {
+        case .success(let url):
+            return url
+        case .failure(let error):
+            errorText = "Die Datei konnte nicht geöffnet werden: \(error.localizedDescription)"
+            return nil
+        }
     }
 
     private var weeksSection: some View {
@@ -386,8 +412,8 @@ struct TimetableImportView: View {
     private var gridSection: some View {
         Section {
             Picker("Eintragen", selection: $mode) {
-                Text("Feld").tag(EntryMode.field)
-                Text("Stempel").tag(EntryMode.stamp)
+                Text("Einzelne Stunden").tag(EntryMode.field)
+                Text("Ganze Lerngruppe").tag(EntryMode.stamp)
             }
             .pickerStyle(.segmented)
             if mode == .stamp { stampFields }
@@ -414,7 +440,7 @@ struct TimetableImportView: View {
 
     private var gridHint: String {
         var parts = [mode == .stamp
-            ? "Stempel: Lerngruppe wählen, dann jedes Feld antippen, in dem sie Unterricht hat. Nochmal antippen nimmt sie wieder heraus."
+            ? "Schnell, wenn eine Lerngruppe mehrere Stunden hat: einmal wählen, dann alle ihre Felder antippen. Danach die nächste Lerngruppe wählen."
             : "Freies Feld (+) antippen: Stunde eintragen. Stunde antippen: Lerngruppe, Zeit, Woche oder Raum ändern."]
         if source == .webUntis {
             parts.append("Prüfe besonders uW/gW.")
@@ -429,6 +455,12 @@ struct TimetableImportView: View {
 
     @ViewBuilder
     private var stampFields: some View {
+        let chosen = stampLabel.trimmingCharacters(in: .whitespaces)
+        Label(chosen.isEmpty
+              ? "Schritt 1: Wähle eine Lerngruppe oder schreibe eine neue."
+              : "Schritt 2: Tippe im Raster alle Felder an, in denen „\(chosen)“ Unterricht hat. Nochmal tippen entfernt die Stunde.",
+              systemImage: chosen.isEmpty ? "1.circle" : "2.circle")
+            .foregroundStyle(Theme.accent)
         if !knownLabels.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -555,6 +587,7 @@ struct TimetableImportView: View {
         guard let y = model.schoolYear,
               let current = model.perform({ try $0.timetables(schoolYearId: y.id) })?.last else { return }
         rows = current.slots.map { Row($0) }
+        loadedPlan = rows.map(\.assignment)
     }
 
     private func attempt(_ action: () throws -> Void) {

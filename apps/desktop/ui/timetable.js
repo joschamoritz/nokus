@@ -124,7 +124,7 @@ async function timetableSetup(host, y, versions, source) {
   const readBoxes = async () => {
     s.rows = (await call("preview_timetable_screenshot", { boxes: s.boxes, known_labels: state.courses.map((c) => c.label), valid_from: s.from, fill_down: s.fillDown })).map(fromProposal);
   };
-  const other = () => el("button", { class: "ghost", onclick: () => timetableSetup(host, y, versions, null) }, "‹ Anderen Weg wählen");
+  const other = () => el("button", { class: "ghost", onclick: () => timetableSetup(host, y, versions, null) }, "‹ Zurück zur Auswahl");
 
   const loadLink = () => attempt(async () => {
     const text = await invoke("fetch_calendar", { link: s.link.trim() });
@@ -300,14 +300,18 @@ async function timetableSetup(host, y, versions, source) {
   };
 
   const stampBar = () => {
-    const label = el("input", { value: s.stampLabel, placeholder: "z. B. 9b Deutsch", "aria-label": "Lerngruppe des Stempels" });
+    const label = el("input", { value: s.stampLabel, placeholder: "z. B. 9b Deutsch", "aria-label": "Lerngruppe" });
     label.addEventListener("change", () => { s.stampLabel = label.value; draw(); });
     const pattern = el("select", { "aria-label": "Woche" }, Object.entries(PATTERN_DE).map(([k, t]) => el("option", { value: k }, t)));
     pattern.value = s.stampPattern;
     pattern.addEventListener("change", () => { s.stampPattern = pattern.value; });
     const room = el("input", { value: s.stampRoom, placeholder: "Raum", "aria-label": "Raum" });
     room.addEventListener("change", () => { s.stampRoom = room.value.trim(); });
+    const chosen = s.stampLabel.trim();
     return el("div", { class: "stampbar" },
+      el("p", { class: "step" }, chosen
+        ? `Schritt 2: Klicke im Raster alle Felder an, in denen „${chosen}“ Unterricht hat. Nochmal klicken entfernt die Stunde.`
+        : "Schritt 1: Wähle eine Lerngruppe oder schreibe eine neue."),
       el("div", { class: "row" }, known().map((l) => el("button", { class: l === s.stampLabel ? "on" : "", "aria-pressed": String(l === s.stampLabel), onclick: () => { s.stampLabel = l; draw(); } }, l))),
       el("div", { class: "row" }, label, pattern, room));
   };
@@ -325,13 +329,13 @@ async function timetableSetup(host, y, versions, source) {
       return el("label", { class: "check" }, c, ` ${text}`);
     };
     const hints = [s.stamp
-      ? "Stempel: Lerngruppe wählen, dann jedes Feld anklicken, in dem sie Unterricht hat. Nochmal anklicken nimmt sie wieder heraus."
+      ? "Schnell, wenn eine Lerngruppe mehrere Stunden hat: einmal wählen, dann alle ihre Felder anklicken. Danach die nächste Lerngruppe wählen."
       : "Freies Feld (+) anklicken: Stunde eintragen. Stunde anklicken: Lerngruppe, Zeit, Woche oder Raum ändern."];
     if (s.source === "webuntis") hints.push("Prüfe besonders uW/gW.");
     if (s.source === "file") hints.push("Aus der Datei gelesen – prüfe jede Stunde. In einer Wochenansicht aus WebUntis steht nicht, ob eine Stunde nur in ungeraden oder geraden Wochen (uW/gW) stattfindet; im Untis-Ausdruck schon.");
     if (s.rows.some((r) => !r.include)) hints.push("Gestrichelt mit Text: wird nicht übernommen (Aufsicht, Bereitschaft, Einzeltermin).");
     return section("Stundenplan",
-      el("div", { class: "row" }, el("div", { class: "seg" }, mode(false, "Feld"), mode(true, "Stempel")),
+      el("div", { class: "row" }, el("div", { class: "seg" }, mode(false, "Einzelne Stunden"), mode(true, "Ganze Lerngruppe")),
         el("button", { class: "ghost", onclick: bellDialog }, "Stundenzeiten …"),
         s.source === "manual" && s.rows.length ? el("button", { class: "ghost", onclick: () => { s.rows = []; draw(); } }, "Raster leeren") : null),
       s.stamp ? stampBar() : null,

@@ -149,10 +149,16 @@ struct Noten42ExportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "not") ?? .data, .data]) { res in
-                guard case .success(let url) = res else { return }
+                guard case .success(let url) = res else {
+                    model.app.message = "Die Datei konnte nicht geöffnet werden."
+                    return
+                }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { return }
+                guard let data = try? Data(contentsOf: url) else {
+                    model.app.message = "Die Datei konnte nicht gelesen werden."
+                    return
+                }
                 fileName = url.lastPathComponent
                 fileData = data
                 result = nil
