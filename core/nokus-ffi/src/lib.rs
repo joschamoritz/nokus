@@ -1841,6 +1841,11 @@ pub struct GradeBookInfo {
     pub gaps: Vec<u32>,
     /// Lerngruppe in NRW: nur dort Noten42 und die Teilnoten SoMi/KG
     pub nrw: bool,
+    /// Kursdurchschnitt der gerechneten Werte („2,74“ bzw. „9,8 P“), nur zur Übersicht
+    pub mean_display: Option<String>,
+    /// Personen mit gerechnetem Wert / Personen, die eine Note brauchen
+    pub mean_n: u32,
+    pub mean_of: u32,
 }
 
 fn grade_display(v: f64, scale: grades::Scale) -> String {
@@ -1852,10 +1857,12 @@ fn grade_display(v: f64, scale: grades::Scale) -> String {
     }
 }
 
-/// Note zu einem Notenwert, wie der Vorschlag sie bildet: Drittelstufe („2+“) bzw. Punkte („11“).
+/// Note zu einem Notenwert, wie der Vorschlag sie bildet: Drittelstufe („2+“), ganze Note („2“)
+/// bzw. Punkte („11“).
 fn grade_label(v: f64, scale: grades::Scale) -> String {
     match scale {
         grades::Scale::Points => grades::propose_points(v).label,
+        grades::Scale::Grades => grades::propose_whole(v).label,
         _ => grades::propose_tendency(v).label,
     }
 }
@@ -1946,6 +1953,9 @@ impl NokusStore {
                 .collect(),
             gaps: b.gaps.clone(),
             nrw: b.nrw,
+            mean_display: b.mean.as_ref().map(|m| grade_display(m.value, b.scale)),
+            mean_n: b.mean.as_ref().map_or(0, |m| m.n),
+            mean_of: b.mean.as_ref().map_or(0, |m| m.of),
             rows: b
                 .rows
                 .into_iter()
@@ -2148,6 +2158,19 @@ impl NokusStore {
         c.develop = develop;
         c.min_count = min_count;
         Ok(self.lock()?.set_curve(id(&course_id)?, half, &c)?)
+    }
+
+    /// Ganze Noten ohne Tendenz (`true`) oder Noten mit Tendenz (`false`); nur bei Noten, nicht
+    /// bei Punkten. Vorhandene Leistungen behalten ihre Skala.
+    pub fn set_whole_grades(
+        &self,
+        course_id: String,
+        half: u8,
+        whole: bool,
+    ) -> Result<(), NokusError> {
+        Ok(self
+            .lock()?
+            .set_whole_grades(id(&course_id)?, half, whole)?)
     }
 
     /// Vorlage: "deutsch_sek1", "geschichte_sek1", "oberstufe_schriftlich", "oberstufe_muendlich"

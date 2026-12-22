@@ -16,6 +16,8 @@ use uuid::Uuid;
 pub enum Scale {
     /// Noten mit Tendenz: „2−“, „3+“, „4“
     GradesTendency,
+    /// Ganze Noten ohne Tendenz: „1“ bis „6“ (z. B. Bayern, Sachsen-Anhalt Nr. 6.1)
+    Grades,
     /// Oberstufe: 0–15 Punkte
     Points,
     /// Prozent, über den Notenschlüssel in eine Note
@@ -26,6 +28,7 @@ impl Scale {
     pub fn as_str(self) -> &'static str {
         match self {
             Scale::GradesTendency => "grades_tendency",
+            Scale::Grades => "grades",
             Scale::Points => "points",
             Scale::Percent => "percent",
         }
@@ -33,6 +36,7 @@ impl Scale {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "grades_tendency" => Some(Scale::GradesTendency),
+            "grades" => Some(Scale::Grades),
             "points" => Some(Scale::Points),
             "percent" => Some(Scale::Percent),
             _ => None,
@@ -314,6 +318,12 @@ pub fn parse_tendency(raw: &str) -> Option<f64> {
     Some(n as f64 + tend)
 }
 
+/// Ganze Note „1“ bis „6“ → Notenwert; Tendenzen gelten hier nicht („2−“ → `None`).
+pub fn parse_whole(raw: &str) -> Option<f64> {
+    let n: u8 = raw.trim().parse().ok()?;
+    (1..=6).contains(&n).then_some(n as f64)
+}
+
 /// Rohwert einer Leistung → Notenwert. `None` = leer/ungültig.
 pub fn score_value(raw: &str, scale: Scale, key: &GradingKey) -> Option<f64> {
     let raw = raw.trim();
@@ -322,6 +332,7 @@ pub fn score_value(raw: &str, scale: Scale, key: &GradingKey) -> Option<f64> {
     }
     match scale {
         Scale::GradesTendency => parse_tendency(raw),
+        Scale::Grades => parse_whole(raw),
         Scale::Points => {
             let p: u8 = raw.parse().ok()?;
             (p <= 15).then(|| (17.0 - p as f64) / 3.0)
@@ -1027,6 +1038,23 @@ pub fn propose_tendency(v: f64) -> Proposal {
         .then(|| tendency_label(if nearest == lower { upper } else { lower }));
     Proposal {
         label: tendency_label(nearest),
+        alternative,
+    }
+}
+
+/// Ganze Noten: nächste ganze Note; Grenzfall, wenn der Wert höchstens 0,05 neben der Mitte
+/// zwischen zwei Noten liegt (2,45 bis 2,55 → „2“ oder „3“). Genau auf der Mitte steht wie bei den
+/// Tendenzen die schlechtere Note vorn, die andere als Alternative: Die Lehrkraft entscheidet.
+pub fn propose_whole(v: f64) -> Proposal {
+    let v = v.clamp(1.0, 6.0);
+    let lower = v.floor().min(5.0);
+    let upper = lower + 1.0;
+    let mid = lower + 0.5;
+    let nearest = if v < mid { lower } else { upper };
+    let alternative = ((v - mid).abs() <= 0.05)
+        .then(|| format!("{}", if nearest == lower { upper } else { lower } as i64));
+    Proposal {
+        label: format!("{}", nearest as i64),
         alternative,
     }
 }
@@ -1822,6 +1850,83 @@ mod tests {
         assert_eq!(
             GradingKey::for_land("NW", "9b Deutsch"),
             GradingKey::deutsch_sek1()
+        );
+    }
+
+    #[test]
+    fn ganze_noten_lesen_und_vorschlagen() {
+        let key = GradingKey::deutsch_sek1();
+        assert_eq!(Scale::parse("grades"), Some(Scale::Grades));
+        assert_eq!(Scale::Grades.as_str(), "grades");
+        for n in 1..=6u8 {
+            assert_eq!(
+                score_value(&n.to_string(), Scale::Grades, &key),
+                Some(n as f64)
+            );
+        }
+        // Tendenzen, 0, 7 und Unsinn sind in ganzen Noten keine Note
+        for bad in ["2-", "3+", "2 -", "0", "7", "2,5", "x", "1+"] {
+            assert_eq!(score_value(bad, Scale::Grades, &key), None, "{bad}");
+        }
+        assert_eq!(score_value(" 4 ", Scale::Grades, &key), Some(4.0));
+        assert_eq!(score_value("", Scale::Grades, &key), None);
+
+        let p = |v: f64| propose_whole(v);
+        assert_eq!(
+            p(2.0),
+            Proposal {
+                label: "2".into(),
+                alternative: None
+            }
+        );
+        assert_eq!(p(2.44).label, "2");
+        assert_eq!(p(2.44).alternative, None);
+        // Grenzfall 2,45–2,55: die andere Note als Alternative
+        assert_eq!(
+            p(2.45),
+            Proposal {
+                label: "2".into(),
+                alternative: Some("3".into())
+            }
+        );
+        assert_eq!(
+            p(2.5),
+            Proposal {
+                label: "3".into(),
+                alternative: Some("2".into())
+            }
+        );
+        assert_eq!(
+            p(2.55),
+            Proposal {
+                label: "3".into(),
+                alternative: Some("2".into())
+            }
+        );
+        assert_eq!(p(2.56).alternative, None);
+        assert_eq!(p(2.56).label, "3");
+        // Ränder: 1+ (0,67) bleibt 1, 6 bleibt 6, 5,5 ist Grenzfall 5/6
+        assert_eq!(p(2.0 / 3.0).label, "1");
+        assert_eq!(
+            p(6.0),
+            Proposal {
+                label: "6".into(),
+                alternative: None
+            }
+        );
+        assert_eq!(
+            p(5.5),
+            Proposal {
+                label: "6".into(),
+                alternative: Some("5".into())
+            }
+        );
+        assert_eq!(
+            p(1.0),
+            Proposal {
+                label: "1".into(),
+                alternative: None
+            }
         );
     }
 

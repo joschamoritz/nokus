@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Tastenfeld für Noten: Punkte 0–15 oder Noten mit Tendenz. Ersetzt das Textfeld, damit beim
+/// Tastenfeld für Noten: Punkte 0–15, Noten mit Tendenz oder ganze Noten (`whole`). Ersetzt das Textfeld, damit beim
 /// Eintragen keine Bildschirmtastatur aufgeht (Rückmeldung vom 21.12.2026).
 struct GradeKeypad: View {
     let points: Bool
+    /// Ganze Noten 1–6 ohne + und − (Skala „grades“)
+    var whole = false
     /// Hervorgehobener Wert, z. B. „2-“ oder „11“; leer = keiner
     var selected = ""
     /// Wert in der Schreibweise des Kerns („2-“ mit Bindestrich)
@@ -15,6 +17,14 @@ struct GradeKeypad: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 64, maximum: 96)), count: 4), spacing: 8) {
                 ForEach((0...15).reversed(), id: \.self) { p in
                     key("\(p)", spoken: "\(p) Punkte")
+                }
+            }
+            .frame(maxWidth: .infinity)
+        } else if whole {
+            // Ganze Noten: zwei Reihen 1–3 und 4–6
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 64, maximum: 96)), count: 3), spacing: 8) {
+                ForEach(1...6, id: \.self) { n in
+                    key("\(n)", spoken: Theme.spoken("\(n)"))
                 }
             }
             .frame(maxWidth: .infinity)

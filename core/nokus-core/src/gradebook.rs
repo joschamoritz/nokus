@@ -89,6 +89,36 @@ pub struct GradeBook {
     pub colors: crate::colors::BookColors,
     /// Lerngruppe in NRW: nur dort gibt es Noten42 und die Teilnoten SoMi/KG (B5)
     pub nrw: bool,
+    /// Kursdurchschnitt der gerechneten Werte (nur zur Übersicht, keine Note)
+    pub mean: Option<CourseMean>,
+}
+
+/// Kursdurchschnitt: Mittel der gerechneten Werte (`evaluation.value`) aller, die hier eine Note
+/// brauchen und noch in der Lerngruppe sind (wie TeacherTool je Klasse, Vergleich 22.12.2026).
+/// Nur zur Übersicht: ein Notenwert, kein Vorschlag und keine Note.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CourseMean {
+    /// Notenwert (1,0 = sehr gut … 6,0)
+    pub value: f64,
+    /// Personen mit gerechnetem Wert
+    pub n: u32,
+    /// Personen, die eine Note brauchen
+    pub of: u32,
+}
+
+/// Kursdurchschnitt aus den Zeilen; `None`, solange niemand einen gerechneten Wert hat.
+pub fn course_mean(rows: &[GradeRow]) -> Option<CourseMean> {
+    let due: Vec<&GradeRow> = rows
+        .iter()
+        .filter(|r| r.graded() && r.left.is_none())
+        .collect();
+    let values: Vec<f64> = due.iter().filter_map(|r| r.evaluation.value).collect();
+    let d = grades::distribution(&values);
+    d.mean.map(|value| CourseMean {
+        value,
+        n: d.n,
+        of: due.len() as u32,
+    })
 }
 
 fn method_str(m: Method) -> &'static str {
@@ -308,6 +338,22 @@ impl Store {
             ));
         }
         let curve = serde_json::to_string(&Curve::linear()).map_err(data)?;
+        // Ganze Noten bleiben beim Wechsel der Vorlage und im 2. Halbjahr erhalten: maßgeblich ist
+        // dieses Notenbuch, sonst das andere Halbjahr derselben Lerngruppe
+        let kept: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT scale FROM grade_book WHERE course = ?1 ORDER BY (half = ?2) DESC, half LIMIT 1",
+                params![course.to_string(), half],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let scale = match template.scale() {
+            Scale::GradesTendency if kept.as_deref() == Some(Scale::Grades.as_str()) => {
+                Scale::Grades
+            }
+            s => s,
+        };
         let land = self.course_land(course)?;
         let label: String = self.conn().query_row(
             "SELECT label FROM course WHERE id = ?1",
@@ -328,7 +374,7 @@ impl Store {
                 course.to_string(),
                 half,
                 template.as_str(),
-                template.scale().as_str(),
+                scale.as_str(),
                 curve
             ],
         )?;
@@ -556,6 +602,7 @@ impl Store {
         {
             return Err(data(match scale {
                 Scale::GradesTendency => format!("„{raw}“ ist keine Note (z. B. 2−, 3+, 4)."),
+                Scale::Grades => format!("„{raw}“ ist keine ganze Note (1 bis 6, ohne Tendenz)."),
                 Scale::Points => format!("„{raw}“ ist kein Punktwert (0–15)."),
                 Scale::Percent => format!("„{raw}“ ist kein Prozentwert (0–100)."),
             }));
@@ -643,6 +690,44 @@ impl Store {
             Some(&method_str(method)),
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Ganze Noten ohne Tendenz (`whole`) oder wieder Noten mit Tendenz – nur für Notenbücher mit
+    /// Noten, nicht mit Punkten. Vorschlag und neue Leistungen folgen der Einstellung; vorhandene
+    /// Leistungen behalten ihre Skala und ihre Werte, es geht nichts verloren.
+    pub fn set_whole_grades(
+        &mut self,
+        course: Uuid,
+        half: u8,
+        whole: bool,
+    ) -> Result<(), CoreError> {
+        let scale: String = self
+            .conn()
+            .query_row(
+                "SELECT scale FROM grade_book WHERE course = ?1 AND half = ?2",
+                params![course.to_string(), half],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| data("Notenbuch nicht gefunden."))?;
+        if !matches!(
+            Scale::parse(&scale),
+            Some(Scale::GradesTendency | Scale::Grades)
+        ) {
+            return Err(data(
+                "Ganze Noten gibt es nur in Notenbüchern mit Noten, nicht mit Punkten.",
+            ));
+        }
+        let new = if whole {
+            Scale::Grades
+        } else {
+            Scale::GradesTendency
+        };
+        self.conn().execute(
+            "UPDATE grade_book SET scale = ?3 WHERE course = ?1 AND half = ?2",
+            params![course.to_string(), half, new.as_str()],
+        )?;
         Ok(())
     }
 
@@ -1128,6 +1213,7 @@ impl Store {
                 .map(|v| match scale {
                     Scale::Points if by => grades::propose_points_by(v),
                     Scale::Points => grades::propose_points(v),
+                    Scale::Grades => grades::propose_whole(v),
                     _ => grades::propose_tendency(v),
                 });
             rows.push(GradeRow {
@@ -1162,10 +1248,11 @@ impl Store {
             curve,
             nodes,
             assessments,
-            rows,
             gaps: self.gaps_for(course, &shown)?,
             colors,
             nrw: self.course_land(course)? == "NW",
+            mean: course_mean(&rows),
+            rows,
         })
     }
 
@@ -1920,5 +2007,130 @@ mod tests {
         assert_eq!(label(&mut s), "0");
         s.set_school_year_land(y.id, "NRW").unwrap();
         assert_eq!(label(&mut s), "1");
+    }
+
+    /// Ganze Noten ohne Tendenz (Vergleich mit TeacherTool, 22.12.2026): Umschalten je Notenbuch,
+    /// Vorschlag ohne Tendenz, Eingabe nur 1–6, vorhandene Leistungen behalten ihre Werte, das
+    /// 2. Halbjahr übernimmt die Einstellung, Notenbücher mit Punkten lehnen sie ab.
+    #[test]
+    fn ganze_noten_im_notenbuch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "7a Deutsch", "", "", "").unwrap();
+        s.add_people(c.id, &[person("Anna")], date!(2026 - 09 - 01))
+            .unwrap();
+        let anna = s.members(c.id, date!(2026 - 10 - 01)).unwrap()[0].person_id;
+        let today = date!(2026 - 12 - 01);
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        assert_eq!(b.scale, Scale::GradesTendency);
+        let node = |l: &str| b.nodes.iter().find(|n| n.label == l).unwrap().id;
+        // Vorher eingetragen, mit Tendenz: bleibt erhalten
+        let alt = s
+            .add_assessment(
+                node("Schriftlich"),
+                "KA 1",
+                date!(2026 - 10 - 01),
+                Scale::GradesTendency,
+            )
+            .unwrap();
+        s.set_score(alt, anna, "2-", ScoreStatus::Value).unwrap();
+
+        s.set_whole_grades(c.id, 1, true).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        assert_eq!(b.scale, Scale::Grades);
+        let neu = s
+            .add_assessment(
+                node("Schriftlich"),
+                "KA 2",
+                date!(2026 - 11 - 01),
+                Scale::Grades,
+            )
+            .unwrap();
+        assert!(s.set_score(neu, anna, "3+", ScoreStatus::Value).is_err());
+        s.set_score(neu, anna, "3", ScoreStatus::Value).unwrap();
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        let row = b.rows.iter().find(|r| r.person_id == anna).unwrap();
+        assert_eq!(row.scores.len(), 2, "KA 1 mit Tendenz zählt weiter");
+        let p = row.proposal.as_ref().unwrap();
+        // 2− (2,33) und 3 → 2,67: ganze Note 3, ohne Grenzfall
+        assert_eq!(p.label, "3");
+        assert!(p.alternative.is_none());
+        // Gesetzt wird ebenfalls nur eine ganze Note
+        assert!(s.set_grade(c.id, 1, anna, Some("3+")).is_err());
+        s.set_grade(c.id, 1, anna, Some("3")).unwrap();
+
+        // 2. Halbjahr: übernimmt die ganzen Noten aus dem 1.
+        assert_eq!(s.gradebook(c.id, 2, 0, today).unwrap().scale, Scale::Grades);
+        // Zurück auf Tendenzen
+        s.set_whole_grades(c.id, 2, false).unwrap();
+        assert_eq!(
+            s.gradebook(c.id, 2, 0, today).unwrap().scale,
+            Scale::GradesTendency
+        );
+
+        // Punkte (Oberstufe): keine ganzen Noten
+        let q = s.create_course(y.id, "Q1 Deutsch GK", "", "", "").unwrap();
+        s.gradebook(q.id, 1, 0, today).unwrap();
+        s.apply_template(q.id, 1, Template::OberstufeSchriftlich)
+            .unwrap();
+        assert!(s.set_whole_grades(q.id, 1, true).is_err());
+        assert!(s.set_whole_grades(Uuid::nil(), 1, true).is_err());
+    }
+
+    /// Kursdurchschnitt: Mittel der gerechneten Werte; wer (noch) keinen Wert hat, zählt nicht
+    /// mit, steht aber in „von“. Wer nicht benotet wird, zählt gar nicht.
+    #[test]
+    fn kursdurchschnitt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), &[8; 32]).unwrap();
+        let y = s
+            .create_school_year(
+                "2026/27",
+                date!(2026 - 08 - 01),
+                date!(2027 - 07 - 31),
+                "NRW",
+            )
+            .unwrap();
+        s.set_half_years(&y, date!(2027 - 02 - 01)).unwrap();
+        let c = s.create_course(y.id, "8c Deutsch", "", "", "").unwrap();
+        s.add_people(
+            c.id,
+            &[person("Anna"), person("Ben"), person("Cem")],
+            date!(2026 - 09 - 01),
+        )
+        .unwrap();
+        let today = date!(2026 - 12 - 01);
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        assert_eq!(b.mean, None, "ohne Werte kein Durchschnitt");
+        let id = |n: &str| b.rows.iter().find(|r| r.first_name == n).unwrap().person_id;
+        let (anna, ben) = (id("Anna"), id("Ben"));
+        let node = b
+            .nodes
+            .iter()
+            .find(|n| n.label == "Schriftlich")
+            .unwrap()
+            .id;
+        let ka = s
+            .add_assessment(node, "KA 1", date!(2026 - 10 - 01), Scale::GradesTendency)
+            .unwrap();
+        s.set_score(ka, anna, "2", ScoreStatus::Value).unwrap();
+        s.set_score(ka, ben, "3-", ScoreStatus::Value).unwrap();
+        let m = s.gradebook(c.id, 1, 0, today).unwrap().mean.unwrap();
+        assert_eq!((m.n, m.of), (2, 3));
+        let erwartet = (2.0 + 10.0 / 3.0) / 2.0;
+        assert!((m.value - erwartet).abs() < 1e-9, "{}", m.value);
+        // Die gerechneten Werte selbst ergeben denselben Durchschnitt
+        let b = s.gradebook(c.id, 1, 0, today).unwrap();
+        let vals: Vec<f64> = b.rows.iter().filter_map(|r| r.evaluation.value).collect();
+        assert!((vals.iter().sum::<f64>() / vals.len() as f64 - m.value).abs() < 1e-9);
     }
 }

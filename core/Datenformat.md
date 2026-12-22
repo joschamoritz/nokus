@@ -172,6 +172,7 @@ Seit Format 24. Ausgegraute Zeile in der Liste einer Lerngruppe (`course`) an de
 
 **Skalen** (`scale`, gilt für `course`, `grade_book`, `assessment`):
 - `grades_tendency`: Noten mit Tendenz, `1+` bis `6` (z. B. `2-`, `3+`, `4`).
+- `grades`: ganze Noten ohne Tendenz, `1` bis `6` (seit 22.12.2026). Im Notenbuch (`grade_book.scale`) umschaltbar zwischen `grades_tendency` und `grades`; der Vorschlag ist dann eine ganze Note. Leistungen behalten ihre eigene Skala, ältere Leistungen mit Tendenz bleiben also erhalten. Ältere App-Versionen lesen einen unbekannten Wert als `grades_tendency`.
 - `points`: Punkte `0`–`15` (Oberstufe; 15 = 1+, 0 = 6).
 - `percent`: Prozent `0`–`100`, die Note ergibt sich aus dem Notenschlüssel der Leistung.
 

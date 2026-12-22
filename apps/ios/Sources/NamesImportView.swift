@@ -140,6 +140,11 @@ struct NamesImportView: View {
                         }
                     }
                 }
+                // Gleich danach das Notenbuch einrichten, solange es noch keine Leistungen hat
+                // (Vergleich mit TeacherTool/iDoceo, 22.12.2026: Notensystem schon beim Import wählen)
+                if (added ?? 0) > 0 || (noten42Added ?? 0) > 0 {
+                    GradebookSetupSection(model: model, course: course)
+                }
             }
             .navigationTitle(course.label)
             .toolbar {
@@ -192,5 +197,75 @@ struct NamesImportView: View {
             recognized = nil
             imageError = error.localizedDescription
         }
+    }
+}
+
+/// Notenbuch direkt nach dem Import einrichten: Vorlage und ganze Noten. Nur solange das Notenbuch
+/// des laufenden Halbjahres noch keine Leistungen hat; danach gilt „Kennlinie und Vorlage …“.
+private struct GradebookSetupSection: View {
+    @Bindable var model: AppModel
+    let course: CourseInfo
+    @State private var half: UInt8 = 1
+    @State private var book: GradeBookInfo?
+    @State private var template = ""
+    @State private var whole = false
+    @State private var done = false
+
+    private var pointsTemplate: Bool { template.hasPrefix("oberstufe") }
+
+    var body: some View {
+        Group {
+            if let b = book, b.assessments.isEmpty {
+                Section {
+                    Picker("Vorlage", selection: $template) {
+                        ForEach(["deutsch_sek1", "geschichte_sek1", "oberstufe_schriftlich", "oberstufe_muendlich"], id: \.self) {
+                            Text(GradeLabels.template($0)).tag($0)
+                        }
+                    }
+                    if !pointsTemplate {
+                        Toggle("Ganze Noten ohne Tendenz", isOn: $whole)
+                    }
+                    Button("Notenbuch so einrichten") { apply(b) }
+                        .disabled(template == b.template && whole == (b.scale == "grades"))
+                    if done {
+                        Label("Notenbuch eingerichtet", systemImage: "checkmark.circle")
+                            .foregroundStyle(Theme.pos)
+                    }
+                } header: {
+                    Text("Notenbuch · \(half). Halbjahr")
+                } footer: {
+                    Text("Vorgeschlagen ist die Vorlage, die zu Name und Stufe der Lerngruppe passt. Gewichte änderst du später im Notenbaum.")
+                }
+            }
+        }
+        .onAppear { load() }
+    }
+
+    private func load() {
+        let today = ISODay.string(.now)
+        var b = model.perform { try $0.gradebook(courseId: course.id, half: 1, part: 0, today: today) }
+        half = 1
+        // Nach dem Ende des 1. Halbjahres das 2. einrichten (wie das Notenbuch selbst)
+        if let first = b, today > first.end {
+            half = 2
+            b = model.perform { try $0.gradebook(courseId: course.id, half: 2, part: 0, today: today) }
+        }
+        book = b
+        template = b?.template ?? ""
+        whole = b?.scale == "grades"
+    }
+
+    private func apply(_ b: GradeBookInfo) {
+        if template != b.template {
+            model.perform { try $0.applyTemplate(courseId: course.id, half: half, template: template) }
+        }
+        if !pointsTemplate {
+            let now = model.perform { try $0.gradebook(courseId: course.id, half: half, part: 0, today: ISODay.string(.now)) }
+            if let now, whole != (now.scale == "grades") {
+                model.perform { try $0.setWholeGrades(courseId: course.id, half: half, whole: whole) }
+            }
+        }
+        load()
+        done = true
     }
 }

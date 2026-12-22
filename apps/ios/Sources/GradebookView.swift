@@ -271,6 +271,12 @@ final class GradebookModel {
         app.perform { try $0.applyTemplate(courseId: course.id, half: half, template: t) }
         reload()
     }
+
+    /// Ganze Noten ohne Tendenz (nur bei Noten, nicht bei Punkten)
+    func setWholeGrades(_ whole: Bool) {
+        app.perform { try $0.setWholeGrades(courseId: course.id, half: half, whole: whole) }
+        reload()
+    }
 }
 
 enum GradeLabels {
@@ -426,6 +432,15 @@ struct GradebookView: View {
                     .pickerStyle(.menu).fixedSize()
                 }
                 Spacer(minLength: 0)
+                // Kursdurchschnitt der gerechneten Werte, nur zur Übersicht (keine Note)
+                if page == "book", !(model.app.privacyManual || monitor.screenShared),
+                   let b = model.book, let mean = b.meanDisplay {
+                    Text("Ø \(mean)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.text2)
+                        .help("Kursdurchschnitt der gerechneten Werte, \(b.meanN) von \(b.meanOf) mit Wert")
+                        .accessibilityLabel(Text("Kursdurchschnitt \(mean), \(b.meanN) von \(b.meanOf) mit Wert"))
+                }
                 if model.isOberstufe && page == "book" {
                     Picker("Anzeige", selection: $asGrades) {
                         Text("Punkte").tag(false)
@@ -1031,7 +1046,7 @@ private struct ScoreEntrySheet: View {
     private var row: GradeRowInfo? { rows.indices.contains(target.personIndex) ? rows[target.personIndex] : nil }
     private var scale: String { target.assessment.scale }
     /// Punkte und Noten über das Tastenfeld; nur Prozentwerte werden getippt
-    private var hasKeypad: Bool { scale == "points" || scale == "grades_tendency" }
+    private var hasKeypad: Bool { scale == "points" || scale == "grades_tendency" || scale == "grades" }
 
     // Name und bisheriger Wert hinter dem Sichtschutz, auch wenn die Freigabe erst bei offenem Blatt beginnt
     // (Audit F-47523617d8)
@@ -1046,7 +1061,7 @@ private struct ScoreEntrySheet: View {
                         .foregroundStyle(.secondary)
                     if hasKeypad {
                         // Antippen sichert und geht weiter; ein Textfeld holte nur die Tastatur dazu
-                        GradeKeypad(points: scale == "points", selected: raw) { raw = $0; save() }
+                        GradeKeypad(points: scale == "points", whole: scale == "grades", selected: raw) { raw = $0; save() }
                     } else {
                         TextField(scale == "percent" ? "Prozent" : "Wert", text: $raw)
                             .keyboardType(.decimalPad)
@@ -1177,7 +1192,7 @@ private struct ExplanationSheet: View {
                                 Text("Zu wenige Eindrücke – der Vorschlag ist unsicher.").font(.footnote).foregroundStyle(Theme.late)
                             }
                         }
-                        GradeKeypad(points: model.book?.scale == "points", selected: grade) { grade = $0 }
+                        GradeKeypad(points: model.book?.scale == "points", whole: model.book?.scale == "grades", selected: grade) { grade = $0 }
                             .padding(.vertical, 4)
                         HStack {
                             Button("Note setzen") {
@@ -1395,6 +1410,7 @@ private struct AddAssessmentSheet: View {
                 DatePicker("Datum", selection: $day, displayedComponents: .date)
                 Picker("Skala", selection: $scale) {
                     Text("Noten mit Tendenz").tag("grades_tendency")
+                    Text("Ganze Noten (ohne Tendenz)").tag("grades")
                     Text("Punkte 0–15").tag("points")
                     Text("Prozent (Notenschlüssel)").tag("percent")
                 }
@@ -1679,8 +1695,11 @@ private struct GradebookSettings: View {
     @State private var develop = false
     @State private var minCount: UInt32 = 4
     @State private var template = ""
+    @State private var whole = false
     @State private var hint: String?
     @Environment(\.dismiss) private var dismiss
+
+    private var pointsTemplate: Bool { template.hasPrefix("oberstufe") }
 
     var body: some View {
         NavigationStack {
@@ -1722,6 +1741,15 @@ private struct GradebookSettings: View {
                          ? "Die Vorlage legt Bereiche und Gewichte an. Gewichte änderst du danach im Baum."
                          : "Die Vorlage lässt sich nur ändern, solange es keine Leistungen gibt.")
                 }
+                if !pointsTemplate {
+                    Section {
+                        Toggle("Ganze Noten ohne Tendenz", isOn: $whole)
+                    } header: {
+                        Text("Noten")
+                    } footer: {
+                        Text("Vorschlag, Tastenfeld und neue Leistungen dann nur mit 1 bis 6, ohne + und −. Eingetragene Leistungen behalten ihre Werte.")
+                    }
+                }
             }
             .navigationTitle("Notenbuch · \(model.half). Halbjahr")
             .navigationBarTitleDisplayMode(.inline)
@@ -1732,6 +1760,9 @@ private struct GradebookSettings: View {
                         model.setCurve(kind: kind, dampen: dampen, develop: develop, minCount: minCount)
                         if let b = model.book, template != b.template, b.assessments.isEmpty {
                             model.applyTemplate(template)
+                        }
+                        if !pointsTemplate, let b = model.book, whole != (b.scale == "grades") {
+                            model.setWholeGrades(whole)
                         }
                         dismiss()
                     }
@@ -1744,6 +1775,7 @@ private struct GradebookSettings: View {
                     develop = b.curve.develop
                     minCount = b.curve.minCount
                     template = b.template
+                    whole = b.scale == "grades"
                 }
                 hint = model.weightsHint()
             }

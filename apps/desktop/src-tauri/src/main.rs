@@ -795,6 +795,7 @@ fn restore_snapshot(app: State<App>) -> Result<Overview, String> {
 fn scale_of(s: &str) -> Result<Scale, String> {
     match s {
         "GradesTendency" => Ok(Scale::GradesTendency),
+        "Grades" => Ok(Scale::Grades),
         "Points" => Ok(Scale::Points),
         "Percent" => Ok(Scale::Percent),
         _ => Err("Unbekannte Skala.".into()),
@@ -1166,6 +1167,7 @@ fn call_on(
         set_curve(course_id: String, half: u8, kind: String, dampen_outliers: bool, develop: bool, min_count: u32),
         weights_hint(course_id: String, half: u8),
         apply_template(course_id: String, half: u8, template: String),
+        set_whole_grades(course_id: String, half: u8, whole: bool),
         set_year_share(course_id: String, share: f64, today: String),
         course_lessons(course_id: String, start: String, end: String),
         course_seats(course_id: String, on: String),

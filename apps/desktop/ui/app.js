@@ -701,7 +701,7 @@ $("#addAssessment").addEventListener("click", () => {
   const on = el("input", { type: "date", value: isoToday(), required: true });
   const node = el("select", {}, nodes.map((n) => el("option", { value: n.id }, n.label)));
   const scale = el("select", {},
-    el("option", { value: b.scale }, b.scale === "Points" ? "Punkte (0–15)" : "Noten mit Tendenz"),
+    el("option", { value: b.scale }, b.scale === "Points" ? "Punkte (0–15)" : b.scale === "Grades" ? "Ganze Noten (ohne Tendenz)" : "Noten mit Tendenz"),
     b.scale !== "Points" && el("option", { value: "Percent" }, "Prozent (über den Notenschlüssel)"));
   const errP = el("p", { class: "error" });
   // Bei „Prozent“ den Schlüssel zeigen, den diese Lerngruppe wirklich nutzt (nur Anzeige)
@@ -893,10 +893,12 @@ function pointsLabel(x) {
   return t !== "" && Number.isInteger(n) && n >= 0 && n <= 15 ? minus(POINT_LABELS[n]) : minus(t);
 }
 
-/// Note zu einem Notenwert wie im Vorschlag: nächste Drittelstufe („2+“) bzw. Punkte („11“).
+/// Note zu einem Notenwert wie im Vorschlag: nächste Drittelstufe („2+“), ganze Note bzw. Punkte („11“).
 function gradeOf(v, scale) {
   if (v === null || v === undefined) return "";
   if (scale === "Points") return String(Math.round(Math.min(15, Math.max(0, 17 - 3 * v)) + 1e-9));
+  // wie grades::propose_whole: genau auf der Mitte (2,5) die schlechtere Note
+  if (scale === "Grades") return String(Math.min(6, Math.max(1, Math.floor(v + 0.5))));
   const steps = Math.round(Math.min(6, Math.max(2 / 3, v)) * 3);
   const base = Math.floor((steps + 1) / 3);
   const r = steps - base * 3;
@@ -1098,7 +1100,9 @@ async function renderBook() {
   state.table = { name: `Notenliste ${state.course.label} ${state.part ? `${q0 + state.part}. Quartal` : `${state.half}. Hj`}`, rows: csv };
   const period = state.part ? `Zwischenstand ${dateDe(b.start)} – ${dateDe(b.end)}` : `${dateDe(b.start)} – ${dateDe(b.end)}`;
   $("#view").replaceChildren(
-    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`),
+    el("p", { class: "muted small", style: "margin: 8px 16px" }, `${period} · Name anklicken für das Profil · Doppelklick auf eine Zelle zum Eintragen · Zeile anklicken für „So wurde gerechnet“`,
+      // Kursdurchschnitt der gerechneten Werte (Kern), nur zur Übersicht, keine Note
+      b.mean ? el("span", { title: `${b.mean.n} von ${b.mean.of} mit gerechnetem Wert` }, ` · Kursdurchschnitt Ø ${disp(b.mean.value)}`) : null),
     slots.length ? el("div", { class: "tablewrap" }, el("table", { class: "book" }, el("thead", {}, head), el("tbody", {}, body))) : el("p", { class: "empty" }, "Noch keine Personen in dieser Lerngruppe. Sie kommen über den Abgleich vom iPad oder iPhone."));
 }
 

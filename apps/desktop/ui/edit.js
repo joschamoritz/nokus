@@ -904,6 +904,12 @@ async function weightsDialog() {
   };
   kind.addEventListener("change", drawCurve);
   drawCurve();
+  // Ganze Noten ohne Tendenz (nur bei Noten, nicht bei Punkten), wie am iPad
+  const whole = el("input", { type: "checkbox", checked: b.scale === "grades" });
+  whole.addEventListener("change", async () => {
+    try { await call("set_whole_grades", { course_id: state.course.id, half: state.half, whole: whole.checked }); }
+    catch (e) { errP.textContent = String(e); whole.checked = !whole.checked; }
+  });
   const tpl = el("select", {}, [["deutsch_sek1", "Deutsch Sek I"], ["geschichte_sek1", "Geschichte Sek I"], ["oberstufe_schriftlich", "Oberstufe schriftlich"], ["oberstufe_muendlich", "Oberstufe mündlich"]].map(([v, t]) => el("option", { value: v }, t)));
   tpl.value = b.template;
   // Hinweis zu den Gewichten, z. B. Berlin: Klausuranteil nach Zahl der Klausuren
@@ -923,6 +929,8 @@ async function weightsDialog() {
     el("label", {}, "Unsicher unter … Eindrücken", minCount),
     el("p", { class: "muted small" }, "Ausreißer abfedern: Der beste und der schlechteste Eindruck zählen nicht. Entwicklung: spätere Eindrücke zählen stärker."),
     el("h4", {}, "Notenbaum"),
+    b.scale !== "points" ? el("label", { class: "check" }, whole, " Ganze Noten ohne Tendenz (1 bis 6)") : null,
+    b.scale !== "points" ? el("p", { class: "muted small" }, "Vorschlag und neue Leistungen dann ohne + und −. Eingetragene Leistungen behalten ihre Werte.") : null,
     el("label", {}, "Vorlage", tpl),
     el("p", { class: "muted small" }, "Eine andere Vorlage ersetzt die Bereiche und Gewichte dieses Halbjahres. Eingetragene Leistungen bleiben nur, wenn ihr Bereich erhalten bleibt."),
     errP,

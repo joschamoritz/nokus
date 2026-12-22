@@ -347,6 +347,7 @@ fn fill(store: &mut Store, today: Date) -> Result<(), CoreError> {
                     Scale::GradesTendency => ["1-", "2+", "2", "2-", "3+", "3", "3-", "4"]
                         [(base * 2 + rng.below(2)) as usize]
                         .to_string(),
+                    Scale::Grades => format!("{}", 1 + base + rng.below(2)),
                 };
                 store.set_score(a, m.person_id, &raw, ScoreStatus::Value)?;
             }
