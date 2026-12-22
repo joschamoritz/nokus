@@ -216,6 +216,8 @@ jobs:
 
       - name: Nach TestFlight hochladen
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+        # Sonst 1–2 Minuten; am 22.12.2026 hing altool über 20 Minuten ohne Zeitlimit
+        timeout-minutes: 15
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
