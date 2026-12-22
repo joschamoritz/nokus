@@ -86,11 +86,19 @@ jobs:
             echo "== Simulator starten: $1"
             limit 60 xcrun simctl boot "$1" || true
             limit 300 xcrun simctl bootstatus "$1" -b || return 1
-            echo "== Tests"
+            echo "== Tests ($(date +%T))"
+            # Seit 22.12.2026 ohne Gastgeber-App (project.yml); keine Simulator-Klone für Parallelläufe
             limit 300 xcodebuild test-without-building \
               -project apps/ios/NoKuS.xcodeproj \
               -scheme NoKuS \
-              -destination "id=$1"
+              -destination "id=$1" \
+              -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES \
+              -default-test-execution-time-allowance 120 \
+              | while IFS= read -r line; do echo "$(date +%T) $line"; done
+            local rc=${PIPESTATUS[0]}
+            echo "== Ende der Tests ($(date +%T)), Exit $rc"
+            return $rc
           }
           # Zweiter Versuch mit einem anderen iPad-Simulator und neu gestartetem Simulatordienst
           SIMS=$(xcrun simctl list devices available | grep -E "iPad" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' | head -2)

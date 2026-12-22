@@ -1,7 +1,8 @@
 import XCTest
-@testable import NoKuS
 
-/// Prüft die Brücke Swift ↔ Rust im Simulator.
+/// Prüft die Brücke Swift ↔ Rust im Simulator. Ohne Gastgeber-App: Die Bindings sind direkt in
+/// dieses Testpaket übersetzt (project.yml), die App wird für die Tests weder installiert noch
+/// gestartet. Am 20./21.12.2026 hing genau dieser Schritt auf dem GitHub-Mac über eine Stunde.
 final class CoreBridgeTests: XCTestCase {
     func testKernVersionIstGesetzt() {
         XCTAssertFalse(coreVersion().isEmpty)

@@ -119,17 +119,26 @@ targets:
           CODE_SIGN_IDENTITY: "Apple Distribution"
           PROVISIONING_PROFILE_SPECIFIER: "NoKuS Distribution"
 
+  # Brückentests ohne Gastgeber-App (kein TEST_HOST): Bindings und Kern direkt im Testpaket.
+  # Die App muss dafür im Simulator weder installiert noch gestartet werden; genau das hing am
+  # 20./21.12.2026 auf dem GitHub-Mac über eine Stunde.
   NoKuSTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: Tests
+      - path: Generated/Swift
     dependencies:
-      - target: NoKuS
+      - framework: Generated/NokusCore.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nokus.app.tests
         GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
 
   # Bildschirmfotos für den App Store (nur Schema NoKuSScreenshots, Workflow screenshots.yml)
   NoKuSUITests:
