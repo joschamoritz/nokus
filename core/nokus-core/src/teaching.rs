@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::schedule::LessonStatus;
-use crate::setup::{d, pd, pt, pu, record, status_from, status_str, Lesson};
+use crate::setup::{d, pd, pt, pu, record, status_from, status_str, t, Lesson};
 use crate::store::Store;
 use crate::CoreError;
 
@@ -81,6 +81,20 @@ pub struct Roster {
     pub entries: Vec<RosterEntry>,
 }
 
+/// Person, die heute schon in einer früheren Stunde gefehlt hat und in dieser Stunde noch als
+/// anwesend gilt (ohne Eintrag). Die App schlägt „fehlt“ vor, trägt aber nichts selbst ein
+/// (DESIGN.md, Anwesenheitssymbol).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EarlierAbsence {
+    pub person_id: Uuid,
+    pub last_name: String,
+    pub first_name: String,
+    /// Unterrichtsstunden (Nummern), in denen die Person heute schon fehlte, aufsteigend
+    pub periods: Vec<u8>,
+    /// Lerngruppen dieser Stunden, in zeitlicher Reihenfolge
+    pub courses: Vec<String>,
+}
+
 /// Umkehrung einer Eingabe – die App legt sie auf einen Stapel für „Rückgängig“.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Undo {
@@ -110,6 +124,29 @@ pub enum Order {
     List,
     /// Nach Sitzplan: Reihe für Reihe, von links nach rechts
     Seats,
+}
+
+/// Stufe einer Lerngruppe: das Feld `level`, sonst der Anfang des Namens („9b Deutsch“ → „9“,
+/// „Q1 Deutsch G2“ → „Q1“, „EF Mathe“ → „EF“). Leer, wenn nichts erkennbar ist.
+pub fn level_of(level: &str, label: &str) -> String {
+    let level = level.trim();
+    if !level.is_empty() {
+        return level.to_uppercase();
+    }
+    let first = label.split_whitespace().next().unwrap_or("");
+    let digits: String = first.chars().take_while(char::is_ascii_digit).collect();
+    if !digits.is_empty() {
+        return digits;
+    }
+    let up = first.to_uppercase();
+    let known = [
+        "EF", "Q1", "Q2", "E1", "E2", "Q3", "Q4", "J1", "J2", "11", "12", "13",
+    ];
+    if known.contains(&up.as_str()) {
+        up
+    } else {
+        String::new()
+    }
 }
 
 /// Nächste anwesende (oder verspätete) Person **ohne** Eindruck nach `after`, mit Umlauf.
@@ -303,6 +340,94 @@ impl Store {
             })
             .collect();
         Ok(Roster { lesson, entries })
+    }
+
+    /// Wer heute in einer früheren Stunde gefehlt hat und hier noch ohne Eintrag ist (keine
+    /// Anwesenheit erfasst, kein Eindruck). Reihenfolge wie in der Liste. Ausgefallene und verlegte
+    /// Stunden zählen nicht.
+    ///
+    /// Dieselbe Person erkennt NoKuS an der Kennung oder, weil Namenslisten je Lerngruppe eigene
+    /// Personen anlegen, an Vor- und Nachname (ohne Groß-/Kleinschreibung) in derselben Stufe,
+    /// sofern beide Lerngruppen eine haben. Das ist nur ein Vorschlag: Die App nennt die andere
+    /// Lerngruppe, die Lehrkraft entscheidet.
+    pub fn absent_earlier_today(&self, lesson_id: Uuid) -> Result<Vec<EarlierAbsence>, CoreError> {
+        let lesson = self.lesson_by_id(lesson_id)?;
+        let here: String = self.conn().query_row(
+            "SELECT level, label FROM course WHERE id = ?1",
+            [lesson.course_id.to_string()],
+            |r| Ok(level_of(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?)),
+        )?;
+        // (Person, Nachname, Vorname, Stunden, Lerngruppe, Stufe)
+        type Row = (String, String, String, Vec<u8>, String, String);
+        let absent: Vec<Row> = {
+            let mut st = self.conn().prepare(
+                "SELECT a.person, p.last_name, p.first_name, l.periods, c.label, c.level
+                 FROM attendance a JOIN lesson l ON l.id = a.lesson
+                 JOIN person p ON p.id = a.person JOIN course c ON c.id = l.course
+                 WHERE l.date = ?1 AND l.start < ?2 AND l.id <> ?3 AND a.state = 'absent'
+                 AND l.status NOT IN ('cancelled', 'moved')
+                 ORDER BY l.start",
+            )?;
+            let rows = st.query_map(
+                params![d(&lesson.date), t(&lesson.start), lesson_id.to_string()],
+                |r| {
+                    let periods: String = r.get(3)?;
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        serde_json::from_str(&periods).unwrap_or_default(),
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )?;
+            rows.collect::<Result<_, _>>()?
+        };
+        if absent.is_empty() {
+            return Ok(Vec::new());
+        }
+        let key = |s: &str| crate::names::nfc(s.trim()).to_lowercase();
+        let same_level = |level: &str, label: &str| {
+            let other = level_of(level, label);
+            here.is_empty() || other.is_empty() || here == other
+        };
+        let roster = self.roster(lesson_id)?;
+        Ok(roster
+            .entries
+            .into_iter()
+            .filter(|e| e.attendance == Attendance::Present && e.impression.is_none())
+            .filter_map(|e| {
+                let pid = e.person_id.to_string();
+                let (last, first) = (key(&e.last_name), key(&e.first_name));
+                let hits: Vec<_> = absent
+                    .iter()
+                    .filter(|a| {
+                        a.0 == pid
+                            || (key(&a.1) == last && key(&a.2) == first && same_level(&a.5, &a.4))
+                    })
+                    .collect();
+                if hits.is_empty() {
+                    return None;
+                }
+                let mut periods: Vec<u8> = hits.iter().flat_map(|a| a.3.clone()).collect();
+                periods.sort_unstable();
+                periods.dedup();
+                let mut courses: Vec<String> = Vec::new();
+                for a in &hits {
+                    if !courses.contains(&a.4) {
+                        courses.push(a.4.clone());
+                    }
+                }
+                Some(EarlierAbsence {
+                    person_id: e.person_id,
+                    last_name: e.last_name,
+                    first_name: e.first_name,
+                    periods,
+                    courses,
+                })
+            })
+            .collect())
     }
 
     /// Halbjahr, in dem ein Datum liegt (Lerngruppen-Abweichung zuerst, sonst Schuljahr).
@@ -983,6 +1108,111 @@ mod tests {
         s.apply_schedule(&y, y.start).unwrap();
         let lesson = s.lessons_on(date!(2026 - 11 - 27)).unwrap()[0].id;
         (dir, s, c.id, lesson)
+    }
+
+    /// Fehlen in der 1./2. Stunde einer anderen Lerngruppe wird für die 3./4. vorgeschlagen.
+    #[test]
+    fn fehlen_aus_frueherer_stunde_wird_vorgeschlagen() {
+        let (_d, mut s, c, later) = setup();
+        let y = s.school_years().unwrap().remove(0);
+        let day = date!(2026 - 11 - 27);
+        let r = s.roster(later).unwrap();
+        let (ada, ben, cem) = (
+            r.entries[0].person_id,
+            r.entries[1].person_id,
+            r.entries[2].person_id,
+        );
+        // Zweite Lerngruppe aus einer eigenen Namensliste (eigene Personen, gleiche Namen,
+        // anders geschrieben) plus eine Person, die es hier nicht gibt. Stunde vorher (1./2.)
+        let other = s.create_course(y.id, "9b Mathe", "M", "", "").unwrap();
+        let names = parse_name_list(
+            "Adam, Ada\nberg, BEN\nCorn, Cem\nDorn, Dana\n",
+            NameOrder::LastFirst,
+        );
+        s.add_members(other.id, &names, y.start).unwrap();
+        let m = s.roster_members_for_test(other.id, day);
+        let first = s
+            .add_lesson(other.id, day, time!(8:00), time!(9:30), &[1, 2], "", None)
+            .unwrap();
+        assert!(s.absent_earlier_today(later).unwrap().is_empty());
+
+        assert!(
+            m.iter().all(|x| x.0 != ben),
+            "Namenslisten legen eigene Personen an"
+        );
+        // In Mathe fehlen alle außer Ada (Dana gibt es in Deutsch nicht)
+        for (p, first_name) in &m {
+            if first_name != "Ada" {
+                s.cycle_attendance(first, *p, 0).unwrap();
+            }
+        }
+        let v = s.absent_earlier_today(later).unwrap();
+        assert_eq!(
+            v.iter().map(|a| a.person_id).collect::<Vec<_>>(),
+            vec![ben, cem]
+        );
+        assert_eq!(v[0].periods, vec![1, 2]);
+        assert_eq!(v[0].first_name, "Ben");
+        assert_eq!(v[0].courses, vec!["9b Mathe".to_string()]);
+
+        // Gleicher Name in einer anderen Stufe ist nicht dieselbe Person
+        let q1 = s.create_course(y.id, "Q1 Bio", "BI", "", "").unwrap();
+        let names = parse_name_list("Adam, Ada\n", NameOrder::LastFirst);
+        s.add_members(q1.id, &names, y.start).unwrap();
+        let bio = s
+            .add_lesson(q1.id, day, time!(7:00), time!(7:45), &[0], "", None)
+            .unwrap();
+        let q1_ada = s.roster_members_for_test(q1.id, day)[0].0;
+        s.cycle_attendance(bio, q1_ada, 0).unwrap();
+        assert!(s
+            .absent_earlier_today(later)
+            .unwrap()
+            .iter()
+            .all(|a| a.person_id != ada));
+
+        // Wer hier schon erfasst ist (fehlt, verspätet oder mit Eindruck), wird nicht vorgeschlagen
+        s.set_impression(later, cem, Some("+"), None).unwrap();
+        let v = s.absent_earlier_today(later).unwrap();
+        assert_eq!(v.iter().map(|a| a.person_id).collect::<Vec<_>>(), vec![ben]);
+        assert!(v.iter().all(|a| a.person_id != ada));
+        let u = s.cycle_attendance(later, ben, 0).unwrap();
+        assert!(s.absent_earlier_today(later).unwrap().is_empty());
+        s.undo(&u).unwrap();
+        assert_eq!(s.absent_earlier_today(later).unwrap().len(), 1);
+
+        // Nur frühere Stunden: Aus der späteren gibt es keinen Vorschlag für die frühere
+        s.cycle_attendance(later, ben, 0).unwrap();
+        assert!(s.absent_earlier_today(first).unwrap().is_empty());
+
+        // Ausgefallene Stunden zählen nicht (Ben erst zurück auf anwesend: fehlt → verspätet → da)
+        s.cycle_attendance(later, ben, 0).unwrap();
+        s.cycle_attendance(later, ben, 0).unwrap();
+        assert_eq!(s.absent_earlier_today(later).unwrap().len(), 1);
+        s.set_lesson_status(first, LessonStatus::Cancelled, None)
+            .unwrap();
+        assert!(s.absent_earlier_today(later).unwrap().is_empty());
+        assert_eq!(s.lesson_by_id(later).unwrap().course_id, c);
+    }
+
+    impl Store {
+        /// Personen einer Lerngruppe an einem Tag mit Vorname.
+        fn roster_members_for_test(&self, course: Uuid, on: time::Date) -> Vec<(Uuid, String)> {
+            self.members(course, on)
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.person_id, m.first_name))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn stufe_aus_feld_oder_name() {
+        assert_eq!(level_of("", "9b Deutsch"), "9");
+        assert_eq!(level_of("", "10c Mathe"), "10");
+        assert_eq!(level_of("", "Q1 Deutsch G2"), "Q1");
+        assert_eq!(level_of("", "ef Mathe"), "EF");
+        assert_eq!(level_of("q2", "Deutsch"), "Q2");
+        assert_eq!(level_of("", "Förderband"), "");
     }
 
     #[test]

@@ -30,6 +30,10 @@ struct LessonView: View {
         VStack(spacing: 0) {
             header
             if privacyOn { privacyBanner }
+            // Vorschlag aus früheren Stunden des Tages; im Sichtschutz nicht (nennt Namen)
+            if !privacyOn, !model.earlierDismissed, !model.earlierAbsent.isEmpty {
+                earlierHint
+            }
             Group {
                 switch model.layout {
                 case .list: list
@@ -56,11 +60,33 @@ struct LessonView: View {
         // (Barrierefreiheit 19.12., H4)
         .accessibilityAction(.magicTap) { model.undo() }
         .background {
-            Button("Rückgängig") { model.undo() }
-                .keyboardShortcut("z", modifiers: .command)
-                .opacity(0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            // Tastatur am iPad wie am PC (DESIGN.md: dieselben Kürzel, ⌘ statt Strg). Zahlen 1–5
+            // liegen an den Werteknöpfen. Unsichtbar und ohne VoiceOver-Element.
+            Group {
+                Button("Rückgängig") { model.undo() }
+                    .keyboardShortcut("z", modifiers: .command)
+                Button("Nächste Person") { model.selectStep(1) }
+                    .keyboardShortcut(.downArrow, modifiers: [])
+                Button("Vorige Person") { model.selectStep(-1) }
+                    .keyboardShortcut(.upArrow, modifiers: [])
+                Button("Eindruck entfernen") { model.clearImpression() }
+                    .keyboardShortcut("0", modifiers: [])
+                Button("Eindruck entfernen") { model.clearImpression() }
+                    .keyboardShortcut(.delete, modifiers: [])
+                Button("Kommentar") { if model.selected != nil { openComment() } }
+                    .keyboardShortcut(.return, modifiers: [])
+                Button("Anwesenheit") { model.cycleSelectedAttendance() }
+                    .keyboardShortcut("a", modifiers: [])
+                Button("Person oder Stempel") { model.toggleStampMode() }
+                    .keyboardShortcut("s", modifiers: [])
+                Button("Sichtschutz") { model.privacyManual.toggle() }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Auswahl aufheben") { model.selected = nil }
+                    .keyboardShortcut(.escape, modifiers: [])
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .navigationTitle(model.roster?.lesson.courseLabel ?? "Stunde")
         .navigationBarTitleDisplayMode(.inline)
@@ -137,8 +163,16 @@ struct LessonView: View {
                         .kerning(-0.2)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
-                        .font(.subheadline).foregroundStyle(Theme.text2)
+                    // Restzeit der laufenden Stunde: ein Blick statt aufs Handy. Ohne Farbe und
+                    // Bewegung; in den letzten 5 Minuten nur fett. Kein Personenbezug.
+                    TimelineView(.everyMinute) { ctx in
+                        let clock = Self.clock(l, now: ctx.date)
+                        (Text("\(ISODay.short(l.date)) · \(Labels.periods(l.periods)) · \(l.start)–\(l.end) · \(l.room)")
+                         + Text(clock.map { " · \($0.text)" } ?? "")
+                            .fontWeight(clock?.soon == true ? .semibold : .regular)
+                            .foregroundStyle(clock?.soon == true ? Color.primary : Theme.text2))
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.text2)
+                    }
                     // Kursbuch in NoKuS: Thema von Hand, sonst nur Anzeige
                     if model.app.courseBookOn {
                         TopicField(app: model.app, lessonId: l.id, initial: l.topic) { model.app.refreshOpen() }
@@ -158,6 +192,62 @@ struct LessonView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Theme.sunk)
+    }
+
+    /// Restzeit heute: „beginnt in 3′“ (bis 15 Minuten vorher), „noch 12′“ während der Stunde.
+    static func clock(_ l: LessonInfo, now: Date) -> (text: String, soon: Bool)? {
+        guard l.status != "cancelled", l.date == ISODay.string(now) else { return nil }
+        func minutes(_ hm: String) -> Int? {
+            let p = hm.split(separator: ":").compactMap { Int($0) }
+            return p.count == 2 ? p[0] * 60 + p[1] : nil
+        }
+        guard let start = minutes(l.start), let end = minutes(l.end) else { return nil }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let n = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        if n < start { return start - n <= 15 ? ("beginnt in \(start - n)′", false) : nil }
+        if n < end { return ("noch \(end - n)′", end - n <= 5) }
+        return nil
+    }
+
+    /// „Ben L. fehlte heute schon in der 1./2. Stunde (9b Mathe). Hier auch?“
+    private var earlierHint: some View {
+        let list = model.earlierAbsent
+        func short(_ a: EarlierAbsenceInfo) -> String { "\(a.firstName) \(a.lastName.prefix(1))." }
+        func when(_ a: EarlierAbsenceInfo) -> String {
+            let course = a.courses.isEmpty ? "" : " (\(a.courses.joined(separator: ", ")))"
+            return "in der \(Labels.periods(a.periods.map { UInt32($0) })) Stunde\(course)"
+        }
+        let text = list.count == 1
+            ? "\(short(list[0])) fehlte heute schon \(when(list[0])). Hier auch?"
+            : "\(list.count) fehlten heute schon in früheren Stunden (\(list.map(short).joined(separator: ", "))). Hier auch?"
+        let layout = compact
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return layout {
+            Label(text, systemImage: "person.badge.clock")
+                .foregroundStyle(.primary)
+            if !compact { Spacer(minLength: 0) }
+            HStack(spacing: 16) {
+                if list.count > 1 {
+                    Menu("Einzeln") {
+                        ForEach(list, id: \.personId) { a in
+                            Button("\(a.firstName) \(a.lastName) · \(when(a))") { model.markEarlierAbsent([a.personId]) }
+                        }
+                    }
+                }
+                Button(list.count == 1 ? "Fehlt eintragen" : "Alle eintragen") {
+                    model.markEarlierAbsent(list.map(\.personId))
+                }
+                .bold()
+                Button("Nein") { model.earlierDismissed = true }
+            }
+            .buttonStyle(.borderless)
+            .fixedSize()
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.accentSoft)
     }
 
     /// Vier ruhige Zähler nebeneinander: Zahl (Mono, Semibold) über Wort (caption, text-3).
@@ -266,11 +356,27 @@ struct LessonView: View {
     }
 
     private func toastView(_ text: String) -> some View {
-        HStack {
-            Text(text)
-            Spacer()
-            if !model.undoStack.isEmpty {
-                Button("Rückgängig") { model.undo() }.bold()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(text)
+                Spacer()
+                if !model.undoStack.isEmpty {
+                    Button("Rückgängig") { model.undo() }.bold()
+                }
+            }
+            // Nach einem Eindruck: die ersten Textbausteine als dritter, freiwilliger Tipp
+            if model.offersSnippets(for: text) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(model.toastSnippets, id: \.self) { s in
+                            Button(s) { model.appendSnippet(s) }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .tint(Theme.toastText)
+                                .accessibilityLabel("Kommentar „\(s)“ anhängen")
+                        }
+                    }
+                }
             }
         }
         .font(.subheadline)

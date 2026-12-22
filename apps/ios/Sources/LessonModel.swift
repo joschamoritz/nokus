@@ -52,9 +52,23 @@ final class LessonModel {
     private(set) var saved = 0
     private(set) var rejected = 0
 
+    /// Heute schon in einer früheren Stunde gefehlt, hier noch ohne Eintrag. Nur ein Vorschlag
+    /// („Hier auch?“), eingetragen wird erst auf Antippen (DESIGN.md, Anwesenheitssymbol).
+    private(set) var earlierAbsent: [EarlierAbsenceInfo] = []
+    /// „Nein“ gilt, solange diese Stunde offen ist
+    var earlierDismissed = false
+
+    /// Die ersten drei Textbausteine: erscheinen nach einem Eindruck im Hinweis, ein Tipp hängt
+    /// den Baustein als Kommentar an (dritter, freiwilliger Tipp).
+    private(set) var toastSnippets: [String] = []
+    /// Person und Wert des letzten Eindrucks, zu dem die Bausteine gerade angeboten werden
+    private var snippetTarget: (personId: String, value: String, toast: String)?
+    private var offerSnippetsNext = false
+
     init(app: AppModel, lessonId: String) {
         self.app = app
         self.lessonId = lessonId
+        toastSnippets = Array((app.perform { try $0.snippets() } ?? []).prefix(3))
         reload()
     }
 
@@ -63,6 +77,64 @@ final class LessonModel {
         if let c = roster?.lesson.courseId {
             seatLayout = app.perform { try $0.seatLayout(courseId: c) }
         }
+        earlierAbsent = roster?.lesson.status == "cancelled"
+            ? [] : (app.perform { try $0.absentEarlierToday(lessonId: lessonId) } ?? [])
+    }
+
+    /// Vorgeschlagene Personen als fehlend eintragen (je Person ein Rückgängig-Schritt).
+    func markEarlierAbsent(_ ids: [String]) {
+        var n = 0
+        for id in ids {
+            guard let e = entry(id), e.attendance == "present", e.impression == nil else { continue }
+            let before = saved
+            push(app.perform { try $0.cycleAttendance(lessonId: lessonId, personId: id, lateMinutes: 0) },
+                 label: "fehlt")
+            if saved > before { n += 1 }
+        }
+        if n > 1 { show("\(n) als fehlend eingetragen") }
+        reload()
+    }
+
+    /// Bausteine nur zum Hinweis des eben gesetzten Eindrucks anbieten
+    func offersSnippets(for toast: String) -> Bool {
+        !toastSnippets.isEmpty && snippetTarget?.toast == toast
+    }
+
+    /// Baustein an den Kommentar des eben gesetzten Eindrucks hängen.
+    func appendSnippet(_ s: String) {
+        guard let target = snippetTarget, let e = entry(target.personId), e.impression == target.value else { return }
+        snippetTarget = nil
+        let old = e.comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = old.isEmpty ? s : "\(old); \(s)"
+        push(app.perform { try $0.setImpression(lessonId: lessonId, personId: target.personId, value: target.value, comment: text) },
+             label: "Kommentar „\(s)“")
+        reload()
+    }
+
+    // MARK: Tastatur (iPad mit Tastatur, wie am PC)
+
+    /// ↑/↓: vorige oder nächste Person der Liste bzw. des Sitzplans
+    func selectStep(_ step: Int) {
+        var list = entries
+        if layout == .seats { list.sort { ($0.seatRow, $0.seatCol) < ($1.seatRow, $1.seatCol) } }
+        guard !list.isEmpty else { return }
+        let cur = list.firstIndex { $0.personId == selected }
+        let i = cur.map { min(list.count - 1, max(0, $0 + step)) } ?? 0
+        selected = list[i].personId
+    }
+
+    /// A: Anwesenheit der ausgewählten Person weiterschalten
+    func cycleSelectedAttendance() {
+        guard let id = selected else {
+            show("Erst eine Person antippen")
+            return
+        }
+        tapAttendance(id)
+    }
+
+    /// S: Person ↔ Stempel
+    func toggleStampMode() {
+        mode = mode == .stamp ? .person : .stamp
     }
 
     var entries: [RosterEntryInfo] { roster?.entries ?? [] }
@@ -118,7 +190,9 @@ final class LessonModel {
                 show("Erst eine Person antippen")
                 return
             }
+            offerSnippetsNext = true
             setImpression(value, for: id)
+            offerSnippetsNext = false
             if autoAdvance {
                 selected = app.perform {
                     try $0.nextPerson(lessonId: lessonId, afterPersonId: id, seatOrder: layout == .seats)
@@ -158,8 +232,12 @@ final class LessonModel {
             return
         }
         // Im Sichtschutz weder Name noch Wert: beides zusammen ordnet einer Person einen Eindruck zu
+        let before = saved
         push(app.perform { try $0.setImpression(lessonId: lessonId, personId: id, value: value, comment: nil) },
              label: "Eindruck gespeichert", personId: id, value: value)
+        // Bausteine nur im Modus Person (beim Stempel gilt der Wert für viele)
+        snippetTarget = offerSnippetsNext && saved > before && !toastSnippets.isEmpty
+            ? (id, value, toast ?? "") : nil
         reload()
     }
 
@@ -268,7 +346,8 @@ final class LessonModel {
         lastSpoken = spoken ?? text
         announce(lastSpoken)
         let current = text
-        let seconds: Double = UIAccessibility.isVoiceOverRunning ? 10 : 3
+        // Mit Bausteinen etwas länger, damit der dritte Tipp in Ruhe möglich ist
+        let seconds: Double = UIAccessibility.isVoiceOverRunning ? 10 : (offerSnippetsNext ? 5 : 3)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(seconds))
             if self.toast == current { self.toast = nil }

@@ -1355,6 +1355,24 @@ impl NokusStore {
         Ok(self.lock()?.undo(&u)?)
     }
 
+    /// Wer heute in einer früheren Stunde fehlte und hier noch ohne Eintrag ist (Vorschlag
+    /// „Hier auch?“; die App trägt nichts selbst ein).
+    pub fn absent_earlier_today(
+        &self,
+        lesson_id: String,
+    ) -> Result<Vec<EarlierAbsenceInfo>, NokusError> {
+        let v = self.lock()?.absent_earlier_today(id(&lesson_id)?)?;
+        Ok(v.into_iter()
+            .map(|a| EarlierAbsenceInfo {
+                person_id: a.person_id.to_string(),
+                last_name: a.last_name,
+                first_name: a.first_name,
+                periods: a.periods,
+                courses: a.courses,
+            })
+            .collect())
+    }
+
     /// Nächste anwesende Person ohne Eindruck nach `after_person_id` (mit Umlauf).
     pub fn next_person(
         &self,
@@ -1518,6 +1536,18 @@ pub struct DeviationInfo {
     pub title: String,
     pub room: String,
     pub detail: String,
+}
+
+/// Person, die heute schon in einer früheren Stunde fehlte.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct EarlierAbsenceInfo {
+    pub person_id: String,
+    pub last_name: String,
+    pub first_name: String,
+    /// Unterrichtsstunden, in denen die Person heute schon fehlte (z. B. [1, 2])
+    pub periods: Vec<u8>,
+    /// Lerngruppen dieser Stunden
+    pub courses: Vec<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]

@@ -374,7 +374,8 @@ private struct TodayView: View {
     /// Eine Zeile nach der letzten Stunde des Tages, nie während des Unterrichts (DESIGN.md, Sprache):
     /// vor Ferien deren Name und der nächste Unterrichtstag; freitags „Schönes Wochenende“ nur,
     /// wenn „Offen“ leer ist. Sonst nichts – kein Druck.
-    private func dayEndLine(_ lessons: [LessonInfo]) -> String? {
+    /// Satz nach der letzten Stunde; `holiday`: es ist die letzte vor Ferien (dann „Jetzt sichern“)
+    private func dayEndLine(_ lessons: [LessonInfo]) -> (text: String, holiday: Bool)? {
         let now = Date.now
         guard Calendar.current.isDate(day, inSameDayAs: now) else { return nil }
         let held = lessons.filter { $0.status != "cancelled" }
@@ -396,10 +397,10 @@ private struct TodayView: View {
             // Liegt vor den Ferien noch Unterricht, ist heute nicht die letzte Stunde davor
             if found && nextDay < h.start { return nil }
             let after = found ? " Weiter geht's am \(ISODay.short(nextDay))." : ""
-            return "Das war die letzte Stunde vor den \(h.label).\(after)"
+            return ("Das war die letzte Stunde vor den \(h.label).\(after)", true)
         }
         if Calendar.current.component(.weekday, from: now) == 6, model.openCount == 0 {
-            return "Nichts offen. Schönes Wochenende."
+            return ("Nichts offen. Schönes Wochenende.", false)
         }
         return nil
     }
@@ -545,7 +546,16 @@ private struct TodayView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Langer Druck auf eine Stunde: entfällt, verlegen, Thema, nichts einzutragen.")
                         if let t = dayEndLine(lessons) {
-                            Text(t).foregroundStyle(Theme.text2)
+                            Text(t.text).foregroundStyle(Theme.text2)
+                            // Vor den Ferien der richtige Moment für eine Sicherung, ohne Mahnung
+                            if t.holiday, !privacyOn, !model.isDemo, !model.courses.isEmpty {
+                                if model.lastBackup == ISODay.string(.now) {
+                                    Label("Heute gesichert.", systemImage: "checkmark")
+                                        .foregroundStyle(Theme.text2)
+                                } else {
+                                    Button("Einmal sichern, dann ist alles gut verwahrt …") { backingUp = true }
+                                }
+                            }
                         }
                     }
                 }

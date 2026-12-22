@@ -1139,6 +1139,7 @@ fn call_on(
         rename_person(person_id: String, last_name: String, first_name: String),
         lessons_on(day: String),
         roster(lesson_id: String),
+        absent_earlier_today(lesson_id: String),
         cycle_attendance(lesson_id: String, person_id: String, late_minutes: u32),
         set_late_minutes(lesson_id: String, person_id: String, minutes: u32),
         set_impression(lesson_id: String, person_id: String, value: Option<String>, comment: Option<String>),

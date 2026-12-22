@@ -477,7 +477,8 @@ function transferSection(c, list, errP) {
 // ------------------------------------------------------------ Stunde (Anwesenheit, Eindrücke, Vermerke)
 
 async function rosterView(lessonId) {
-  const [r0, courseBookOn] = await Promise.all([call("roster", { lesson_id: lessonId }), call("course_book_on", {})]);
+  const [r0, courseBookOn, earlier] = await Promise.all([call("roster", { lesson_id: lessonId }), call("course_book_on", {}),
+    call("absent_earlier_today", { lesson_id: lessonId }).catch(() => [])]);
   const r = { ...r0, course_book_on: courseBookOn };
   const l = r.lesson;
   state.lessonCourse = { lesson: l.id, course: l.course_id };
@@ -509,7 +510,11 @@ async function rosterView(lessonId) {
       att[e.attendance] ?? e.attendance, e.attendance === "late" && e.late_minutes ? ` ${e.late_minutes}′` : "")),
     el("td", { class: "imp" }, ["++", "+", "o", "-", "--"].map((v) => el("button", {
       class: e.impression === v ? "on" : "", disabled: e.attendance === "absent",
-      onclick: () => guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: l.id, person_id: e.person_id, value: e.impression === v ? null : v, comment: null })), refreshRoster),
+      onclick: () => {
+        const value = e.impression === v ? null : v;
+        guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: l.id, person_id: e.person_id, value, comment: null })),
+          async () => { await refreshRoster(); impressionToast(l.id, e, value); });
+      },
     }, minus(v)))),
     el("td", {}, [["homework_missing", "HA"], ["material_missing", "Mat."]].map(([k, t]) => el("button", {
       class: e.marks.includes(k) ? "on" : "",
@@ -517,6 +522,8 @@ async function rosterView(lessonId) {
     }, t))),
     el("td", { class: "muted small" }, e.history.slice(-5).map(minus).join(" "))));
   return section(`${l.course_label} · ${dateDe(l.date)} ${l.start}–${l.end}`,
+    lessonClock(l),
+    l.status === "cancelled" || state.privacy || state.earlierDismissed === l.id ? null : earlierHint(l.id, earlier, refreshRoster),
     el("div", { class: "row" },
       l.status === "cancelled"
         ? el("button", { onclick: () => guarded(() => call("set_lesson_status", { lesson_id: l.id, status: "planned", note: null }), refreshRoster) }, "Entfall zurücknehmen")
@@ -534,7 +541,79 @@ async function rosterView(lessonId) {
         el("tbody", {}, rows)),
     el("p", { class: "muted small" }, "Anwesenheit anklicken: da → fehlt → verspätet; Rechtsklick setzt die Minuten. Eindruck erneut anklicken entfernt ihn."),
     l.status === "cancelled" ? null : el("p", { class: "muted small" },
-      "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, Enter öffnet den Kommentar, Strg+Z nimmt den letzten Eintrag zurück."));
+      "Tastatur: ↑ ↓ wählt die Person, 1–5 setzt ++ bis −− und springt zur nächsten Person ohne Eintrag, 0 entfernt den Eindruck, A schaltet die Anwesenheit weiter, Enter öffnet den Kommentar, Strg+Z nimmt den letzten Eintrag zurück."));
+}
+
+/// Restzeit der Stunde (heute): „beginnt in 3′“ bis 15 Minuten vorher, „noch 12′“ während der
+/// Stunde, in den letzten 5 Minuten fett. Ohne Farbe und Bewegung; läuft über `tickLessonClocks`.
+function lessonClock(l) {
+  if (l.status === "cancelled") return null;
+  const span = el("p", { class: "lesson-clock muted small mono", "data-date": l.date, "data-start": l.start, "data-end": l.end });
+  updateLessonClock(span);
+  return span;
+}
+
+function updateLessonClock(span) {
+  const now = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  const min = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+  const n = now.getHours() * 60 + now.getMinutes();
+  const s = min(span.dataset.start), e = min(span.dataset.end);
+  let text = "";
+  if (span.dataset.date === today) {
+    if (n < s && s - n <= 15) text = `beginnt in ${s - n}′`;
+    else if (n >= s && n < e) text = `noch ${e - n}′`;
+  }
+  span.textContent = text;
+  span.classList.toggle("soon", text.startsWith("noch") && e - n <= 5);
+  span.hidden = !text;
+}
+
+setInterval(() => document.querySelectorAll(".lesson-clock").forEach(updateLessonClock), 20000);
+
+/// „Ben L. fehlte heute schon in der 1./2. Stunde (9b Mathe). Hier auch?“ – nur ein Vorschlag.
+function earlierHint(lessonId, list, refresh) {
+  if (!list?.length) return null;
+  const short = (a) => `${a.first_name} ${a.last_name.slice(0, 1)}.`;
+  const when = (a) => `in der ${a.periods.join("./")}. Stunde${a.courses.length ? ` (${a.courses.join(", ")})` : ""}`;
+  const mark = async (ids) => {
+    let n = 0;
+    for (const id of ids) {
+      const a = list.find((x) => x.person_id === id);
+      const ok = await guarded(() => rememberUndo(`fehlt ${a.first_name}`, call("cycle_attendance", { lesson_id: lessonId, person_id: id, late_minutes: 0 })));
+      if (ok) n += 1;
+    }
+    if (n > 1) toast(`${n} als fehlend eingetragen.`);
+    return refresh();
+  };
+  const text = list.length === 1
+    ? `${short(list[0])} fehlte heute schon ${when(list[0])}. Hier auch?`
+    : `${list.length} fehlten heute schon in früheren Stunden (${list.map(short).join(", ")}). Hier auch?`;
+  return el("div", { class: "hint-line" },
+    el("span", {}, text),
+    list.length > 1 ? el("select", { "aria-label": "Einzeln eintragen", onchange: (ev) => ev.target.value && mark([ev.target.value]) },
+      el("option", { value: "" }, "Einzeln …"),
+      list.map((a) => el("option", { value: a.person_id }, `${a.first_name} ${a.last_name} · ${when(a)}`))) : null,
+    el("button", { class: "primary", onclick: () => mark(list.map((a) => a.person_id)) }, list.length === 1 ? "Fehlt eintragen" : "Alle eintragen"),
+    el("button", { class: "ghost", onclick: () => { state.earlierDismissed = lessonId; return refresh(); } }, "Nein"));
+}
+
+/// Nach einem Eindruck: Hinweis mit den ersten drei Textbausteinen; ein Klick hängt den Baustein
+/// als Kommentar an (dritter, freiwilliger Klick). Im Sichtschutz ohne Namen.
+async function impressionToast(lessonId, e, value) {
+  if (!value) return;
+  const list = (await refreshSnippetList()).slice(0, 3);
+  toast(state.privacy ? "Eindruck gespeichert" : `${minus(value)} für ${e.first_name}`);
+  if (!list.length) return;
+  const t = $("#toast");
+  t.append(" ", ...list.map((s) => el("button", { type: "button", class: "chip", onclick: () => guarded(async () => {
+    const r = await call("roster", { lesson_id: lessonId });
+    const cur = r.entries.find((x) => x.person_id === e.person_id);
+    if (cur?.impression !== value) return;
+    const old = (cur.comment || "").trim();
+    await rememberUndo(`Kommentar ${e.first_name}`, call("set_impression", { lesson_id: lessonId, person_id: e.person_id, value, comment: old ? `${old}; ${s}` : s }));
+  }, () => { toast(`Kommentar „${s}“ angehängt.`); return render(); }) }, s)));
 }
 
 /// Stundenkopf (13.12.2026): vier kleine Zähler statt „x da · y fehlt · …“. fehlt in neg und
@@ -644,10 +723,16 @@ document.addEventListener("keydown", (k) => {
     if (value && e.attendance === "absent") return toast("Wer fehlt, bekommt keinen Eindruck.");
     if (!value && !e.impression) return;
     const next = value ? nextRosterPerson(list.map((x) => (x === e ? { ...x, impression: value } : x)), e.person_id) : null;
-    guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: ctx.lesson, person_id: e.person_id, value, comment: null })), () => {
+    guarded(() => rememberUndo(`Eindruck ${e.first_name}`, call("set_impression", { lesson_id: ctx.lesson, person_id: e.person_id, value, comment: null })), async () => {
       if (next) state.rosterSel.person = next;
-      return render();
+      await render();
+      impressionToast(ctx.lesson, e, value);
     });
+    return;
+  }
+  if (k.key === "a" || k.key === "A") {
+    k.preventDefault();
+    guarded(() => rememberUndo(`Anwesenheit ${e.first_name}`, call("cycle_attendance", { lesson_id: ctx.lesson, person_id: e.person_id, late_minutes: 5 })), render);
     return;
   }
   if (k.key === "Enter") {
