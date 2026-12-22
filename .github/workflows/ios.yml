@@ -9,9 +9,9 @@ on:
         description: "Build nach TestFlight hochladen"
         type: boolean
         default: false
-      # Ausweg, solange die Tests auf dem GitHub-Mac hängen (21.12.2026); nur bewusst setzen
-      ohne_simulatortests:
-        description: "Simulatortests auslassen (nur wenn der Simulator hängt)"
+      # Notausgang, nur bewusst setzen
+      ohne_tests:
+        description: "Brückentests Swift ↔ Rust auslassen (nur im Notfall)"
         type: boolean
         default: false
   # Kein Zeitplan: Der einmalige Nachholtermin vom 09.12.2026 ist entfernt (liefe sonst jedes
@@ -64,8 +64,8 @@ jobs:
             grep -n "AppIcon.icon" "$PBX" | head -3
           fi
 
-      # Bauen, Simulator starten und Testen getrennt: Am 20. und 21.12.2026 blieb `xcodebuild test`
-      # über eine Stunde hängen (macOS-Minuten zählen zehnfach).
+      # App und Testziel für den Simulator übersetzen (ohne ihn zu starten): prüft, dass beides baut,
+      # und liefert das App-Bundle für die Prüfung des Privacy Manifests.
       - name: App und Tests für den Simulator bauen
         timeout-minutes: 20
         run: |
@@ -76,42 +76,13 @@ jobs:
             ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Tests im iPad-Simulator
-        if: ${{ !inputs.ohne_simulatortests }}
-        timeout-minutes: 25
-        run: |
-          # macOS kennt kein `timeout`: bricht den Befehl nach so vielen Sekunden ab
-          limit() { perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$@"; }
-          run_tests() {
-            echo "== Simulator starten: $1"
-            limit 60 xcrun simctl boot "$1" || true
-            limit 300 xcrun simctl bootstatus "$1" -b || return 1
-            echo "== Tests ($(date +%T))"
-            # Seit 22.12.2026 ohne Gastgeber-App (project.yml); keine Simulator-Klone für Parallelläufe
-            limit 300 xcodebuild test-without-building \
-              -project apps/ios/NoKuS.xcodeproj \
-              -scheme NoKuS \
-              -destination "id=$1" \
-              -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES \
-              -default-test-execution-time-allowance 120 \
-              | while IFS= read -r line; do echo "$(date +%T) $line"; done
-            local rc=${PIPESTATUS[0]}
-            echo "== Ende der Tests ($(date +%T)), Exit $rc"
-            return $rc
-          }
-          # Zweiter Versuch mit einem anderen iPad-Simulator und neu gestartetem Simulatordienst
-          SIMS=$(xcrun simctl list devices available | grep -E "iPad" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' | head -2)
-          test -n "$SIMS" || { echo "::error::Kein iPad-Simulator vorhanden"; exit 1; }
-          for SIM in $SIMS; do
-            if run_tests "$SIM"; then exit 0; fi
-            echo "::warning::Versuch mit $SIM gescheitert oder nach Zeitlimit abgebrochen"
-            limit 60 xcrun simctl shutdown all || true
-            killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
-            sleep 5
-          done
-          echo "::error::Tests im Simulator auch im zweiten Versuch nicht bestanden"
-          exit 1
+      # Brückentests nativ auf dem Mac (Swift-Paket), nicht im iOS-Simulator: Der hing am 20., 21. und
+      # 22.12.2026 zwischen Simulatorstart und Testbeginn, teils über eine Stunde. Die Tests brauchen
+      # nur Bindings und Kern; ihr Xcode-Testziel wird oben weiterhin für iOS übersetzt.
+      - name: Brückentests Swift ↔ Rust (Mac, ohne Simulator)
+        if: ${{ !inputs.ohne_tests }}
+        timeout-minutes: 15
+        run: bash scripts/test-bridge-macos.sh
 
       - name: Privacy Manifest und Kern-Symbole prüfen
         run: |

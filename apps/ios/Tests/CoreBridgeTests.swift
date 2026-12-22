@@ -1,8 +1,9 @@
 import XCTest
 
-/// Prüft die Brücke Swift ↔ Rust im Simulator. Ohne Gastgeber-App: Die Bindings sind direkt in
-/// dieses Testpaket übersetzt (project.yml), die App wird für die Tests weder installiert noch
-/// gestartet. Am 20./21.12.2026 hing genau dieser Schritt auf dem GitHub-Mac über eine Stunde.
+/// Prüft die Brücke Swift ↔ Rust. Ohne Gastgeber-App: Die Bindings sind direkt in dieses Testpaket
+/// übersetzt (project.yml). Auf dem GitHub-Mac laufen dieselben Dateien als Swift-Paket nativ auf
+/// macOS (scripts/test-bridge-macos.sh), weil der iOS-Simulator dort am 20.–22.12.2026 hing.
+/// Deshalb nur Foundation und XCTest verwenden, nichts aus UIKit oder SwiftUI.
 final class CoreBridgeTests: XCTestCase {
     func testKernVersionIstGesetzt() {
         XCTAssertFalse(coreVersion().isEmpty)
