@@ -102,6 +102,18 @@ enum ScreenshotMode {
         return false
         #endif
     }
+
+    /// Vorgaben des UI-Tests über Umgebungsvariablen: So öffnet die App eine Ansicht selbst, und der
+    /// Test muss das Notenbuch nicht abfragen (das lief am iPhone in Timeouts, 21.12.2026).
+    private static func value(_ key: String) -> String? {
+        isOn ? ProcessInfo.processInfo.environment[key] : nil
+    }
+    /// Notenbuch dieser Lerngruppe gleich beim Start öffnen
+    static var course: String? { value("SCREENSHOT_COURSE") }
+    /// Dazu „So wurde gerechnet“ der ersten Person
+    static var explain: Bool { value("SCREENSHOT_EXPLAIN") != nil }
+    /// Tagesansicht am letzten Tag mit drei Stunden statt am nächsten Unterrichtstag
+    static var fullDay: Bool { value("SCREENSHOT_FULL_DAY") != nil }
 }
 
 /// Deckt die App ab, solange sie gesperrt oder nicht im Vordergrund ist

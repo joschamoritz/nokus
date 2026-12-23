@@ -602,6 +602,10 @@ struct GradebookView: View {
                 model.reload()
                 go(t.kind)
             }
+            // Store-Bildschirmfoto „So wurde gerechnet“ (nur Simulator): Blatt nach dem Aufbau öffnen
+            if ScreenshotMode.explain {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { explain = model.book?.rows.first }
+            }
         }
     }
 

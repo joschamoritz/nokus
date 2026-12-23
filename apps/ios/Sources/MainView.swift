@@ -163,6 +163,7 @@ struct MainView: View {
                 day = model.nextTeachingDay()
                 pickedStartDay = true
                 applyStartView()
+                applyScreenshotMode()
             }
             monitor.refresh()
         }
@@ -224,6 +225,23 @@ struct MainView: View {
                 }
                 .tag(Item.courseBook(id))
             }
+        }
+    }
+
+    /// Nur für die Store-Bildschirmfotos im Simulator (siehe `ScreenshotMode`); auf Geräten wirkungslos.
+    private func applyScreenshotMode() {
+        guard ScreenshotMode.isOn else { return }
+        if ScreenshotMode.fullDay {
+            for back in 1..<60 {
+                guard let d = Calendar.current.date(byAdding: .day, value: -back, to: .now) else { break }
+                if model.lessons(on: d).filter({ $0.status != "cancelled" }).count >= 3 {
+                    day = d
+                    break
+                }
+            }
+        }
+        if let label = ScreenshotMode.course, let c = model.courses.first(where: { $0.label == label }) {
+            selection = .course(c.id)
         }
     }
 

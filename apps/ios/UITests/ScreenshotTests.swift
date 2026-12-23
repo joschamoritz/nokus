@@ -79,13 +79,13 @@ final class ScreenshotTests: XCTestCase {
     /// iPhone (6,9", hoch): Die Seitenleiste ist eine eigene Seite; jede Ansicht wird von dort
     /// geöffnet und danach mit „Zurück“ verlassen. Ohne Wochenraster (gibt es am iPhone nicht).
     ///
-    /// Die Notenbücher kommen zuletzt und je mit frischem Start: Abfragen bei offenem Notenbuch
-    /// liefen am 20.12.2026 in Timeouts und hielten den Lauf auf. Dort wird nur noch per
-    /// Position getippt und fotografiert.
+    /// Die Notenbücher kommen zuletzt und je mit frischem Start: Jede Abfrage bei offenem Notenbuch
+    /// lief am 20. und 21.12.2026 in Timeouts. Die App öffnet sie deshalb selbst (`ScreenshotMode`),
+    /// der Test wartet nur und fotografiert.
     @MainActor
     private func phoneScreenshots() {
         XCUIDevice.shared.orientation = .portrait
-        guard launchPhone() else { return }
+        guard launchPhone(["SCREENSHOT_FULL_DAY": "1"]) else { return }
         let lessonRow = app.buttons["lesson.row"].firstMatch
 
         // Stunden des Tages
@@ -111,30 +111,35 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
-        // Oberstufe mit Punkten
-        if launchPhone(), openFromSidebar("sidebar.course.Q1 Deutsch G3", "Q1") {
-            pause()
-            shot("06-Notenbuch-Oberstufe")
-        }
+        // Notenbuch 9b, „So wurde gerechnet“, Oberstufe mit Punkten
+        shotAfterStart("04-Notenbuch", ["SCREENSHOT_COURSE": "9b Deutsch"])
+        shotAfterStart("05-Rechenweg", ["SCREENSHOT_COURSE": "9b Deutsch", "SCREENSHOT_EXPLAIN": "1"])
+        shotAfterStart("06-Notenbuch-Oberstufe", ["SCREENSHOT_COURSE": "Q1 Deutsch G3"])
+    }
 
-        // Notenbuch 9b, dann „So wurde gerechnet“: Zelle „Vorschlag“ der ersten Zeile
-        if launchPhone(), openFromSidebar("sidebar.course.9b Deutsch", "9b Deutsch") {
-            pause()
-            shot("04-Notenbuch")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.727, dy: 0.307)).tap()
-            pause()
-            shot("05-Rechenweg")
-        }
+    /// Frisch starten, feste Zeit warten (Beispiel anlegen, Ansicht aufbauen), fotografieren –
+    /// ohne Abfrage. Ob das Bild stimmt, zeigt erst die Durchsicht.
+    @MainActor
+    private func shotAfterStart(_ name: String, _ environment: [String: String]) {
+        launch(environment)
+        Thread.sleep(forTimeInterval: 40)
+        shot(name)
+    }
+
+    @MainActor
+    private func launch(_ environment: [String: String]) {
+        app = XCUIApplication()
+        app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchEnvironment["TZ"] = "Europe/Berlin"
+        for (key, value) in environment { app.launchEnvironment[key] = value }
+        app.launch()
     }
 
     /// Startet die App (neu) im Beispiel; je nach Startzustand erscheint zuerst die Seitenleiste
     /// oder schon die Tagesliste.
     @MainActor
-    private func launchPhone() -> Bool {
-        app = XCUIApplication()
-        app.launchArguments = ["-screenshots", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launchEnvironment["TZ"] = "Europe/Berlin"
-        app.launch()
+    private func launchPhone(_ environment: [String: String]) -> Bool {
+        launch(environment)
 
         let course = element("sidebar.course.9b Deutsch")
         let lessonRow = app.buttons["lesson.row"].firstMatch
